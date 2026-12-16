@@ -1433,6 +1433,16 @@ Item {
                         }
                     }
 
+                    ToggleRow {
+                        title: "Play Spotify through Spotify Soloist"
+                        desc: "Off: Spotify plays in Duskytunes itself (Premium sign-in above). On: while Spotify is the selected catalogue, play, pause, skip and the queue drive a Spotify Soloist app that is already running on this computer."
+                        value: Prefs.soloistBridge
+                        onFlipped: (on) => {
+                            Prefs.soloistBridge = on;
+                            Prefs.save();
+                        }
+                    }
+
                     // ── SoundCloud ──────────────────────────────────────────────────────
                     SectionHeading { Layout.fillWidth: true; Layout.topMargin: Style.sp(3); title: "SoundCloud"; mark: "雲" }
 

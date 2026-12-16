@@ -14,6 +14,7 @@ Singleton {
     property alias decor: adapter.decor           // "skin" | "rich" | "calm": the decor level, or the skin's own
     property alias themeMode: adapter.themeMode   // "system" | "light" | "dark"
     property alias audiophileMode: adapter.audiophileMode // Opt-in advanced UI; does not change playback EQ
+    property alias soloistBridge: adapter.soloistBridge // Opt-in: Spotify plays through a running Spotify Soloist
     // The mini widget's offset from the screen's bottom-right corner, logical px.
     property alias miniRight: adapter.miniRight
     property alias miniBottom: adapter.miniBottom
@@ -35,6 +36,7 @@ Singleton {
             property string decor: "skin"
             property string themeMode: "system"
             property bool audiophileMode: false
+            property bool soloistBridge: false
             property int miniRight: 24
             property int miniBottom: 24
             property real scrollFactor: 2.5

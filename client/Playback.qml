@@ -34,6 +34,10 @@ Singleton {
     // (the subscribe snapshot's `provider` and a `provider-changed` event). The title bar's switch
     // reads it; each catalogue's own sign-in state gates its shelves, not the selector.
     property string provider: "youtube"
+    // Spotify Soloist drives playback only when the user opted in (Settings > Spotify) AND Spotify is
+    // the selected catalogue. Otherwise Spotify plays through Duskytunes' own player as before, and
+    // the native player's events are never filtered out.
+    readonly property bool soloistActive: root.provider === "spotify" && Prefs.soloistBridge
     // The Spotify account, mirrored from the daemon (the subscribe snapshot's `spotify` object and
     // the `spotify-auth` events). `signedIn` gates the Spotify catalogue; `premium` is null until the
     // profile is known. Never a source of truth — every field lands from the daemon.
@@ -122,7 +126,7 @@ Singleton {
     }
 
     function soloistReadQueue(source) {
-        if (!source || root.provider !== "spotify") return;
+        if (!source || !root.soloistActive) return;
         var rows = source.queue || source.items || source.tracks || source.next_tracks || [];
         if (!Array.isArray(rows)) rows = rows.items || rows.tracks || [];
         var current = root.now ? [{ video_id: root.now.videoId,
@@ -153,7 +157,7 @@ Singleton {
     }
 
     function soloistEvent(event) {
-        if (!event || root.provider !== "spotify") return;
+        if (!event || !root.soloistActive) return;
         var src = event.source || {};
         if (event.kind === "playback_state" && event.now) {
             root.soloistTrack(event.now);
@@ -184,10 +188,10 @@ Singleton {
     }
 
     function soloistRefresh() {
-        if (root.provider !== "spotify" || !Daemon.connected || root.soloistLoading) return;
+        if (!root.soloistActive || !Daemon.connected || root.soloistLoading) return;
         root.soloistLoading = true;
         Daemon.call("soloist_now").then(result => {
-            if (root.provider !== "spotify") return;
+            if (!root.soloistActive) return;
             root.soloistTrack(result.now);
             if (result.source && result.source.options) root.soloistOptions(result.source.options);
         }).catch(e => {
@@ -200,7 +204,7 @@ Singleton {
     function soloistRestoreMpv() {
         if (!Daemon.connected) return;
         Daemon.call("get_playback").then(pb => {
-            if (root.provider === "spotify" || !pb) return;
+            if (root.soloistActive || !pb) return;
             root.now = pb.now;
             root.paused = pb.paused;
             root.volume = pb.volume;
@@ -208,12 +212,12 @@ Singleton {
             root.position = PB.clampPosition(pb.duration, pb.position);
         }).catch(() => {});
         Daemon.call("get_queue").then(q => {
-            if (root.provider !== "spotify") root.queue = q;
+            if (!root.soloistActive) root.queue = q;
         }).catch(() => {});
     }
 
-    onProviderChanged: {
-        var enteringSpotify = root.provider === "spotify";
+    onSoloistActiveChanged: {
+        var enteringSpotify = root.soloistActive;
         // Only one audio engine should remain audible after a provider switch.
         if (enteringSpotify && !Daemon.soloistMode && root.now && !root.paused)
             Daemon.call("toggle_pause").catch(() => {});
@@ -234,13 +238,13 @@ Singleton {
     Timer {
         interval: 250
         repeat: true
-        running: root.provider === "spotify" && !root.paused && root.duration > 0
+        running: root.soloistActive && !root.paused && root.duration > 0
         onTriggered: root.position = PB.clampPosition(root.duration, root.position + 0.25)
     }
     Timer {
         interval: 8000
         repeat: true
-        running: root.provider === "spotify" && Daemon.connected
+        running: root.soloistActive && Daemon.connected
         onTriggered: {
             root.soloistRefresh();
             Daemon.call("soloist_queue", { limit: 20 })
@@ -257,7 +261,7 @@ Singleton {
                 return;
             }
             // Prevent MPV state echoes from overwriting Soloist's visible player.
-            if (root.provider === "spotify" && ["now-playing", "position", "duration",
+            if (root.soloistActive && ["now-playing", "position", "duration",
                 "playback-state", "queue-changed", "queue-index", "volume", "rating"]
                 .indexOf(name) !== -1) return;
             var fx = PB.applyEvent(root, name, data);
@@ -275,9 +279,9 @@ Singleton {
     function loadSnapshot(snap) {
         if (!snap) return;
         if (snap.provider) root.provider = snap.provider;
-        if (snap.queue && root.provider !== "spotify") root.queue = snap.queue;
+        if (snap.queue && !root.soloistActive) root.queue = snap.queue;
         var pb = snap.playback;
-        if (pb && root.provider !== "spotify") {
+        if (pb && !root.soloistActive) {
             root.volume = pb.volume;         // before the now guard: the slider is stale either way
             if (!root.now) {                 // a real now-playing event may have beaten the snapshot
                 root.now = pb.now;
