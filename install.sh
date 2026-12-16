@@ -97,12 +97,13 @@ rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
 
 # Step 1: Install system dependencies. duskytunesd links WebKitGTK 4.1 (and through it GTK 3,
 # libsoup 3, JavaScriptCore) and libmpv; the client runs on Quickshell, opens file pickers with
-# zenity and links with xdg-open; the type is Space Grotesk + Fraunces (bundled) and SpaceMono
+# zenity and links with xdg-open (the Audio Lab's stereo scope runs a python helper on pactl +
+# ffmpeg); the type is Space Grotesk + Fraunces (bundled) and SpaceMono
 # Nerd Font, with Noto CJK for the kana and Japanese/Chinese/Korean titles.
 DEPS=(
   quickshell webkit2gtk-4.1 libappindicator mpv yt-dlp ffmpeg openssl librsvg
   desktop-file-utils hicolor-icon-theme xdg-utils zenity polkit
-  ttf-space-mono-nerd noto-fonts-cjk git curl
+  ttf-space-mono-nerd noto-fonts-cjk python libpulse git curl
 )
 
 # Arch only supports adding packages to an up-to-date system. If the package database is newer
@@ -142,19 +143,19 @@ log_info "Installing QML design runtime (Tokens & Singletons)..."
 if [[ -d "$SRC_ROOT/runtime/qml/Dusky/Ui" ]]; then
   mkdir -p "$HOME/.local/lib/qt6/qml/Dusky"
   rm -rf "$HOME/.local/lib/qt6/qml/Dusky/Ui"
-  cp -r "$SRC_ROOT/runtime/qml/Dusky/Ui" "$HOME/.local/lib/qt6/qml/Dusky/"
+  cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "$HOME/.local/lib/qt6/qml/Dusky/"
 
   mkdir -p "$HOME/.local/share/quickshell/Dusky"
   rm -rf "$HOME/.local/share/quickshell/Dusky/Ui"
-  cp -r "$SRC_ROOT/runtime/qml/Dusky/Ui" "$HOME/.local/share/quickshell/Dusky/"
+  cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "$HOME/.local/share/quickshell/Dusky/"
 
   sudo mkdir -p "/usr/lib/qt6/qml/Dusky"
   sudo rm -rf "/usr/lib/qt6/qml/Dusky/Ui"
-  sudo cp -r "$SRC_ROOT/runtime/qml/Dusky/Ui" "/usr/lib/qt6/qml/Dusky/"
+  sudo cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "/usr/lib/qt6/qml/Dusky/"
 
   sudo mkdir -p "/usr/share/duskytunes/qml/Dusky"
   sudo rm -rf "/usr/share/duskytunes/qml/Dusky/Ui"
-  sudo cp -r "$SRC_ROOT/runtime/qml/Dusky/Ui" "/usr/share/duskytunes/qml/Dusky/"
+  sudo cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "/usr/share/duskytunes/qml/Dusky/"
 
   log_ok "Dusky QML design runtime registered."
 else
@@ -202,11 +203,11 @@ fi
 log_info "Installing QML client and skins..."
 sudo rm -rf "/usr/share/duskytunes"
 sudo install -dm755 "/usr/share/duskytunes"
-sudo cp -r "$SRC_ROOT/client" "/usr/share/duskytunes/client"
+sudo cp -R "$SRC_ROOT/client" "/usr/share/duskytunes/client"
 sudo rm -rf "/usr/share/duskytunes/client/tests"
 
 sudo install -dm755 "/usr/share/duskytunes/skins"
-sudo cp -r "$SRC_ROOT/skins/." "/usr/share/duskytunes/skins/"
+sudo cp -R "$SRC_ROOT/skins/." "/usr/share/duskytunes/skins/"
 sudo install -Dm644 "$SRC_ROOT/matugen/duskytunes.json" "/usr/share/duskytunes/matugen/duskytunes.json"
 sudo install -dm755 "/usr/share/duskytunes/fonts"
 sudo install -m644 "$SRC_ROOT"/fonts/*.ttf "/usr/share/duskytunes/fonts/"
@@ -215,9 +216,9 @@ sudo install -Dm644 "$SRC_ROOT/fonts/Fraunces-OFL.txt" "/usr/share/licenses/dusk
 
 if [[ -d "$SRC_ROOT/runtime/qml" ]]; then
   sudo install -dm755 "/usr/share/duskytunes/qml"
-  sudo cp -r "$SRC_ROOT/runtime/qml/." "/usr/share/duskytunes/qml/"
+  sudo cp -R "$SRC_ROOT/runtime/qml/." "/usr/share/duskytunes/qml/"
   sudo install -dm755 "/usr/lib/qt6/qml/Dusky/Ui"
-  sudo cp -r "$SRC_ROOT/runtime/qml/Dusky/Ui/." "/usr/lib/qt6/qml/Dusky/Ui/" 2>/dev/null || true
+  sudo cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui/." "/usr/lib/qt6/qml/Dusky/Ui/" 2>/dev/null || true
 fi
 
 log_ok "Client UI installed to /usr/share/duskytunes."

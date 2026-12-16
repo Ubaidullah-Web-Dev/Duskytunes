@@ -109,8 +109,8 @@ Rectangle {
         Accessible.onPressAction: nr.activated()
         Keys.onReturnPressed: nr.activated()
         Keys.onSpacePressed: nr.activated()
-        border.width: activeFocus ? 2 : 0
-        border.color: Tokens.ink
+        border.width: activeFocus ? 2 : nr.current ? 1 : 0
+        border.color: activeFocus ? Tokens.ink : Tokens.lineSoft
 
         Layout.fillWidth: true
         implicitHeight: Style.sp(10)
@@ -183,39 +183,23 @@ Rectangle {
         }
     }
 
-    // A section register: number, tracked mono micro label, a hairline to the right and (rich) seal.
+    // Small navigation headings establish hierarchy without numbering or ornamental rules.
     component SectionLabel: RowLayout {
         id: sl
-        property string num: ""
+        property string num: ""   // Kept for existing call-site compatibility.
         property string label: ""
-        property string seal: ""
+        property string seal: ""  // Kept for existing call-site compatibility.
         Layout.fillWidth: true
         Layout.leftMargin: Style.sp(3)
         Layout.rightMargin: Style.sp(3)
-        Layout.topMargin: Style.sp(3)
+        Layout.topMargin: Style.sp(4)
         Layout.bottomMargin: Style.sp(1)
-        spacing: Style.sp(2)
-        Text {
-            text: sl.num
-            color: Tokens.inkFaint
-            font.family: Style.fontMono
-            font.pixelSize: Style.fs.micro
-            font.letterSpacing: Style.trackMicro
-        }
         Text {
             text: sl.label
-            color: Tokens.inkMuted
+            color: Tokens.inkFaint
             font.family: Style.fontMono
             font.pixelSize: Style.fs.micro
             font.letterSpacing: Style.trackMicro
-        }
-        Hairline { Layout.fillWidth: true; soft: true }
-        Text {
-            visible: Style.decorRich && sl.seal !== ""
-            text: sl.seal
-            color: Tokens.inkFaint
-            font.family: Tokens.jp
-            font.pixelSize: Style.fs.sm
         }
     }
 
@@ -344,7 +328,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.bottomMargin: Style.sp(2)
-                implicitHeight: Style.sp(14)
+                implicitHeight: Style.sp(12)
                 radius: Style.radiusCard
                 color: "transparent"
                 border.width: 1
@@ -475,6 +459,10 @@ Rectangle {
                             }
                         }
                     }
+                    // SYSTEM
+                    SectionLabel { num: "03"; label: "SYSTEM"; seal: "設" }
+                    NavRow { label: "Settings"; icon: "settings"; kana: "設"; current: root.activePage === "settings"; onActivated: if (root.activePage !== "settings") Router.push("settings") }
+
                 }
             }
 

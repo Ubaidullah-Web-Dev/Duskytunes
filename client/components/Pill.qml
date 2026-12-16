@@ -21,7 +21,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: height / 2
+        radius: Style.radius
         color: root.primary ? (ma.pressed ? Qt.darker(Tokens.bone, 1.15) : hover.hovered ? Qt.lighter(Tokens.bone, 1.08) : Tokens.bone)
             : ma.pressed ? Tokens.tint16
             : hover.hovered ? Tokens.tint5

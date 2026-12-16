@@ -25,6 +25,8 @@ depends=(
   'zenity'
   'ttf-space-mono-nerd'
   'noto-fonts-cjk'
+  'python'
+  'libpulse'
 )
 
 provides=("duskytunes=$pkgver")
