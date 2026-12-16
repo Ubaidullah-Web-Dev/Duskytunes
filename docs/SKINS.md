@@ -189,9 +189,9 @@ Duskytunes on every change.
 
 Community skins are **RyoStore products**: Duskytunes is a binary package, and the store is how a
 skin reaches every Dusky desktop without a Duskytunes release. Open a PR against
-[dusky-dev/ryostore](https://github.com/dusky-dev/ryostore) that adds `duskytunes-skins/<id>/` and its
+[ryoku-dev/ryostore](https://github.com/ryoku-dev/ryostore) that adds `duskytunes-skins/<id>/` and its
 entry in `duskytunes-skins/registry.json` — the layout, the packing tool and the checklist are in
-that repo's [`duskytunes-skins/AUTHORING.md`](https://github.com/dusky-dev/ryostore/blob/main/duskytunes-skins/AUTHORING.md).
+that repo's [`duskytunes-skins/AUTHORING.md`](https://github.com/ryoku-dev/ryostore/blob/main/ryotunes-skins/AUTHORING.md).
 In short:
 
 - [ ] `skin.json` with `format: 1`, `id` = the folder name, `duskytunes-cli skin check` with **no errors**.

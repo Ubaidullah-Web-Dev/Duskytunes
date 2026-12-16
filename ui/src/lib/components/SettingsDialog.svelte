@@ -51,7 +51,7 @@
 	const updateAvailable = $derived(!!update?.available && !!update?.latestVersion);
 	const canInstallUpdate = $derived(updateAvailable && !!update?.canInstall && updateStatus !== 'installed');
 	// Always-available changelog target: the release the check found, else the project's releases page.
-	const RELEASES_URL = 'https://github.com/dusky-dev/duskytunes/releases';
+	const RELEASES_URL = 'https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases';
 	let settings = $state<Record<string, string>>({});
 	let clients = $state<string[]>([]);
 	let proxyInput = $state('');
