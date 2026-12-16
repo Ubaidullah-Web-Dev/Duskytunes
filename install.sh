@@ -99,26 +99,29 @@ rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
 # libsoup 3, JavaScriptCore) and libmpv; the client runs on Quickshell, opens file pickers with
 # zenity and links with xdg-open; the type is Space Grotesk + Fraunces (bundled) and SpaceMono
 # Nerd Font, with Noto CJK for the kana and Japanese/Chinese/Korean titles.
-log_info "Installing runtime dependencies via pacman..."
-sudo pacman -S --needed --noconfirm \
-  quickshell \
-  webkit2gtk-4.1 \
-  libappindicator \
-  mpv \
-  yt-dlp \
-  ffmpeg \
-  openssl \
-  librsvg \
-  desktop-file-utils \
-  hicolor-icon-theme \
-  xdg-utils \
-  zenity \
-  polkit \
-  ttf-space-mono-nerd \
-  noto-fonts-cjk \
-  git \
-  curl
-log_ok "All system dependencies installed."
+DEPS=(
+  quickshell webkit2gtk-4.1 libappindicator mpv yt-dlp ffmpeg openssl librsvg
+  desktop-file-utils hicolor-icon-theme xdg-utils zenity polkit
+  ttf-space-mono-nerd noto-fonts-cjk git curl
+)
+
+# Arch only supports adding packages to an up-to-date system. If the package database is newer
+# than what is installed (some tool ran `pacman -Sy`), `pacman -S` of even one package can pull a
+# library newer than the rest of the system was built against: an ffmpeg that needs an x265 the
+# system does not have breaks ffmpeg, mpv and Duskytunes' daemon. So: nothing missing, no pacman
+# at all; something missing, a full `pacman -Syu` that installs it with everything in step.
+full_upgrade() {
+  log_info "Running a full system upgrade (sudo pacman -Syu), the safe way to add packages on Arch..."
+  sudo pacman -Syu --needed --noconfirm "$@"
+}
+mapfile -t MISSING < <(pacman -T "${DEPS[@]}" 2>/dev/null || true)
+if ((${#MISSING[@]} == 0)); then
+  log_ok "All runtime dependencies are already installed."
+else
+  log_info "Missing dependencies: ${MISSING[*]}"
+  full_upgrade "${MISSING[@]}"
+  log_ok "All runtime dependencies installed."
+fi
 
 # Locate or fetch source tree
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
@@ -178,6 +181,22 @@ fi
 sudo install -Dm755 "$SRC_ROOT/packaging/linux/duskytunes-qml" "/usr/bin/duskytunes-qml"
 sudo install -Dm755 "$SRC_ROOT/scripts/diagnostics.sh" "/usr/bin/duskytunes-diagnostics"
 log_ok "Binaries installed to /usr/bin."
+
+# The daemon must load every library it links (libmpv -> ffmpeg -> codecs, WebKitGTK). A system
+# left half-upgraded (a library newer than its dependencies) fails here with "cannot open shared
+# object file"; the only safe repair on Arch is a full upgrade.
+missing_libs() { ldd /usr/bin/duskytunesd 2>/dev/null | awk '/not found/{print $1}' | sort -u | tr '\n' ' '; }
+BROKEN="$(missing_libs)"
+if [[ -n "$BROKEN" ]]; then
+  log_warn "System libraries are out of step (a partial upgrade); missing: $BROKEN"
+  full_upgrade
+  BROKEN="$(missing_libs)"
+  if [[ -n "$BROKEN" ]]; then
+    log_err "duskytunesd still cannot load: $BROKEN. Run 'sudo pacman -Syu', then this installer again."
+    exit 1
+  fi
+  log_ok "System libraries repaired."
+fi
 
 # Step 4: Install Client UI and Skins
 log_info "Installing QML client and skins..."
