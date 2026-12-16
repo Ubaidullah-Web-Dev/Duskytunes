@@ -2,7 +2,7 @@ name: Release
 
 # Duskytunes releases automatically on every push to the default branch (main).
 # Pipeline:
-#   1. release:  computes the next v1 version from the published tags (the
+#   1. release:  computes the next release version from the published tags (the
 #      version ledger, scripts/next-version.sh), syncs every manifest to it,
 #      verifies the tree builds and release invariants hold, then tags that
 #      exact pushed source.
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to rebuild and re-publish, e.g. v1.2.6
+        description: Existing tag to rebuild and re-publish, e.g. v2.0.0
         required: true
 
 permissions:
@@ -58,8 +58,8 @@ jobs:
           set -euo pipefail
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
-            [[ "$tag" =~ ^v1\.(0|[1-9][0-9]*)\.[0-9]$ ]] \
-              || { echo "::error::expected a canonical v1 release tag"; exit 1; }
+            [[ "$tag" =~ ^v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+              || { echo "::error::expected a canonical release tag (vMAJOR.MINOR.PATCH)"; exit 1; }
             git rev-parse -q --verify "refs/tags/$tag" >/dev/null \
               || { echo "::error::tag $tag does not exist"; exit 1; }
             ver="${tag#v}"
@@ -75,11 +75,11 @@ jobs:
           fi
 
           # Idempotency by source SHA: was this pushed commit already reserved as a
-          # v1 tag (the tag sits on it, or on the release commit made on top of it)?
+          # release tag (the tag sits on it, or on the release commit made on top of it)?
           src="$(git rev-parse HEAD)"
           reserved=""
-          for t in $(git tag -l 'v1.*'); do
-            [[ "$t" =~ ^v1\.(0|[1-9][0-9]*)\.[0-9]$ ]] || continue
+          for t in $(git tag -l 'v[0-9]*'); do
+            [[ "$t" =~ ^v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || continue
             tc="$(git rev-parse "$t^{commit}")"
             tp="$(git rev-parse "$t^{commit}^1" 2>/dev/null || echo none)"
             if [[ "$tc" == "$src" || "$tp" == "$src" ]]; then reserved="$t"; break; fi
@@ -273,7 +273,7 @@ jobs:
           promote="$(python3 - "$TAG" "$latest" <<'PY'
           import re, sys
           def version(tag):
-              return tuple(map(int, tag[1:].split("."))) if re.fullmatch(r"v1\.(0|[1-9][0-9]*)\.[0-9]", tag) else (0, 0, 0)
+              return tuple(map(int, tag[1:].split("."))) if re.fullmatch(r"v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag) else (0, 0, 0)
           print("true" if version(sys.argv[1]) >= version(sys.argv[2]) else "false")
           PY
           )"

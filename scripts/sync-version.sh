@@ -4,16 +4,16 @@
 # local preview (scripts/release.sh) both call it so a release is always
 # internally consistent.
 #
-#   scripts/sync-version.sh 1.0.3             # sync every manifest to 1.0.3
-#   scripts/sync-version.sh 1.0.3 --release   # ...and roll the changelog
+#   scripts/sync-version.sh 2.0.0             # sync every manifest to 2.0.0
+#   scripts/sync-version.sh 2.0.0 --release   # ...and roll the changelog
 #
 # Version numbers written: the Cargo workspace, the workspace members in
 # Cargo.lock (never the coincidentally-named registry crates), the Tauri config,
-# the web UI package, the native QML client's version file, and the Arch PKGBUILD
-# (pkgver, pkgrel pinned to 1, and the
-# permanent epoch=1 that lets pacman upgrade a machine off the legacy 2.x line
-# onto 1.x). It is idempotent: running it twice is a no-op, and the changelog is
-# only rolled once per version.
+# the web UI package, the native QML client's version file, the Arch PKGBUILD
+# (pkgver, pkgrel pinned to 1, and the permanent epoch=1: every installed
+# Duskytunes is 1:X.Y.Z, so the epoch must never change or pacman would see a
+# downgrade), and the AUR duskytunes-bin recipe. It is idempotent: running it
+# twice is a no-op, and the changelog is only rolled once per version.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,8 +22,8 @@ cd "$root"
 ver="${1:-}"
 release=0
 [[ "${2:-}" == "--release" ]] && release=1
-[[ "$ver" =~ ^1\.(0|[1-9][0-9]*)\.[0-9]$ ]] || {
-  echo "sync-version: '$ver' is not a v1 release version (1.<minor>.<digit>)" >&2
+[[ "$ver" =~ ^[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+  echo "sync-version: '$ver' is not a release version (MAJOR.MINOR.PATCH, MAJOR >= 1, no leading zeroes)" >&2
   exit 2
 }
 
@@ -36,12 +36,17 @@ sed -i 's/"version": "[0-9][0-9.]*"/"version": "'"$ver"'"/' ui/package.json
 # (Quickshell.shellDir + '/version'); it ships inside /usr/share/duskytunes/client.
 printf '%s\n' "$ver" > client/version
 # Arch package: pkgver tracks the version, pkgrel is the release-asset contract's
-# fixed 1, epoch=1 is permanent so 1:X.Y.Z outranks the installed 2.x.
+# fixed 1, epoch=1 is permanent (installed packages are all 1:X.Y.Z).
 sed -i 's/^pkgver=.*/pkgver='"$ver"'/; s/^pkgrel=.*/pkgrel=1/' packaging/arch/PKGBUILD
 if grep -q '^epoch=' packaging/arch/PKGBUILD; then
   sed -i 's/^epoch=.*/epoch=1/' packaging/arch/PKGBUILD
 else
   sed -i '/^pkgrel=/a epoch=1' packaging/arch/PKGBUILD
+fi
+# AUR duskytunes-bin: repackages this version's release asset (its sha256 is set
+# when the asset is published, see aur/README.md).
+if [[ -f aur/PKGBUILD ]]; then
+  sed -i 's/^pkgver=.*/pkgver='"$ver"'/; s/^pkgrel=.*/pkgrel=1/' aur/PKGBUILD
 fi
 
 # Cargo.lock: bump only the workspace members (path crates), matched by the names

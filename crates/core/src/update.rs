@@ -62,22 +62,30 @@ struct Asset {
     size: u64,
 }
 
-// Canonical v1 versions only: no traversal, prereleases, or leading zeroes. Supports both 1.X.Y and 1.X.
+// Canonical release versions only: MAJOR.MINOR or MAJOR.MINOR.PATCH, every part plain digits with
+// no leading zero, MAJOR from 1 (Duskytunes started at v1.0.0; v2.0.0 continues the same line).
+// No traversal, prerelease or build suffixes.
 fn version(raw: &str) -> Option<(u64, u64, u64)> {
     let mut parts = raw.split('.');
     let major = parts.next()?;
     let minor = parts.next()?;
     let patch = parts.next().unwrap_or("0");
-    if parts.next().is_some() || major != "1" {
+    if parts.next().is_some() {
         return None;
     }
-    if (minor.len() > 1 && minor.starts_with('0'))
-        || !minor.bytes().all(|byte| byte.is_ascii_digit())
-        || !patch.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    let canonical = |part: &str| {
+        !part.is_empty()
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+            && !(part.len() > 1 && part.starts_with('0'))
+    };
+    if !canonical(major) || !canonical(minor) || !canonical(patch) {
         return None;
     }
-    Some((1, minor.parse::<u64>().ok()?, patch.parse::<u64>().ok()?))
+    let major = major.parse::<u64>().ok()?;
+    if major == 0 {
+        return None;
+    }
+    Some((major, minor.parse::<u64>().ok()?, patch.parse::<u64>().ok()?))
 }
 
 fn package_name(version: &str) -> String {
@@ -102,7 +110,8 @@ fn release_info(release: Option<Release>, current: &str, reason: Option<String>)
         return info;
     }
     info.latest_version = Some(latest.into());
-    // v1 is a deliberate new release series, not a numeric downgrade of the legacy v2 line.
+    // Numeric order across series (1.2.0 < 2.0.0); a build with no canonical version (a dev
+    // checkout) is always offered the release.
     info.available = version(current).is_none_or(|installed| next > installed);
     info.release_url = format!("{REPOSITORY}/releases/tag/v{latest}");
     info.notes = release.body.unwrap_or_default();
@@ -310,7 +319,7 @@ async fn download(url: &str, path: &Path, expected: &str) -> Result<(), String> 
 
 pub async fn install_update(requested: String) -> Result<InstalledUpdate, String> {
     if version(&requested).is_none() {
-        return Err("Select a valid v1 release.".into());
+        return Err("Select a valid release version.".into());
     }
     let _guard = INSTALL.try_lock().map_err(|_| "An update is already in progress.")?;
     let (info, manager) = check().await?;
@@ -567,11 +576,28 @@ mod tests {
         assert!(release_info(Some(release("v1.1.0")), "1.0.9", None).available);
         assert!(!release_info(Some(release("v1.0.9")), "1.1.0", None).available);
         assert!(!release_info(Some(release("v1.1.0")), "1.1.0", None).available);
-        assert!(release_info(Some(release("v1.0.0")), "2.5.1", None).available);
-        assert!(release_info(Some(release("v2.5.1")), "1.0.0", None).latest_version.is_none());
-        assert!(version("1.0.10").is_none());
+        // v2 continues the v1 line: an upgrade from any 1.x, never a downgrade back to it.
+        let v2 = release_info(Some(release("v2.0.0")), "1.2.0", None);
+        assert!(v2.available);
+        assert_eq!(v2.latest_version.as_deref(), Some("2.0.0"));
+        assert!(!release_info(Some(release("v1.2.0")), "2.0.0", None).available);
+        assert!(!release_info(Some(release("v2.0.0")), "2.0.0", None).available);
+        assert!(release_info(Some(release("v2.0.1")), "2.0.0", None).available);
+        // Numeric, not lexical: 1.0.10 is newer than 1.0.9, 1.10.0 newer than 1.9.0.
+        assert!(release_info(Some(release("v1.0.10")), "1.0.9", None).available);
+        assert!(release_info(Some(release("v1.10.0")), "1.9.0", None).available);
+        // A build with no canonical version is always offered the release.
+        assert!(release_info(Some(release("v2.0.0")), "dev", None).available);
+        assert_eq!(version("1.0.10"), Some((1, 0, 10)));
+        assert_eq!(version("2.0"), Some((2, 0, 0)));
+        assert!(version("0.9.0").is_none());
+        assert!(version("01.0.0").is_none());
         assert!(version("1.01.0").is_none());
+        assert!(version("1.0.01").is_none());
+        assert!(version("2.0.0-rc1").is_none());
         assert!(version("1.0.0/../../bad").is_none());
+        assert!(version("1.0.0.0").is_none());
+        assert!(version("").is_none());
     }
 
     #[test]

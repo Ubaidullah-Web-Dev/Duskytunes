@@ -10,7 +10,7 @@
 #   duskytunes-<pkgver>-1-x86_64.pkg.tar.zst.sha256 # "HEX␠␠filename"
 #
 # The file name is epochless, but the package metadata carries epoch=1
-# (pacman -Qp -> "duskytunes 1:<pkgver>-1"), so an install upgrades off the 2.x line.
+# (pacman -Qp -> "duskytunes 1:<pkgver>-1"); the epoch is permanent so every release upgrades the last.
 #
 # packaging/arch/PKGBUILD::prepare() tars the surrounding tree, so the package is
 # built from the exact source of the checkout this script runs in (the tagged
@@ -45,8 +45,8 @@ VERSION="$(sed -n 's/^version = "\([0-9.]*\)"/\1/p' "$ROOT/Cargo.toml" | head -1
 [[ -n "$VERSION" ]] || { echo "could not read version from Cargo.toml" >&2; exit 1; }
 # makepkg puts PKGBUILD's epoch into the file name (duskytunes-1:VER-1-...), but the
 # published asset the client parses is epochless. The epoch still lives in the
-# package metadata (pacman -Qp reports "duskytunes 1:VER-1"), which is what lets a
-# machine on the legacy 2.x line upgrade — so we build with the epoch and copy the
+# package metadata (pacman -Qp reports "duskytunes 1:VER-1"), which the in-app updater checks
+# and every release keeps, so we build with the epoch and copy the
 # result to the epochless contract name.
 EPOCH="$(sed -n 's/^epoch=\([0-9][0-9]*\)$/\1/p' "$ROOT/packaging/arch/PKGBUILD" | head -1)"
 WANT="duskytunes-${EPOCH:+$EPOCH:}${VERSION}-1-x86_64.pkg.tar.zst"

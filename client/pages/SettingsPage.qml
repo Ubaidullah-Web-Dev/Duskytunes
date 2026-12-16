@@ -197,7 +197,7 @@ Item {
         page.updateError = "";
         page.showReleaseNotes = false;
 
-        var curVer = String(page.appVersion || Daemon.daemonVersion || "1.2.3").replace(/^v/, "");
+        var curVer = String(page.appVersion || Daemon.daemonVersion || "").replace(/^v/, "");
         var xhr = new XMLHttpRequest();
         xhr.open("GET", "https://api.github.com/repos/Ubaidullah-Web-Dev/Duskytunes/releases/latest");
         xhr.setRequestHeader("Accept", "application/vnd.github.v3+json");
@@ -207,7 +207,7 @@ Item {
                     try {
                         var rel = JSON.parse(xhr.responseText);
                         var tag = String(rel.tag_name || "").replace(/^v/, "");
-                        var hasUpdate = (tag !== "" && tag !== curVer);
+                        var hasUpdate = page.isNewer(tag, curVer);
                         page.updateInfo = {
                             currentVersion: curVer,
                             latestVersion: tag || curVer,
@@ -245,19 +245,55 @@ Item {
             .then((info) => { page.updateInfo = info || null; page.updateStatus = "idle"; })
             .catch((e) => { page.updateError = (e && e.message) ? e.message : String(e); page.updateStatus = "error"; });
     }
+    // Numeric release order (1.2.0 < 1.10.0 < 2.0.0). A build with no readable version (a dev
+    // checkout) is offered any release; an unreadable tag is never offered.
+    function versionParts(v) {
+        var m = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v || "").trim());
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3] || 0)] : null;
+    }
+    function isNewer(candidate, current) {
+        var a = page.versionParts(candidate), b = page.versionParts(current);
+        if (!a) return false;
+        if (!b) return true;
+        for (var i = 0; i < 3; i++)
+            if (a[i] !== b[i]) return a[i] > b[i];
+        return false;
+    }
+    // The same one-line installer the README gives. It installs into /usr with sudo, so started
+    // from here (no terminal) it opens itself in a terminal window where sudo can ask for the
+    // password, and restarts Duskytunes onto the new build when it is done.
+    readonly property string installerUrl: "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh"
+    readonly property string installCommand: "curl -fsSL " + page.installerUrl + " | bash"
+    property string installTarget: ""
     function installUpdate() {
         if (page.updateStatus === "installing") return;
-        page.updateStatus = "installing";
         page.updateError = "";
-        Playback.toast("Updating Duskytunes from GitHub fork...", "info");
-        Quickshell.execDetached([
-            "sh", "-c",
-            "curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash && duskytunes-cli show"
-        ]);
-        setTimeout(function() {
-            page.updateStatus = "installed";
-            page.restartIntoUpdate();
-        }, 8000);
+        page.installTarget = (page.updateInfo && page.updateInfo.latestVersion) ? String(page.updateInfo.latestVersion) : "";
+        page.updateStatus = "installing";
+        Playback.toast("Opening the Duskytunes installer…", "info");
+        Quickshell.execDetached(["sh", "-c", 'curl -fsSL "$1" | bash', "duskytunes-update", page.installerUrl]);
+    }
+    // While the installer runs, watch the installed client's version file: when it reads the
+    // release, the files are in place and the installer is restarting Duskytunes. Fifteen
+    // minutes without that is a failed or abandoned install: say so, with the manual command.
+    Timer {
+        id: installWatch
+        interval: 2000
+        repeat: true
+        running: page.updateStatus === "installing"
+        property int ticks: 0
+        onRunningChanged: ticks = 0
+        onTriggered: {
+            ticks++;
+            versionFile.reload();
+            if (page.installTarget !== "" && page.appVersion === page.installTarget) {
+                page.installedVersion = page.installTarget;
+                page.updateStatus = "installed";
+            } else if (ticks >= 450) {
+                page.updateError = "the installer did not finish. Run it in a terminal: " + page.installCommand;
+                page.updateStatus = "error";
+            }
+        }
     }
     // The package is on disk, but this client and the daemon are still running the old code.
     // Finish like a normal app does: restart itself. A detached helper waits for the old
@@ -278,8 +314,8 @@ Item {
     }
     function updateMessage() {
         if (page.updateStatus === "checking") return "Checking for a new version…";
-        if (page.updateStatus === "installing") return "Downloading and verifying the update, then asking for administrator approval. Keep Duskytunes open until it finishes.";
-        if (page.updateStatus === "installed") return "Duskytunes " + page.installedVersion + " installed — restarting Duskytunes to finish. If the window is still here, quit it and open it again; the background service reloads only on a full restart.";
+        if (page.updateStatus === "installing") return "The installer opened in a terminal window: enter your password there. Duskytunes restarts on the new version when it finishes.";
+        if (page.updateStatus === "installed") return "Duskytunes " + page.installedVersion + " installed: the installer restarts Duskytunes when it is done. If this window is still here afterwards, quit it and open Duskytunes again.";
         if (page.updateStatus === "error") return "Update failed: " + page.updateError;
         var info = page.updateInfo;
         if (!info) return "";
@@ -1608,7 +1644,16 @@ Item {
                                 : ("Update to " + (page.updateInfo ? page.updateInfo.latestVersion : ""))
                             icon: "download"
                             enabled: page.updateStatus !== "installing" && page.updateStatus !== "checking"
-                            onClicked: page.installUpdate()
+                            onClicked: (page.updateInfo && page.updateInfo.restartPending) ? page.restartIntoUpdate() : page.installUpdate()
+                        }
+                        // The new files are in place but this window is still the old build: the
+                        // installer restarts it, and this is the manual way when it could not.
+                        Btn {
+                            visible: page.updateStatus === "installed"
+                            primary: true
+                            text: "Restart now"
+                            icon: "repeat"
+                            onClicked: page.restartIntoUpdate()
                         }
                     }
                     Text {
@@ -1616,7 +1661,7 @@ Item {
                         Layout.topMargin: Style.sp(1)
                         visible: text.length > 0
                         text: page.updateMessage()
-                        color: page.updateStatus === "error" ? Tokens.alert
+                        color: page.updateStatus === "error" ? Style.alert
                             : (page.updateStatus === "idle" && page.updateInfo && page.updateInfo.available) ? Tokens.sun
                             : Tokens.inkMuted
                         font.family: Style.fontUi; font.pixelSize: Style.fs.sm; wrapMode: Text.WordWrap

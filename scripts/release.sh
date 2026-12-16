@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Duskytunes releases are automatic. Pushing to the default branch runs
-# .github/workflows/release.yml, which computes the next v1 version from the
+# .github/workflows/release.yml, which computes the next release version from the
 # tags, syncs every manifest, verifies the tree, then commits + tags + publishes
 # the GitHub release (package + source tarball + notes). You do not cut releases
 # by hand and you never push a tag locally.

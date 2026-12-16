@@ -6,21 +6,22 @@ import subprocess
 import sys
 
 
+RELEASE_TAG = r'v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+
+
 def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 
 
 def release_notes(tag):
-    if not re.fullmatch(r'v1\.(0|[1-9][0-9]*)\.[0-9]', tag):
-        raise ValueError('Expected a canonical v1 release tag')
+    if not re.fullmatch(RELEASE_TAG, tag):
+        raise ValueError('Expected a canonical release tag (vMAJOR.MINOR.PATCH)')
     current = tuple(map(int, tag[1:].split('.')))
     tags = git('tag', '--list').splitlines()
-    earlier = [t for t in tags if re.fullmatch(r'v1\.(0|[1-9][0-9]*)\.[0-9]', t)
+    # Compare against the newest earlier release, across major lines (v2.0.0 against v1.2.0).
+    earlier = [t for t in tags if re.fullmatch(RELEASE_TAG, t)
                and tuple(map(int, t[1:].split('.'))) < current]
-    # The first v1 release explains the transition from the legacy line, not the
-    # entire upstream history. Subsequent releases compare only against v1.
-    legacy = [t for t in tags if re.fullmatch(r'v2\.[0-9]+\.[0-9]+', t)]
-    previous = max(earlier or legacy, key=lambda t: tuple(map(int, t[1:].split('.'))), default=None)
+    previous = max(earlier, key=lambda t: tuple(map(int, t[1:].split('.'))), default=None)
     repo = os.environ.get('GITHUB_REPOSITORY', 'Ubaidullah-Web-Dev/Duskytunes')
     command = ['gh', 'api', f'repos/{repo}/releases/generate-notes',
                '-f', f'tag_name={tag}', '--jq', '.body']
@@ -45,10 +46,16 @@ sha256sum -c {package}.sha256
 sudo pacman -U ./{package}
 ```
 
+Or run the installer, which also pulls every dependency and sets up Matugen theming:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash
+```
+
 The package includes Duskytunes, duskytunesd, the CLI and native QML client. Its permanent
-pacman epoch makes the new v1 series an upgrade from legacy v2 installations.
+pacman epoch (every release is `1:X.Y.Z`) keeps each version an upgrade of the last.
 `dusky update` can consume the same package. Independently, use **About → Check for
-new version → Update** (administrator approval required).
+new version → Update** (it opens the installer in a terminal for your password).
 
 After installing, **Quit Duskytunes and reopen it**, rather than only closing the
 window, to reload the client and background daemon. Source archives and SHA-256
