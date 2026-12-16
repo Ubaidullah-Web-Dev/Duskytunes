@@ -363,10 +363,13 @@ Item {
                 readonly property int lineFs: root.compact
                     ? (lineWrap.isActive ? Style.fs.lg : Style.fs.md)
                     : (lineWrap.isActive ? Style.fs.xl : Style.fs.lg)
-                // The active line reads in ink and slightly larger, upcoming lines in inkMuted and
-                // past lines in inkFaint; opacity stays full so colour carries the state, and the
-                // viewport haze then fades every line by its distance from the reading centre.
-                readonly property color lineColor: (!root.synced || lineWrap.isActive) ? Tokens.ink
+                // The active line reads in the accent (the wallpaper's primary on a matugen palette)
+                // and slightly larger, upcoming lines in inkMuted and past lines in inkFaint;
+                // unsynced lyrics are plain ink. Opacity stays full so colour carries the state,
+                // and the viewport haze then fades every line by its distance from the reading
+                // centre. The romanized reading under a line shares its colour.
+                readonly property color lineColor: !root.synced ? Tokens.ink
+                    : lineWrap.isActive ? Style.accent
                     : lineWrap.isPast ? Tokens.inkFaint : Tokens.inkMuted
                 readonly property real baseOpacity: root.synced ? 1 : 0.85
                 // The active word is the last one whose start has passed: earlier words are sung ink,

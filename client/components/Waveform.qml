@@ -19,7 +19,7 @@ Item {
     // What the bar split reads from; defaults to the live transport (the held thumb while dragging).
     property real position: Playback.shownPosition
     property real duration: Playback.duration
-    property color playedColor: Style.providerColor
+    property color playedColor: Style.roomColor
     property color restColor: Tokens.inkFaint
     property bool seekable: true
 

@@ -13,7 +13,7 @@ Canvas {
     property real strength: 0.28
     property real radius: 0.6
 
-    property color glowColor: Style.providerColor
+    property color glowColor: Style.roomColor
     Behavior on glowColor { ColorAnimation { duration: Tokens.durSlowEffects } }
     onGlowColorChanged: requestPaint()
     onWidthChanged: requestPaint()

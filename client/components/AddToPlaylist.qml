@@ -129,7 +129,7 @@ Item {
     }
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
+        color: Style.scrim
         opacity: 0.5
     }
 

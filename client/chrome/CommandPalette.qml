@@ -84,7 +84,7 @@ Item {
     }
 
     // Scrim over the (App-blurred) page; a click outside the card dismisses.
-    Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.45 }
+    Rectangle { anchors.fill: parent; color: Style.scrim; opacity: 0.45 }
     MouseArea { anchors.fill: parent; onClicked: root.open = false }
 
     // The modal card.

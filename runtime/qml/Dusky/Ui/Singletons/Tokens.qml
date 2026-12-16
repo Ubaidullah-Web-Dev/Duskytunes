@@ -250,6 +250,28 @@ Singleton {
     }
 
     // ── daemon palette readers ───────────────────────────────────────────────
+    // Dusky's unified palette (~/.config/matugen/generated/dusky.json, written by the stock
+    // [templates.dusky]) as the Material roles this file reads. The bone plate wears the
+    // primary, as the Duskytunes matugen template does. {} when absent or half-written.
+    function duskyRoles(txt) {
+        try {
+            const d = txt && txt.length ? JSON.parse(txt) : null;
+            if (!d || !usable(d.bg) || !usable(d.fg) || !usable(d.primary))
+                return ({});
+            return {
+                surface: d.bg,
+                surfaceContainerLow: usable(d.card_bg) ? d.card_bg : d.bg,
+                onSurface: d.fg,
+                onSurfaceVariant: usable(d.fg_muted) ? d.fg_muted : d.fg,
+                inverseSurface: d.primary,
+                inverseOnSurface: usable(d.accent_fg) ? d.accent_fg : d.bg,
+                primary: d.primary,
+                error: usable(d.error) ? d.error : ""
+            };
+        } catch (e) {
+            return ({});
+        }
+    }
     function refreshWall() {
         var next = ({});
         try {
@@ -258,6 +280,11 @@ Singleton {
         } catch (e) {
             next = {};
         }
+        // Dusky's own matugen output: the stock Dusky config regenerates it on every wallpaper
+        // change, so it stays current even when [templates.duskytunes] is missing from
+        // ~/.config/matugen/config.toml (a Dusky update rewrites that file).
+        if (!next || !next.surface)
+            next = t.duskyRoles(duskyFile.text());
         if (!next || !next.surface) {
             try {
                 const mtxt = matugenFile.text();
@@ -373,6 +400,15 @@ Singleton {
     FileView {
         id: paletteFile
         path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/dusky/colors.json"
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: t.refreshWall()
+    }
+    FileView {
+        id: duskyFile
+        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/matugen/generated/dusky.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

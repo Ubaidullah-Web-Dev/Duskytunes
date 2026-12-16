@@ -116,6 +116,16 @@ Singleton {
     }
     readonly property color accentDeep: Qt.hsla(accent.hslHue < 0 ? 0 : accent.hslHue, accent.hslSaturation, root.paperDark ? 0.44 : 0.5, 1)
     readonly property color accentSoft: Qt.rgba(accent.r, accent.g, accent.b, 0.16)
+    // A palette that follows the wallpaper (the system skin, or Matugen) lights the whole room
+    // with it: the window's glow, the mini's glow and the SoundCloud waveform wear the
+    // wallpaper's primary instead of the catalogue's brand colour. The provider pill and badges
+    // keep the brand colours, so which catalogue is on still reads. Other skins keep the
+    // provider's light as their mood.
+    readonly property bool wallpaperTheme: Skin.followSystem || Skin.id === "matugen"
+    readonly property color roomColor: root.wallpaperTheme ? root.accent : root.providerColor
+    // Dialog backdrops: near-black tinted by the paper, so the dim keeps the palette's hue
+    // instead of a flat black. Each backdrop sets its own opacity.
+    readonly property color scrim: Qt.rgba(Tokens.paper.r * 0.3, Tokens.paper.g * 0.3, Tokens.paper.b * 0.3, 1)
 
     // --- decor level --------------------------------------------------------------------------
     // Dusky's calm / rich switch, owned by this client (Prefs.decor) rather than the desktop's

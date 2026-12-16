@@ -97,7 +97,7 @@ Item {
     }
     Rectangle {
         anchors.fill: parent
-        color: "#000000"
+        color: Style.scrim
         opacity: root.shown ? 0.5 : 0
         Behavior on opacity { NumberAnimation { duration: Style.motion.swap } }
     }

@@ -65,7 +65,7 @@ Item {
     }
 
     MouseArea { anchors.fill: parent; onClicked: root.closed() }
-    Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.5 }
+    Rectangle { anchors.fill: parent; color: Style.scrim; opacity: 0.5 }
 
     Rectangle {
         anchors.centerIn: parent

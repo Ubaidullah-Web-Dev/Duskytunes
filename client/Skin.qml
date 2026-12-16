@@ -50,8 +50,11 @@ Singleton {
 
     // --- catalogue ---------------------------------------------------------------------------
     // [{ id, name, author, description, version, source: "shipped"|"store"|"user"|"dev", generated,
-    //    dir, path, manifest }] in search order, one entry per id.
-    property var all: []
+    //    dir, path, manifest }] in search order, one entry per id: what the skin folders hold.
+    property var files: []
+    // The catalogue Settings lists: the folders' skins with the Matugen skin following Dusky's
+    // live palette (see `live` below).
+    readonly property var all: root.withLive(root.files, root.live)
     property string error: ""     // last load/parse problem, for Settings
     function byId(id) {
         for (var i = 0; i < root.all.length; i++)
@@ -211,7 +214,7 @@ Singleton {
                 dir: dir, path: path, manifest: m
             });
         }
-        root.all = out;
+        root.files = out;
         root.error = err;
         if (!root.followSystem && !root.byId(root.id))
             root.error = "skin \"" + root.id + "\" is not installed; showing Paper";
@@ -229,20 +232,27 @@ Singleton {
             try {
                 var m = JSON.parse(activeFile.text());
                 if (!m || !m.modes) return;
-                var next = root.all.slice();
+                var next = root.files.slice();
                 for (var i = 0; i < next.length; i++)
                     if (next[i].id === root.entry.id) {
                         next[i] = Object.assign({}, next[i], { manifest: m, name: m.name || next[i].id,
                             author: m.author || "", description: m.description || "", version: m.version || "" });
                         break;
                     }
-                root.all = next;
+                root.files = next;
                 root.error = "";
             } catch (e) {
                 root.error = root.entry.path + ": " + e;
             }
         }
     }
+
+    // The app's own faces (Space Grotesk, Fraunces; SIL OFL, see fonts/README.md), shipped beside
+    // the client (<repo>/fonts, /usr/share/duskytunes/fonts) so the default type renders without
+    // a system font install. SpaceMono Nerd Font comes from the ttf-space-mono-nerd package.
+    readonly property string fontsDir: Quickshell.shellDir + "/../fonts"
+    FontLoader { source: "file://" + root.fontsDir + "/SpaceGrotesk.ttf" }
+    FontLoader { source: "file://" + root.fontsDir + "/Fraunces.ttf" }
 
     // A skin's bundled faces (`"fonts": ["fonts/Foo.ttf"]`, paths relative to its folder).
     Instantiator {
@@ -262,6 +272,78 @@ Singleton {
     FileView { path: root.userDir; watchChanges: true; printErrors: false; onFileChanged: rescan.restart() }
     FileView { path: root.userDir + "/matugen/skin.json"; watchChanges: true; printErrors: false; onFileChanged: rescan.restart() }
     Timer { id: rescan; interval: 400; onTriggered: root.reload() }
+
+    // --- the Matugen skin, live ----------------------------------------------------------------
+    // On Dusky the stock matugen config writes ~/.config/matugen/generated/dusky.json on every
+    // wallpaper change. The Matugen skin follows it directly, so it keeps up with the wallpaper
+    // even when [templates.duskytunes] has gone from ~/.config/matugen/config.toml (a Dusky
+    // update rewrites that file) and the template's own skin.json stops being regenerated.
+    // Without dusky.json (plain matugen elsewhere) the template's skin.json is the Matugen skin.
+    readonly property string livePath: root.configHome + "/matugen/generated/dusky.json"
+    property var live: null       // { paper, paperLift, ink, inkDim, bone, inkOnBone, sun, alert } or null
+    function hex(v) { return (typeof v === "string" && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v)) ? v : ""; }
+    function parseLive(text) {
+        var d = null;
+        try { d = JSON.parse(text); } catch (e) { return null; }
+        if (!d || typeof d !== "object") return null;
+        var p = {
+            paper: root.hex(d.bg) || root.hex(d.surface),
+            paperLift: root.hex(d.card_bg) || root.hex(d.bg),
+            ink: root.hex(d.fg),
+            inkDim: root.hex(d.fg_muted) || root.hex(d.fg),
+            bone: root.hex(d.primary) || root.hex(d.accent),
+            inkOnBone: root.hex(d.accent_fg) || root.hex(d.bg),
+            sun: root.hex(d.primary) || root.hex(d.accent),
+            alert: root.hex(d.error) || root.fallback.modes.dark.alert
+        };
+        for (var k in p)
+            if (!p[k]) return null;
+        return p;
+    }
+    FileView {
+        id: liveFile
+        path: root.livePath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        // A half-written file keeps the last good palette; a removed one hands back to skin.json.
+        onLoaded: { var p = root.parseLive(liveFile.text()); if (p) root.live = p; }
+        onLoadFailed: root.live = null
+    }
+    // What the Matugen skin is when no template file exists yet: the template's own type and shape.
+    readonly property var matugenBase: ({
+        format: 1, id: "matugen", name: "Matugen", author: "matugen",
+        description: "Follows your wallpaper: Dusky's live matugen palette.",
+        type: { display: "Fraunces", ui: "Space Grotesk", mono: "SpaceMono Nerd Font" },
+        shape: { radius: 8, radiusCard: 12 },
+        accent: "sun", wash: 1.0
+    })
+    function isLight(c) { var q = Qt.color(c); return (0.299 * q.r + 0.587 * q.g + 0.114 * q.b) > 0.5; }
+    function withLive(files, live) {
+        if (!live) return files;
+        var mode = root.isLight(live.paper) ? "light" : "dark";
+        var other = mode === "dark" ? "light" : "dark";
+        var at = -1;
+        for (var i = 0; i < files.length; i++)
+            if (files[i].id === "matugen") { at = i; break; }
+        var base = at >= 0 ? files[at] : null;
+        var bm = (base && base.manifest) ? base.manifest : root.matugenBase;
+        var modes = {};
+        modes[mode] = live;
+        // The template's file carries both modes, but its other mode only belongs to this
+        // wallpaper while the file is current: its same-mode primary matches the live one.
+        var fm = bm.modes || {};
+        if (fm[other] && fm[mode] && String(fm[mode].sun).toLowerCase() === String(live.sun).toLowerCase())
+            modes[other] = fm[other];
+        var manifest = Object.assign({}, bm, { modes: modes, "default": mode, generated: "matugen" });
+        var entry = Object.assign({
+            id: "matugen", name: "Matugen", author: "matugen", description: root.matugenBase.description,
+            version: "", source: "user", dir: root.userDir + "/matugen", path: ""
+        }, base || {}, { manifest: manifest, generated: "matugen" });
+        var out = files.slice();
+        if (at >= 0) out[at] = entry; else out.unshift(entry);
+        return out;
+    }
 
     // ~/.config/duskytunes/skins exists from the first run, so "Open skins folder" and a matugen
     // template have somewhere to land.

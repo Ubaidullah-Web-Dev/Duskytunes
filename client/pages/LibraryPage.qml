@@ -282,7 +282,7 @@ Item {
         visible: false
         z: 210
         MouseArea { anchors.fill: parent; onClicked: newDialog.visible = false }
-        Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.5 }
+        Rectangle { anchors.fill: parent; color: Style.scrim; opacity: 0.5 }
         Rectangle {
             anchors.centerIn: parent
             width: Style.sp(90)
