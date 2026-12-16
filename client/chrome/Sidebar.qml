@@ -459,9 +459,6 @@ Rectangle {
                             }
                         }
                     }
-                    // SYSTEM
-                    SectionLabel { num: "03"; label: "SYSTEM"; seal: "設" }
-                    NavRow { label: "Settings"; icon: "settings"; kana: "設"; current: root.activePage === "settings"; onActivated: if (root.activePage !== "settings") Router.push("settings") }
 
                 }
             }
