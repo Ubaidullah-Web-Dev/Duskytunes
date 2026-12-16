@@ -1,12 +1,12 @@
 //! Duskytunes Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
 
 mod commands;
+mod dusky_theme;
 mod host_sink;
 mod local_scope;
 mod login_webview;
 mod main_window;
 mod mini;
-mod dusky_theme;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod tray;
@@ -15,12 +15,12 @@ mod webview;
 use std::sync::Arc;
 use std::time::Duration;
 
-use innertube::{Clients, InnerTube, Locale, Session};
-use player::{Player, PlayerEvent};
 use duskytunes_core::{
     cipher, db, discord, lastfm, listentogether, local, lyrics, media, orchestrator, potoken,
     radio, state,
 };
+use innertube::{Clients, InnerTube, Locale, Session};
+use player::{Player, PlayerEvent};
 use tauri::{Emitter, Manager};
 
 use cipher::{CipherDeobfuscator, PlayerConfigStore};

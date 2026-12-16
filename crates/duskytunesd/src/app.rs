@@ -7,8 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use innertube::{Clients, InnerTube, Locale, Session};
-use player::{Player, PlayerEvent};
 use duskytunes_core::cipher::{CipherDeobfuscator, PlayerConfigStore};
 use duskytunes_core::db::Db;
 use duskytunes_core::host::{EventSink, JsBridge, LoginFlow, Paths};
@@ -18,6 +16,8 @@ use duskytunes_core::orchestrator::Orchestrator;
 use duskytunes_core::potoken::PoTokenGenerator;
 use duskytunes_core::state::{self, AppState};
 use duskytunes_core::{discord, lastfm, media};
+use innertube::{Clients, InnerTube, Locale, Session};
+use player::{Player, PlayerEvent};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedReceiver;
 

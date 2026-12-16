@@ -50,10 +50,7 @@ fn show(sock: &Path) -> std::io::Result<()> {
     let response: duskytunes_protocol::Response = serde_json::from_str(&line)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     if response.id != 1 {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "unexpected response ID",
-        ));
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "unexpected response ID"));
     }
     if let Some(error) = response.error {
         return Err(std::io::Error::other(error.message));

@@ -13,14 +13,14 @@
 
 use std::time::Duration;
 
+use duskytunes_spotify::{
+    Album, AlbumDetail, Artist, ArtistRef, GenreItem, HomeFeed, Lyrics, LyricsLine, Playlist,
+    PlaylistDetail, ReleaseType, SavedArtist, SearchResults as SpotifyResults, Track,
+};
 use innertube::models::metadata::ArtistRun;
 use innertube::{
     AlbumPage, ArtistCarousel, ArtistPage, BrowseItem, HomePage, PlaylistPage, PlaylistSort,
     Rating, SearchResults, Section, SongItem, SortMenu,
-};
-use duskytunes_spotify::{
-    Album, AlbumDetail, Artist, ArtistRef, GenreItem, HomeFeed, Lyrics, LyricsLine, Playlist,
-    PlaylistDetail, ReleaseType, SavedArtist, SearchResults as SpotifyResults, Track,
 };
 
 use crate::lyrics::{LyricLine, LyricWord, Lyrics as DaemonLyrics};

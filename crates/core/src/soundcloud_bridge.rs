@@ -18,12 +18,12 @@
 //! These are pure: no network, no `AppState`, no async. The daemon fetches the crate models; this
 //! turns them into the client's shapes.
 
-use innertube::models::metadata::ArtistRun;
-use innertube::{AlbumPage, BrowseItem, HomePage, PlaylistPage, SearchResults, Section, SongItem};
 use duskytunes_soundcloud::{
     DiscoverItem, Playlist, PlaylistDetail, SearchResults as ScResults, Selection, SystemPlaylist,
     Track, User, UserRef,
 };
+use innertube::models::metadata::ArtistRun;
+use innertube::{AlbumPage, BrowseItem, HomePage, PlaylistPage, SearchResults, Section, SongItem};
 
 const TRACK: &str = "sc:track:";
 const USER: &str = "sc:user:";

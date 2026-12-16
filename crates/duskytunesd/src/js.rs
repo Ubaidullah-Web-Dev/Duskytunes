@@ -12,8 +12,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use javascriptcore::ValueExt;
 use duskytunes_core::host::{JsBridge, JsError, JsSession};
+use javascriptcore::ValueExt;
 use serde_json::Value;
 use webkit2gtk::{gio, WebView, WebViewExt};
 

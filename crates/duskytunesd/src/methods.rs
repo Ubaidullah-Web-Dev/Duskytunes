@@ -8,7 +8,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use innertube::{BrowseItem, PlaylistPage, PlaylistSort, Rating, SongItem, YouTubeClient};
 use duskytunes_core::db::LocalPlaylist;
 use duskytunes_core::soundcloud_bridge;
 use duskytunes_core::spotify::{
@@ -25,6 +24,7 @@ use duskytunes_core::state::{
 use duskytunes_core::tidal_bridge;
 use duskytunes_core::{local, radio};
 use duskytunes_protocol::{ErrorBody, PROTOCOL_VERSION};
+use innertube::{BrowseItem, PlaylistPage, PlaylistSort, Rating, SongItem, YouTubeClient};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
@@ -134,7 +134,10 @@ async fn complete_soundcloud_sign_in(
 /// Persist (or forget) the SoundCloud OAuth blob under the daemon-only settings key. The
 /// crate's rotate hook writes the same key on every refresh; this writes it at sign-in and
 /// sign-out, the two moments the lifetime changes.
-fn persist_soundcloud_auth(st: &Arc<AppState>, auth: Option<&duskytunes_soundcloud::SoundcloudAuth>) {
+fn persist_soundcloud_auth(
+    st: &Arc<AppState>,
+    auth: Option<&duskytunes_soundcloud::SoundcloudAuth>,
+) {
     match auth.map(|a| serde_json::to_string(a)) {
         Some(Ok(json)) => st.db.set_setting(duskytunes_core::state::SOUNDCLOUD_AUTH_KEY, &json),
         Some(Err(e)) => tracing::error!(error = %e, "soundcloud: cannot serialize auth"),
@@ -1890,8 +1893,8 @@ fn import_playlist_file(params: &Value) -> Result<Value, ErrorBody> {
         return Err(err("That playlist file is too large."));
     }
     let bytes = std::fs::read(&path).map_err(err)?;
-    let mut transfer: PlaylistTransfer =
-        serde_json::from_slice(&bytes).map_err(|_| err("That is not a Duskytunes playlist file."))?;
+    let mut transfer: PlaylistTransfer = serde_json::from_slice(&bytes)
+        .map_err(|_| err("That is not a Duskytunes playlist file."))?;
     if transfer.version != 1 || transfer.items.len() > 5_000 {
         return Err(err("That playlist file version or size is not supported."));
     }

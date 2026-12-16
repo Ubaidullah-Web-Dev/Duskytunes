@@ -698,7 +698,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let package = dir.path().join("duskytunes.pkg.tar.zst");
-        let good = "pkgname = duskytunes\npkgbase = duskytunes\npkgver = 1:1.2.2-1\narch = x86_64\n";
+        let good =
+            "pkgname = duskytunes\npkgbase = duskytunes\npkgver = 1:1.2.2-1\narch = x86_64\n";
         std::fs::write(&package, arch_package(good)).unwrap();
 
         let root = dir.path().join("root");

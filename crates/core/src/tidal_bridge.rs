@@ -12,10 +12,10 @@
 //!
 //! These are pure: no network, no `AppState`, no async.
 
+use duskytunes_tidal::{Album, Artist, Playlist, SearchResults as TdResults, Track};
 use innertube::models::browse::ArtistCarousel;
 use innertube::models::metadata::ArtistRun;
 use innertube::{AlbumPage, BrowseItem, PlaylistPage, SearchResults, Section, SongItem};
-use duskytunes_tidal::{Album, Artist, Playlist, SearchResults as TdResults, Track};
 
 const TRACK: &str = "tidal:track:";
 const ARTIST: &str = "tidal:artist:";

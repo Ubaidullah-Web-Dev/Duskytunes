@@ -7,10 +7,10 @@
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use ksni::menu::{MenuItem, StandardItem};
-use ksni::{Handle, Tray, TrayMethods};
 use duskytunes_core::host::EventSink;
 use duskytunes_core::state::AppState;
+use ksni::menu::{MenuItem, StandardItem};
+use ksni::{Handle, Tray, TrayMethods};
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 

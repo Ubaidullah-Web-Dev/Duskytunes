@@ -19,8 +19,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OpenFlags};
 use duskytunes_soundcloud::SoundcloudAuth;
+use rusqlite::{Connection, OpenFlags};
 
 /// Where the user is sent: the site's own sign-in page (account form + IdP buttons), which in a
 /// real browser has working captchas and popups.

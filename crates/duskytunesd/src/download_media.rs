@@ -21,12 +21,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use duskytunes_core::lyrics::{get_lyrics, Lyrics, LyricsRequest};
+use duskytunes_core::state::AppState;
 use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::tag::{Accessor, ItemKey, Tag};
-use duskytunes_core::lyrics::{get_lyrics, Lyrics, LyricsRequest};
-use duskytunes_core::state::AppState;
 use serde::Deserialize;
 
 use crate::downloads::DownloadJob;
