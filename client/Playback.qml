@@ -34,7 +34,7 @@ Singleton {
     // (the subscribe snapshot's `provider` and a `provider-changed` event). The title bar's switch
     // reads it; each catalogue's own sign-in state gates its shelves, not the selector.
     property string provider: "youtube"
-    // Spotify Soloist drives playback only when the user opted in (Settings > Spotify) AND Spotify is
+    // Spotify Soloist drives playback only when the user opted in (Settings > Account > Spotify) AND Spotify is
     // the selected catalogue. Otherwise Spotify plays through Duskytunes' own player as before, and
     // the native player's events are never filtered out.
     readonly property bool soloistActive: root.provider === "spotify" && Prefs.soloistBridge

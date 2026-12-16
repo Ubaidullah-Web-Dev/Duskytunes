@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v2.1.0 - 2026-12-16
+
+- Audio Lab: a listening workspace with a live 40-band spectrum (switchable Bars and Curve views with low/mid/high readouts) and a stereo scope. Turn it on in Settings ▸ Audiophile; a title-bar button then shows or hides it, and it sits on Home right under the search.
+- Home opens with a listening strip for whatever is playing: artwork, title, and Play/Pause, Focus and queue buttons.
+- A parametric equalizer in Sound, saved between sessions and neutral until you enable it.
+- Focus Mode: a full-window, artwork-led listening space with large lyrics, opened from the Home listening strip or the Now Playing view.
+- A compact icon rail stands in for the sidebar while it is collapsed; expand it for the full sidebar.
+- Optional Spotify Soloist bridge: with Settings ▸ Account ▸ Spotify ▸ Play Spotify through Spotify Soloist turned on, the Spotify catalogue drives a Soloist app already running on this computer. It is off by default, so Spotify keeps playing in Duskytunes itself.
+- The installer and packages now pull in python and libpulse, which the stereo scope's capture helper uses.
+
 ## v2.0.0 - 2026-12-16
 
 - Duskytunes follows the Dusky wallpaper again. The Matugen and System skins read Dusky's live palette (`~/.config/matugen/generated/dusky.json`) and repaint the moment the wallpaper changes, even when a Dusky update has rewritten `~/.config/matugen/config.toml` without the Duskytunes template.
