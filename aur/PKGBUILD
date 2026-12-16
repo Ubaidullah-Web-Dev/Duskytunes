@@ -1,14 +1,19 @@
 # Maintainer: Ubaid <ubaidullah.web.dev@gmail.com>
+# Repackages the precompiled x86_64 package attached to the matching GitHub release
+# (see aur/README.md). pkgver is kept in step by scripts/sync-version.sh; the sha256 is the
+# release asset's own .sha256 sidecar.
 pkgname=duskytunes-bin
-pkgver=1.2.3
+pkgver=2.0.0
 pkgrel=1
 pkgdesc='Duskytunes — The modern desktop music player for Dusky and Linux'
 arch=('x86_64')
 url='https://github.com/Ubaidullah-Web-Dev/Duskytunes'
-license=('GPL-3.0-or-later')
+license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
 
+# Same runtime set as packaging/arch/PKGBUILD.
 depends=(
   'quickshell'
+  'webkit2gtk-4.1'
   'mpv'
   'yt-dlp'
   'ffmpeg'
@@ -17,13 +22,19 @@ depends=(
   'hicolor-icon-theme'
   'xdg-utils'
   'polkit'
+  'zenity'
+  'ttf-space-mono-nerd'
+  'noto-fonts-cjk'
 )
 
-provides=('duskytunes=1.2.3')
-conflicts=('duskytunes' 'duskytunes')
-replaces=('duskytunes' 'duskytunes-bin')
+provides=("duskytunes=$pkgver")
+conflicts=('duskytunes')
 install='duskytunes-bin.install'
+options=('!strip' '!debug')
+noextract=("duskytunes-$pkgver-1-x86_64.pkg.tar.zst")
+source=("https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v$pkgver/duskytunes-$pkgver-1-x86_64.pkg.tar.zst")
+sha256sums=('d60aba38e39c3a45f4fa04909dd27a9265c1d53c77f23a45479aca8d5c25044e')
 
 package() {
-  cp -a "$srcdir/usr" "$pkgdir/"
+  bsdtar -xf "$srcdir/duskytunes-$pkgver-1-x86_64.pkg.tar.zst" -C "$pkgdir" usr
 }

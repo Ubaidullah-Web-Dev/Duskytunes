@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v2.0.0 - 2026-12-16
+
+- Duskytunes follows the Dusky wallpaper again. The Matugen and System skins read Dusky's live palette (`~/.config/matugen/generated/dusky.json`) and repaint the moment the wallpaper changes, even when a Dusky update has rewritten `~/.config/matugen/config.toml` without the Duskytunes template.
+- The wallpaper colour now reaches the whole app on the Matugen and System skins: the room glow behind each page, the played part of the waveform and the active lyric line follow it instead of a fixed service colour. Dialog backdrops are a deep shade of the theme instead of pure black.
+- The app's own type ships with it: Space Grotesk and Fraunces are bundled (SIL OFL), so headings and body text render as designed without installing fonts.
+- **Update** in Settings ▸ About now opens the installer in a terminal, where your password can be entered, and only reports success once the new version is in place. It also compares versions numerically, so it no longer offers a release you already have.
+- The installer pulls every runtime dependency (WebKitGTK 4.1, zenity, SpaceMono Nerd Font, Noto CJK and the Japanese romanization dictionary). It generates the Matugen skin with only the Duskytunes template, so the rest of your Matugen setup and its hooks are left alone, and it reopens Duskytunes on the new version if it was running.
+- Discord Rich Presence shows the Duskytunes icon again (its artwork link pointed at a repository that does not exist).
+- Releases continue past v1: the updater, version scripts and release workflow accept v2 and later, ordered numerically.
 - Japanese lyrics now get a romaji reading too, from a dictionary shipped with the package (mecab-ipadic, under its own license).
 - Local multi-disc albums play in disc order instead of interleaving the discs. The next library scan picks up the disc numbers.
 - Radio now starts from Spotify, SoundCloud and TIDAL songs by matching them to a YouTube Music song.
