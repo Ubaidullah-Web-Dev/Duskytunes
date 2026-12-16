@@ -152,6 +152,27 @@ fi
 
 log_ok "Client UI installed to /usr/share/duskytunes."
 
+# Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
+# the same pinned, checksummed archive packaging/arch/PKGBUILD ships. duskytunesd reads it from
+# /usr/share/duskytunes/dict/ipadic/ (crates/core/src/romanize/japanese.rs) only while it romanizes
+# a Japanese song. It is optional: without it Japanese lyrics just show no romaji line.
+log_info "Installing Japanese lyrics-romanization dictionary..."
+IPADIC_URL="https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz"
+IPADIC_SHA256="4764f983b7c3a9e1cb6a5ee945e00558efd812980e0dad61224f63ee3b0475d9"
+IPADIC_TMP="$(mktemp -d /tmp/duskytunes-ipadic-XXXXXX)"
+if curl -fsSL "$IPADIC_URL" -o "$IPADIC_TMP/ipadic.tar.xz" \
+  && echo "$IPADIC_SHA256  $IPADIC_TMP/ipadic.tar.xz" | sha256sum -c --quiet - \
+  && tar -C "$IPADIC_TMP" -xJf "$IPADIC_TMP/ipadic.tar.xz"; then
+  sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/system.dic.zst" "/usr/share/duskytunes/dict/ipadic/system.dic.zst"
+  # IPADIC keeps NAIST's own license, not the GPL: its notices travel with it.
+  sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/COPYING" "/usr/share/licenses/duskytunes/IPADIC-COPYING"
+  sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/NOTICE" "/usr/share/licenses/duskytunes/IPADIC-NOTICE"
+  log_ok "Japanese dictionary installed to /usr/share/duskytunes/dict/ipadic."
+else
+  log_warn "Could not fetch the Japanese dictionary; Japanese lyrics will show without romaji."
+fi
+rm -rf "$IPADIC_TMP"
+
 # Step 5: Configure Matugen Dynamic Theming for Dusky / Arch Users
 log_info "Configuring Matugen dynamic theming..."
 MATUGEN_DIR="$HOME/.config/matugen"
