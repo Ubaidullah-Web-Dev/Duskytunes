@@ -1,15 +1,20 @@
 # Maintainer: Ubaid <ubaidullah.web.dev@gmail.com>
 pkgname=duskytunes
-pkgver=1.2.0
+pkgver=2.0.0
 pkgrel=1
 epoch=1
 pkgdesc="Duskytunes — The modern desktop music player for Dusky and Linux"
 arch=('x86_64')
 url="https://github.com/Ubaidullah-Web-Dev/Duskytunes"
-# The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license.
-license=('GPL-3.0-or-later' 'LicenseRef-IPADIC')
+# The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license;
+# the bundled Space Grotesk and Fraunces faces are SIL OFL 1.1.
+license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
+# duskytunesd links WebKitGTK 4.1 (GTK 3, libsoup 3, JavaScriptCore) and libmpv; the QML client
+# runs on Quickshell, opens file pickers with zenity and sets its type in Space Grotesk + Fraunces
+# (bundled, OFL) and SpaceMono Nerd Font, with Noto CJK for kana and CJK titles.
 depends=(
   'quickshell'
+  'webkit2gtk-4.1'
   'mpv'
   'yt-dlp'
   'ffmpeg'
@@ -18,6 +23,9 @@ depends=(
   'hicolor-icon-theme'
   'xdg-utils'
   'polkit'
+  'zenity'
+  'ttf-space-mono-nerd'
+  'noto-fonts-cjk'
 )
 makedepends=('git')
 provides=('duskytunes')
@@ -71,6 +79,12 @@ package() {
   cp -r skins/. "$pkgdir/usr/share/duskytunes/skins/"
 
   install -Dm644 matugen/duskytunes.json "$pkgdir/usr/share/duskytunes/matugen/duskytunes.json"
+
+  # Bundled faces (client/Skin.qml loads them from /usr/share/duskytunes/fonts) and their licenses.
+  install -dm755 "$pkgdir/usr/share/duskytunes/fonts"
+  install -m644 fonts/*.ttf "$pkgdir/usr/share/duskytunes/fonts/"
+  install -Dm644 fonts/SpaceGrotesk-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/SpaceGrotesk-OFL.txt"
+  install -Dm644 fonts/Fraunces-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Fraunces-OFL.txt"
 
   # Japanese romanization dictionary (crates/core/src/romanize/japanese.rs reads this path).
   install -Dm644 "$srcdir/ipadic-mecab-2_7_0/system.dic.zst" "$pkgdir/usr/share/duskytunes/dict/ipadic/system.dic.zst"

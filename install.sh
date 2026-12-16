@@ -48,6 +48,44 @@ if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
   exit 1
 fi
 
+INSTALLER_URL="https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh"
+
+# Open a command in a terminal window: $TERMINAL, xdg-terminal-exec, then the common emulators.
+open_in_terminal() {
+  local cmd=$1 t
+  for t in "${TERMINAL:-}" xdg-terminal-exec kitty foot alacritty wezterm ghostty konsole gnome-terminal xterm; do
+    [[ -n "$t" ]] && command -v "$t" >/dev/null 2>&1 || continue
+    case "$t" in
+      xdg-terminal-exec) setsid -f "$t" bash -c "$cmd" ;;
+      kitty) setsid -f kitty --title "Duskytunes installer" bash -c "$cmd" ;;
+      foot) setsid -f foot --title "Duskytunes installer" bash -c "$cmd" ;;
+      wezterm) setsid -f wezterm start -- bash -c "$cmd" ;;
+      gnome-terminal) setsid -f gnome-terminal --title "Duskytunes installer" -- bash -c "$cmd" ;;
+      *) setsid -f "$t" -e bash -c "$cmd" ;;
+    esac
+    return 0
+  done
+  return 1
+}
+
+# Started without a terminal (the in-app Update button runs `curl | bash` in the background):
+# sudo has nowhere to ask for the password. Unless sudo needs none, reopen in a terminal window.
+if [[ ! -t 1 && -z "${DUSKYTUNES_INSTALLER_TERMINAL:-}" ]] && ! sudo -n true 2>/dev/null; then
+  if [[ -f "${BASH_SOURCE[0]:-}" ]]; then
+    run="DUSKYTUNES_INSTALLER_TERMINAL=1 bash $(printf '%q' "$(readlink -f "${BASH_SOURCE[0]}")")"
+  else
+    run="curl -fsSL $(printf '%q' "$INSTALLER_URL") | DUSKYTUNES_INSTALLER_TERMINAL=1 bash"
+  fi
+  run="$run; s=\$?; echo; if [ \$s -eq 0 ]; then echo 'Done. You can close this window.'; else echo \"The installer stopped (exit \$s).\"; fi; read -r -p 'Press Enter to close. ' _"
+  if open_in_terminal "$run"; then
+    exit 0
+  fi
+  command -v notify-send >/dev/null 2>&1 \
+    && notify-send -a Duskytunes "Duskytunes update" "Open a terminal and run: curl -fsSL $INSTALLER_URL | bash"
+  log_err "No terminal to ask for your password in. Run: curl -fsSL $INSTALLER_URL | bash"
+  exit 1
+fi
+
 # Clean up legacy duskytunes package or desktop files if present
 if pacman -Qs duskytunes >/dev/null 2>&1; then
   log_info "Removing legacy duskytunes package..."
@@ -56,6 +94,31 @@ if pacman -Qs duskytunes >/dev/null 2>&1; then
 fi
 sudo rm -f /usr/share/applications/duskytunes.desktop 2>/dev/null || true
 rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
+
+# Step 1: Install system dependencies. duskytunesd links WebKitGTK 4.1 (and through it GTK 3,
+# libsoup 3, JavaScriptCore) and libmpv; the client runs on Quickshell, opens file pickers with
+# zenity and links with xdg-open; the type is Space Grotesk + Fraunces (bundled) and SpaceMono
+# Nerd Font, with Noto CJK for the kana and Japanese/Chinese/Korean titles.
+log_info "Installing runtime dependencies via pacman..."
+sudo pacman -S --needed --noconfirm \
+  quickshell \
+  webkit2gtk-4.1 \
+  libappindicator \
+  mpv \
+  yt-dlp \
+  ffmpeg \
+  openssl \
+  librsvg \
+  desktop-file-utils \
+  hicolor-icon-theme \
+  xdg-utils \
+  zenity \
+  polkit \
+  ttf-space-mono-nerd \
+  noto-fonts-cjk \
+  git \
+  curl
+log_ok "All system dependencies installed."
 
 # Locate or fetch source tree
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
@@ -70,22 +133,6 @@ else
   git clone --depth 1 https://github.com/Ubaidullah-Web-Dev/Duskytunes.git "$TEMP_DIR"
   SRC_ROOT="$TEMP_DIR"
 fi
-
-# Step 1: Install system dependencies
-log_info "Installing runtime dependencies via pacman..."
-sudo pacman -S --needed --noconfirm \
-  quickshell \
-  libappindicator \
-  mpv \
-  yt-dlp \
-  ffmpeg \
-  openssl \
-  librsvg \
-  desktop-file-utils \
-  hicolor-icon-theme \
-  xdg-utils \
-  polkit
-log_ok "All system dependencies installed."
 
 # Step 2: Install QML design runtime (Dusky.Ui / Singletons)
 log_info "Installing QML design runtime (Tokens & Singletons)..."
@@ -142,6 +189,10 @@ sudo rm -rf "/usr/share/duskytunes/client/tests"
 sudo install -dm755 "/usr/share/duskytunes/skins"
 sudo cp -r "$SRC_ROOT/skins/." "/usr/share/duskytunes/skins/"
 sudo install -Dm644 "$SRC_ROOT/matugen/duskytunes.json" "/usr/share/duskytunes/matugen/duskytunes.json"
+sudo install -dm755 "/usr/share/duskytunes/fonts"
+sudo install -m644 "$SRC_ROOT"/fonts/*.ttf "/usr/share/duskytunes/fonts/"
+sudo install -Dm644 "$SRC_ROOT/fonts/SpaceGrotesk-OFL.txt" "/usr/share/licenses/duskytunes/SpaceGrotesk-OFL.txt"
+sudo install -Dm644 "$SRC_ROOT/fonts/Fraunces-OFL.txt" "/usr/share/licenses/duskytunes/Fraunces-OFL.txt"
 
 if [[ -d "$SRC_ROOT/runtime/qml" ]]; then
   sudo install -dm755 "/usr/share/duskytunes/qml"
@@ -206,28 +257,50 @@ MATUGEN_EOF
     log_ok "Created ~/.config/matugen/config.toml with Duskytunes template"
   fi
 
-  # Attempt initial theme generation from current wallpaper
+  # First skin from the current wallpaper, so a fresh install is themed before the next wallpaper
+  # change. Only the Duskytunes template runs (a one-template config): the rest of the user's
+  # matugen setup and its hooks (GTK, Qt, terminals...) are left exactly as they are.
   WALLPAPER=""
-  for w in \
-    "$(cat "$HOME/.config/dusky/settings/dusky_theme/dark_wal" 2>/dev/null)" \
-    "$(cat "$HOME/.config/dusky/settings/dusky_theme/current_fav" 2>/dev/null)" \
-    "$HOME/Pictures/Wallpapers"/* \
-    "$HOME/Pictures/wallpapers"/* \
-    "$HOME/Pictures"/*.{png,jpg,jpeg}; do
-    if [[ -f "$w" ]]; then
-      WALLPAPER="$w"
-      break
-    fi
+  for f in \
+    "$HOME/.config/dusky/settings/dusky_theme/current_image" \
+    "$HOME/.config/dusky/settings/dusky_theme/dark_wal" \
+    "$HOME/.config/dusky/settings/dusky_theme/current_fav"; do
+    [[ -r "$f" ]] || continue
+    line="$(head -n1 "$f" 2>/dev/null)"
+    for w in "$line" "${line%% *}"; do
+      if [[ -n "$w" && -f "$w" ]]; then WALLPAPER="$w"; break 2; fi
+    done
   done
+  if [[ -z "$WALLPAPER" ]]; then
+    for w in "$HOME/Pictures/Wallpapers"/* "$HOME/Pictures/wallpapers"/* "$HOME/Pictures"/*.{png,jpg,jpeg}; do
+      if [[ -f "$w" ]]; then WALLPAPER="$w"; break; fi
+    done
+  fi
 
-  if [[ -n "$WALLPAPER" && -f "$WALLPAPER" ]]; then
-    log_info "Generating initial Matugen skin from $WALLPAPER..."
-    matugen --source-color-index 0 image "$WALLPAPER" >/dev/null 2>&1 || \
-      matugen --prefer saturation image "$WALLPAPER" >/dev/null 2>&1 || true
+  if [[ -n "$WALLPAPER" ]]; then
+    log_info "Generating the Matugen skin from $WALLPAPER..."
+    ONE_TEMPLATE="$(mktemp /tmp/duskytunes-matugen-XXXXXX.toml)"
+    cat > "$ONE_TEMPLATE" << MATUGEN_EOF
+[config]
+
+[templates.duskytunes]
+input_path  = '/usr/share/duskytunes/matugen/duskytunes.json'
+output_path = '$DUSKYTUNES_SKINS/skin.json'
+MATUGEN_EOF
+    matugen -c "$ONE_TEMPLATE" --source-color-index 0 image "$WALLPAPER" >/dev/null 2>&1 || \
+      matugen -c "$ONE_TEMPLATE" --prefer saturation image "$WALLPAPER" >/dev/null 2>&1 || true
+    rm -f "$ONE_TEMPLATE"
     if [[ -f "$DUSKYTUNES_SKINS/skin.json" ]]; then
       log_ok "Generated ~/.config/duskytunes/skins/matugen/skin.json"
     fi
   fi
+fi
+
+# On Dusky the Matugen and System skins also follow ~/.config/matugen/generated/dusky.json, which
+# Dusky's own matugen config rewrites on every wallpaper change: Duskytunes stays in step with the
+# wallpaper even if a Dusky update rewrites config.toml without the block above.
+if [[ -f "$HOME/.config/matugen/generated/dusky.json" ]]; then
+  log_ok "Following Dusky's live wallpaper palette (~/.config/matugen/generated/dusky.json)."
 fi
 
 # Step 6: Install Desktop Entry and Icons (Only Duskytunes)
@@ -262,10 +335,22 @@ sudo install -Dm644 "$SRC_ROOT/packaging/linux/90-duskytunes.preset" "/usr/lib/s
 sudo rm -f "/usr/lib/systemd/user/ryotunesd.socket" "/usr/lib/systemd/user/ryotunesd.service" "/usr/lib/systemd/user-preset/90-ryotunes.preset"
 rm -f "$HOME/.config/systemd/user/ryotunesd.socket" "$HOME/.config/systemd/user/ryotunesd.service"
 
+# A Duskytunes that is already open is still the old build: note it, stop it and its daemon
+# (gracefully first; a daemon started outside systemd is not stopped by the unit), and reopen it
+# on the new build at the end.
+CLIENT_PATTERN='qs -p /usr/share/duskytunes/client'
+WAS_RUNNING=0
+pgrep -f "$CLIENT_PATTERN" >/dev/null 2>&1 && WAS_RUNNING=1
+if pgrep -x duskytunesd >/dev/null 2>&1; then
+  timeout 5 duskytunes-cli quit >/dev/null 2>&1 || true
+fi
+
 systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user stop ryotunesd.socket ryotunesd.service 2>/dev/null || true
 systemctl --user disable ryotunesd.socket ryotunesd.service 2>/dev/null || true
 systemctl --user stop duskytunesd.socket duskytunesd.service 2>/dev/null || true
+pkill -x duskytunesd 2>/dev/null || true
+pkill -f "$CLIENT_PATTERN" 2>/dev/null || true
 systemctl --user enable --now duskytunesd.socket 2>/dev/null || true
 
 # Runtime socket directory
@@ -280,5 +365,10 @@ printf "\n"
 printf "${GREEN}${BOLD}======================================================${RESET}\n"
 printf "${GREEN}${BOLD}  Duskytunes has been successfully installed!${RESET}\n"
 printf "${GREEN}${BOLD}======================================================${RESET}\n\n"
+if [[ $WAS_RUNNING -eq 1 ]]; then
+  log_info "Reopening Duskytunes on the new version..."
+  setsid -f duskytunes >/dev/null 2>&1 || true
+fi
+printf "Installed version: ${BOLD}%s${RESET}\n" "$(cat /usr/share/duskytunes/client/version 2>/dev/null || echo unknown)"
 printf "Launch it by running:  ${CYAN}${BOLD}duskytunes${RESET}\n"
 printf "Or search for ${BOLD}Duskytunes${RESET} in your application menu (Rofi).\n\n"
