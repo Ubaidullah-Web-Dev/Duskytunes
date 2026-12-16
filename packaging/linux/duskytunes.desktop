@@ -8,4 +8,4 @@ Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Player;
 Keywords=music;player;stream;audio;duskytunes;songs;
-StartupWMClass=org.quickshell
+StartupWMClass=duskytunes

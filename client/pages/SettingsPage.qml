@@ -347,6 +347,7 @@ Item {
                     return;
                 }
                 return Daemon.call("create_playlist", { title: transfer.title }).then((id) => {
+                    LibraryEdits.noteCreated(id, transfer.title);
                     var chain = Promise.resolve();
                     var added = 0;
                     for (var i = 0; i < transfer.items.length; i++) {
@@ -1064,6 +1065,12 @@ Item {
                         desc: "Ask lyrics-api.boidu.dev first for per-word timings. Turning this off keeps your listening off that service; line-by-line lyrics still work."
                         value: page.settings.lyrics_boidu !== "false"
                         onFlipped: (on) => page.setSetting("lyrics_boidu", on ? "true" : "false")
+                    }
+                    ToggleRow {
+                        title: "Romanized lyrics"
+                        desc: "Shows a Latin reading under Japanese, Korean, Chinese, Cyrillic, Hindi and Punjabi lyrics. Worked out on this device."
+                        value: page.settings.lyrics_romanize === "true"
+                        onFlipped: (on) => page.setSetting("lyrics_romanize", on ? "true" : "false")
                     }
 
                     // Stream clients --------------------------------------------------------

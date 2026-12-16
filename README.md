@@ -113,3 +113,4 @@ duskytunes-cli events                          # Stream real-time playback event
 - **Maintained & Packaged by**: [Ubaid](https://github.com/Ubaidullah-Web-Dev)
 - **GitHub**: [https://github.com/Ubaidullah-Web-Dev/Duskytunes](https://github.com/Ubaidullah-Web-Dev/Duskytunes)
 - Based on the Duskytunes and LiMusic open-source foundations under the GNU General Public License v3.0 or later.
+- The Japanese lyrics-romanization dictionary (mecab-ipadic 2.7.0, compiled for vibrato) is package data, not part of the binary, and keeps NAIST's own permissive license. It is installed as `/usr/share/licenses/duskytunes/IPADIC-COPYING` and `IPADIC-NOTICE`. See **[UPSTREAM.md](UPSTREAM.md)**.

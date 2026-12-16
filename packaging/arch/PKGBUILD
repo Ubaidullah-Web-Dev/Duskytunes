@@ -6,7 +6,8 @@ epoch=1
 pkgdesc="Duskytunes — The modern desktop music player for Dusky and Linux"
 arch=('x86_64')
 url="https://github.com/Ubaidullah-Web-Dev/Duskytunes"
-license=('GPL-3.0-or-later')
+# The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license.
+license=('GPL-3.0-or-later' 'LicenseRef-IPADIC')
 depends=(
   'quickshell'
   'mpv'
@@ -23,6 +24,11 @@ provides=('duskytunes')
 conflicts=('duskytunes')
 replaces=('duskytunes')
 install=duskytunes.install
+# The Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
+# read by duskytunesd only while it romanizes a Japanese song. Fetched and verified by makepkg so the
+# build itself needs no network and the binary does not embed it.
+source=("ipadic-mecab-2_7_0.tar.xz::https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz")
+sha256sums=('4764f983b7c3a9e1cb6a5ee945e00558efd812980e0dad61224f63ee3b0475d9')
 
 package() {
   cd "$startdir/../.."
@@ -66,6 +72,9 @@ package() {
 
   install -Dm644 matugen/duskytunes.json "$pkgdir/usr/share/duskytunes/matugen/duskytunes.json"
 
+  # Japanese romanization dictionary (crates/core/src/romanize/japanese.rs reads this path).
+  install -Dm644 "$srcdir/ipadic-mecab-2_7_0/system.dic.zst" "$pkgdir/usr/share/duskytunes/dict/ipadic/system.dic.zst"
+
   # Bundled Dusky.Ui design runtime
   if [[ -d "runtime/qml/Dusky/Ui" ]]; then
     install -dm755 "$pkgdir/usr/lib/qt6/qml/Dusky/Ui"
@@ -92,5 +101,7 @@ package() {
 
   # Documentation and license
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/ipadic-mecab-2_7_0/COPYING" "$pkgdir/usr/share/licenses/$pkgname/IPADIC-COPYING"
+  install -Dm644 "$srcdir/ipadic-mecab-2_7_0/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/IPADIC-NOTICE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }
