@@ -47,7 +47,7 @@ pub fn view(app: &App) -> El<'_> {
     };
     let mut bar = row![
         icon("search", fs::MD).color(l.ink_muted()),
-        field(l, "hero-search", "Search tracks, albums, artists\u{2026}", &h.query, fs::MD, Message::HeroQuery, Message::HeroSubmit)
+        field(l, "hero-search", "Search tracks, albums, artists\u{2026}", &h.query, fs::MD, Message::HeroQuery, Message::Quick(super::quick::Q::Enter))
     ]
     .spacing(8)
     .align_y(Center);
@@ -68,7 +68,7 @@ pub fn view(app: &App) -> El<'_> {
     ]
     .spacing(8);
 
-    let mut col = column![head].spacing(24).width(Fill);
+    let mut col = column![].spacing(24).width(Fill);
     if app.lab_on() {
         col = col.push(lab::view(app, 192.0));
     }
@@ -102,7 +102,10 @@ pub fn view(app: &App) -> El<'_> {
     if h.loading_more {
         shelves = shelves.push(status("Loading more\u{2026}", l.ink_muted()));
     }
-    vscroll(l, "page", column![col, shelves].spacing(28))
+    // The suggestions hang 4 px under the field, over whatever follows.
+    let rest = container(column![col, shelves].spacing(28)).padding(pad(20.0, 0.0, 0.0, 0.0));
+    let rest = super::quick::under(app, super::quick::Place::Home, rest);
+    vscroll(l, "page", column![head, rest].spacing(4))
         .on_scroll(|v| {
             let y = v.absolute_offset().y;
             Message::Scrolled(y, v.content_bounds().height - y - v.bounds().height)

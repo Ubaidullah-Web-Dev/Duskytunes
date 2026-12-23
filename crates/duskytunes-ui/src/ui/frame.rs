@@ -130,10 +130,10 @@ fn title_bar(app: &App) -> El<'_> {
     }
     let avatar = text(&app.pb.auth, "avatar");
     let account: El = if avatar.is_empty() {
-        ib("account").on(l, Some(Message::NotYet("The account menu")))
+        ib("account").on(l, Some(Message::AccountMenu))
     } else {
         mouse_area(container(artwork(app, avatar, 24.0, 12.0, "account")).center(32))
-            .on_press(Message::NotYet("The account menu"))
+            .on_press(Message::AccountMenu)
             .into()
     };
     let discord = text(&app.pb.settings, "discord_rpc") == "true";

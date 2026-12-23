@@ -20,6 +20,12 @@ pub fn view(app: &App) -> El<'_> {
     if let Some(m) = &app.menu {
         return menu(app, m);
     }
+    if let Some(right) = app.account {
+        return super::quick::account_menu(app, right);
+    }
+    if app.quick.place == Some(super::quick::Place::Palette) {
+        return super::quick::palette(app);
+    }
     if let Some(s) = &app.sound {
         return super::sound::view(app, s);
     }
@@ -32,6 +38,27 @@ pub fn view(app: &App) -> El<'_> {
 /// A full-window catcher behind the floating thing.
 fn catcher<'a>(tint: Color, msg: Message) -> El<'a> {
     opaque(mouse_area(container(space()).width(Fill).height(Fill).style(bg(tint))).on_press(msg.clone()).on_right_press(msg))
+}
+
+/// A full-window dialog: the window's blurred picture, a scrim that closes it, and `front`.
+pub fn modal<'a>(app: &'a App, scrim: f32, close: Message, front: impl Into<El<'a>>) -> El<'a> {
+    let l = &app.look;
+    let behind: El = match &app.backdrop {
+        Some(h) => iced::widget::image(h.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into(),
+        None => space().into(),
+    };
+    // Without the picture the page would show through sharply: cover it more.
+    let tint = alpha(l.scrim(), if app.backdrop.is_some() { scrim } else { 0.72 });
+    stack![behind, catcher(tint, close), front.into()].width(Fill).height(Fill).into()
+}
+
+/// The window's picture, small and soft: drawn stretched, it is the blur behind a dialog.
+pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Handle> {
+    let (w, h) = (shot.size.width, shot.size.height);
+    let full = image::RgbaImage::from_raw(w, h, shot.rgba.to_vec())?;
+    let small = image::imageops::thumbnail(&full, (w / 4).max(1), (h / 4).max(1));
+    let soft = image::imageops::fast_blur(&small, 3.2 * shot.scale_factor.max(1.0));
+    Some(iced::widget::image::Handle::from_rgba(soft.width(), soft.height(), soft.into_raw()))
 }
 
 fn menu<'a>(app: &'a App, m: &'a crate::app::Menu) -> El<'a> {

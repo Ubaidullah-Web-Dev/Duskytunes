@@ -5,6 +5,7 @@ pub mod lab;
 pub mod downloads;
 pub mod lyrics;
 pub mod media;
+pub mod quick;
 pub mod radio;
 pub mod settings;
 pub mod sound;

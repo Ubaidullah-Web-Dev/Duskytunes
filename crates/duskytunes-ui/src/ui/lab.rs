@@ -34,8 +34,77 @@ fn note<'a>(l: &Look, s: &str) -> El<'a> {
     container(label(s).font(theme::MONO).size(fs::SM).color(l.ink_muted())).center(Fill).into()
 }
 
+/// AudioStereoScope.qml.
 fn scope(app: &App) -> El<'_> {
-    frame(&app.look, note(&app.look, "NOT IN THE RUST INTERFACE YET"))
+    let l = &app.look;
+    let live = app.playing();
+    let data = app.scope.as_ref().ok().filter(|_| live).cloned().unwrap_or_default();
+    let quiet = data.rms < 0.0001;
+    let plot = canvas::Canvas::new(Plot { data, dots: app.lab == Lab::Vectorscope, accent: l.accent, grid: l.ink_faint() }).width(Fill).height(Fill);
+    let base = container(plot).padding(12).width(Fill).height(Fill).style(plate(l.p.paper_lift, l.line(), l.t.shape.radius_card));
+    let msg = match &app.scope {
+        _ if !live && app.pb.now.is_some() => "PAUSED  \u{b7}  PLAY TO ANALYSE",
+        _ if !live => "PLAY A TRACK TO ANALYSE",
+        Err(e) => e,
+        Ok(_) if quiet => "WAITING FOR STEREO AUDIO",
+        Ok(_) => return base.into(),
+    };
+    over(base, note(l, msg))
+}
+
+struct Plot {
+    data: crate::live::Scope,
+    dots: bool,
+    accent: Color,
+    grid: Color,
+}
+
+impl canvas::Program<Message> for Plot {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, b.size());
+        const IN: f32 = 8.0;
+        let (w, h) = (b.width - 2.0 * IN, b.height - 2.0 * IN);
+        if w <= 0.0 || h <= 0.0 {
+            return vec![f.into_geometry()];
+        }
+        let line = |f: &mut Frame, x: f32, y: f32, x2: f32, y2: f32, a: f32| {
+            let s = Stroke::default().with_color(alpha(self.grid, a)).with_width(1.0);
+            f.stroke(&Path::line(Point::new(x, y), Point::new(x2, y2)), s);
+        };
+        for i in 1..8 {
+            let x = IN + w * i as f32 / 8.0;
+            line(&mut f, x, IN, x, IN + h, 0.15);
+        }
+        for i in 1..6 {
+            let y = IN + h * i as f32 / 6.0;
+            line(&mut f, IN, y, IN + w, y, 0.15);
+        }
+        let (cx, cy) = (IN + w / 2.0, IN + h / 2.0);
+        line(&mut f, IN, cy, IN + w, cy, 0.35);
+        if self.dots {
+            let side = w.min(h) * 0.42;
+            if self.data.xy.is_empty() {
+                return vec![f.into_geometry()];
+            }
+            line(&mut f, cx, cy - side, cx, cy + side, 0.26);
+            line(&mut f, cx - side, cy, cx + side, cy, 0.26);
+            let k = side * std::f32::consts::FRAC_1_SQRT_2;
+            for (l, r) in &self.data.xy {
+                let at = Point::new(cx + (l - r) * k - 1.0, cy - (l + r) * k - 1.0);
+                f.fill_rectangle(at, Size::new(2.0, 2.0), alpha(self.accent, 0.48));
+            }
+        } else if self.data.wave.len() > 1 {
+            let n = self.data.wave.len();
+            let at = |i: usize| Point::new(IN + i as f32 * w / (n - 1) as f32, cy - self.data.wave[i] * h * 0.45);
+            let trace = Path::new(|p| {
+                p.move_to(at(0));
+                (1..n).for_each(|i| p.line_to(at(i)));
+            });
+            f.stroke(&trace, Stroke::default().with_color(alpha(self.accent, 0.95)).with_width(1.6));
+        }
+        vec![f.into_geometry()]
+    }
 }
 
 fn spectrum(app: &App) -> El<'_> {

@@ -21,7 +21,7 @@ pub fn view(app: &App) -> El<'_> {
     let bar = container(
         row![
             icon("search", fs::MD).color(l.ink_muted()),
-            field(l, "search", "Search songs, albums, artists, playlists\u{2026}", &s.query, fs::MD, Message::SearchQuery, Message::SearchSubmit)
+            field(l, "search", "Search songs, albums, artists, playlists\u{2026}", &s.query, fs::MD, Message::SearchQuery, Message::Quick(super::quick::Q::Enter))
         ]
         .spacing(8)
         .align_y(Center),
@@ -47,7 +47,9 @@ pub fn view(app: &App) -> El<'_> {
     } else {
         history(app)
     };
-    column![head, bar, body].spacing(16).height(Fill).into()
+    let body = container(body).padding(pad(12.0, 0.0, 0.0, 0.0)).width(Fill).height(Fill);
+    let body = super::quick::under(app, super::quick::Place::Search, body);
+    column![column![head, bar].spacing(16), body].spacing(4).height(Fill).into()
 }
 
 fn history(app: &App) -> El<'_> {

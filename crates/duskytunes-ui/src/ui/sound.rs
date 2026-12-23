@@ -1,12 +1,12 @@
 //! SoundDialog.qml: tempo, pitch, reverb, bass and width with presets, and the 20-band equaliser.
 
 use super::kit::*;
-use crate::app::{App, Message, Pending};
+use crate::app::{App, Message, Modal, Pending};
 use crate::theme::{self, alpha, fs, Palette};
 use crate::widgets::label;
 use iced::widget::canvas::{self, Action, Frame, Geometry, Path, Stroke, Text};
-use iced::widget::{column, container, image, mouse_area, opaque, row, space, stack, Canvas};
-use iced::{alignment, mouse, window, Center, Color, Fill, Font, Point, Rectangle, Renderer, Size, Task};
+use iced::widget::{column, container, opaque, row, space, Canvas};
+use iced::{alignment, mouse, Center, Color, Fill, Font, Point, Rectangle, Renderer, Size, Task};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -133,9 +133,6 @@ pub struct Sound {
 #[derive(Debug, Clone)]
 pub enum Snd {
     Open,
-    /// The window as it looked before the dialog, or nothing when that took too long.
-    Shot(Option<window::Screenshot>),
-    Blurred(image::Handle),
     Close,
     Turn(Knob, f64),
     Preset(usize),
@@ -148,48 +145,17 @@ pub enum Snd {
     Apply(u64),
 }
 
-/// The window's picture, small and soft: drawn stretched, it is the blur behind a dialog.
-fn soften(shot: window::Screenshot) -> Option<image::Handle> {
-    let (w, h) = (shot.size.width, shot.size.height);
-    let full = ::image::RgbaImage::from_raw(w, h, shot.rgba.to_vec())?;
-    let scale = shot.scale_factor.max(1.0);
-    let small = ::image::imageops::thumbnail(&full, (w / 4).max(1), (h / 4).max(1));
-    let soft = ::image::imageops::fast_blur(&small, 3.2 * scale);
-    Some(image::Handle::from_rgba(soft.width(), soft.height(), soft.into_raw()))
-}
-
 impl App {
+    pub fn show_sound(&mut self) {
+        let mut fx: Fx = serde_json::from_value(self.pb.audio_fx.clone()).unwrap_or_default();
+        if fx.eq.bands.len() != BANDS.len() {
+            fx.eq = Eq::default();
+        }
+        self.sound = Some(Sound { fx, eq_open: false, band: 10, seq: 0, dirty: false });
+    }
     pub fn sound(&mut self, m: Snd) -> Task<Message> {
         match m {
-            Snd::Open => {
-                if self.sound.is_some() {
-                    return Task::none();
-                }
-                let late = async { tokio::time::sleep(Duration::from_millis(140)).await };
-                let late = Task::perform(late, |_| Message::Sound(Snd::Shot(None)));
-                return match self.window() {
-                    Some(id) => Task::batch([window::screenshot(id).map(|s| Message::Sound(Snd::Shot(Some(s)))), late]),
-                    None => late,
-                };
-            }
-            Snd::Shot(shot) => {
-                if self.sound.is_none() {
-                    let mut fx: Fx = serde_json::from_value(self.pb.audio_fx.clone()).unwrap_or_default();
-                    if fx.eq.bands.len() != BANDS.len() {
-                        fx.eq = Eq::default();
-                    }
-                    self.sound = Some(Sound { fx, eq_open: false, band: 10, seq: 0, dirty: false });
-                    self.backdrop = None;
-                }
-                // A late picture still shows the window from before the dialog.
-                let Some(s) = shot.filter(|_| self.backdrop.is_none()) else { return Task::none() };
-                let work = async { tokio::task::spawn_blocking(move || soften(s)).await.ok().flatten() };
-                return Task::perform(work, |h| h.map_or(Message::Noop, |h| Message::Sound(Snd::Blurred(h))));
-            }
-            Snd::Blurred(h) => {
-                self.backdrop = self.sound.is_some().then_some(h);
-                return Task::none();
-            }
+            Snd::Open => return self.open_modal(Modal::Sound),
             Snd::Close => {
                 self.send_fx();
                 self.sound = None;
@@ -220,7 +186,7 @@ impl App {
             }
             Snd::Frequency(p) => s.fx.eq.bands[s.band].frequency = hz_at(p).round(),
             Snd::Q(v) => s.fx.eq.bands[s.band].q = tenths(v).clamp(0.3, 10.0),
-            Snd::Open | Snd::Shot(_) | Snd::Blurred(_) | Snd::Close => {}
+            Snd::Open | Snd::Close => {}
         }
         s.dirty = true;
         s.seq += 1;
@@ -265,14 +231,7 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
         (effects(l, s), 480.0)
     };
     let card = container(column![head, body].spacing(20)).padding(24).width(width).style(plate(l.p.paper, l.line(), l.t.shape.radius_card));
-    let behind: El = match &app.backdrop {
-        Some(h) => image(h.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into(),
-        None => space().into(),
-    };
-    // Without the blurred picture the page would show through sharply: cover it more.
-    let scrim = alpha(l.scrim(), if app.backdrop.is_some() { 0.5 } else { 0.72 });
-    let catcher = opaque(mouse_area(container(space()).width(Fill).height(Fill).style(bg(scrim))).on_press(Message::Sound(Snd::Close)));
-    stack![behind, catcher, container(opaque(card)).center(Fill)].width(Fill).height(Fill).into()
+    super::overlay::modal(app, 0.5, Message::Sound(Snd::Close), container(opaque(card)).center(Fill))
 }
 
 fn effects<'a>(l: &Look, s: &Sound) -> El<'a> {
@@ -420,7 +379,7 @@ impl canvas::Program<Message> for Faders {
         let pic = &self.0;
         let slot = b.width / 20.0;
         let th = b.height - TOP - FOOT;
-        let mut write = |f: &mut Frame, s: String, x: f32, y: f32, color: Color, font: Font, from: alignment::Vertical| {
+        let write = |f: &mut Frame, s: String, x: f32, y: f32, color: Color, font: Font, from: alignment::Vertical| {
             f.fill_text(Text {
                 content: s,
                 position: Point::new(x, y),

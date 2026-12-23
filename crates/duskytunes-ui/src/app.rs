@@ -5,6 +5,7 @@ use crate::playback::{Playback, ToastKind};
 use crate::ui::kit::Look;
 use crate::ui::downloads::{self, Downloads};
 use crate::ui::lyrics::{self, Lyrics};
+use crate::ui::quick::{Place, Quick, Q};
 use crate::ui::radio::{self, Radio};
 use crate::ui::sound::{Snd, Sound};
 use crate::ui::settings::{Got, Set, Settings, Update};
@@ -145,6 +146,13 @@ struct Collecting {
     seen: HashSet<String>,
 }
 
+/// Dialogs that blur the window behind them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modal {
+    Sound,
+    Palette,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lab {
     Spectrum,
@@ -179,6 +187,7 @@ pub enum Pending {
     Collected,
     Batch,
     Hello,
+    Quick(String),
     Wave(String),
     Set(Got),
     MediaMore(u64),
@@ -270,6 +279,13 @@ pub enum Message {
 
     Set(Set),
     Sound(Snd),
+    Quick(Q),
+    /// The window as it looked before a dialog, or nothing when that took too long.
+    ModalShot(Modal, Option<window::Screenshot>),
+    Blurred(Handle),
+    AccountMenu,
+    AccountPick(&'static str),
+    Scope(Result<live::Scope, String>),
     /// Now Playing over the page.
     Stage(bool),
     Focus(bool),
@@ -351,7 +367,11 @@ pub struct App {
     pub flash: &'static str,
     flash_id: u64,
     pub sound: Option<Sound>,
-    /// The blurred window behind the sound dialog.
+    pub quick: Quick,
+    /// The account menu's right edge while it is open.
+    pub account: Option<f32>,
+    pub scope: Result<live::Scope, String>,
+    /// The blurred window behind a dialog.
     pub backdrop: Option<Handle>,
     /// SoundCloud waveforms by track; empty for one that has none.
     pub waves: HashMap<String, Vec<f32>>,
@@ -432,6 +452,9 @@ impl App {
             flash: "",
             flash_id: 0,
             sound: None,
+            quick: Quick::default(),
+            account: None,
+            scope: Ok(live::Scope::default()),
             backdrop: None,
             waves: HashMap::new(),
             queue_query: String::new(),
@@ -588,6 +611,40 @@ impl App {
             Message::ThemeChanged => self.retheme(),
             Message::Set(m) => return self.set(m),
             Message::Sound(m) => return self.sound(m),
+            Message::Quick(m) => return self.quick(m),
+            Message::ModalShot(which, shot) => {
+                let mut focus = Task::none();
+                if !self.modal_open(which) {
+                    match which {
+                        Modal::Sound => self.show_sound(),
+                        Modal::Palette => {
+                            self.quick_close();
+                            self.quick.place = Some(Place::Palette);
+                            focus = iced::widget::operation::focus("palette-search");
+                        }
+                    }
+                    self.backdrop = None;
+                }
+                // A late picture still shows the window from before the dialog.
+                let Some(s) = shot.filter(|_| self.backdrop.is_none()) else { return focus };
+                let work = async { tokio::task::spawn_blocking(move || ui::overlay::soften(s)).await.ok().flatten() };
+                return Task::batch([focus, Task::perform(work, |h| h.map_or(Message::Noop, Message::Blurred))]);
+            }
+            Message::Blurred(h) => {
+                let open = self.modal_open(Modal::Sound) || self.modal_open(Modal::Palette);
+                self.backdrop = open.then_some(h);
+            }
+            Message::AccountMenu => {
+                self.account = if self.account.is_some() { None } else { Some(self.pressed.get().x + 16.0) };
+            }
+            Message::AccountPick(method) => {
+                // TIDAL's sign-in shows its code right here.
+                if method != "tidal_sign_in" {
+                    self.account = None;
+                }
+                self.request(method, json!({}), Pending::Report);
+            }
+            Message::Scope(s) => self.scope = s,
             Message::Stage(on) => {
                 self.stage = on && self.pb.now.is_some();
                 self.fresh_lyrics();
@@ -780,7 +837,13 @@ impl App {
             }
 
             Message::QueueQuery(q) => self.queue_query = q,
-            Message::HeroQuery(q) => self.home.query = q,
+            Message::HeroQuery(q) => {
+                self.home.query = q;
+                // The title bar's small field uses the same words but shows no suggestions.
+                if self.page() == Page::Home {
+                    return self.quick_typed(Place::Home);
+                }
+            }
             Message::HeroSubmit => {
                 let q = std::mem::take(&mut self.home.query);
                 return self.apply(Message::SearchFor(q));
@@ -799,7 +862,10 @@ impl App {
                     _ => {}
                 }
             }
-            Message::SearchQuery(q) => self.search.query = q,
+            Message::SearchQuery(q) => {
+                self.search.query = q;
+                return self.quick_typed(Place::Search);
+            }
             Message::SearchSubmit => self.run_search(),
             Message::SearchFor(q) => {
                 if !q.trim().is_empty() {
@@ -983,6 +1049,7 @@ impl App {
                 other => self.dialog = other,
             },
             Message::CloseOverlay => {
+                self.account = None;
                 self.menu = None;
                 self.dialog = None;
             }
@@ -993,6 +1060,25 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    pub fn modal_open(&self, m: Modal) -> bool {
+        match m {
+            Modal::Sound => self.sound.is_some(),
+            Modal::Palette => self.quick.place == Some(Place::Palette),
+        }
+    }
+    /// Take the window's picture, then open: it must not show the dialog itself.
+    pub fn open_modal(&mut self, m: Modal) -> Task<Message> {
+        if self.modal_open(m) {
+            return Task::none();
+        }
+        let late = async { tokio::time::sleep(Duration::from_millis(140)).await };
+        let late = Task::perform(late, move |_| Message::ModalShot(m, None));
+        match self.window {
+            Some(id) => Task::batch([window::screenshot(id).map(move |s| Message::ModalShot(m, Some(s))), late]),
+            None => late,
+        }
     }
 
     pub fn retheme(&mut self) {
@@ -1015,6 +1101,8 @@ impl App {
         let q = text(&params, "q").to_string();
         // Whatever page was asked for must not open behind Now Playing.
         self.stage = false;
+        self.quick_close();
+        self.home.query.clear();
         self.next_uid += 1;
         let route = Route { uid: self.next_uid, page, params, media: Media::default() };
         // Changing a tab stays on the page: Back leaves the Library, not the tab.
@@ -1518,6 +1606,7 @@ impl App {
 
     fn reply(&mut self, p: Pending, res: Result<Value, String>) -> Task<Message> {
         match (p, res) {
+            (Pending::Quick(q), res) => self.quick_reply(q, res),
             (Pending::Wave(id), res) => {
                 let v = res.unwrap_or_default();
                 let list = v.get("samples").unwrap_or(&v).as_array().cloned().unwrap_or_default();
@@ -1757,12 +1846,12 @@ impl App {
         let keyboard::Event::KeyPressed { key, modifiers, .. } = ev else { return Task::none() };
         match key.as_ref() {
             Key::Character("k") if modifiers.control() => {
-                if self.page() != Page::Search {
-                    self.navigate(Page::Search, json!({}));
-                }
-                iced::widget::operation::focus("search")
+                self.quick(Q::Palette)
             }
-            Key::Named(Named::Escape) if self.menu.is_some() || self.dialog.is_some() => {
+            Key::Named(Named::ArrowDown) if self.quick_open() => self.quick(Q::Step(1)),
+            Key::Named(Named::ArrowUp) if self.quick_open() => self.quick(Q::Step(-1)),
+            Key::Named(Named::Escape) if self.quick_open() => self.quick(Q::Close),
+            Key::Named(Named::Escape) if self.menu.is_some() || self.dialog.is_some() || self.account.is_some() => {
                 self.apply(Message::CloseOverlay)
             }
             Key::Named(Named::Escape) if self.sound.is_some() => self.apply(Message::Sound(Snd::Close)),
@@ -1828,6 +1917,27 @@ impl App {
                 let i = i.parse::<usize>().unwrap_or(0).min(19);
                 return self.apply(Message::Sound(Snd::Gain(i, v.parse().unwrap_or(0.0))));
             }
+            "palette" => return self.quick(Q::Palette),
+            "type" => {
+                return match self.quick.place {
+                    Some(Place::Palette) => self.quick(Q::Type(arg.into())),
+                    _ if self.page() == Page::Home => self.apply(Message::HeroQuery(arg.into())),
+                    _ => self.apply(Message::SearchQuery(arg.into())),
+                }
+            }
+            "step" => return self.quick(Q::Step(arg.parse().unwrap_or(1))),
+            "enter" => return self.quick(Q::Enter),
+            "account" => {
+                self.pressed.set(Point::new(1330.0, 22.0));
+                return self.apply(Message::AccountMenu);
+            }
+            "lab" => {
+                self.lab = match arg {
+                    "scope" => Lab::Oscilloscope,
+                    "vector" => Lab::Vectorscope,
+                    _ => Lab::Spectrum,
+                }
+            }
             "close" => return self.apply(Message::CloseOverlay),
             "theme" => {
                 self.prefs.set("skin", arg);
@@ -1849,10 +1959,23 @@ impl App {
             live::ctl().map(Message::Ctl),
             window::open_events().map(Message::Opened),
             window::resize_events().map(|(_, s)| Message::Resized(s)),
-            keyboard::listen().map(Message::Key),
+            // Escape and Ctrl+K also count while a text field has the keyboard, which keeps them.
+            iced::event::listen_with(|ev, status, _| match ev {
+                iced::Event::Keyboard(ev) => {
+                    let ours = matches!(&ev, keyboard::Event::KeyPressed { key, modifiers, .. }
+                        if *key == Key::Named(Named::Escape) || (modifiers.control() && key.as_ref() == Key::Character("k")));
+                    (ours || status == iced::event::Status::Ignored).then_some(Message::Key(ev))
+                }
+                _ => None,
+            }),
         ];
         // The analyser runs only while its picture is on screen and there is sound to draw.
-        let lab = self.lab_on() && self.lab == Lab::Spectrum && !self.focus && self.sound.is_none();
+        let covered = self.focus || self.sound.is_some() || self.modal_open(Modal::Palette);
+        let lab_seen = self.lab_on() && !covered;
+        let lab = lab_seen && self.lab == Lab::Spectrum;
+        if lab_seen && self.lab != Lab::Spectrum && self.playing() {
+            subs.push(live::scope().map(Message::Scope));
+        }
         let wave = self.stage && !self.focus;
         if (lab || wave) && self.playing() {
             subs.push(live::spectrum().map(Message::Levels));
@@ -1921,7 +2044,7 @@ mod tests {
         let waves: Vec<_> = sent(&mut rx).into_iter().filter(|m| m["method"] == "get_waveform").collect();
         assert_eq!((waves.len(), waves[0]["params"]["id"].as_str()), (1, Some("sc:7")), "asked once");
         let _ = a.apply(Message::Focus(true));
-        let _ = a.apply(Message::Sound(Snd::Shot(None)));
+        let _ = a.apply(Message::ModalShot(Modal::Sound, None));
         let esc = || Message::Key(keyboard::Event::KeyPressed {
             key: Key::Named(Named::Escape), modified_key: Key::Named(Named::Escape),
             physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
@@ -1939,7 +2062,7 @@ mod tests {
     #[test]
     fn sound_changes_wait_for_the_last_one() {
         let (mut a, mut rx) = app();
-        let _ = a.apply(Message::Sound(Snd::Shot(None)));
+        let _ = a.apply(Message::ModalShot(Modal::Sound, None));
         let _ = a.apply(Message::Sound(Snd::Gain(3, 6.04)));
         let _ = a.apply(Message::Sound(Snd::Preset(2)));
         let _ = a.apply(Message::Sound(Snd::Apply(1)));
@@ -1950,6 +2073,37 @@ mod tests {
         assert_eq!(out.len(), 1, "closing does not send it again");
         assert_eq!((&out[0]["params"]["semitones"], &out[0]["params"]["eq"]["bands"][3]["gain"]), (&json!(2), &json!(6.0)));
         assert_eq!(a.pb.audio_fx["speed"], 1.25);
+    }
+
+    #[test]
+    fn the_palette_searches_once_you_pause_and_plays_what_you_pick() {
+        let (mut a, mut rx) = app();
+        let _ = a.apply(Message::ModalShot(Modal::Palette, None));
+        for q in ["f", "fl", "flu "] {
+            let _ = a.apply(Message::Quick(Q::Type(q.into())));
+        }
+        for seq in 0..6 {
+            let _ = a.apply(Message::Quick(Q::Look(seq)));
+        }
+        let out = sent(&mut rx);
+        assert_eq!((out.len(), &out[0]["params"]["query"]), (1, &json!("flu")));
+        let res = |id: &str| Ok(json!({ "songs": [{ "kind": "song", "id": id, "title": id }], "albums": [{ "kind": "album", "id": "al" }] }));
+        let _ = a.reply(Pending::Quick("fl".into()), res("old"));
+        let _ = a.reply(Pending::Quick("flu".into()), res("new"));
+        let _ = a.apply(Message::Quick(Q::Step(-1)));
+        let _ = a.apply(Message::Quick(Q::Step(1)));
+        let _ = a.apply(Message::Quick(Q::Enter));
+        let out = sent(&mut rx);
+        assert_eq!((&out[0]["method"], &out[0]["params"]["item"]["video_id"]), (&json!("play"), &json!("new")));
+        assert!(!a.quick_open());
+    }
+
+    #[test]
+    fn enter_before_any_suggestion_searches() {
+        let (mut a, _rx) = app();
+        let _ = a.apply(Message::HeroQuery("flume".into()));
+        let _ = a.apply(Message::Quick(Q::Enter));
+        assert_eq!((a.page(), a.search.searched.as_str(), a.quick_open()), (Page::Search, "flume", false));
     }
 
     #[test]
