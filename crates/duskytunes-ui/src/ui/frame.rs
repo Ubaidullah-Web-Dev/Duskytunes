@@ -60,6 +60,8 @@ fn page_area(app: &App) -> El<'_> {
         Page::Artist => super::media::artist(app),
         Page::List => super::media::list(app),
         Page::Library => super::media::library(app),
+        Page::Radio => super::radio::view(app),
+        Page::Downloads => super::downloads::view(app),
         p => not_yet(app, p),
     };
     let body = if strip {
@@ -225,6 +227,11 @@ fn nav_row<'a>(app: &App, name: &'static str, title: &str, kana: &str, page: Pag
     let mut r = row![].spacing(12).align_y(Center).width(Fill);
     r = r.push(icon(name, fs::LG).color(if on { l.accent } else { l.ink_muted() }));
     r = r.push(label(title).size(fs::MD).color(if on { l.p.ink } else { l.ink_muted() }).fill());
+    let busy = if page == Page::Downloads { app.downloads.busy() } else { 0 };
+    if busy > 0 {
+        let n = label(busy.to_string()).font(theme::MONO).size(fs::MICRO).color(l.p.ink_on_bone);
+        r = r.push(container(n).padding([1, 6]).style(plate_bare(l.p.bone, 8.0)));
+    }
     if l.decor_rich {
         r = r.push(label(kana).font(KANA).size(fs::SM).color(kana_color));
     }
@@ -545,7 +552,7 @@ fn player_bar(app: &App) -> El<'_> {
     if crate::ids::provider_of(&id) == "youtube" {
         left = left.push(ib("heart").size(fs::MD).active(pb.rating == "like").on(l, Some(Message::ToggleLike)));
     }
-    left = left.push(ib("download").size(fs::MD).on(l, Some(Message::NotYet("Downloading"))));
+    left = left.push(super::downloads::button(app, &id));
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
     let buttons = row![

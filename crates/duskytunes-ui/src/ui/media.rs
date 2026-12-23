@@ -54,18 +54,36 @@ fn loaded<'a>(app: &'a App, what: &str) -> Result<&'a Value, El<'a>> {
     }
 }
 
-struct Hero<'a> {
-    eyebrow: &'a str,
-    title: &'a str,
-    meta: String,
-    art: &'a str,
-    round: bool,
-    glyph: &'static str,
-    saved: Option<bool>,
+pub struct Hero<'a> {
+    pub eyebrow: &'a str,
+    pub title: &'a str,
+    pub meta: String,
+    pub art: &'a str,
+    pub round: bool,
+    pub glyph: &'static str,
+    pub saved: Option<bool>,
+    /// The main button, when it is not Play.
+    pub primary: Option<(&'static str, Message)>,
+    pub more: bool,
+}
+impl Default for Hero<'_> {
+    fn default() -> Self {
+        Hero {
+            eyebrow: "",
+            title: "",
+            meta: String::new(),
+            art: "",
+            round: false,
+            glyph: "music",
+            saved: None,
+            primary: None,
+            more: true,
+        }
+    }
 }
 
 /// PageHero.qml.
-fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
+pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     let l = &app.look;
     let art = size::HERO_ART;
     let mut words = column![].spacing(8).width(Fill);
@@ -81,11 +99,14 @@ fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     if !h.meta.is_empty() {
         words = words.push(label(h.meta).size(fs::SM).color(l.ink_muted()).fill());
     }
-    let mut buttons = row![btn(l, Some("play"), "Play", true, Message::PlayFrom(None, Some(false)))].spacing(8);
+    let (name, go) = h.primary.unwrap_or(("Play", Message::PlayFrom(None, Some(false))));
+    let mut buttons = row![btn(l, Some("play"), name, true, go)].spacing(8);
     if let Some(saved) = h.saved {
         buttons = buttons.push(ib("heart").size(fs::MD).dia(36.0).outlined().active(saved).on(l, Some(Message::ToggleSaved)));
     }
-    buttons = buttons.push(ib("more").size(fs::MD).dia(36.0).outlined().on(l, Some(Message::OpenMenu(MenuFor::Page))));
+    if h.more {
+        buttons = buttons.push(ib("more").size(fs::MD).dia(36.0).outlined().on(l, Some(Message::OpenMenu(MenuFor::Page))));
+    }
     words = words.push(container(buttons).padding(pad(8.0, 0.0, 0.0, 0.0)));
     let radius = if h.round { art / 2.0 } else { l.radius() };
     container(row![artwork(app, h.art, art, radius, h.glyph), words].spacing(24).align_y(Center))
@@ -184,9 +205,8 @@ pub fn playlist(app: &App) -> El<'_> {
             title: text(d, "title"),
             meta,
             art,
-            round: false,
             glyph: if smart { "on-repeat" } else { "playlist" },
-            saved: None,
+            ..Hero::default()
         },
     );
     let mut controls = row![btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true)))].spacing(12);
@@ -222,9 +242,9 @@ pub fn album(app: &App) -> El<'_> {
             title: text(d, "title"),
             meta,
             art: text(d, "thumbnail"),
-            round: false,
             glyph: "cd",
             saved: (!local).then_some(saved),
+            ..Hero::default()
         },
     );
     let controls = row![
@@ -260,7 +280,7 @@ pub fn artist(app: &App) -> El<'_> {
     let name = text(d, "name");
     let head = hero(
         app,
-        Hero { eyebrow: "Artist", title: name, meta, art: text(d, "thumbnail"), round: true, glyph: "user", saved: None },
+        Hero { eyebrow: "Artist", title: name, meta, art: text(d, "thumbnail"), round: true, glyph: "user", ..Hero::default() },
     );
     let mut controls = row![btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true)))].spacing(12);
     if !sc {

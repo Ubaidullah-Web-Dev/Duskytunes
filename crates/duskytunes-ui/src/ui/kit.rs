@@ -35,6 +35,11 @@ pub fn plate(bg: Color, line: Color, radius: f32) -> impl Fn(&iced::Theme) -> co
     move |_| fill_style(bg, border(line, 1.0, radius))
 }
 
+/// A filled box without a border.
+pub fn plate_bare(bg: Color, radius: f32) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| fill_style(bg, border(Color::TRANSPARENT, 0.0, radius))
+}
+
 pub fn bg(c: Color) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| fill_style(c, Border::default())
 }
@@ -141,13 +146,17 @@ impl IconBtn {
 
 /// Btn.qml: a 36 px text button, bone-filled when primary.
 pub fn btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Message) -> El<'a> {
-    sized_btn(l, name, text, primary, msg, Length::Shrink)
+    sized_btn(l, name, text, primary, Some(msg), Length::Shrink)
 }
 /// The same, as wide as its column.
 pub fn wide_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Message) -> El<'a> {
-    sized_btn(l, name, text, primary, msg, Fill)
+    sized_btn(l, name, text, primary, Some(msg), Fill)
 }
-fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Message, w: Length) -> El<'a> {
+/// A plain button that `None` greys out.
+pub fn maybe_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, msg: Option<Message>) -> El<'a> {
+    sized_btn(l, name, text, false, msg, Length::Shrink)
+}
+fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Option<Message>, w: Length) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
     let mut r = row![].spacing(8).align_y(iced::Center);
@@ -159,7 +168,7 @@ fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool
         .padding([0, 16])
         .width(w)
         .height(theme::size::CTL_H)
-        .on_press(msg)
+        .on_press_maybe(msg)
         .style(move |_, st| {
             let hovered = matches!(st, button::Status::Hovered | button::Status::Pressed);
             let pressed = st == button::Status::Pressed;
@@ -173,7 +182,54 @@ fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool
             };
             button::Style {
                 background: back.map(Background::Color),
-                text_color: if primary { t.p.ink_on_bone } else { t.p.ink },
+                text_color: match (primary, st) {
+                    (true, _) => t.p.ink_on_bone,
+                    (_, button::Status::Disabled) => alpha(t.p.ink, 0.45),
+                    _ => t.p.ink,
+                },
+                border: border(if hovered { accent } else { t.line() }, if primary { 0.0 } else { 1.0 }, t.radius()),
+                shadow: Shadow::default(),
+                snap: true,
+            }
+        })
+        .into()
+}
+
+/// Pill.qml: 40 px, small text, faded when disabled.
+pub fn pill<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Option<Message>) -> El<'a> {
+    sized_pill(l, name, text, primary, msg, 20.0)
+}
+/// The same for a card, where two must share a narrow row.
+pub fn tight_pill<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Option<Message>) -> El<'a> {
+    sized_pill(l, name, text, primary, msg, 12.0)
+}
+fn sized_pill<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Option<Message>, side: f32) -> El<'a> {
+    let (t, accent) = (l.t.clone(), l.accent);
+    let mut r = row![].spacing(8).align_y(iced::Center);
+    if let Some(n) = name {
+        r = r.push(icon(n, fs::MD));
+    }
+    r = r.push(label(text).size(fs::SM));
+    button(center(r).width(Length::Shrink).height(Fill))
+        .padding([0.0, side])
+        .height(40)
+        .on_press_maybe(msg)
+        .style(move |_, st| {
+            let pressed = st == button::Status::Pressed;
+            let hovered = pressed || st == button::Status::Hovered;
+            let fade = if st == button::Status::Disabled { 0.5 } else { 1.0 };
+            let back = match (primary, pressed, hovered) {
+                (true, true, _) => lighter(t.p.bone, 0.87),
+                (true, _, true) => lighter(t.p.bone, 1.08),
+                (true, ..) => alpha(t.p.bone, fade),
+                (_, true, _) => t.tint16(),
+                (_, _, true) => t.tint5(),
+                _ => Color::TRANSPARENT,
+            };
+            let ink = if primary { t.p.ink_on_bone } else if hovered { accent } else { t.p.ink };
+            button::Style {
+                background: Some(back.into()),
+                text_color: alpha(ink, fade),
                 border: border(if hovered { accent } else { t.line() }, if primary { 0.0 } else { 1.0 }, t.radius()),
                 shadow: Shadow::default(),
                 snap: true,
@@ -221,6 +277,12 @@ pub fn row_btn<'a>(l: &Look, content: impl Into<El<'a>>, h: f32, base: Option<Co
             snap: true,
         })
         .into()
+}
+
+/// Content that lights up under the pointer without being a button itself.
+pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
+    let glow = container(space()).width(Fill).height(Fill).style(plate_bare(l.tint5(), l.radius()));
+    iced::widget::hover(content, glow)
 }
 
 /// Artwork.qml: a rounded cover over a plate with a placeholder glyph while it loads.

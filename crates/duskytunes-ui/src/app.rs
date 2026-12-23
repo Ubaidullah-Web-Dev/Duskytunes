@@ -3,14 +3,16 @@
 use crate::daemon::{self, Link};
 use crate::playback::{Playback, ToastKind};
 use crate::ui::kit::Look;
+use crate::ui::downloads::{self, Downloads};
 use crate::ui::lyrics::{self, Lyrics};
+use crate::ui::radio::{self, Radio};
 use crate::{art, ids, live, prefs::Prefs, room, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
 use iced::{window, Element, Point, Size, Subscription, Task};
 use serde_json::{json, Value};
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -131,6 +133,16 @@ struct Adding {
     added: usize,
 }
 
+/// An album or playlist whose every page is being read so it can be downloaded.
+struct Collecting {
+    kind: &'static str,
+    title: String,
+    artist: String,
+    thumbnail: String,
+    songs: Vec<Value>,
+    seen: HashSet<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lab {
     Spectrum,
@@ -156,6 +168,14 @@ enum Pending {
     /// A page's own data, by route.
     Media(u64),
     Lyrics(String),
+    /// A load of stations, and whether it adds to the list.
+    Stations(u64, bool),
+    Tuned(String),
+    Downloads,
+    DownloadSettings,
+    Download,
+    Collected,
+    Batch,
     MediaMore(u64),
     /// Done quietly except for this toast.
     Say(&'static str),
@@ -242,6 +262,21 @@ pub enum Message {
     RemoveRow(usize),
     CopyLink(String),
 
+    RadioInput(String),
+    RadioSearch,
+    RadioTop,
+    RadioMore,
+    /// A station's id and name.
+    RadioPlay(String, String),
+
+    /// The button beside the heart: save the playing track, or see to its download.
+    Download,
+    /// Save the open album or playlist.
+    DownloadOpen(&'static str),
+    CancelDownloads(Vec<String>),
+    ClearDownloads,
+    ToggleCollection(String),
+
     OpenMenu(MenuFor),
     MenuPick(usize),
     OpenDialog(Dialog),
@@ -292,6 +327,8 @@ pub struct App {
     pub panel_open: bool,
     pub panel_lyrics: bool,
     pub lyrics: Lyrics,
+    pub radio: Radio,
+    pub downloads: Downloads,
     pub queue_query: String,
     pub playlists: Vec<Value>,
     /// Ratings given in this session, over what the lists came with.
@@ -305,6 +342,7 @@ pub struct App {
     /// Where the pointer last pressed.
     pub pressed: Rc<Cell<Point>>,
     adding: Option<Adding>,
+    collecting: Option<Collecting>,
     next_uid: u64,
     pub lab: Lab,
     pub lab_curve: bool,
@@ -359,6 +397,8 @@ impl App {
             panel_open: true,
             panel_lyrics: false,
             lyrics: Lyrics::default(),
+            radio: Radio::default(),
+            downloads: Downloads::default(),
             queue_query: String::new(),
             playlists: Vec::new(),
             ratings: HashMap::new(),
@@ -370,6 +410,7 @@ impl App {
             queue_scroll: 0.0,
             pressed: Rc::default(),
             adding: None,
+            collecting: None,
             next_uid: 0,
             lab: Lab::Spectrum,
             lab_curve: false,
@@ -402,6 +443,10 @@ impl App {
     }
     pub fn playing(&self) -> bool {
         self.pb.now.is_some() && !self.pb.paused
+    }
+
+    pub fn connected(&self) -> bool {
+        self.link.is_some()
     }
 
     fn request(&mut self, method: &str, params: Value, then: Pending) {
@@ -744,6 +789,73 @@ impl App {
                 return Task::batch([iced::clipboard::write(url), self.say("Link copied", ToastKind::Success)])
             }
 
+            Message::RadioInput(s) => self.radio.input = s,
+            Message::RadioSearch => {
+                self.radio.query = self.radio.input.split_whitespace().collect::<Vec<_>>().join(" ");
+                self.load_stations(false);
+            }
+            Message::RadioTop => {
+                self.radio.input.clear();
+                self.radio.query.clear();
+                self.load_stations(false);
+            }
+            Message::RadioMore => self.load_stations(true),
+            Message::RadioPlay(id, name) => {
+                self.radio.tuning = id.clone();
+                self.request("play_radio_station", json!({ "stationUuid": id }), Pending::Tuned(name));
+            }
+
+            Message::Download => {
+                let Some(now) = self.pb.now.clone() else { return Task::none() };
+                let id = text(&now, "videoId");
+                if let Some(job) = self.downloads.job_for(id) {
+                    // Finished and running ones are on the page; the rest are tried again.
+                    if matches!(text(job, "status"), "completed" | "downloading" | "queued") {
+                        self.navigate(Page::Downloads, json!({}));
+                    } else {
+                        let p = json!({ "id": text(job, "id") });
+                        self.request("retry_download", p, Pending::Report);
+                    }
+                    return Task::none();
+                }
+                let (can, why) = downloads::reason(id);
+                if !can {
+                    return self.say(why, ToastKind::Info);
+                }
+                let p = json!({ "videoId": id, "title": text(&now, "title"), "artists": text(&now, "artists"),
+                    "thumbnail": text(&now, "thumbnail") });
+                self.request("enqueue_download", p, Pending::Download);
+            }
+            Message::DownloadOpen(kind) => {
+                if self.collecting.is_some() {
+                    return Task::none();
+                }
+                let Some(d) = self.open_data().cloned() else { return Task::none() };
+                self.collecting = Some(Collecting {
+                    kind,
+                    title: text(&d, "title").into(),
+                    artist: text(&d, "artist").into(),
+                    thumbnail: text(&d, "thumbnail").into(),
+                    songs: Vec::new(),
+                    seen: HashSet::new(),
+                });
+                let say = self.say(format!("Preparing {kind} downloads\u{2026}"), ToastKind::Info);
+                return Task::batch([say, self.collect(&d)]);
+            }
+            Message::CancelDownloads(ids) => {
+                for id in ids {
+                    self.request("cancel_download", json!({ "id": id }), Pending::Report);
+                }
+            }
+            Message::ClearDownloads => {
+                self.request("clear_download_history", json!({}), Pending::Say("Download history cleared"));
+            }
+            Message::ToggleCollection(name) => {
+                if !self.downloads.open.remove(&name) {
+                    self.downloads.open.insert(name);
+                }
+            }
+
             Message::OpenMenu(about) => {
                 let items = self.menu_items(about);
                 self.menu = (!items.is_empty()).then(|| Menu { at: self.pressed.get(), items });
@@ -857,6 +969,14 @@ impl App {
 
     /// Ask for the open page's data.
     fn load_page(&mut self) {
+        match self.page() {
+            Page::Radio if self.radio.stations.is_empty() => return self.load_stations(false),
+            Page::Downloads => {
+                self.request("get_downloads", json!({}), Pending::Downloads);
+                return self.request("get_download_settings", json!({}), Pending::DownloadSettings);
+            }
+            _ => {}
+        }
         let id = json!(text(&self.route().params, "id"));
         let (method, params) = match self.page() {
             Page::Playlist => ("get_playlist", json!({ "id": id })),
@@ -875,6 +995,51 @@ impl App {
         r.media = Media { loading: true, scroll: r.media.scroll, ..Media::default() };
         let uid = r.uid;
         self.request(method, params, Pending::Media(uid));
+    }
+
+    fn load_stations(&mut self, more: bool) {
+        let r = &mut self.radio;
+        if more && (r.loading_more || !r.has_more) {
+            return;
+        }
+        if more {
+            r.loading_more = true;
+        } else {
+            r.request += 1;
+            r.loading = true;
+            r.loading_more = false;
+            r.error.clear();
+        }
+        let offset = if more { r.stations.len() } else { 0 };
+        let p = json!({ "query": r.query, "offset": offset, "limit": radio::PAGE });
+        let req = r.request;
+        self.request("radio_stations", p, Pending::Stations(req, more));
+    }
+
+    /// Take a page of the collection being downloaded; ask for the next, or send them all.
+    fn collect(&mut self, page: &Value) -> Task<Message> {
+        let Some(c) = &mut self.collecting else { return Task::none() };
+        c.songs.extend(list(page, "items"));
+        if let Some(t) = token(page) {
+            if !c.seen.insert(t.clone()) {
+                self.collecting = None;
+                return self.say("Pagination repeated; no downloads were added.", ToastKind::Error);
+            }
+            self.request("get_playlist_more", json!({ "token": t }), Pending::Collected);
+            return Task::none();
+        }
+        let or = |a: &str, b: &str| if a.is_empty() { b.to_string() } else { a.to_string() };
+        let entries: Vec<Value> = c
+            .songs
+            .iter()
+            .map(|s| {
+                json!({ "videoId": text(s, "video_id"), "title": text(s, "title"),
+                    "artists": or(text(s, "artists"), &c.artist), "thumbnail": or(text(s, "thumbnail"), &c.thumbnail),
+                    "collection": c.title, "collectionKind": c.kind })
+            })
+            .collect();
+        self.request("enqueue_collection", json!({ "entries": entries }), Pending::Batch);
+        Task::none()
     }
 
     pub fn lyrics_shown(&self) -> bool {
@@ -1048,6 +1213,16 @@ impl App {
                     add("arrow-up", "Play next", queue(items.clone(), &title, token(d), true));
                     add("queue", "Add to queue", queue(items.clone(), &title, token(d), false));
                 }
+                let label = match self.page() {
+                    Page::Playlist => "playlist",
+                    Page::Album => "album",
+                    _ => "",
+                };
+                if !label.is_empty() && !items.is_empty() && !ids::is_local(&id) && !id.starts_with(ids::LOCAL_PLAYLIST) {
+                    let word = if self.collecting.is_some() { "Adding" } else { "Download" };
+                    let dots = if self.collecting.is_some() { "\u{2026}" } else { "" };
+                    add("download", &format!("{word} {label}{dots}"), Message::DownloadOpen(label));
+                }
                 match self.page() {
                     Page::Playlist => {
                         if !id.starts_with("DUSKYTUNES_") {
@@ -1177,6 +1352,8 @@ impl App {
             daemon::Event::Connected(link) => {
                 self.link = Some(link);
                 self.pending.clear();
+                self.collecting = None;
+                self.radio.tuning.clear();
                 self.art.retry_failed();
                 self.request("hello", json!({}), Pending::Quiet);
                 self.request("subscribe", json!({ "events": ["*"] }), Pending::Snapshot);
@@ -1196,6 +1373,7 @@ impl App {
                     }
                     "position" | "playback-state" => self.lyrics.heard = Some(std::time::Instant::now()),
                     "lyrics-changed" => self.request_lyrics(),
+                    "downloads-changed" => self.downloads.apply(&data),
                     "library-changed" => self.request("get_library", json!({}), Pending::Library),
                     "personal-changed" => self.request("get_personal", json!({}), Pending::Personal),
                     _ => {}
@@ -1234,6 +1412,9 @@ impl App {
             (Pending::Report, Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
                 self.pb.load_snapshot(&v, false);
+                if let Some(d) = v.get("downloads") {
+                    self.downloads.apply(d);
+                }
                 self.load_home(self.home.selected.clone());
             }
             (Pending::Snapshot, Err(e)) => return self.say(e, ToastKind::Error),
@@ -1336,6 +1517,55 @@ impl App {
                     self.lyrics.data = res.ok().filter(|v| !v.is_null());
                     self.lyrics.active = None;
                 }
+            }
+            (Pending::Stations(req, more), res) => {
+                let r = &mut self.radio;
+                if req != r.request {
+                    return Task::none();
+                }
+                r.loading = false;
+                r.loading_more = false;
+                match res {
+                    Ok(v) => {
+                        let rows = v.as_array().cloned().unwrap_or_default();
+                        r.has_more = rows.len() == radio::PAGE;
+                        if !more {
+                            r.stations.clear();
+                        }
+                        let seen: HashSet<String> = r.stations.iter().map(|s| text(s, "stationUuid").into()).collect();
+                        r.stations.extend(rows.into_iter().filter(|s| !seen.contains(text(s, "stationUuid"))));
+                    }
+                    Err(e) if more => return self.say(e, ToastKind::Error),
+                    Err(e) => {
+                        r.stations.clear();
+                        r.error = e;
+                    }
+                }
+            }
+            (Pending::Tuned(name), res) => {
+                self.radio.tuning.clear();
+                return match res {
+                    Ok(_) => self.say(format!("Playing {name}"), ToastKind::Success),
+                    Err(e) => self.say(e, ToastKind::Error),
+                };
+            }
+            (Pending::Downloads, Ok(v)) => self.downloads.apply(&v),
+            (Pending::Downloads, Err(e)) => self.downloads.error = e,
+            (Pending::DownloadSettings, res) => self.downloads.settings = res.unwrap_or(Value::Null),
+            (Pending::Download, Ok(job)) => {
+                let done = text(&job, "status") == "completed";
+                return self.say(if done { "Already downloaded" } else { "Added to downloads" }, ToastKind::Success);
+            }
+            (Pending::Download, Err(e)) => return self.say(e, ToastKind::Error),
+            (Pending::Collected, Ok(v)) => return self.collect(&v),
+            (Pending::Batch, Ok(v)) => {
+                self.collecting = None;
+                let (msg, some) = downloads::batch_summary(&v);
+                return self.say(msg, if some { ToastKind::Success } else { ToastKind::Info });
+            }
+            (Pending::Collected | Pending::Batch, Err(e)) => {
+                self.collecting = None;
+                return self.say(e, ToastKind::Error);
             }
             (Pending::MediaMore(uid), res) => {
                 let Some(r) = self.stack.iter_mut().find(|r| r.uid == uid) else { return Task::none() };
@@ -1645,6 +1875,45 @@ mod tests {
         assert_eq!(sent(&mut rx)[0]["params"]["videoId"], "b");
         let _ = a.reply(Pending::Added, Ok(json!(false)));
         assert_eq!(a.toast.as_ref().unwrap().0, "Added 1 to Mix (1 already there)");
+    }
+
+    #[test]
+    fn a_playlist_downloads_every_page_once() {
+        let (mut a, mut rx) = app();
+        a.navigate(Page::Playlist, json!({ "id": "VLx" }));
+        let uid = a.route().uid;
+        let first = json!({ "title": "P", "thumbnail": "t", "items": [{ "video_id": "a" }], "continuation": "2" });
+        let _ = a.reply(Pending::Media(uid), Ok(first));
+        let _ = sent(&mut rx);
+        let _ = a.apply(Message::DownloadOpen("playlist"));
+        let _ = a.apply(Message::DownloadOpen("playlist"));
+        assert_eq!(sent(&mut rx).len(), 1, "a second click while reading does nothing");
+        let _ = a.reply(Pending::Collected, Ok(json!({ "items": [{ "video_id": "b", "thumbnail": "own" }] })));
+        let e = sent(&mut rx).remove(0)["params"]["entries"].clone();
+        assert_eq!((e[0]["thumbnail"].as_str(), e[1]["thumbnail"].as_str()), (Some("t"), Some("own")));
+        assert_eq!((e[1]["videoId"].as_str(), e[1]["collection"].as_str()), (Some("b"), Some("P")));
+        // A list that loops back on itself is given up rather than read forever.
+        let _ = a.reply(Pending::Batch, Ok(json!({ "added": 2 })));
+        let _ = a.apply(Message::DownloadOpen("playlist"));
+        let _ = a.reply(Pending::Collected, Ok(json!({ "items": [], "continuation": "2" })));
+        assert!(a.collecting.is_none());
+    }
+
+    #[test]
+    fn stations_page_without_repeats_and_ignore_old_searches() {
+        let (mut a, _rx) = app();
+        a.navigate(Page::Radio, json!({}));
+        let old = a.radio.request;
+        let page = |from: usize, n: usize| -> Value { (from..from + n).map(|i| json!({ "stationUuid": i.to_string() })).collect() };
+        let _ = a.apply(Message::RadioSearch);
+        let _ = a.reply(Pending::Stations(old, false), Ok(page(0, 5)));
+        assert!(a.radio.loading && a.radio.stations.is_empty());
+        let now = a.radio.request;
+        let _ = a.reply(Pending::Stations(now, false), Ok(page(0, radio::PAGE)));
+        assert!(a.radio.has_more);
+        let _ = a.apply(Message::RadioMore);
+        let _ = a.reply(Pending::Stations(now, true), Ok(page(radio::PAGE - 1, 3)));
+        assert_eq!((a.radio.stations.len(), a.radio.has_more), (radio::PAGE + 2, false));
     }
 
     #[test]
