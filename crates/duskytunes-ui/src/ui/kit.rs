@@ -156,6 +156,10 @@ pub fn wide_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: b
 pub fn maybe_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, msg: Option<Message>) -> El<'a> {
     sized_btn(l, name, text, false, msg, Length::Shrink)
 }
+/// A bone button that `None` greys out.
+pub fn maybe_primary<'a>(l: &Look, name: Option<&'static str>, text: &str, msg: Option<Message>) -> El<'a> {
+    sized_btn(l, name, text, true, msg, Length::Shrink)
+}
 fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool, msg: Option<Message>, w: Length) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
@@ -175,6 +179,7 @@ fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool
             let back = match (primary, pressed, hovered) {
                 (true, true, _) => Some(lighter(t.p.bone, 0.87)),
                 (true, _, true) => Some(lighter(t.p.bone, 1.08)),
+                (true, _, _) if st == button::Status::Disabled => Some(alpha(t.p.bone, 0.5)),
                 (true, _, _) => Some(t.p.bone),
                 (_, true, _) => Some(t.tint16()),
                 (_, _, true) => Some(t.tint10()),
@@ -191,6 +196,26 @@ fn sized_btn<'a>(l: &Look, name: Option<&'static str>, text: &str, primary: bool
                 shadow: Shadow::default(),
                 snap: true,
             }
+        })
+        .into()
+}
+
+/// Toggle.qml.
+pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
+    let t = l.t.clone();
+    let knob = container(space()).width(18).height(18).style(plate_bare(if on { t.p.ink_on_bone } else { t.p.ink }, 9.0));
+    let side = if on { iced::Right } else { iced::Left };
+    button(container(knob).width(Fill).height(Fill).align_x(side).align_y(iced::Center))
+        .padding([0, 3])
+        .width(44)
+        .height(24)
+        .on_press(msg)
+        .style(move |_, _| button::Style {
+            background: Some(if on { t.p.sun } else { t.tint16() }.into()),
+            text_color: t.p.ink,
+            border: border(if on { t.p.sun } else { t.line() }, 1.0, t.radius()),
+            shadow: Shadow::default(),
+            snap: true,
         })
         .into()
 }

@@ -10,7 +10,7 @@ use iced::widget::{button, center, column, container, hover, image, mouse_area, 
 use iced::{Background, Border, Center, Color, Fill, Shadow};
 use serde_json::json;
 
-const KANA: iced::Font = iced::Font::with_name("Noto Sans CJK JP");
+pub const KANA: iced::Font = iced::Font::with_name("Noto Sans CJK JP");
 
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
@@ -19,7 +19,8 @@ pub fn view(app: &App) -> El<'_> {
     if app.panel_shown() {
         middle = middle.push(panel(app));
     }
-    let mut frame = column![title_bar(app), middle.height(Fill)];
+    let middle = crate::widgets::wheel(app.prefs.scroll_factor(), middle.height(Fill));
+    let mut frame = column![title_bar(app), middle];
     if app.pb.now.is_some() {
         frame = frame.push(player_bar(app));
     }
@@ -62,7 +63,7 @@ fn page_area(app: &App) -> El<'_> {
         Page::Library => super::media::library(app),
         Page::Radio => super::radio::view(app),
         Page::Downloads => super::downloads::view(app),
-        p => not_yet(app, p),
+        Page::Settings => super::settings::view(app),
     };
     let body = if strip {
         let page = container(page).padding(pad(12.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill);
@@ -80,16 +81,6 @@ fn page_area(app: &App) -> El<'_> {
         .into(),
         None => body.width(Fill).height(Fill).into(),
     }
-}
-
-fn not_yet(app: &App, p: Page) -> El<'_> {
-    let l = &app.look;
-    column![
-        label(p.name()).font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink),
-        label("This page has not been moved to the Rust interface yet.").size(fs::MD).color(l.ink_muted()),
-    ]
-    .spacing(8)
-    .into()
 }
 
 fn title_bar(app: &App) -> El<'_> {

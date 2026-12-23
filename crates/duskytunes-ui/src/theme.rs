@@ -215,9 +215,6 @@ impl Theme {
     pub fn paper_dark(&self) -> bool {
         (self.p.paper.r + self.p.paper.g + self.p.paper.b) / 3.0 < 0.5
     }
-    pub fn is_light(&self) -> bool {
-        0.299 * self.p.paper.r + 0.587 * self.p.paper.g + 0.114 * self.p.paper.b > 0.5
-    }
     /// Dialog backdrops: near-black tinted by the paper.
     pub fn scrim(&self) -> Color {
         Color::from_rgb(self.p.paper.r * 0.3, self.p.paper.g * 0.3, self.p.paper.b * 0.3)
@@ -355,6 +352,12 @@ pub struct SkinFile {
 
 /// Every skin on disk, first directory wins: dev dirs, user, store, shipped.
 pub fn list_skins() -> Vec<SkinFile> {
+    scan_skins().0
+}
+
+/// The skins, and what is wrong with a file that should have been one.
+pub fn scan_skins() -> (Vec<SkinFile>, String) {
+    let mut bad = String::new();
     let mut dirs: Vec<(PathBuf, &'static str)> = std::env::var("DUSKYTUNES_SKIN_DIRS")
         .unwrap_or_default()
         .split(':')
@@ -371,30 +374,140 @@ pub fn list_skins() -> Vec<SkinFile> {
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let folder = e.file_name().to_string_lossy().to_string();
-            let Some(m) = read_json(&e.path().join("skin.json")) else { continue };
+            let file = e.path().join("skin.json");
+            let Ok(text) = std::fs::read_to_string(&file) else { continue };
+            let m: Value = match serde_json::from_str(&text) {
+                Ok(m) => m,
+                Err(e) => {
+                    bad = format!("{}: {e}", file.display());
+                    continue;
+                }
+            };
             if m.get("modes").is_none() {
+                bad = format!("{}: not a skin (no modes)", file.display());
                 continue;
             }
             let id = m.get("id").and_then(Value::as_str).unwrap_or(&folder).to_string();
-            if id != folder || out.iter().any(|s| s.id == id) {
+            if id != folder {
+                bad = format!("{}: id \"{id}\" does not match its folder \"{folder}\"", file.display());
+                continue;
+            }
+            if out.iter().any(|s| s.id == id) {
                 continue;
             }
             let name = m.get("name").and_then(Value::as_str).unwrap_or(&id).to_string();
             out.push(SkinFile { id, name, source, manifest: m });
         }
     }
-    out
+    (with_live(out, live_palette()), bad)
 }
 
-/// Dusky's live wallpaper palette: colors.json first, then dusky.json, then the generated
-/// matugen skin (Tokens.refreshWall's order).
-pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
+fn css(c: Color) -> String {
+    let [r, g, b, _] = c.into_rgba8();
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+fn mode_json(p: &Palette) -> Value {
+    serde_json::json!({
+        "paper": css(p.paper), "paperLift": css(p.paper_lift), "ink": css(p.ink), "inkDim": css(p.ink_dim),
+        "bone": css(p.bone), "inkOnBone": css(p.ink_on_bone), "sun": css(p.sun), "alert": css(p.alert),
+    })
+}
+
+/// Skin.withLive: the Matugen skin wears the wallpaper's palette, and exists even where no template
+/// has written its file.
+fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
+    let Some(p) = live else { return skins };
+    let (mode, other) = if luma(p.paper) > 0.5 { ("light", "dark") } else { ("dark", "light") };
+    let at = skins.iter().position(|s| s.id == "matugen");
+    let mut m = at.map(|i| skins[i].manifest.clone()).unwrap_or_else(|| {
+        serde_json::json!({ "format": 1, "id": "matugen", "name": "Matugen", "author": "matugen",
+            "shape": { "radius": 8, "radiusCard": 12 }, "accent": "sun", "wash": 1.0 })
+    });
+    let mut modes = serde_json::json!({});
+    modes[mode] = mode_json(&p);
+    // The file's other mode belongs to this wallpaper only while its own primary still matches.
+    let old = m.get("modes").cloned().unwrap_or(Value::Null);
+    let sun = old.get(mode).and_then(|o| o.get("sun")).and_then(Value::as_str).unwrap_or_default();
+    if sun.eq_ignore_ascii_case(&css(p.sun)) {
+        if let Some(o) = old.get(other) {
+            modes[other] = o.clone();
+        }
+    }
+    m["modes"] = modes;
+    m["default"] = mode.into();
+    m["generated"] = "matugen".into();
+    match at {
+        Some(i) => skins[i].manifest = m,
+        None => skins.insert(0, SkinFile { id: "matugen".into(), name: "Matugen".into(), source: "user", manifest: m }),
+    }
+    skins
+}
+
+pub fn luma(c: Color) -> f32 {
+    0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+}
+
+impl SkinFile {
+    /// Its own colours, as a card shows them: the wallpaper's for the generated skin.
+    pub fn palette(&self) -> Palette {
+        manifest_palette(&self.manifest, self.manifest.get("default").and_then(Value::as_str).unwrap_or("dark"))
+    }
+    pub fn has_mode(&self, mode: &str) -> bool {
+        self.manifest.get("modes").and_then(|m| m.get(mode)).is_some()
+    }
+}
+
+pub fn skins_dir() -> PathBuf {
+    config_home().join("duskytunes/skins")
+}
+
+/// Skin.forkCurrent: a new skin in the user's folder that looks like `t`. Never writes over one.
+pub fn fork(t: &Theme, id: &str) -> Result<PathBuf, String> {
+    let dir = skins_dir().join(id);
+    if dir.exists() {
+        return Err(format!("A skin called \u{201c}{id}\u{201d} already exists"));
+    }
+    let from = if t.skin_id == "system" { "matugen" } else { &t.skin_id };
+    let skins = list_skins();
+    let base = skins.iter().find(|s| s.id == from).or(skins.iter().find(|s| s.id == "paper"));
+    let mut m = base.map(|s| s.manifest.clone()).filter(Value::is_object).unwrap_or(serde_json::json!({}));
+    let mode = if t.paper_dark() { "dark" } else { "light" };
+    let o = m.as_object_mut().expect("an object");
+    o.remove("generated");
+    o.remove("$schema");
+    let name = base.map_or("Paper", |s| s.name.as_str());
+    let set = serde_json::json!({
+        "format": 1, "id": id, "name": id, "version": "0.1.0", "default": mode,
+        "author": std::env::var("USER").unwrap_or_default(),
+        "description": format!("Forked from {}", if t.skin_id == "system" { "the desktop theme" } else { name }),
+        "shape": { "radius": t.shape.radius, "radiusCard": t.shape.radius_card },
+    });
+    o.extend(set.as_object().cloned().unwrap_or_default());
+    let modes = o.entry("modes").or_insert(serde_json::json!({}));
+    modes[mode] = mode_json(&t.p);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join("skin.json");
+    std::fs::write(&file, serde_json::to_string_pretty(&m).unwrap_or_default() + "\n").map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+/// The palette Dusky wrote for the current wallpaper.
+fn live_palette() -> Option<Palette> {
     if let Some(p) = read_json(&cache_home().join("dusky/colors.json")).and_then(|d| Palette::from_dusky(&d)) {
         return Some(p);
     }
     if let Some(p) =
         read_json(&config_home().join("matugen/generated/dusky.json")).and_then(|d| Palette::from_dusky(&d))
     {
+        return Some(p);
+    }
+    None
+}
+
+/// Dusky's live wallpaper palette: colors.json first, then dusky.json, then the generated
+/// matugen skin (Tokens.refreshWall's order).
+pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
+    if let Some(p) = live_palette() {
         return Some(p);
     }
     let m = read_json(&config_home().join("duskytunes/skins/matugen/skin.json"))?;
@@ -448,7 +561,7 @@ pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
         match (mode.as_str(), wallpaper_palette(light_pref)) {
             ("system", Some(p)) => p,
             (_, Some(p)) if skin == "matugen" || follow_system => {
-                let live_light = 0.299 * p.paper.r + 0.587 * p.paper.g + 0.114 * p.paper.b > 0.5;
+                let live_light = luma(p.paper) > 0.5;
                 if (mode == "light") == live_light || mode == "system" {
                     p
                 } else {
@@ -575,6 +688,19 @@ mod tests {
         assert_eq!(p.bone, hex("#6dd2ff"));
         assert_eq!(p.ink_on_bone, hex("#003547"));
         assert_eq!(p.sun, hex("#6dd2ff"));
+    }
+
+    #[test]
+    fn matugen_exists_wherever_a_wallpaper_palette_does() {
+        let p = Palette { sun: hex("#6dd2ff"), ..Palette::paper_dark() };
+        assert!(with_live(Vec::new(), None).is_empty());
+        let made = with_live(Vec::new(), Some(p));
+        assert_eq!((made[0].id.as_str(), made[0].palette()), ("matugen", p));
+        // A template file from another wallpaper keeps its shape but not its colours.
+        let old = SkinFile { id: "matugen".into(), name: "Matugen".into(), source: "user", manifest: serde_json::json!({
+            "shape": { "radius": 3 }, "modes": { "dark": { "sun": "#ff0000" }, "light": { "sun": "#00ff00" } } }) };
+        let s = &with_live(vec![old], Some(p))[0];
+        assert_eq!((s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palette()), (Some(3), false, p));
     }
 
     #[test]

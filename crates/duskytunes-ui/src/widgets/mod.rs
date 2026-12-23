@@ -5,3 +5,5 @@ pub use icon::icon;
 pub use label::label;
 pub mod press;
 pub use press::press;
+pub mod wheel;
+pub use wheel::wheel;

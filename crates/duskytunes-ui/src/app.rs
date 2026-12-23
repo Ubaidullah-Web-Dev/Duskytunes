@@ -6,6 +6,7 @@ use crate::ui::kit::Look;
 use crate::ui::downloads::{self, Downloads};
 use crate::ui::lyrics::{self, Lyrics};
 use crate::ui::radio::{self, Radio};
+use crate::ui::settings::{Got, Set, Settings, Update};
 use crate::{art, ids, live, prefs::Prefs, room, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
@@ -152,7 +153,7 @@ pub enum Lab {
 
 /// What to do with a reply.
 #[derive(Debug, Clone)]
-enum Pending {
+pub enum Pending {
     /// Say so when it fails.
     Report,
     Quiet,
@@ -176,6 +177,8 @@ enum Pending {
     Download,
     Collected,
     Batch,
+    Hello,
+    Set(Got),
     MediaMore(u64),
     /// Done quietly except for this toast.
     Say(&'static str),
@@ -262,6 +265,8 @@ pub enum Message {
     RemoveRow(usize),
     CopyLink(String),
 
+    Set(Set),
+
     RadioInput(String),
     RadioSearch,
     RadioTop,
@@ -329,6 +334,8 @@ pub struct App {
     pub lyrics: Lyrics,
     pub radio: Radio,
     pub downloads: Downloads,
+    pub settings: Settings,
+    pub daemon_version: String,
     pub queue_query: String,
     pub playlists: Vec<Value>,
     /// Ratings given in this session, over what the lists came with.
@@ -399,6 +406,8 @@ impl App {
             lyrics: Lyrics::default(),
             radio: Radio::default(),
             downloads: Downloads::default(),
+            settings: Settings::default(),
+            daemon_version: String::new(),
             queue_query: String::new(),
             playlists: Vec::new(),
             ratings: HashMap::new(),
@@ -449,7 +458,7 @@ impl App {
         self.link.is_some()
     }
 
-    fn request(&mut self, method: &str, params: Value, then: Pending) {
+    pub fn request(&mut self, method: &str, params: Value, then: Pending) {
         self.next_id += 1;
         let sent = self.link.as_ref().is_some_and(|l| l.send(self.next_id, method, params));
         if sent {
@@ -457,7 +466,7 @@ impl App {
         }
     }
 
-    fn say(&mut self, msg: impl Into<String>, kind: ToastKind) -> Task<Message> {
+    pub fn say(&mut self, msg: impl Into<String>, kind: ToastKind) -> Task<Message> {
         self.toast = Some((msg.into(), kind));
         self.toast_id += 1;
         let id = self.toast_id;
@@ -517,10 +526,8 @@ impl App {
         match msg {
             Message::Noop => {}
             Message::Daemon(ev) => return self.daemon_event(ev),
-            Message::ThemeChanged => {
-                self.look.t =
-                    theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode(), &self.prefs.decor());
-            }
+            Message::ThemeChanged => self.retheme(),
+            Message::Set(m) => return self.set(m),
             Message::Levels(v) => self.levels = v,
             Message::Ctl(line) => return self.ctl(&line),
             Message::Opened(id) => {
@@ -901,6 +908,13 @@ impl App {
         Task::none()
     }
 
+    pub fn retheme(&mut self) {
+        self.look.t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode(), &self.prefs.decor());
+        if self.page() == Page::Settings {
+            self.scan_skins();
+        }
+    }
+
     fn set_volume(&mut self, v: f64) {
         self.pb.volume = v.clamp(0.0, 100.0).round();
         self.request("set_volume", json!({ "volume": self.pb.volume }), Pending::Quiet);
@@ -970,6 +984,7 @@ impl App {
     /// Ask for the open page's data.
     fn load_page(&mut self) {
         match self.page() {
+            Page::Settings => return self.open_settings(),
             Page::Radio if self.radio.stations.is_empty() => return self.load_stations(false),
             Page::Downloads => {
                 self.request("get_downloads", json!({}), Pending::Downloads);
@@ -1355,7 +1370,7 @@ impl App {
                 self.collecting = None;
                 self.radio.tuning.clear();
                 self.art.retry_failed();
-                self.request("hello", json!({}), Pending::Quiet);
+                self.request("hello", json!({}), Pending::Hello);
                 self.request("subscribe", json!({ "events": ["*"] }), Pending::Snapshot);
                 self.request("get_library", json!({}), Pending::Library);
                 self.request("get_personal", json!({}), Pending::Personal);
@@ -1408,6 +1423,10 @@ impl App {
 
     fn reply(&mut self, p: Pending, res: Result<Value, String>) -> Task<Message> {
         match (p, res) {
+            (Pending::Set(got), res) => return self.settings_reply(got, res),
+            (Pending::Hello, res) => {
+                self.daemon_version = res.ok().map(|v| text(&v, "daemon").to_string()).unwrap_or_default();
+            }
             (Pending::Quiet, _) | (Pending::Report, Ok(_)) => {}
             (Pending::Report, Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
@@ -1717,6 +1736,9 @@ impl App {
         // The analyser runs only while its picture is on screen and there is sound to draw.
         if self.lab_on() && self.lab == Lab::Spectrum && self.playing() {
             subs.push(live::spectrum().map(Message::Levels));
+        }
+        if self.settings.update == Update::Installing {
+            subs.push(iced::time::every(Duration::from_secs(2)).map(|_| Message::Set(Set::InstallTick)));
         }
         if self.lyrics_shown() && self.lyrics.synced() {
             if self.playing() {

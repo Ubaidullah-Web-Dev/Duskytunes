@@ -135,7 +135,7 @@ impl Cache {
     }
 }
 
-fn client() -> &'static reqwest::Client {
+pub fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         reqwest::Client::builder()
@@ -165,6 +165,8 @@ pub async fn load(url: String) -> (String, Result<Art, String>) {
 }
 
 async fn load_inner(url: &str) -> Result<Art, String> {
+    // An address that names a size was asked for at that size; anything else can be any size at all.
+    let cap = if find_s(url).is_some() || url.contains("=w") { 1200 } else { 640 };
     let bytes: Vec<u8> = if let Some(path) = url.strip_prefix("file://") {
         tokio::fs::read(path).await.map_err(|e| e.to_string())?
     } else {
@@ -186,17 +188,17 @@ async fn load_inner(url: &str) -> Result<Art, String> {
             }
         }
     };
-    tokio::task::spawn_blocking(move || decode(&bytes)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || decode(&bytes, cap)).await.map_err(|e| e.to_string())?
 }
 
-fn decode(bytes: &[u8]) -> Result<Art, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_rgba8();
-    // Keep textures modest: nothing is drawn larger than 1200 px.
-    let img = if img.width() > 1200 || img.height() > 1200 {
-        image::imageops::resize(&img, 1200, 1200 * img.height() / img.width().max(1), image::imageops::FilterType::Triangle)
+fn decode(bytes: &[u8], cap: u32) -> Result<Art, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let img = if img.width().max(img.height()) > cap {
+        img.resize(cap, cap, image::imageops::FilterType::Triangle)
     } else {
         img
-    };
+    }
+    .to_rgba8();
     let small = image::imageops::resize(&img, 64, 64, image::imageops::FilterType::Triangle);
     let accent = dominant(&small);
     let (w, h) = (img.width(), img.height());

@@ -6,10 +6,20 @@ pub fn now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
-pub fn hour() -> u32 {
-    let t = (now_ms() / 1000.0) as libc::time_t;
+fn local(ms: f64) -> libc::tm {
+    let t = (ms / 1000.0) as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: both pointers are to live locals; localtime_r writes only `tm`.
     unsafe { libc::localtime_r(&t, &mut tm) };
-    tm.tm_hour as u32
+    tm
+}
+
+pub fn hour() -> u32 {
+    local(now_ms()).tm_hour as u32
+}
+
+/// "12-23 11:48:36".
+pub fn stamp(ms: f64) -> String {
+    let t = local(ms);
+    format!("{:02}-{:02} {:02}:{:02}:{:02}", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
 }
