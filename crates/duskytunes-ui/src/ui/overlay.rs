@@ -18,7 +18,7 @@ pub fn place(x: f32, y: f32, h: f32, win: iced::Size) -> (f32, f32) {
 
 pub fn view(app: &App) -> El<'_> {
     if let Some(m) = &app.menu {
-        return menu(app, m);
+        return menu(app, m, app.size);
     }
     if let Some(right) = app.account {
         return super::quick::account_menu(app, right);
@@ -61,7 +61,7 @@ pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Han
     Some(iced::widget::image::Handle::from_rgba(soft.width(), soft.height(), soft.into_raw()))
 }
 
-fn menu<'a>(app: &'a App, m: &'a crate::app::Menu) -> El<'a> {
+fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size) -> El<'a> {
     let l = &app.look;
     let rows = m.items.iter().enumerate().map(|(i, it)| {
         let (ink, tint) = if it.danger { (l.p.alert, l.p.alert) } else { (l.p.ink, l.p.ink_dim) };
@@ -71,7 +71,7 @@ fn menu<'a>(app: &'a App, m: &'a crate::app::Menu) -> El<'a> {
         row_btn(l, container(content).padding([0, 8]), 32.0, None, None, Message::MenuPick(i))
     });
     let h = m.items.len() as f32 * 32.0 + 8.0;
-    let (x, y) = place(m.at.x, m.at.y, h, app.size);
+    let (x, y) = place(m.at.x, m.at.y, h, win);
     let panel = container(column(rows)).padding(4).width(MENU_W).style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
     stack![catcher(Color::TRANSPARENT, Message::CloseOverlay), container(opaque(panel)).padding(pad(y, 0.0, 0.0, x))]
         .width(Fill)
@@ -99,6 +99,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
             .style(plate(l.p.paper, l.line(), l.radius()))
     };
     let body: El = match d {
+        Dialog::Keys => keys(app),
         Dialog::NewPlaylist { name, .. } => {
             column![title("New playlist"), name_box(name), actions("Create", !name.trim().is_empty())].spacing(12).into()
         }
@@ -132,11 +133,34 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
             col.into()
         }
     };
-    let sheet = container(body).padding(24).width(360).style(plate(l.p.paper, l.line(), l.radius()));
+    let wide = if matches!(d, Dialog::Keys) { 720.0f32.min(app.size.width - 48.0) } else { 360.0 };
+    let sheet = container(body).padding(24).width(wide).style(plate(l.p.paper, l.line(), l.radius()));
     stack![catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay), container(opaque(sheet)).center(Fill)]
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+/// The playing track's menu inside the mini player.
+pub fn menu_only(app: &App, win: iced::Size) -> El<'_> {
+    app.menu.as_ref().map_or_else(|| space().into(), |m| menu(app, m, win))
+}
+
+fn keys(app: &App) -> El<'_> {
+    let l = &app.look;
+    let group = |(name, rows): &(&'static str, &'static [(&'static str, &'static str)])| -> El<'static> {
+        let mut c = column![eyebrow(name, l.ink_faint())].spacing(9).width(Fill);
+        for (k, what) in rows.iter() {
+            let caps = container(label(*k).font(crate::theme::MONO).size(fs::XS).color(l.p.ink))
+                .padding([3, 7])
+                .style(plate(l.p.paper_lift, l.line(), 5.0));
+            c = c.push(row![container(caps).width(112), para(*what).size(fs::SM).color(l.ink_muted()).width(Fill)].spacing(8).align_y(Center));
+        }
+        c.into()
+    };
+    let s = crate::keys::SHEET;
+    let head = row![label("Keyboard").size(fs::LG).color(l.p.ink).fill(), ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))].align_y(Center);
+    column![head, row![group(&s[0]), column![group(&s[1]), group(&s[2])].spacing(20).width(Fill)].spacing(28)].spacing(16).into()
 }
 
 /// Smart playlists and Liked Music fill themselves.

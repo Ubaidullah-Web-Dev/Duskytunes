@@ -3,8 +3,9 @@
 use super::kit::*;
 use crate::app::{App, Lab, Message};
 use crate::theme::{self, alpha, fs};
+use super::viz::{Phase, Shape, Tint, Trace};
 use crate::widgets::label;
-use iced::widget::canvas::{self, gradient::Linear, Frame, Geometry, Path, Stroke};
+use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::{column, container, mouse_area, row, space};
 use iced::{mouse, Center, Color, Fill, Point, Rectangle, Renderer, Size};
 
@@ -40,7 +41,13 @@ fn scope(app: &App) -> El<'_> {
     let live = app.playing();
     let data = app.scope.as_ref().ok().filter(|_| live).cloned().unwrap_or_default();
     let quiet = data.rms < 0.0001;
-    let plot = canvas::Canvas::new(Plot { data, dots: app.lab == Lab::Vectorscope, accent: l.accent, grid: l.ink_faint() }).width(Fill).height(Fill);
+    let plot = canvas::Canvas::new(Plot { data, dots: app.lab == Lab::Vectorscope, trace: app.viz.trace, phase: app.viz.phase, accent: l.accent, second: super::viz::partner(l.accent, l.p.sun), grid: l.ink_faint() }).width(Fill).height(Fill);
+    let styles = if app.lab == Lab::Vectorscope {
+        picks(l, Phase::ALL, app.viz.phase, Phase::key, Message::LabPhase)
+    } else {
+        picks(l, Trace::ALL, app.viz.trace, Trace::key, Message::LabTrace)
+    };
+    let plot = over(plot, container(styles).width(Fill).align_x(iced::Right));
     let base = container(plot).padding(12).width(Fill).height(Fill).style(plate(l.p.paper_lift, l.line(), l.t.shape.radius_card));
     let msg = match &app.scope {
         _ if !live && app.pb.now.is_some() => "PAUSED  \u{b7}  PLAY TO ANALYSE",
@@ -55,7 +62,10 @@ fn scope(app: &App) -> El<'_> {
 struct Plot {
     data: crate::live::Scope,
     dots: bool,
+    trace: Trace,
+    phase: Phase,
     accent: Color,
+    second: Color,
     grid: Color,
 }
 
@@ -90,126 +100,94 @@ impl canvas::Program<Message> for Plot {
             line(&mut f, cx, cy - side, cx, cy + side, 0.26);
             line(&mut f, cx - side, cy, cx + side, cy, 0.26);
             let k = side * std::f32::consts::FRAC_1_SQRT_2;
-            for (l, r) in &self.data.xy {
-                let at = Point::new(cx + (l - r) * k - 1.0, cy - (l + r) * k - 1.0);
-                f.fill_rectangle(at, Size::new(2.0, 2.0), alpha(self.accent, 0.48));
+            let at = |(l, r): &(f32, f32)| Point::new(cx + (l - r) * k, cy - (l + r) * k);
+            if self.phase != Phase::Dots {
+                let line = Path::new(|p| {
+                    p.move_to(at(&self.data.xy[0]));
+                    self.data.xy[1..].iter().for_each(|v| p.line_to(at(v)));
+                });
+                let glow: &[(f32, f32)] = if self.phase == Phase::Glow { &[(9.0, 0.07), (4.0, 0.16), (1.2, 0.7)] } else { &[(1.0, 0.5)] };
+                for (w, a) in glow {
+                    f.stroke(&line, Stroke::default().with_color(alpha(self.accent, *a)).with_width(*w));
+                }
+                return vec![f.into_geometry()];
+            }
+            for v in &self.data.xy {
+                let p = at(v);
+                f.fill_rectangle(Point::new(p.x - 1.0, p.y - 1.0), Size::new(2.0, 2.0), alpha(self.accent, 0.48));
             }
         } else if self.data.wave.len() > 1 {
-            let n = self.data.wave.len();
-            let at = |i: usize| Point::new(IN + i as f32 * w / (n - 1) as f32, cy - self.data.wave[i] * h * 0.45);
-            let trace = Path::new(|p| {
-                p.move_to(at(0));
-                (1..n).for_each(|i| p.line_to(at(i)));
-            });
-            f.stroke(&trace, Stroke::default().with_color(alpha(self.accent, 0.95)).with_width(1.6));
+            let line = |f: &mut Frame, v: &[f32], mid: f32, tall: f32, c: Color| {
+                let at = |i: usize| Point::new(IN + i as f32 * w / (v.len() - 1) as f32, mid - v[i] * tall);
+                let run = |p: &mut canvas::path::Builder| (1..v.len()).for_each(|i| p.line_to(at(i)));
+                if self.trace == Trace::Fill {
+                    let body = Path::new(|p| {
+                        p.move_to(Point::new(IN, mid));
+                        p.line_to(at(0));
+                        run(p);
+                        p.line_to(Point::new(IN + w, mid));
+                        p.close();
+                    });
+                    f.fill(&body, alpha(c, 0.28));
+                }
+                let trace = Path::new(|p| {
+                    p.move_to(at(0));
+                    run(p);
+                });
+                f.stroke(&trace, Stroke::default().with_color(alpha(c, 0.95)).with_width(1.6));
+            };
+            if self.trace == Trace::Stereo && self.data.xy.len() > 1 {
+                let side = |k: fn(&(f32, f32)) -> f32| self.data.xy.iter().map(k).collect::<Vec<_>>();
+                line(&mut f, &side(|v| v.0), IN + h * 0.27, h * 0.22, self.accent);
+                line(&mut f, &side(|v| v.1), IN + h * 0.73, h * 0.22, self.second);
+            } else {
+                line(&mut f, &self.data.wave, cy, h * 0.45, self.accent);
+            }
         }
         vec![f.into_geometry()]
     }
 }
 
+/// Choices as plain words, a hairline between them.
+fn picks<'a, T: Copy + PartialEq + 'a>(l: &Look, all: &[T], now: T, name: impl Fn(T) -> &'static str, msg: impl Fn(T) -> Message) -> El<'a> {
+    let mut r = row![].spacing(12).align_y(Center);
+    for (i, v) in all.iter().enumerate() {
+        if i > 0 {
+            r = r.push(vline(l.line(), 12));
+        }
+        let on = *v == now;
+        let word = label(name(*v))
+            .font(if on { theme::MONO_BOLD } else { theme::MONO })
+            .size(fs::XS)
+            .color(if on { l.p.ink } else { l.ink_faint() });
+        r = r.push(mouse_area(word).on_press(msg(*v)).interaction(mouse::Interaction::Pointer));
+    }
+    r.into()
+}
+
 fn spectrum(app: &App) -> El<'_> {
     let l = &app.look;
-    let pick = |s: &str, on: bool, curve: bool| {
-        mouse_area(
-            label(s)
-                .font(if on { theme::MONO_BOLD } else { theme::MONO })
-                .size(fs::XS)
-                .color(if on { l.p.ink } else { l.ink_faint() }),
-        )
-        .on_press(Message::LabCurve(curve))
-        .interaction(mouse::Interaction::Pointer)
-    };
+    let v = &app.viz;
     let small = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
     let live = app.playing();
-    let chart = canvas::Canvas::new(Chart {
-        levels: if live { app.levels.clone() } else { Vec::new() },
-        curve: app.lab_curve,
-        accent: l.accent,
-        grid: alpha(l.ink_faint(), 0.13),
-    })
-    .width(Fill)
-    .height(Fill);
-    let inner = column![
+    let chart = canvas::Canvas::new(v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13)))).width(Fill).height(Fill);
+    let mut inner = column![
         row![
+            picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint),
             space::horizontal(),
-            pick("BARS", !app.lab_curve, false),
-            vline(l.line(), 12),
-            pick("CURVE", app.lab_curve, true)
+            picks(l, Shape::ALL, v.shape, Shape::key, Message::LabShape)
         ]
-        .spacing(12)
         .align_y(Center),
-        chart,
-        row![small("LOW"), space::horizontal(), small("MID"), space::horizontal(), small("HIGH")],
+        chart
     ]
     .spacing(8);
+    if !matches!(v.shape, Shape::Radial | Shape::Waterfall) {
+        inner = inner.push(row![small("LOW"), space::horizontal(), small("MID"), space::horizontal(), small("HIGH")]);
+    }
     let base = frame(l, inner);
     if live {
         return base;
     }
     let msg = if app.pb.now.is_some() { "PAUSED  \u{b7}  PLAY TO ANALYSE" } else { "PLAY A TRACK TO SEE THE SPECTRUM" };
     over(base, note(l, msg))
-}
-
-struct Chart {
-    levels: Vec<f32>,
-    curve: bool,
-    accent: Color,
-    grid: Color,
-}
-
-impl canvas::Program<Message> for Chart {
-    type State = ();
-    fn draw(&self, _: &(), renderer: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
-        let mut f = Frame::new(renderer, b.size());
-        let (left, right, top, bottom) = (4.0, b.width - 4.0, 8.0, b.height - 12.0);
-        let (cw, ch) = (right - left, bottom - top);
-        if cw <= 0.0 || ch <= 0.0 {
-            return vec![f.into_geometry()];
-        }
-        let grid = Stroke::default().with_color(self.grid).with_width(1.0);
-        for i in 1..4 {
-            let y = top + ch * i as f32 / 4.0;
-            f.stroke(&Path::line(Point::new(left, y), Point::new(right, y)), grid);
-        }
-        for i in 1..8 {
-            let x = left + cw * i as f32 / 8.0;
-            f.stroke(&Path::line(Point::new(x, top), Point::new(x, bottom)), grid);
-        }
-        let n = self.levels.len();
-        if n == 0 {
-            return vec![f.into_geometry()];
-        }
-        let bright = alpha(self.accent, 0.92);
-        let fill = Linear::new(Point::new(0.0, bottom), Point::new(0.0, top))
-            .add_stop(0.0, alpha(self.accent, 0.28))
-            .add_stop(1.0, bright);
-        let slot = cw / n as f32;
-        let height = |v: f32| v.clamp(0.0, 1.0).powf(0.78) * ch;
-        if self.curve {
-            let at = |i: usize| Point::new(left + (i as f32 + 0.5) * slot, bottom - height(self.levels[i]));
-            let area = Path::new(|p| {
-                p.move_to(Point::new(left, bottom));
-                (0..n).for_each(|i| p.line_to(at(i)));
-                p.line_to(Point::new(right, bottom));
-                p.close();
-            });
-            f.fill(&area, fill);
-            let line = Path::new(|p| {
-                p.move_to(at(0));
-                (1..n).for_each(|i| p.line_to(at(i)));
-            });
-            f.stroke(&line, Stroke::default().with_color(bright).with_width(1.5));
-        } else {
-            let w = (slot * 0.77).max(1.0);
-            for (i, v) in self.levels.iter().enumerate().filter(|(_, v)| **v > 0.0) {
-                let h = height(*v).max(1.0);
-                f.fill_rectangle(
-                    Point::new(left + i as f32 * slot + (slot - w) / 2.0, bottom - h),
-                    Size::new(w, h),
-                    fill,
-                );
-            }
-        }
-        vec![f.into_geometry()]
-    }
 }

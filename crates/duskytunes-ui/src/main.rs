@@ -4,8 +4,11 @@ mod app;
 mod art;
 mod clock;
 mod daemon;
+mod hypr;
 mod ids;
+mod keys;
 mod live;
+mod personal;
 mod playback;
 mod prefs;
 mod room;
@@ -14,27 +17,19 @@ mod ui;
 mod widgets;
 
 use app::App;
-use iced::{window, Size};
 
 fn main() -> iced::Result {
     let title = std::env::var("DUSKYTUNES_WINDOW_TITLE").unwrap_or_else(|_| "Duskytunes".into());
     prefer_vulkan();
-    let mut app = iced::application(App::new, App::update, App::view)
-        .title(move |_: &App| title.clone())
+    let mut app = iced::daemon(App::new, App::update, App::view)
+        .title(move |a: &App, id| if a.is_mini(id) { format!("{title} mini player") } else { title.clone() })
         .subscription(App::subscription)
-        .style(|a: &App, _| iced::theme::Style { background_color: a.look.p.paper, text_color: a.look.p.ink })
-        .default_font(theme::UI)
-        .window(window::Settings {
-            size: app::DEFAULT_SIZE,
-            // The app draws its own title bar, as the QML one did.
-            decorations: false,
-            min_size: Some(Size::new(900.0, 620.0)),
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "duskytunes".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
+        .style(|a: &App, _| iced::theme::Style {
+            // The mini player's corners are round; the main window paints itself whole.
+            background_color: if a.mini.is_some() { iced::Color::TRANSPARENT } else { a.look.p.paper },
+            text_color: a.look.p.ink,
+        })
+        .default_font(theme::UI);
     for f in theme::FONT_BYTES {
         app = app.font(f);
     }

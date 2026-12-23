@@ -128,8 +128,17 @@ pub fn panel_height(app: &App) -> f32 {
     app.size.height - theme::size::TITLE_BAR_H - 44.0 - theme::size::PLAYER_BAR_H - 40.0
 }
 
+/// Where the lines are: how large they sing, and only the panel has a footer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sing {
+    Panel,
+    Focus,
+    Mini,
+}
+
 /// `view_h` is roughly the height the lines get; Focus sings larger and drops the footer.
-pub fn view(app: &App, view_h: f32, focus: bool) -> El<'_> {
+pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
+    let focus = sing == Sing::Focus;
     let l = &app.look;
     let ly = &app.lyrics;
     let now = app.pb.now.as_ref();
@@ -254,7 +263,7 @@ pub fn view(app: &App, view_h: f32, focus: bool) -> El<'_> {
         space().into()
     };
 
-    if focus {
+    if sing != Sing::Panel {
         return stack![list, hint].width(Fill).height(Fill).into();
     }
     let source = ly.data.as_ref().map(|d| text(d, "source")).unwrap_or_default();

@@ -197,7 +197,7 @@ fn result<'a>(app: &'a App, i: usize, h: f32, art: f32, side: f32) -> El<'a> {
 
 fn choice<'a>(l: &Look, content: impl Into<El<'a>>, h: f32, on: bool, i: usize) -> El<'a> {
     let base = on.then(|| l.tint10());
-    mouse_area(row_btn(l, content, h, base, None, Message::Quick(Q::Pick(i)))).on_enter(Message::Quick(Q::Hover(i))).into()
+    mouse_area(row_btn(l, content, h, base, None, Message::Quick(Q::Pick(i)))).on_move(move |_| Message::Quick(Q::Hover(i))).into()
 }
 
 pub fn palette(app: &App) -> El<'_> {

@@ -38,7 +38,22 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
         Some((msg, kind)) => toast(l, msg, *kind),
         None => space().into(),
     };
-    crate::widgets::press(app.pressed.clone(), stack![frame, super::overlay::view(app), toast]).into()
+    crate::widgets::press(app.pressed.clone(), stack![frame, super::overlay::view(app), ghost(app), toast]).into()
+}
+
+/// The queue row under the pointer while it is dragged.
+fn ghost(app: &App) -> El<'_> {
+    let l = &app.look;
+    let Some(d) = &app.drag else { return space().into() };
+    let title = app.pb.queue_items.get(d.from).map(|v| Track(v).title()).unwrap_or_default();
+    let w = size::PANEL_W - 24.0;
+    let card = container(label(title).size(fs::MD).color(l.p.ink).fill())
+        .padding([0, 12])
+        .width(w)
+        .center_y(56)
+        .style(plate(alpha(l.p.paper_lift, 0.95), l.line_strong(), l.radius()));
+    let y = (d.at.y - 28.0).clamp(0.0, (app.size.height - 56.0).max(0.0));
+    container(card).padding(pad(y, 0.0, 0.0, (app.size.width - w - 12.0).max(0.0))).into()
 }
 
 fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
@@ -152,7 +167,7 @@ fn title_bar(app: &App) -> El<'_> {
         .push(ib("panel").active(app.panel_shown()).on(l, Some(Message::TogglePanel)))
         .push(ib("dashboard").active(app.lab_on()).on(l, Some(Message::ToggleLab)))
         .push(ib("sound").on(l, Some(Message::Sound(super::sound::Snd::Open))))
-        .push(ib("minimize").on(l, Some(Message::NotYet("The mini player"))));
+        .push(ib("minimize").on(l, Some(Message::Mini(super::mini::M::Toggle))));
     column![
         container(r).padding([0, 8]).width(Fill).height(size::TITLE_BAR_H - 1.0).align_y(Center),
         hline(l.line())
@@ -394,7 +409,7 @@ fn panel(app: &App) -> El<'_> {
         .align_y(Center);
     row![
         vline(l.line(), Fill),
-        container(column![head, hline(l.line()), if app.panel_lyrics { super::lyrics::view(app, super::lyrics::panel_height(app), false) } else { queue(app) }])
+        container(column![head, hline(l.line()), if app.panel_lyrics { super::lyrics::view(app, super::lyrics::panel_height(app), super::lyrics::Sing::Panel) } else { queue(app) }])
             .width(size::PANEL_W - 1.0)
             .height(Fill)
             .style(bg(alpha(l.p.paper, 0.9)))
@@ -402,7 +417,7 @@ fn panel(app: &App) -> El<'_> {
     .into()
 }
 
-fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize) -> El<'a> {
+fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: bool) -> El<'a> {
     let l = &app.look;
     let t = Track(item);
     let mut title = row![label(t.title()).size(fs::MD).color(l.p.ink).fill()].spacing(4).align_y(Center);
@@ -419,12 +434,21 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize) -> El<'a> {
         .align_y(Center)
     };
     let time = label(t.duration()).font(theme::MONO).size(fs::XS).color(l.ink_faint()).width(36).align_right();
+    let held = app.drag.as_ref().is_some_and(|d| d.from == index);
     let base = container(info(time.into())).padding(pad(0.0, 28.0, 0.0, 0.0));
-    let base = row_btn(l, base, 56.0, None, None, Message::Call("play_index", json!({ "index": index })));
-    let remove = container(ib("close").size(fs::SM).dia(28.0).on(
-        l,
-        Some(Message::Call("remove_from_queue", json!({ "index": index }))),
-    ))
+    let base = row_btn(l, base, 56.0, held.then(|| l.tint10()), None, Message::Call("play_index", json!({ "index": index })));
+    // It stands in for the length, which would show through.
+    let close = ib("close").size(fs::SM).dia(28.0).on(l, Some(Message::Call("remove_from_queue", json!({ "index": index }))));
+    let mut tools = row![container(close).center_x(36).style(plate_bare(l.p.paper_lift, l.radius()))].align_y(Center);
+    if !movable {
+        tools = tools.push(space().width(28));
+    }
+    if movable {
+        let line = || container(space()).width(14).height(2).style(plate_bare(l.ink_muted(), 1.0));
+        let grip = container(column![line(), line(), line()].spacing(3)).center_x(28).center_y(56);
+        tools = tools.push(mouse_area(grip).on_press(Message::Grab(index)).interaction(iced::mouse::Interaction::Grab));
+    }
+    let remove = container(tools)
     .width(Fill)
     .height(56)
     .align_x(iced::Right)
@@ -472,11 +496,12 @@ fn queue(app: &App) -> El<'_> {
             col = col.push(head("NOW PLAYING"));
             col = col.push(
                 container(
-                    container(content)
+                    mouse_area(container(content)
                         .padding(pad(0.0, 8.0, 0.0, 12.0))
                         .height(56)
                         .align_y(Center)
-                        .style(plate(l.p.paper_lift, l.line_soft(), l.radius())),
+                        .style(plate(l.p.paper_lift, l.line_soft(), l.radius())))
+                    .on_right_press(Message::NowMenu),
                 )
                 .padding([0, 8]),
             );
@@ -502,16 +527,29 @@ fn queue(app: &App) -> El<'_> {
         col = col.push(container(label(msg).size(fs::SM).color(l.ink_muted())).padding([8, 12]).height(Fill));
     } else {
         // Only the rows near the view are built: a radio queue runs to hundreds.
-        const H: f32 = 60.0;
+        const H: f32 = crate::app::QUEUE_ROW;
         let shown = super::tracks::window(rows.len(), H, app.queue_scroll, app.size.height);
         let mut list = column![space().height(shown.start as f32 * H)];
         for (i, v) in &rows[shown.clone()] {
-            list = list.push(container(queue_row(app, v, *i)).height(H));
+            let r = queue_row(app, v, *i, q.is_empty());
+            let target = app.drag.as_ref().filter(|d| d.to == *i && d.from != *i);
+            let r = match target {
+                // Moving down it lands after this row, moving up before it.
+                Some(d) => {
+                    let bar = container(space()).width(Fill).height(2).style(bg(l.accent));
+                    let at = if d.to > d.from { iced::Bottom } else { iced::Top };
+                    over(r, container(bar).width(Fill).height(H - 2.0).align_y(at))
+                }
+                None => r,
+            };
+            list = list.push(container(r).height(H));
         }
         let list = list.push(space().height((rows.len() - shown.end) as f32 * H));
         let list = vscroll(l, "queue", list).on_scroll(|v| Message::QueueScrolled(v.absolute_offset().y));
         col = col.push(container(list).padding([0, 12]).height(Fill));
     }
+    let on = |v: &serde_json::Value, k: &str| v.get(k).and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let queued = pb.queue_items.iter().skip(pb.current_index + 1).any(|v| on(v, "queued") || on(v, "queued_end"));
     let stop = wide_btn(
         l,
         None,
@@ -519,7 +557,11 @@ fn queue(app: &App) -> El<'_> {
         pb.stop_after_current,
         Message::Call("set_stop_after_current", json!({ "enabled": !pb.stop_after_current })),
     );
-    col.push(container(column![hline(l.line_soft()), stop].spacing(12)).padding(pad(8.0, 12.0, 12.0, 12.0))).into()
+    let mut foot = row![stop].spacing(8);
+    if queued {
+        foot = foot.push(btn(l, None, "Clear", false, Message::Call("clear_queued", json!({}))));
+    }
+    col.push(container(column![hline(l.line_soft()), foot].spacing(12)).padding(pad(8.0, 12.0, 12.0, 12.0))).into()
 }
 
 // --- player bar ---------------------------------------------------------------------------------
@@ -602,7 +644,7 @@ fn player_bar(app: &App) -> El<'_> {
     let right = row![
         container(volume).padding(pad(0.0, 4.0, 0.0, 0.0)),
         ib("sound").on(l, Some(Message::Sound(super::sound::Snd::Open))),
-        ib("mic").active((app.panel_shown() && app.panel_lyrics)).on(l, Some(Message::Panel(true))),
+        ib("mic").active(app.panel_shown() && app.panel_lyrics).on(l, Some(Message::Panel(true))),
         ib("queue").active(app.panel_shown() && !app.panel_lyrics).on(l, Some(Message::Panel(false))),
         ib("expand").active(app.stage).on(l, Some(Message::Stage(!app.stage))),
     ]

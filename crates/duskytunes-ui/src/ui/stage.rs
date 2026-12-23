@@ -59,11 +59,25 @@ fn stage_pill<'a>(l: &Look, before: Option<&'static str>, name: &str, after: Opt
         .into()
 }
 
-fn title_lines<'a>(s: String, size: f32, c: Color, centred: bool) -> El<'a> {
-    let line = size * theme::natural_line(theme::DISPLAY);
+/// The largest of a few sizes at which `s` takes two lines of `w`, cut short if even that fails.
+fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
+    // The display face averages 0.54 em a letter; breaking between words leaves some of each line.
+    let room = |size: f32| (2.0 * w / (size * 0.54) * 0.84) as usize;
+    let n = s.chars().count();
+    match [1.0, 0.85, 0.72, 0.6].into_iter().map(|k| size * k).find(|z| n <= room(*z)) {
+        Some(z) => (s.to_string(), z),
+        None => {
+            let z = size * 0.6;
+            let cut: String = s.chars().take(room(z).saturating_sub(1)).collect();
+            (format!("{}\u{2026}", cut.trim_end()), z)
+        }
+    }
+}
+
+fn title_lines<'a>(s: String, size: f32, w: f32, c: Color, centred: bool) -> El<'a> {
+    let (s, size) = two_lines(&s, size, w);
     let t = para(s).font(theme::DISPLAY).size(size).line_height(theme::natural_line(theme::DISPLAY)).color(c).width(Fill);
-    // Two lines at most.
-    container(if centred { t.center() } else { t }).max_height(line * 2.0 + 1.0).clip(true).into()
+    if centred { t.center() } else { t }.into()
 }
 
 /// The page while Now Playing is open, `w` by `h`.
@@ -107,7 +121,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     }
     facts.retain(|f| !f.is_empty());
     let words = column![
-        title_lines(t.title(), fs::XL, l.p.ink, false),
+        title_lines(t.title(), fs::XL, art, l.p.ink, false),
         label(t.artists()).size(fs::SM).color(l.ink_muted()).fill(),
         label(facts.join("  \u{b7}  ")).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint()).fill()
     ]
@@ -116,7 +130,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     let lyrics_h = h - 32.0 - 48.0 - 36.0 - 56.0 - 48.0 - 40.0;
     let body = row![
         column![cover, words].spacing(20).width(col_w),
-        container(super::lyrics::view(app, lyrics_h, false)).width(Fill).height(Fill)
+        container(super::lyrics::view(app, lyrics_h, super::lyrics::Sing::Panel)).width(Fill).height(Fill)
     ]
     .spacing(48)
     .height(Fill);
@@ -128,7 +142,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     } else {
         let live = app.playing();
         let wave = Wave {
-            levels: if live { app.levels.clone() } else { Vec::new() },
+            levels: if live { app.viz.levels.clone() } else { Vec::new() },
             from: l.accent,
             to: l.p.ink,
             strength: if live { 0.6 } else { 0.25 },
@@ -155,7 +169,7 @@ pub fn focus(app: &App) -> El<'_> {
     let cover: El = if app.flash.is_empty() { iced::widget::hover(cover, veil) } else { over(cover, veil) };
     let cover = mouse_area(cover).on_press(Message::CoverClick).interaction(mouse::Interaction::Pointer);
     let words = column![
-        title_lines(t.title(), fs::TITLE, l.p.ink, true),
+        title_lines(t.title(), fs::TITLE, art.max(260.0), l.p.ink, true),
         label(t.artists()).size(fs::MD).color(l.ink_muted()),
         eyebrow(source(app, &t.id()), l.ink_faint())
     ]
@@ -198,7 +212,7 @@ pub fn focus(app: &App) -> El<'_> {
     let body = column![
         head,
         hline(l.line()),
-        row![left, container(super::lyrics::view(app, lyrics_h, true)).width(Fill).height(Fill)].spacing(48).height(Fill),
+        row![left, container(super::lyrics::view(app, lyrics_h, super::lyrics::Sing::Focus)).width(Fill).height(Fill)].spacing(48).height(Fill),
         hline(l.line()),
         column![seek, container(buttons).center_x(Fill)].spacing(12)
     ]
@@ -208,7 +222,22 @@ pub fn focus(app: &App) -> El<'_> {
         Some(r) => image(r.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into(),
         None => space().into(),
     };
-    container(stack![behind, front]).width(Fill).height(Fill).style(bg(l.p.paper)).into()
+    let seen: El = if app.viz.focus && app.playing() {
+        let mut pic = app.viz.picture(true, l.accent, l.p.sun, None);
+        pic.strength = 0.5;
+        let round = app.viz.shape == super::viz::Shape::Radial;
+        if round {
+            // Around the cover.
+            let left_w = (w * 0.39).round().max(art);
+            let top = 24.0 + 36.0 + 20.0 + 1.0 + 20.0 + (h * 0.05).round().clamp(8.0, 64.0) + 12.0;
+            pic.ring = Some((Point::new(40.0 + left_w / 2.0, top + art / 2.0), art * 0.74));
+        }
+        let pic = Canvas::new(pic).width(Fill).height(if round { Fill } else { iced::Length::Fixed((h * 0.38).round()) });
+        container(pic).height(Fill).align_y(iced::Bottom).into()
+    } else {
+        space().into()
+    };
+    container(stack![behind, seen, front]).width(Fill).height(Fill).style(bg(l.p.paper)).into()
 }
 
 /// How tall the content area is under the title bar, above the player bar.
@@ -348,6 +377,14 @@ impl canvas::Program<Message> for Bars {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn long_titles_shrink_before_they_are_cut() {
+        assert_eq!(two_lines("Short", 36.0, 440.0), ("Short".into(), 36.0));
+        let (s, z) = two_lines("Seekae - Test & Recognise (Flume Re-work)", 36.0, 440.0);
+        assert!(!s.ends_with('\u{2026}') && z < 36.0);
+        let (s, _) = two_lines(&"word ".repeat(80), 36.0, 440.0);
+        assert!(s.ends_with('\u{2026}') && s.chars().count() < 80);
+    }
     #[test]
     fn the_wave_passes_through_every_band() {
         let l = [0.0, 1.0, 0.5];

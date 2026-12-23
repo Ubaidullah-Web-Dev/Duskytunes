@@ -5,11 +5,13 @@ use crate::playback::{Playback, ToastKind};
 use crate::ui::kit::Look;
 use crate::ui::downloads::{self, Downloads};
 use crate::ui::lyrics::{self, Lyrics};
+use crate::ui::mini::{self, Mini, M};
 use crate::ui::quick::{Place, Quick, Q};
 use crate::ui::radio::{self, Radio};
 use crate::ui::sound::{Snd, Sound};
 use crate::ui::settings::{Got, Set, Settings, Update};
-use crate::{art, ids, live, prefs::Prefs, room, theme, ui};
+use crate::ui::viz::{Phase, Shape, Tint, Trace, Viz};
+use crate::{art, hypr, ids, live, personal, prefs::Prefs, room, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
 use iced::{window, Element, Point, Size, Subscription, Task};
@@ -48,20 +50,6 @@ impl Page {
             "settings" => Page::Settings,
             _ => return None,
         })
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Page::Home => "Home",
-            Page::Search => "Search",
-            Page::Library => "Library",
-            Page::Playlist => "Playlist",
-            Page::Album => "Album",
-            Page::Artist => "Artist",
-            Page::List => "List",
-            Page::Radio => "Radio",
-            Page::Downloads => "Downloads",
-            Page::Settings => "Settings",
-        }
     }
 }
 
@@ -125,6 +113,8 @@ pub enum Dialog {
     NewPlaylist { name: String, songs: Vec<Value> },
     DeletePlaylist { id: String },
     AddTo { songs: Vec<Value> },
+    /// What each key does.
+    Keys,
 }
 
 /// Songs on their way into a playlist, one request at a time.
@@ -187,6 +177,9 @@ pub enum Pending {
     Collected,
     Batch,
     Hello,
+    PersonalSaved,
+    /// A play from this card; remembered once it worked.
+    Played(Value),
     Quick(String),
     Wave(String),
     Set(Got),
@@ -207,12 +200,24 @@ pub enum Message {
     Ctl(String),
     Opened(window::Id),
     Monitor(Option<Size>),
-    Resized(Size),
+    Resized(window::Id, Size),
     Key(keyboard::Event),
     WantArt(String),
     ArtLoaded(String, Result<art::Art, String>),
     RoomReady(room::Spec, Handle),
     ToastGone(u64),
+    Mini(M),
+    MiniOpened,
+    MiniLeft(Option<(f32, f32)>),
+    /// The compositor asked to close this window.
+    CloseWindow(window::Id),
+    Parked(u64),
+    /// A queue row's grip was pressed.
+    Grab(usize),
+    Dragging(Point),
+    Drop,
+    /// The playing track's own menu.
+    NowMenu,
 
     Nav(Page, Value),
     Back,
@@ -231,7 +236,10 @@ pub enum Message {
     LyricsNudge(i64),
     ToggleLab,
     LabMode(Lab),
-    LabCurve(bool),
+    LabShape(Shape),
+    LabTint(Tint),
+    LabTrace(Trace),
+    LabPhase(Phase),
     /// A daemon method whose only visible answer is an error.
     Call(&'static str, Value),
     SetProvider(&'static str),
@@ -391,8 +399,14 @@ pub struct App {
     collecting: Option<Collecting>,
     next_uid: u64,
     pub lab: Lab,
-    pub lab_curve: bool,
-    pub levels: Vec<f32>,
+    pub viz: Viz,
+    pub mini: Option<Mini>,
+    /// A queue row being dragged.
+    pub drag: Option<Drag>,
+    pub personal_saves: usize,
+    last_play: String,
+    hidden: u64,
+    placed: bool,
     pub toast: Option<(String, ToastKind)>,
     pub room: Option<Handle>,
     toast_id: u64,
@@ -406,6 +420,33 @@ pub struct App {
 }
 
 pub const DEFAULT_SIZE: Size = Size::new(1600.0, 886.0);
+
+/// A queue row on its way to another place, `from` and `to` counted in the whole queue.
+#[derive(Debug, Clone)]
+pub struct Drag {
+    pub from: usize,
+    pub to: usize,
+    pub at: Point,
+    start: Point,
+    scroll: f32,
+}
+
+pub const QUEUE_ROW: f32 = 60.0;
+
+fn window_of(id: &str, size: Size, min: Size) -> window::Settings {
+    window::Settings {
+        size,
+        // The app draws its own title bar, as the QML one did.
+        decorations: false,
+        min_size: Some(min),
+        exit_on_close_request: false,
+        platform_specific: window::settings::PlatformSpecific { application_id: id.into(), ..Default::default() },
+        ..Default::default()
+    }
+}
+fn main_window(size: Size) -> window::Settings {
+    window_of("duskytunes", size, Size::new(900.0, 620.0))
+}
 
 /// App.qml's opening size for a screen.
 pub fn window_size(screen: Size) -> Size {
@@ -432,6 +473,16 @@ impl App {
         let prefs = Prefs::load();
         let t = theme::resolve(&prefs.skin(), &prefs.theme_mode(), &prefs.decor());
         let accent = t.accent("youtube", None, false);
+        let (id, open) = window::open(main_window(DEFAULT_SIZE));
+        let pick = |k: &str| prefs.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let viz = Viz {
+            shape: Shape::parse(&pick("vizStyle")),
+            tint: Tint::parse(&pick("vizColour")),
+            trace: Trace::parse(&pick("scopeStyle")),
+            phase: Phase::parse(&pick("vectorStyle")),
+            focus: prefs.get("vizFocus").and_then(Value::as_bool).unwrap_or(false),
+            ..Viz::default()
+        };
         let app = App {
             look: Look { t, accent },
             prefs,
@@ -471,20 +522,25 @@ impl App {
             collecting: None,
             next_uid: 0,
             lab: Lab::Spectrum,
-            lab_curve: false,
-            levels: Vec::new(),
+            viz,
+            mini: None,
+            drag: None,
+            personal_saves: 0,
+            last_play: String::new(),
+            hidden: 0,
+            placed: false,
             toast: None,
             room: None,
             toast_id: 0,
             room_spec: None,
             room_busy: false,
             muted_from: 0.0,
-            window: None,
+            window: Some(id),
             link: None,
             next_id: 0,
             pending: HashMap::new(),
         };
-        (app, Task::none())
+        (app, open.map(Message::Opened))
     }
 
     pub fn route(&self) -> &Route {
@@ -503,11 +559,8 @@ impl App {
         self.pb.now.is_some() && !self.pb.paused
     }
 
-    pub fn window(&self) -> Option<window::Id> {
-        self.window
-    }
     /// A freshly opened lyrics view starts at the line being sung.
-    fn fresh_lyrics(&mut self) {
+    pub fn fresh_lyrics(&mut self) {
         let l = &mut self.lyrics;
         (l.active, l.held, l.glide, l.scroll, l.expected) = (None, None, None, 0.0, 0.0);
         l.unplaced = true;
@@ -666,10 +719,17 @@ impl App {
                     self.flash = "";
                 }
             }
-            Message::Levels(v) => self.levels = v,
+            Message::Levels(v) => self.viz.feed(v),
             Message::Ctl(line) => return self.ctl(&line),
             Message::Opened(id) => {
-                self.window = Some(id);
+                // Only the first time: later it opens as large as it was.
+                let again = iced::widget::operation::scroll_to(
+                    "page",
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: self.route().media.scroll },
+                );
+                if std::mem::replace(&mut self.placed, true) {
+                    return again;
+                }
                 return window::monitor_size(id).map(Message::Monitor);
             }
             Message::Monitor(Some(screen)) => {
@@ -679,7 +739,69 @@ impl App {
                 }
             }
             Message::Monitor(None) => {}
-            Message::Resized(s) => self.size = s,
+            Message::Resized(id, s) => match &mut self.mini {
+                Some(m) if m.id == id => m.size = s,
+                _ if self.window == Some(id) => self.size = s,
+                _ => {}
+            },
+            Message::Mini(m) => return self.mini(m),
+            Message::MiniOpened => {
+                if let Some(m) = &self.mini {
+                    // It opened with one fixed size, which makes tiling compositors float it.
+                    let free = [window::set_resizable(m.id, true), window::set_max_size(m.id, None), window::set_min_size(m.id, Some(mini::MIN))];
+                    let (right, bottom) = (self.prefs.mini_right(), self.prefs.mini_bottom());
+                    let settle = Task::perform(hypr::settle(right, bottom, m.size), |_| Message::Noop);
+                    return Task::batch(free.into_iter().chain([settle]));
+                }
+            }
+            Message::MiniLeft(at) => {
+                if let Some((right, bottom)) = at {
+                    self.prefs.set("miniRight", right);
+                    self.prefs.set("miniBottom", bottom);
+                    self.prefs.save();
+                }
+                // Read where it was first, only then close it.
+                if let Some(m) = self.mini.take() {
+                    self.prefs.set("miniWidth", m.size.width);
+                    self.prefs.set("miniHeight", m.size.height);
+                    self.prefs.save();
+                    let hide = if self.window.is_none() { self.park() } else { Task::none() };
+                    return Task::batch([window::close(m.id), hide]);
+                }
+            }
+            Message::CloseWindow(id) => {
+                if self.is_mini(id) {
+                    return Task::perform(hypr::mini_corner(), Message::MiniLeft);
+                }
+                self.window = None;
+                self.prefs.save();
+                if text(&self.pb.settings, "close_to_tray") == "false" && self.playing() {
+                    self.request("toggle_pause", json!({}), Pending::Quiet);
+                }
+                return Task::batch([window::close(id), self.park()]);
+            }
+            Message::Parked(n) => {
+                let hidden = self.window.is_none() && self.mini.is_none();
+                if hidden && n == self.hidden {
+                    return if self.playing() { self.park() } else { iced::exit() };
+                }
+            }
+            Message::Grab(i) => {
+                let at = self.pressed.get();
+                self.drag = Some(Drag { from: i, to: i, at, start: at, scroll: self.queue_scroll });
+            }
+            Message::Dragging(p) => return self.dragging(p),
+            Message::Drop => {
+                if let Some(d) = self.drag.take().filter(|d| d.from != d.to) {
+                    self.request("move_in_queue", json!({ "from": d.from, "to": d.to }), Pending::Report);
+                }
+            }
+            Message::NowMenu => {
+                let song = self.pb.queue_items.get(self.pb.current_index).cloned();
+                if let Some(song) = song.filter(|_| self.pb.now.is_some()) {
+                    return self.apply(Message::OpenMenu(MenuFor::Track { song, source: String::new(), remove: None }));
+                }
+            }
             Message::Key(ev) => return self.key(ev),
             Message::WantArt(url) => {
                 if self.art.begin(&url) {
@@ -767,7 +889,22 @@ impl App {
                 self.prefs.save();
             }
             Message::LabMode(m) => self.lab = m,
-            Message::LabCurve(c) => self.lab_curve = c,
+            Message::LabShape(s) => {
+                self.viz.shape = s;
+                self.save_viz();
+            }
+            Message::LabTint(t) => {
+                self.viz.tint = t;
+                self.save_viz();
+            }
+            Message::LabTrace(t) => {
+                self.viz.trace = t;
+                self.save_viz();
+            }
+            Message::LabPhase(p) => {
+                self.viz.phase = p;
+                self.save_viz();
+            }
             Message::Call(method, params) => self.request(method, params, Pending::Report),
             Message::SetProvider(p) => {
                 self.request("set_provider", json!({ "provider": p }), Pending::Report);
@@ -1081,6 +1218,71 @@ impl App {
         }
     }
 
+    pub fn is_mini(&self, id: window::Id) -> bool {
+        self.mini.as_ref().is_some_and(|m| m.id == id)
+    }
+    /// The main window, brought to where you are: closed and opened anew, as the QML client did.
+    pub fn present(&mut self) -> Task<Message> {
+        let old = self.window.take().map_or(Task::none(), window::close);
+        let (id, open) = window::open(main_window(self.size));
+        self.window = Some(id);
+        let small = if self.mini.is_some() { Task::perform(hypr::mini_corner(), Message::MiniLeft) } else { Task::none() };
+        self.fresh_lyrics();
+        Task::batch([open.map(Message::Opened), old, small])
+    }
+    /// The mini player in place of the main window.
+    pub fn shrink(&mut self) -> Task<Message> {
+        let num = |k: &str, d: f32| self.prefs.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
+        let (w, h) = (num("miniWidth", mini::DEFAULT.width), num("miniHeight", mini::DEFAULT.height));
+        let size = Size::new(w.clamp(mini::MIN.width, 1400.0), h.clamp(mini::MIN.height, 1000.0));
+        let look = window_of(hypr::MINI, size, size);
+        let (id, open) = window::open(window::Settings { max_size: Some(size), resizable: false, transparent: true, level: window::Level::AlwaysOnTop, ..look });
+        self.mini = Some(Mini::new(id, size));
+        self.quick_close();
+        (self.menu, self.dialog, self.account, self.sound, self.drag) = (None, None, None, None, None);
+        (self.focus, self.stage) = (false, false);
+        self.fresh_lyrics();
+        let main = self.window.take().map_or(Task::none(), window::close);
+        Task::batch([open.map(|_| Message::MiniOpened), main])
+    }
+    /// Without a window: stay while music plays, leave a minute after it stops.
+    fn park(&mut self) -> Task<Message> {
+        self.hidden += 1;
+        let n = self.hidden;
+        let rest = Duration::from_secs(if self.pb.now.is_some() { 60 } else { 1 });
+        Task::perform(async move { tokio::time::sleep(rest).await }, move |_| Message::Parked(n))
+    }
+    pub fn save_viz(&mut self) {
+        let v = &self.viz;
+        for (k, s) in [("vizStyle", v.shape.key()), ("vizColour", v.tint.key()), ("scopeStyle", v.trace.key()), ("vectorStyle", v.phase.key())] {
+            self.prefs.set(k, s);
+        }
+        self.prefs.set("vizFocus", self.viz.focus);
+        self.prefs.save();
+    }
+    fn dragging(&mut self, p: Point) -> Task<Message> {
+        let first = self.pb.current_index + usize::from(self.pb.now.is_some());
+        let last = self.pb.queue_items.len().saturating_sub(1);
+        let (scroll, height) = (self.queue_scroll, self.size.height);
+        let Some(d) = &mut self.drag else { return Task::none() };
+        d.at = p;
+        let rows = ((p.y - d.start.y + scroll - d.scroll) / QUEUE_ROW).round() as i64;
+        d.to = (d.from as i64 + rows).clamp(first as i64, last.max(first) as i64) as usize;
+        // Near the list's ends it scrolls along.
+        let by = if p.y < 250.0 { -10.0 } else if p.y > height - theme::size::PLAYER_BAR_H - 80.0 { 10.0 } else { return Task::none() };
+        iced::widget::operation::scroll_by("queue", iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: by })
+    }
+    /// A track began: remember it. The same track said again (new details, a reconnection) is not
+    /// another play.
+    fn note_play(&mut self, n: &Value) {
+        let id = text(n, "videoId");
+        if id.is_empty() || ids::is_radio(id) {
+            self.last_play.clear();
+        } else if id != self.last_play && self.with_personal(|p, now| personal::note_play(p, n, now)).is_some() {
+            self.last_play = id.into();
+        }
+    }
+
     pub fn retheme(&mut self) {
         self.look.t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode(), &self.prefs.decor());
         if self.page() == Page::Settings {
@@ -1235,7 +1437,8 @@ impl App {
     }
 
     pub fn lyrics_shown(&self) -> bool {
-        self.stage || self.focus || (self.panel_shown() && self.panel_lyrics)
+        let small = self.mini.as_ref().map(|m| m.view == mini::View::Lyrics);
+        small.unwrap_or(self.stage || self.focus || (self.panel_shown() && self.panel_lyrics))
     }
     /// Playback position by the clock since the daemon's last word on it, less the user's offset.
     pub fn lyric_pos_ms(&self) -> f64 {
@@ -1322,17 +1525,28 @@ impl App {
             }
             Page::Album => (list(d, "items"), text(d, "title"), Some(text(d, "playlistId").to_string())),
             Page::Library => (list(d, "items"), self.library_songs().1, None),
-            _ => (list(d, "items"), text(d, "title"), Some(id).filter(|i| !ids::is_smart_playlist(i))),
+            _ => (list(d, "items"), text(d, "title"), Some(id.clone()).filter(|i| !ids::is_smart_playlist(i))),
         };
         if items.is_empty() {
             return;
         }
+        let kind = match self.page() {
+            Page::Album => "album",
+            Page::Playlist => "playlist",
+            _ => "",
+        };
+        let then = if kind.is_empty() {
+            Pending::Report
+        } else {
+            Pending::Played(json!({ "kind": kind, "id": id, "title": name, "subtitle": text(d, "subtitle"),
+                "thumbnail": if text(d, "cover").is_empty() { text(d, "thumbnail") } else { text(d, "cover") } }))
+        };
         let mut p = json!({ "items": items, "start": start, "sourceName": name, "continuation": token(d),
             "sourceId": source.filter(|s| !s.is_empty()), "shuffle": shuffle });
         if let Some(o) = p.as_object_mut() {
             o.retain(|_, v| !v.is_null());
         }
-        self.request("play_playlist", p, Pending::Report);
+        self.request("play_playlist", p, then);
     }
 
     /// Menu.qml, ItemMenu.qml and the pages' own menus.
@@ -1548,6 +1762,7 @@ impl App {
         match ev {
             daemon::Event::Connected(link) => {
                 self.link = Some(link);
+                self.personal_saves = 0;
                 self.pending.clear();
                 self.collecting = None;
                 self.radio.tuning.clear();
@@ -1565,15 +1780,15 @@ impl App {
             daemon::Event::Push(name, data) => {
                 match name.as_str() {
                     "show" => {
-                        if let Some(id) = self.window {
-                            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
-                        }
+                        return self.present();
                     }
                     "position" | "playback-state" => self.lyrics.heard = Some(std::time::Instant::now()),
                     "lyrics-changed" => self.request_lyrics(),
                     "downloads-changed" => self.downloads.apply(&data),
                     "library-changed" => self.request("get_library", json!({}), Pending::Library),
-                    "personal-changed" => self.request("get_personal", json!({}), Pending::Personal),
+                    // Our own saves come back too; only somebody else's change is news.
+                    "personal-changed" if self.personal_saves == 0 => self.request("get_personal", json!({}), Pending::Personal),
+                    "now-playing" => self.note_play(&data),
                     _ => {}
                 }
                 let before = self.pb.provider.clone();
@@ -1617,7 +1832,7 @@ impl App {
                 self.daemon_version = res.ok().map(|v| text(&v, "daemon").to_string()).unwrap_or_default();
             }
             (Pending::Quiet, _) | (Pending::Report, Ok(_)) => {}
-            (Pending::Report, Err(e)) => return self.say(e, ToastKind::Error),
+            (Pending::Report | Pending::Played(_), Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
                 self.pb.load_snapshot(&v, false);
                 if let Some(d) = v.get("downloads") {
@@ -1695,7 +1910,9 @@ impl App {
                     .map(|a| a.iter().filter(|i| text(i, "kind") == "playlist").cloned().collect())
                     .unwrap_or_default();
             }
-            (Pending::Personal, Ok(v)) => self.personal = v.get("personal").cloned().unwrap_or(Value::Null),
+            (Pending::Personal, Ok(v)) => self.personal = personal::hydrate(v.get("personal").unwrap_or(&Value::Null)),
+            (Pending::PersonalSaved, _) => self.personal_saves = self.personal_saves.saturating_sub(1),
+            (Pending::Played(item), Ok(_)) => self.played(item),
             (Pending::Library | Pending::Personal, Err(_)) => {}
             (Pending::Say(done), Ok(_)) => return self.say(done, ToastKind::Success),
             (Pending::Say(_), Err(e)) => {
@@ -1833,7 +2050,7 @@ impl App {
                 if let Some(o) = p.as_object_mut() {
                     o.retain(|_, v| !v.is_null());
                 }
-                self.request("play_playlist", p, Pending::Report);
+                self.request("play_playlist", p, Pending::Played(item));
             }
             (Pending::PlayMedia(_), Err(_)) => {
                 return self.say("Could not play \u{2014} try opening it", ToastKind::Error)
@@ -1843,9 +2060,9 @@ impl App {
     }
 
     fn key(&mut self, ev: keyboard::Event) -> Task<Message> {
-        let keyboard::Event::KeyPressed { key, modifiers, .. } = ev else { return Task::none() };
+        let keyboard::Event::KeyPressed { key, modified_key, modifiers, repeat, .. } = ev else { return Task::none() };
         match key.as_ref() {
-            Key::Character("k") if modifiers.control() => {
+            Key::Character("k") if modifiers.control() && self.mini.is_none() => {
                 self.quick(Q::Palette)
             }
             Key::Named(Named::ArrowDown) if self.quick_open() => self.quick(Q::Step(1)),
@@ -1861,7 +2078,8 @@ impl App {
                 self.search.expanded = "";
                 Task::none()
             }
-            _ => Task::none(),
+            Key::Named(Named::Escape) => Task::none(),
+            key => self.shortcut(key, modified_key.as_ref(), modifiers, repeat),
         }
     }
 
@@ -1938,6 +2156,20 @@ impl App {
                     _ => Lab::Spectrum,
                 }
             }
+            "mini" => {
+                return match arg {
+                    "lyrics" => self.mini(M::Tab(mini::View::Lyrics)),
+                    "queue" => self.mini(M::Tab(mini::View::Queue)),
+                    "now" => self.mini(M::Tab(mini::View::Now)),
+                    _ => self.mini(M::Toggle),
+                }
+            }
+            "viz" => {
+                self.viz.shape = Shape::parse(arg);
+                self.viz.focus = true;
+            }
+            "tint" => self.viz.tint = Tint::parse(arg),
+            "keys" => return self.apply(Message::OpenDialog(Dialog::Keys)),
             "close" => return self.apply(Message::CloseOverlay),
             "theme" => {
                 self.prefs.set("skin", arg);
@@ -1948,7 +2180,13 @@ impl App {
         Task::none()
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+        if let Some(m) = self.mini.as_ref().filter(|m| m.id == id) {
+            return ui::mini::view(self, m);
+        }
+        if self.window != Some(id) {
+            return iced::widget::space().into();
+        }
         ui::frame::view(self)
     }
 
@@ -1957,8 +2195,8 @@ impl App {
             daemon::connection().map(Message::Daemon),
             live::theme_changes().map(|_| Message::ThemeChanged),
             live::ctl().map(Message::Ctl),
-            window::open_events().map(Message::Opened),
-            window::resize_events().map(|(_, s)| Message::Resized(s)),
+            window::close_requests().map(Message::CloseWindow),
+            window::resize_events().map(|(id, s)| Message::Resized(id, s)),
             // Escape and Ctrl+K also count while a text field has the keyboard, which keeps them.
             iced::event::listen_with(|ev, status, _| match ev {
                 iced::Event::Keyboard(ev) => {
@@ -1971,12 +2209,20 @@ impl App {
         ];
         // The analyser runs only while its picture is on screen and there is sound to draw.
         let covered = self.focus || self.sound.is_some() || self.modal_open(Modal::Palette);
-        let lab_seen = self.lab_on() && !covered;
+        let open = self.window.is_some();
+        let lab_seen = self.lab_on() && !covered && open;
         let lab = lab_seen && self.lab == Lab::Spectrum;
         if lab_seen && self.lab != Lab::Spectrum && self.playing() {
             subs.push(live::scope().map(Message::Scope));
         }
-        let wave = self.stage && !self.focus;
+        let wave = open && ((self.stage && !self.focus) || (self.focus && self.viz.focus));
+        if self.drag.is_some() {
+            subs.push(iced::event::listen_with(|ev, _, _| match ev {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Message::Dragging(position)),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Message::Drop),
+                _ => None,
+            }));
+        }
         if (lab || wave) && self.playing() {
             subs.push(live::spectrum().map(Message::Levels));
         }
@@ -2104,6 +2350,81 @@ mod tests {
         let _ = a.apply(Message::HeroQuery("flume".into()));
         let _ = a.apply(Message::Quick(Q::Enter));
         assert_eq!((a.page(), a.search.searched.as_str(), a.quick_open()), (Page::Search, "flume", false));
+    }
+
+    fn press(a: &mut App, key: Key, mods: keyboard::Modifiers) {
+        let _ = a.key(keyboard::Event::KeyPressed {
+            modified_key: key.clone(),
+            physical_key: keyboard::key::Physical::Unidentified(keyboard::key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            text: None,
+            repeat: false,
+            key,
+            modifiers: mods,
+        });
+    }
+
+    #[test]
+    fn keys_drive_the_player_but_not_behind_a_dialog() {
+        let (mut a, mut rx) = app();
+        a.pb.now = Some(json!({ "videoId": "x" }));
+        (a.pb.duration, a.pb.position) = (200.0, 50.0);
+        let none = keyboard::Modifiers::empty();
+        let c = |s: &str| Key::Character(s.into());
+        press(&mut a, Key::Named(Named::Space), none);
+        press(&mut a, Key::Named(Named::ArrowRight), none);
+        press(&mut a, Key::Named(Named::ArrowLeft), keyboard::Modifiers::SHIFT);
+        press(&mut a, c("5"), none);
+        press(&mut a, c("n"), none);
+        let out = sent(&mut rx);
+        let said: Vec<_> = out.iter().map(|m| (m["method"].as_str().unwrap(), m["params"]["position"].as_f64())).collect();
+        assert_eq!(said, [("toggle_pause", None), ("seek", Some(55.0)), ("seek", Some(40.0)), ("seek", Some(100.0)), ("next_track", None)]);
+        press(&mut a, c("?"), keyboard::Modifiers::SHIFT);
+        assert!(matches!(a.dialog, Some(Dialog::Keys)));
+        press(&mut a, Key::Named(Named::Space), none);
+        assert!(sent(&mut rx).is_empty());
+        press(&mut a, Key::Named(Named::Escape), none);
+        press(&mut a, c("4"), keyboard::Modifiers::CTRL);
+        assert!(a.dialog.is_none() && a.page() == Page::Radio);
+    }
+
+    #[test]
+    fn a_play_is_remembered_once_and_never_before_the_store_is_read() {
+        let (mut a, mut rx) = app();
+        let ev = |id: &str| daemon::Event::Push("now-playing".into(), json!({ "videoId": id, "title": id, "artists": "A" }));
+        let _ = a.daemon_event(ev("x"));
+        assert!(!sent(&mut rx).iter().any(|m| m["method"] == "set_personal"));
+        let _ = a.reply(Pending::Personal, Ok(json!({ "personal": null })));
+        for id in ["x", "x", "y", "DUSKYTUNES_RADIO:1"] {
+            let _ = a.daemon_event(ev(id));
+        }
+        let saves = sent(&mut rx).into_iter().filter(|m| m["method"] == "set_personal").count();
+        assert_eq!((saves, a.personal["artists"]["A"]["count"].as_u64()), (2, Some(2)));
+        let _ = a.daemon_event(daemon::Event::Push("personal-changed".into(), Value::Null));
+        assert!(sent(&mut rx).is_empty(), "our own save coming back");
+        let _ = a.reply(Pending::PersonalSaved, Ok(Value::Null));
+        let _ = a.reply(Pending::PersonalSaved, Ok(Value::Null));
+        let _ = a.daemon_event(daemon::Event::Push("personal-changed".into(), Value::Null));
+        assert_eq!(sent(&mut rx).len(), 1, "somebody else's change");
+    }
+
+    #[test]
+    fn a_dragged_row_stays_among_the_upcoming() {
+        let (mut a, mut rx) = app();
+        a.pb.now = Some(json!({ "videoId": "x" }));
+        a.pb.queue_items = (0..6).map(|i| json!({ "video_id": i.to_string() })).collect();
+        a.pb.current_index = 1;
+        a.pressed.set(Point::new(1500.0, 400.0));
+        let _ = a.apply(Message::Grab(3));
+        let _ = a.apply(Message::Dragging(Point::new(1500.0, 400.0 + 2.2 * QUEUE_ROW)));
+        let _ = a.apply(Message::Drop);
+        assert_eq!(sent(&mut rx)[0]["params"], json!({ "from": 3, "to": 5 }));
+        let _ = a.apply(Message::Grab(3));
+        let _ = a.apply(Message::Dragging(Point::new(1500.0, 0.0)));
+        assert_eq!(a.drag.as_ref().unwrap().to, 2, "never before the playing track");
+        let _ = a.apply(Message::Dragging(Point::new(1500.0, 401.0)));
+        let _ = a.apply(Message::Drop);
+        assert!(sent(&mut rx).is_empty() && a.drag.is_none(), "put back where it was");
     }
 
     #[test]
