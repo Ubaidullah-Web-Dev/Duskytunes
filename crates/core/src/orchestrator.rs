@@ -137,8 +137,9 @@ impl Orchestrator {
 
     /// Record that a WEB_REMIX stream for `video_id` failed on the real GET (called by the player
     /// layer on a playback 403). The next resolve for this id bypasses WEB_REMIX. stream selection §2.
-    pub async fn mark_web_remix_failed(&self, video_id: &str) {
-        self.web_remix_failed.lock().await.insert(video_id.to_owned());
+    /// False when that was known already.
+    pub async fn mark_web_remix_failed(&self, video_id: &str) -> bool {
+        self.web_remix_failed.lock().await.insert(video_id.to_owned())
     }
 
     /// Forget every per-video WEB_REMIX failure. The blacklist only steers around dead cached

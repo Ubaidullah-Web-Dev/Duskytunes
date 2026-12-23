@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 const MOST: usize = 12;
+const WORDS: usize = 6;
 const PALETTE_ROW: f32 = 44.0;
 const PALETTE_LIST_H: f32 = 480.0;
 
@@ -28,6 +29,8 @@ pub struct Quick {
     /// What the palette's own field holds.
     pub query: String,
     items: Vec<Value>,
+    /// How what is typed could go on.
+    pub words: Vec<String>,
     loading: bool,
     active: usize,
     seq: u64,
@@ -87,6 +90,7 @@ impl App {
         self.quick.seq += 1;
         if tidy(self.quick_text()).chars().count() < 2 {
             self.quick.items.clear();
+            self.quick.words.clear();
             self.quick.loading = false;
             if place != Place::Palette {
                 self.quick.place = None;
@@ -107,6 +111,18 @@ impl App {
             self.quick.items = preview_mix(&v, MOST);
             self.quick.active = 0;
         }
+    }
+    pub fn quick_words(&mut self, q: String, res: Result<Value, String>) {
+        if q != self.quick.asked || q != tidy(self.quick_text()) {
+            return;
+        }
+        let all = res.ok().and_then(|v| serde_json::from_value::<Vec<String>>(v).ok());
+        self.quick.words = all
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|w| !w.eq_ignore_ascii_case(&q))
+            .take(WORDS)
+            .collect();
     }
     pub fn quick_close(&mut self) {
         if self.quick.place == Some(Place::Palette) {
@@ -133,6 +149,11 @@ impl App {
                 let q = tidy(self.quick_text());
                 if seq == self.quick.seq && !q.is_empty() {
                     self.quick.asked = q.clone();
+                    self.request(
+                        "search_suggestions",
+                        json!({ "query": q }),
+                        Pending::Words(q.clone()),
+                    );
                     self.request("search_all", json!({ "query": q }), Pending::Quick(q));
                 }
             }
@@ -221,6 +242,19 @@ fn choice<'a>(l: &Look, content: impl Into<El<'a>>, h: f32, on: bool, i: usize) 
         .into()
 }
 
+/// The suggested searches in one line: those that do not fit go to a second one, out of sight.
+fn words(app: &App) -> El<'_> {
+    let l = &app.look;
+    let all = app.quick.words.iter().map(|w| chip(l, w, false, Message::SearchFor(w.clone())));
+    container(row(all).spacing(6).wrap().vertical_spacing(12))
+        .width(Fill)
+        .height(WORDS_H)
+        .padding([6, 8])
+        .clip(true)
+        .into()
+}
+const WORDS_H: f32 = 44.0;
+
 pub fn palette(app: &App) -> El<'_> {
     let l = &app.look;
     let q = &app.quick;
@@ -246,6 +280,9 @@ pub fn palette(app: &App) -> El<'_> {
     if typed.chars().count() < 2 {
         col = col.push(note("Type to search."));
     } else {
+        if !q.words.is_empty() {
+            col = col.push(words(app));
+        }
         if !q.items.is_empty() {
             let rows = column((0..q.items.len()).map(|i| result(app, i, PALETTE_ROW, 40.0, 12.0)));
             let h = (q.items.len() as f32 * PALETTE_ROW).min(PALETTE_LIST_H);
@@ -280,12 +317,16 @@ pub fn palette(app: &App) -> El<'_> {
 pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let q = &app.quick;
-    if q.place != Some(place) || (q.items.is_empty() && !q.loading) {
+    if q.place != Some(place) || (q.items.is_empty() && q.words.is_empty() && !q.loading) {
         return rest.into();
     }
     let mut col =
         column![container(eyebrow("Suggestions", l.ink_faint())).padding(pad(12.0, 0.0, 6.0, 8.0))];
     let mut h = 40.0;
+    if !q.words.is_empty() {
+        h += WORDS_H;
+        col = col.push(words(app));
+    }
     for i in 0..q.items.len() {
         let (row_h, art) = if i == 0 { (56.0, 44.0) } else { (48.0, 36.0) };
         h += row_h;
@@ -293,7 +334,7 @@ pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> 
     }
     let panel = container(super::frame::vscroll(l, "suggestions", col))
         .padding(4)
-        .height(h.min(440.0))
+        .height(h.min(484.0))
         .max_width(if place == Place::Search { 640.0 } else { f32::INFINITY })
         .style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
     stack![rest.into(), opaque(panel)].width(Fill).into()

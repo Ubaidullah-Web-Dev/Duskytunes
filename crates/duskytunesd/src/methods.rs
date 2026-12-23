@@ -262,6 +262,18 @@ impl Dispatch for Methods {
                     ok(st.search_all(&query).await.map_err(err)?)
                 }
             }
+            // Only YouTube finishes what you type; the other sources have no such request.
+            "search_suggestions" => {
+                let query = arg::<String>(&params, "query")?;
+                if st.spotify.browsing_tidal()
+                    || st.spotify.browsing_soundcloud()
+                    || st.spotify.browsing_spotify().await
+                {
+                    ok(json!([]))
+                } else {
+                    ok(st.search_suggestions(&query).await.map_err(err)?)
+                }
+            }
             "search_all_more" => {
                 ok(st.search_all_more(&arg::<String>(&params, "token")?).await.map_err(err)?)
             }

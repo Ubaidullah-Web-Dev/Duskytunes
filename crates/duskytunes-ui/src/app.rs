@@ -188,6 +188,8 @@ pub enum Pending {
     /// Say so when it fails.
     Report,
     Quiet,
+    /// How a search being typed could go on.
+    Words(String),
     /// What the current stream is made of.
     Stream,
     Snapshot,
@@ -336,6 +338,10 @@ pub enum Message {
     HeroQuery(String),
     HeroSubmit,
     HomeChip(String),
+    /// One of the moods, from another page than Home.
+    Mood(String),
+    /// Take one search out of the recent ones, or all of them.
+    ForgetSearch(Option<String>),
     /// The page scrolled: its offset, and how much is left below.
     Scrolled(f32, f32),
     QueueScrolled(f32),
@@ -554,10 +560,42 @@ struct Wear {
     from: theme::Palette,
     goal: theme::Palette,
     since: Option<std::time::Instant>,
+    /// The colour taken from the cover, kept while the next one loads.
+    tint: Option<iced::Color>,
+}
+
+impl Wear {
+    fn dressed(&self) -> theme::Palette {
+        self.tint.map_or(self.base, |c| self.base.worn(c))
+    }
 }
 
 /// How long the room takes to change into another cover's colours.
 const CHANGE: Duration = Duration::from_millis(900);
+
+static LEFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The end that was meant, unlike a lost display.
+pub fn leave_app() -> Task<Message> {
+    LEFT.store(true, std::sync::atomic::Ordering::Relaxed);
+    iced::exit()
+}
+pub fn left() -> bool {
+    LEFT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How many searches are remembered.
+const SEARCHES: usize = 12;
+
+fn kept_searches(prefs: &Prefs) -> Vec<String> {
+    let kept = prefs.get("searches").and_then(Value::as_array);
+    kept.into_iter()
+        .flatten()
+        .filter_map(|q| Some(q.as_str()?.trim().to_string()))
+        .filter(|q| !q.is_empty())
+        .take(SEARCHES)
+        .collect()
+}
 
 /// A queue row on its way to another place, `from` and `to` counted in the whole queue.
 #[derive(Debug, Clone)]
@@ -626,6 +664,7 @@ impl Edits {
 impl App {
     pub fn new() -> (App, Task<Message>) {
         let prefs = Prefs::load();
+        let history = kept_searches(&prefs);
         let t = theme::resolve(&prefs.skin(), &prefs.theme_mode());
         theme::set_ground(!t.paper_dark());
         let accent = t.accent("youtube", None, false);
@@ -665,7 +704,7 @@ impl App {
             theatre_words: false,
             card: Card::default(),
             strand: strand::Strand::default(),
-            wear: Wear { base: t.p, goal: t.p, from: t.p, since: None },
+            wear: Wear { base: t.p, goal: t.p, from: t.p, since: None, tint: None },
             library_tries: 0,
             flash: "",
             flash_id: 0,
@@ -681,7 +720,7 @@ impl App {
             ratings: HashMap::new(),
             personal: Value::Null,
             home: Home { loading: true, ..Home::default() },
-            search: Search::default(),
+            search: Search { history, ..Search::default() },
             menu: None,
             gone: None,
             gone_id: 0,
@@ -868,16 +907,16 @@ impl App {
     /// Dress in the colours of the cover of what plays, if that is wanted.
     fn sync_wear(&mut self) {
         let on = self.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
-        let w = &self.wear;
-        let goal = match self.now_art() {
-            _ if !on || self.pb.now.is_none() => w.base,
-            Some(a) => a.accent.map_or(w.base, |c| w.base.worn(c)),
+        self.wear.tint = match self.now_art() {
+            _ if !on || self.pb.now.is_none() => None,
+            Some(a) => a.accent,
             // The cover is not here yet: stay as it is.
-            None => w.goal,
+            None => self.wear.tint,
         };
+        let goal = self.wear.dressed();
         if goal != self.wear.goal {
             let since = (!crate::widgets::fade::still()).then(std::time::Instant::now);
-            self.wear = Wear { from: self.look.t.p, goal, since, base: self.wear.base };
+            self.wear = Wear { from: self.look.t.p, goal, since, ..self.wear };
         }
         let along = self
             .wear
@@ -1177,7 +1216,7 @@ impl App {
             Message::Parked(n) => {
                 let hidden = self.window.is_none() && self.mini.is_none();
                 if hidden && n == self.hidden {
-                    return if self.playing() { self.park() } else { iced::exit() };
+                    return if self.playing() { self.park() } else { leave_app() };
                 }
             }
             Message::Grab(i) => {
@@ -1472,6 +1511,19 @@ impl App {
             Message::SearchFor(q) => {
                 if !q.trim().is_empty() {
                     self.navigate(Page::Search, json!({ "q": q.trim() }));
+                }
+            }
+            Message::ForgetSearch(q) => {
+                match q {
+                    Some(q) => self.search.history.retain(|h| *h != q),
+                    None => self.search.history.clear(),
+                }
+                self.keep_searches();
+            }
+            Message::Mood(params) => {
+                self.navigate(Page::Home, Value::Null);
+                if self.home.selected != params {
+                    self.load_home(params);
                 }
             }
             Message::SearchMore(key) => {
@@ -1884,9 +1936,13 @@ impl App {
 
     pub fn retheme(&mut self) {
         self.look.t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
-        // The new palette at once, and from it to the cover's.
-        let p = self.look.t.p;
-        self.wear = Wear { base: p, from: p, goal: p, since: None };
+        // This also runs when only our own settings were saved, as every change of window does, so
+        // it goes straight to what is worn now, not through the bare palette.
+        let mut wear = Wear { base: self.look.t.p, since: None, ..self.wear };
+        wear.goal = wear.dressed();
+        wear.from = wear.goal;
+        self.look.t.p = wear.goal;
+        self.wear = wear;
         theme::set_ground(!self.look.t.paper_dark());
         if self.page() == Page::Settings {
             self.scan_skins();
@@ -2577,6 +2633,11 @@ impl App {
         }
     }
 
+    fn keep_searches(&mut self) {
+        self.prefs.set("searches", json!(self.search.history));
+        self.prefs.save();
+    }
+
     fn run_search(&mut self) {
         let q = self.search.query.split_whitespace().collect::<Vec<_>>().join(" ");
         if q.is_empty() {
@@ -2585,12 +2646,13 @@ impl App {
         let s = &mut self.search;
         s.history.retain(|h| !h.eq_ignore_ascii_case(&q));
         s.history.insert(0, q.clone());
-        s.history.truncate(6);
+        s.history.truncate(SEARCHES);
         s.searched = q.clone();
         s.expanded = "";
         s.searching = true;
         s.error.clear();
         s.songs.clear();
+        self.keep_searches();
         self.request("search_all", json!({ "query": q }), Pending::SearchAll(q.clone()));
         self.request("search_page", json!({ "query": q }), Pending::SearchSongs(q));
     }
@@ -2611,6 +2673,12 @@ impl App {
                 self.library_tries = 0;
                 self.load_library();
                 self.request("get_personal", json!({}), Pending::Personal);
+                if std::env::var_os(crate::REOPENED).is_some() {
+                    std::env::remove_var(crate::REOPENED);
+                    let what = "The window lost its connection to the display and was opened again";
+                    let p = json!({ "message": what, "target": "window" });
+                    self.request("log_client_error", p, Pending::Quiet);
+                }
             }
             daemon::Event::Disconnected => {
                 self.link = None;
@@ -2741,6 +2809,7 @@ impl App {
     fn reply(&mut self, p: Pending, res: Result<Value, String>) -> Task<Message> {
         match (p, res) {
             (Pending::Quick(q), res) => self.quick_reply(q, res),
+            (Pending::Words(q), res) => self.quick_words(q, res),
             (Pending::Wave(id), res) => {
                 let v = res.unwrap_or_default();
                 let list = v.get("samples").unwrap_or(&v).as_array().cloned().unwrap_or_default();
@@ -3526,7 +3595,13 @@ mod tests {
             let _ = a.apply(Message::Quick(Q::Look(seq)));
         }
         let out = sent(&mut rx);
-        assert_eq!((out.len(), &out[0]["params"]["query"]), (1, &json!("flu")));
+        let asked: Vec<_> =
+            out.iter().map(|m| (text(m, "method"), text(&m["params"], "query"))).collect();
+        assert_eq!(asked, [("search_suggestions", "flu"), ("search_all", "flu")]);
+        let _ = a.reply(Pending::Words("fl".into()), Ok(json!(["flash"])));
+        assert!(a.quick.words.is_empty(), "too late");
+        let _ = a.reply(Pending::Words("flu".into()), Ok(json!(["Flu", "flume"])));
+        assert_eq!(a.quick.words, ["flume"]);
         let res = |id: &str| {
             Ok(
                 json!({ "songs": [{ "kind": "song", "id": id, "title": id }], "albums": [{ "kind": "album", "id": "al" }] }),
@@ -3841,6 +3916,38 @@ mod tests {
             ),
             (2, true, true, 3)
         );
+    }
+
+    #[test]
+    fn searches_are_remembered_and_can_be_forgotten() {
+        let (mut a, _rx) = app();
+        a.search.history.clear();
+        for q in ["one", "two", "ONE"] {
+            let _ = a.apply(Message::SearchFor(q.into()));
+        }
+        assert_eq!(a.search.history, ["ONE", "two"]);
+        assert_eq!(kept_searches(&a.prefs), ["ONE", "two"]);
+        let _ = a.apply(Message::ForgetSearch(Some("two".into())));
+        assert_eq!(kept_searches(&a.prefs), ["ONE"]);
+        let _ = a.apply(Message::ForgetSearch(None));
+        assert!(a.search.history.is_empty() && kept_searches(&a.prefs).is_empty());
+    }
+
+    #[test]
+    fn saving_settings_keeps_the_covers_colours_on() {
+        let (mut a, _rx) = app();
+        a.prefs.set("albumColors", true);
+        a.pb.now = Some(json!({ "videoId": "v", "thumbnail": "" }));
+        a.wear.tint = Some(iced::Color::from_rgb(0.1, 0.4, 0.9));
+        a.retheme();
+        let worn = a.look.t.p.paper;
+        assert_ne!(worn, a.wear.base.paper);
+        // The cover is not loaded yet, as in a window just opened.
+        a.sync_wear();
+        assert_eq!((a.look.t.p.paper, a.wear.since), (worn, None));
+        a.prefs.set("albumColors", false);
+        a.sync_wear();
+        assert_eq!(a.wear.goal.paper, a.wear.base.paper);
     }
 
     #[test]

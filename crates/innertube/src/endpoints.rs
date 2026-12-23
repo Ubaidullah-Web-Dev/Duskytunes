@@ -137,6 +137,22 @@ impl InnerTube {
         Ok(r)
     }
 
+    /// The words YouTube Music offers while a search is typed.
+    pub async fn search_suggestions(
+        &self,
+        client: &YouTubeClient,
+        input: &str,
+    ) -> Result<Vec<String>, Error> {
+        #[derive(Serialize)]
+        struct SuggestBody<'a> {
+            context: Context,
+            input: &'a str,
+        }
+        let body = SuggestBody { context: self.context_for(client), input };
+        let value = self.post("music/get_search_suggestions", client, &body, true).await?;
+        Ok(metadata::parse_suggestions(&value))
+    }
+
     /// Unfiltered search → categorized sections (top / songs / albums / artists / playlists).
     pub async fn search_all(
         &self,

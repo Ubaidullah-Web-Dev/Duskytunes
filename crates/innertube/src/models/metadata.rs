@@ -869,9 +869,62 @@ pub(crate) fn find_first_str(root: &Value, key: &str) -> Option<String> {
     }
 }
 
+/// The suggested searches of `music/get_search_suggestions`, without the direct results among them.
+/// YouTube wraps the list in one of two layouts from one request to the next, so they are looked for
+/// wherever they are.
+pub fn parse_suggestions(v: &Value) -> Vec<String> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Array(all) => all.iter().for_each(|v| walk(v, out)),
+            Value::Object(o) => {
+                for (k, v) in o {
+                    if k != "searchSuggestionRenderer" && k != "historySuggestionRenderer" {
+                        walk(v, out);
+                        continue;
+                    }
+                    let runs = v.pointer("/suggestion/runs").and_then(Value::as_array);
+                    let texts = runs.into_iter().flatten().filter_map(|r| r.get("text")?.as_str());
+                    let words: String = texts.collect();
+                    if !words.trim().is_empty() {
+                        out.push(words);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    v.get("contents").iter().for_each(|c| walk(c, &mut out));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggested_searches_are_joined_from_their_runs() {
+        let v = serde_json::json!({ "contents": [
+            { "searchSuggestionsSectionRenderer": { "contents": [
+                { "searchSuggestionRenderer": { "suggestion": { "runs": [
+                    { "text": "daft", "bold": true }, { "text": " punk" }
+                ] } } },
+                { "historySuggestionRenderer": { "suggestion": { "runs": [{ "text": "daft hits" }] } } },
+                { "searchSuggestionRenderer": { "suggestion": { "runs": [] } } }
+            ] } },
+            { "searchSuggestionsSectionRenderer": { "contents": [
+                { "musicResponsiveListItemRenderer": {} }
+            ] } }
+        ] });
+        assert_eq!(parse_suggestions(&v), ["daft punk", "daft hits"]);
+        let other = serde_json::json!({ "contents": [{ "sectionListRenderer": { "contents": [
+            { "musicShelfRenderer": { "contents": [
+                { "searchSuggestionRenderer": { "suggestion": { "runs": [{ "text": "muse" }] } } }
+            ] } }
+        ] } }] });
+        assert_eq!(parse_suggestions(&other), ["muse"]);
+        assert!(parse_suggestions(&serde_json::json!({})).is_empty());
+    }
     use serde_json::json;
 
     // Audio-only filtering relies on this predicate; classification failures are intentionally conservative: a

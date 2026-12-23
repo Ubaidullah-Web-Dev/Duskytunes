@@ -7,8 +7,8 @@ use super::tracks::{self, Opts};
 use crate::app::{text, App, Message};
 use crate::ids;
 use crate::theme::{self, fs, size};
-use crate::widgets::{icon, label};
-use iced::widget::{column, container, mouse_area, row};
+use crate::widgets::{button, icon, label};
+use iced::widget::{button as looks, column, container, mouse_area, row};
 use iced::{Center, Fill};
 use serde_json::Value;
 
@@ -59,40 +59,131 @@ pub fn view(app: &App) -> El<'_> {
             msg(format!("No results for \u{201c}{}\u{201d}.", s.searched), l.ink_muted())
         })
     } else {
-        history(app)
+        landing(app)
     };
     let body = container(body).padding(pad(12.0, 0.0, 0.0, 0.0)).width(Fill).height(Fill);
     let body = super::quick::under(app, super::quick::Place::Search, body);
     column![column![head, typed(l, bar)].spacing(16), body].spacing(4).height(Fill).into()
 }
 
-fn history(app: &App) -> El<'_> {
-    let l = &app.look;
-    let mut col = column![eyebrow("Recent searches", l.ink_faint())].spacing(8).padding([8, 0]);
-    if app.search.history.is_empty() {
-        col = col.push(
-            label("Search songs, artists, albums and playlists. Press Ctrl K from anywhere.")
-                .size(fs::SM)
-                .color(l.ink_muted()),
-        );
-    }
-    for (i, q) in app.search.history.iter().enumerate() {
-        let r = row![
-            label(format!("{:02}", i + 1)).font(theme::MONO).size(fs::XS).color(l.ink_faint()),
-            label(q.as_str()).size(fs::MD).color(l.p.ink).fill()
-        ]
-        .spacing(12)
+/// A recent search: press it to search again, or its cross to forget it.
+fn kept<'a>(l: &Look, q: &'a str) -> El<'a> {
+    let t = l.t.clone();
+    let words = row![icon("clock", fs::SM).color(l.ink_faint()), label(short(q)).size(fs::MD)]
+        .spacing(8)
         .align_y(Center);
-        col = col.push(row_btn(
-            l,
-            container(r).padding([0, 8]),
-            36.0,
-            None,
-            None,
-            Message::SearchFor(q.clone()),
-        ));
+    let go = button(container(words).height(Fill).align_y(Center))
+        .padding(pad(0.0, 4.0, 0.0, 12.0))
+        .height(34)
+        .on_press(Message::SearchFor(q.to_string()))
+        .style(move |_, st| looks::Style {
+            text_color: if st == looks::Status::Active { t.ink_muted() } else { t.p.ink },
+            ..looks::Style::default()
+        });
+    let cross = ib("close")
+        .size(fs::XS)
+        .dia(26.0)
+        .tip("Forget this search")
+        .on(l, Some(Message::ForgetSearch(Some(q.to_string()))));
+    container(row![go, cross].align_y(Center))
+        .padding(pad(0.0, 4.0, 0.0, 0.0))
+        .style(plate(l.p.paper_lift, l.line(), l.radius()))
+        .into()
+}
+
+/// So that one long search does not take the whole line.
+fn short(q: &str) -> String {
+    match q.char_indices().nth(40) {
+        Some((i, _)) => format!("{}\u{2026}", q[..i].trim_end()),
+        None => q.to_string(),
     }
-    col.into()
+}
+
+/// What could be searched for: the artists played most, then those of what was played last, then
+/// whoever is on the shelves of Home. Never what was just searched.
+fn ideas(personal: &Value, shelves: &[Value], searched: &[String], most: usize) -> Vec<String> {
+    let count = |a: &Value| a.get("count").and_then(Value::as_f64).unwrap_or(0.0);
+    let mut played: Vec<&Value> = personal
+        .get("artists")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|m| m.values())
+        .collect();
+    played.sort_by(|a, b| count(b).total_cmp(&count(a)));
+    let artist = |i: &Value| match text(i, "kind") {
+        "artist" => text(i, "title").to_string(),
+        "song" => crate::personal::first_artist(text(i, "subtitle")).to_string(),
+        _ => String::new(),
+    };
+    let recent = super::home::recents_of(personal, None, 30);
+    let shelved = shelves.iter().flat_map(|s| items(s, "items")).map(artist);
+    let mut out: Vec<String> = Vec::new();
+    for name in played
+        .iter()
+        .map(|a| text(a, "name").to_string())
+        .chain(recent.iter().map(artist))
+        .chain(shelved)
+    {
+        let known = |l: &[String]| l.iter().any(|o| o.eq_ignore_ascii_case(&name));
+        if !name.is_empty() && !known(&out) && !known(searched) {
+            out.push(name);
+        }
+        if out.len() == most {
+            break;
+        }
+    }
+    out
+}
+
+/// The page before anything is searched.
+fn landing(app: &App) -> El<'_> {
+    let l = &app.look;
+    let h = &app.home;
+    let searched = &app.search.history;
+    let flow = |all: Vec<El<'static>>| row(all).spacing(8).wrap().vertical_spacing(8);
+    let mut col = column![].spacing(32).width(Fill).padding(pad(8.0, 0.0, 80.0, 0.0));
+    if !searched.is_empty() {
+        let clear = btn(l, None, "Clear", false, Message::ForgetSearch(None));
+        let head = row![container(heading(l, Some("clock"), "Recent searches")).width(Fill), clear]
+            .align_y(Center);
+        let all = row(searched.iter().map(|q| kept(l, q))).spacing(8).wrap().vertical_spacing(8);
+        col = col.push(column![head, all].spacing(14));
+    }
+    let ideas = ideas(&app.personal, &h.sections, searched, 12);
+    if !ideas.is_empty() {
+        let all = ideas.iter().map(|n| chip(l, &short(n), false, Message::SearchFor(n.clone())));
+        let head = heading(l, Some("search"), "Try searching for");
+        col = col.push(column![head, flow(all.collect())].spacing(14));
+    }
+    if !h.familiar.is_empty() {
+        let artists: Vec<Value> = h
+            .familiar
+            .iter()
+            .map(|a| {
+                let (id, name) = (text(a, "channelId"), text(a, "name"));
+                serde_json::json!({ "kind": "artist", "id": id, "title": name, "thumbnail": text(a, "thumbnail") })
+            })
+            .collect();
+        let head = section_head(l, "Your artists", None);
+        col = col.push(column![head, cards(app, &artists, 128.0, 20.0)].spacing(12));
+    }
+    if !h.chips.is_empty() {
+        let all = h.chips.iter().map(|c| {
+            chip(l, text(c, "title"), false, Message::Mood(text(c, "params").to_string()))
+        });
+        let head = heading(l, Some("radio"), "By mood");
+        col = col.push(column![head, flow(all.collect())].spacing(14));
+    }
+    let fresh = h.sections.iter().find(|s| items(s, "items").len() >= 4);
+    if !h.picked.is_empty() {
+        let head = section_head(l, "Picked for you", None);
+        col = col.push(column![head, cards(app, &h.picked, 148.0, 16.0)].spacing(12));
+    } else if let Some(s) = fresh {
+        col = col.push(super::home::shelf(app, s));
+    }
+    let hint = "Press Ctrl K to search from anywhere.";
+    col = col.push(label(hint).size(fs::SM).color(l.ink_faint()));
+    vscroll(l, "page", col).into()
 }
 
 fn items<'a>(res: &'a Value, k: &str) -> &'a [Value] {
@@ -208,4 +299,30 @@ fn expanded(app: &App) -> El<'_> {
         vscroll(l, "page", column(rows).spacing(24)).into()
     };
     column![head, body].spacing(12).padding(pad(8.0, 0.0, 0.0, 0.0)).height(Fill).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ideas_are_the_artists_heard_most_and_not_what_was_searched() {
+        let me = json!({
+            "artists": { "a": { "name": "Muse", "count": 2 }, "b": { "name": "Justice", "count": 9 } },
+            "recent": { "s": { "id": "s", "kind": "song", "subtitle": "Air, Beck", "at": 5 },
+                        "p": { "id": "p", "kind": "playlist", "subtitle": "Mix", "at": 6 } }
+        });
+        let shelves = [json!({ "items": [{ "kind": "artist", "title": "muse" },
+                                         { "kind": "artist", "title": "Moby" }] })];
+        let searched = ["justice".to_string()];
+        assert_eq!(ideas(&me, &shelves, &searched, 9), ["Muse", "Air", "Moby"]);
+        assert_eq!(ideas(&Value::Null, &shelves, &[], 1), ["muse"]);
+    }
+
+    #[test]
+    fn a_long_search_is_shortened_between_letters() {
+        assert_eq!(short("caf\u{e9}"), "caf\u{e9}");
+        assert_eq!(short(&"\u{e9}".repeat(50)).chars().count(), 41);
+    }
 }

@@ -21,6 +21,10 @@ pub fn path() -> PathBuf {
 
 impl Prefs {
     pub fn load() -> Self {
+        // Nor may what somebody has set decide how a test ends.
+        if cfg!(test) {
+            return Self::default();
+        }
         let raw = std::fs::read_to_string(path())
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())

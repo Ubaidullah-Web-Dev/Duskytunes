@@ -23,7 +23,12 @@
 - The window fits any size from a phone's width up and keeps its pages in the middle of a wide screen.
 - Much less memory: the browser engine is a program of its own (`duskytunes-web`) that runs only for a sign-in or when YouTube scrambles an address, and leaves by itself. Playing with the window open takes about a quarter of what it did.
 - Signing in or changing the account loads its playlists at once.
+- Search opens with your recent searches (kept between sessions, each can be removed), artists to try, your own artists, moods and picks. While you type, YouTube's suggested searches show above the results.
 - Fixed: the volume slider moved without changing the volume.
+- Fixed: the window could close by itself some time after changing between the mini player and the app. Should it ever lose the display again, it opens itself again, and the log in Settings says so.
+- Fixed: the window showed the wallpaper's colours for a moment on every change from the mini player when album colours are on.
+- A song whose stream YouTube refuses twice is tried once more from another source before it is skipped.
+- Fixed: the Discord card shows the Duskytunes icon again.
 - The Light setting works with Matugen even when the wallpaper only gives dark colours.
 - The whole interface is now written in Rust (`duskytunes-ui`) and drawn on the GPU. Quickshell, QML, Python and cava are no longer used or installed, and the installer removes the QML files older versions left behind.
 - Every page, dialog and setting carries over: Home, Search, Library, Radio, albums, artists, playlists, Local, Insights, Downloads, Now Playing, Focus Mode, lyrics, queue, Sound, Audio Lab, Listen Together, Soloist and skins. Matugen and Dusky wallpaper colours still apply the moment they change.

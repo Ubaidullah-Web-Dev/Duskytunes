@@ -58,9 +58,10 @@ const SONG_URL: &str = "https://music.youtube.com/watch?v=";
 
 /// Duskytunes' brand mark (public repo PNG). The card's large-image fallback when a track has no
 /// fetchable artwork, and the small badge on every art card — so the card never falls back to the
-/// application's portal icon (the upstream lemon). Verified reachable, `200 image/png` (512×512).
+/// application's portal icon (the upstream lemon). On a tag, so that no later move of files takes it
+/// away from a version in use. Verified reachable, `200 image/png` (512×512).
 const BRAND_IMAGE: &str =
-    "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/packaging/icons/512x512.png";
+    "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/v2.1.0/src-tauri/icons/icon.png";
 const BRAND_BADGE_TEXT: &str = "Duskytunes";
 
 /// Reconnect backoff while enabled but unconnected (Discord not running, or it quit). Starts short

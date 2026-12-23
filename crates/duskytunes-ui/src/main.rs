@@ -26,6 +26,7 @@ mod widgets;
 use app::App;
 
 fn main() -> iced::Result {
+    let started = std::time::Instant::now();
     let title = std::env::var("DUSKYTUNES_WINDOW_TITLE").unwrap_or_else(|_| "Duskytunes".into());
     note_crashes();
     prefer_vulkan();
@@ -59,8 +60,31 @@ fn main() -> iced::Result {
     let end = app.run();
     if let Err(e) = &end {
         note(&format!("the window system ended it: {e}"));
+    } else if !app::left() {
+        // iced does not tell a lost display from a wish to quit, so this is the only trace.
+        note("the connection to the display was lost");
+        reopen(started.elapsed());
     }
     end
+}
+
+/// Set in the window that took over from one that lost the display.
+pub const REOPENED: &str = "DUSKYTUNES_REOPENED";
+
+/// Take the place of this process. Not when it had hardly started: then the display itself is gone,
+/// as at the end of a session.
+fn reopen(ran: std::time::Duration) {
+    use std::os::unix::process::CommandExt;
+    if ran < std::time::Duration::from_secs(15) {
+        return;
+    }
+    if let Ok(me) = std::env::current_exe() {
+        let e = std::process::Command::new(me)
+            .args(std::env::args_os().skip(1))
+            .env(REOPENED, "1")
+            .exec();
+        note(&format!("could not open again: {e}"));
+    }
 }
 
 /// glibc keeps an arena for every thread and what was freed in all of them, which for pictures that

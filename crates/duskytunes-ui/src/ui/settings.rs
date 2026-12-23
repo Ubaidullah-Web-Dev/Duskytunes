@@ -515,7 +515,7 @@ impl App {
                 let wait = async { tokio::time::sleep(Duration::from_millis(400)).await };
                 return Task::perform(wait, |_| Message::Set(Set::Quit));
             }
-            Set::Quit => return iced::exit(),
+            Set::Quit => return crate::app::leave_app(),
             Set::Notes => s.notes = !s.notes,
             Set::LogLevel(k) => {
                 s.log_level = k;

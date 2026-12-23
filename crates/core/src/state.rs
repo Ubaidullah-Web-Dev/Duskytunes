@@ -2249,13 +2249,15 @@ impl AppState {
             // Whatever served it, the URL is dead — evict so the retry can't replay it from cache.
             let streamed = self.streamed_as(&vid);
             self.db.evict_stream(&streamed);
+            let mut elsewhere = false;
             if c == MAIN_CLIENT && already_retried {
                 tracing::warn!(video_id = %vid, "WEB_REMIX stream failed after one retry — marking failed");
-                self.orchestrator.mark_web_remix_failed(&streamed).await;
+                elsewhere = self.orchestrator.mark_web_remix_failed(&streamed).await;
             }
             // Retry the same item once for URL failures, regardless of which client served it. A
-            // fallback URL can fail for the same network reason as WEB_REMIX or a cached URL.
-            if !already_retried {
+            // fallback URL can fail for the same network reason as WEB_REMIX or a cached URL. With
+            // WEB_REMIX just now marked, the resolve goes to another client: worth one more.
+            if !already_retried || elsewhere {
                 {
                     let mut q = self.queue.lock().await;
                     q.retried = Some(vid.clone());
@@ -5019,6 +5021,12 @@ impl AppState {
     pub async fn search_all(&self, query: &str) -> Result<innertube::SearchResults, String> {
         let client = self.metadata_client()?;
         self.it.search_all(client, query).await.map_err(|e| e.to_string())
+    }
+
+    /// How YouTube Music would finish what is being typed.
+    pub async fn search_suggestions(&self, input: &str) -> Result<Vec<String>, String> {
+        let client = self.metadata_client()?;
+        self.it.search_suggestions(client, input).await.map_err(|e| e.to_string())
     }
 
     pub async fn search_cards(

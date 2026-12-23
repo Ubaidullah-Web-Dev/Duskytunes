@@ -15,7 +15,7 @@ members = [
     "crates/duskytunes-cli",
     "crates/duskytunes-ui",
 ]
-exclude = ["vendor/iced_wgpu"]
+exclude = ["vendor/clipboard_wayland", "vendor/iced_wgpu"]
 
 [workspace.package]
 version = "2.1.0"
@@ -58,3 +58,5 @@ librespot-protocol = { git = "https://github.com/nolight132/librespot", rev = "e
 
 # iced's renderer with one addition: a negative corner radius is a cut corner (vendor/iced_wgpu).
 iced_wgpu = { path = "vendor/iced_wgpu" }
+# One clipboard for the life of the program: a new one per window could end the Wayland connection.
+clipboard_wayland = { path = "vendor/clipboard_wayland" }
