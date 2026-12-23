@@ -1,0 +1,594 @@
+//! Colours, type and metrics: a port of the QML client's Dusky `Tokens`, `Skin` and `Style`.
+//!
+//! A [`Theme`] is resolved from the user's skin choice (`client.json` `skin`/`themeMode`), the
+//! skin manifests on disk and, for the `system` and `matugen` skins, Dusky's live wallpaper palette
+//! (`~/.cache/dusky/colors.json`, then `~/.config/matugen/generated/dusky.json`). Every colour the
+//! interface paints is derived here, with the same formulas the QML used, so a wallpaper change
+//! repaints the Rust client exactly as it did the old one.
+
+use iced::font::Weight;
+use iced::{Color, Font};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+// --- fonts ----------------------------------------------------------------------------------
+
+/// Both bundled faces are variable fonts and Qt drew their default instances whatever weight was
+/// asked for: Fraunces Black and Space Grotesk Light. Matching the look means naming those.
+pub const DISPLAY: Font = Font { weight: Weight::Black, ..Font::with_name("Fraunces") };
+pub const UI: Font = Font { weight: Weight::Light, ..Font::with_name("Space Grotesk") };
+pub const MONO: Font = Font::with_name("SpaceMono Nerd Font");
+pub const MONO_BOLD: Font = Font { weight: Weight::Bold, ..MONO };
+
+/// A face's natural line height (ascent + descent over em), which Qt lays lines out at.
+pub fn natural_line(f: Font) -> f32 {
+    if f.family == DISPLAY.family {
+        1.233
+    } else if f.family == MONO.family {
+        1.481
+    } else {
+        1.276
+    }
+}
+
+/// The bundled faces (SIL OFL), loaded into the text system at start-up.
+pub const FONT_BYTES: [&[u8]; 2] = [
+    include_bytes!("../../../fonts/SpaceGrotesk.ttf"),
+    include_bytes!("../../../fonts/Fraunces.ttf"),
+];
+
+// --- the palette ----------------------------------------------------------------------------
+
+/// The eight roles a skin (or the wallpaper) provides. Everything else is derived.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    pub paper: Color,
+    pub paper_lift: Color,
+    pub ink: Color,
+    pub ink_dim: Color,
+    pub bone: Color,
+    pub ink_on_bone: Color,
+    pub sun: Color,
+    pub alert: Color,
+}
+
+impl Palette {
+    /// Skin.qml's built-in Paper, dark.
+    pub fn paper_dark() -> Self {
+        Self {
+            paper: hex("#050505"),
+            paper_lift: hex("#0d0d0c"),
+            ink: hex("#d7cfc6"),
+            ink_dim: hex("#b6aea5"),
+            bone: hex("#d7cfc6"),
+            ink_on_bone: hex("#090807"),
+            sun: hex("#e2342a"),
+            alert: hex("#d33b32"),
+        }
+    }
+    pub fn paper_light() -> Self {
+        Self {
+            paper: hex("#c8c4bc"),
+            paper_lift: hex("#d5d0c7"),
+            ink: hex("#211f1c"),
+            ink_dim: hex("#403b35"),
+            bone: hex("#292620"),
+            ink_on_bone: hex("#eee8de"),
+            sun: hex("#e2342a"),
+            alert: hex("#d33b32"),
+        }
+    }
+
+    /// A skin manifest's `modes.<mode>` object over a base palette (missing keys keep the base).
+    fn from_mode(obj: &Value, base: Palette) -> Palette {
+        let get = |k: &str, d: Color| obj.get(k).and_then(Value::as_str).and_then(parse_hex).unwrap_or(d);
+        Palette {
+            paper: get("paper", base.paper),
+            paper_lift: get("paperLift", base.paper_lift),
+            ink: get("ink", base.ink),
+            ink_dim: get("inkDim", base.ink_dim),
+            bone: get("bone", base.bone),
+            ink_on_bone: get("inkOnBone", base.ink_on_bone),
+            sun: get("sun", base.sun),
+            alert: get("alert", base.alert),
+        }
+    }
+
+    /// Dusky's material roles (colors.json) or its dusky.json, as Tokens.duskyRoles maps them.
+    fn from_dusky(d: &Value) -> Option<Palette> {
+        let s = |k: &str| d.get(k).and_then(Value::as_str).and_then(parse_hex);
+        // colors.json carries Material role names.
+        if let Some(surface) = s("surface").filter(|_| d.get("onSurface").is_some()) {
+            let primary = s("primary")?;
+            return Some(Palette {
+                paper: surface,
+                paper_lift: s("surfaceContainerLow").unwrap_or(surface),
+                ink: s("onSurface")?,
+                ink_dim: s("onSurfaceVariant").or(s("onSurface"))?,
+                bone: s("inverseSurface").unwrap_or(primary),
+                ink_on_bone: s("inverseOnSurface").unwrap_or(surface),
+                sun: primary,
+                alert: hex("#d33b32"),
+            });
+        }
+        let bg = s("bg")?;
+        let fg = s("fg")?;
+        let primary = s("primary")?;
+        Some(Palette {
+            paper: bg,
+            paper_lift: s("card_bg").unwrap_or(bg),
+            ink: fg,
+            ink_dim: s("fg_muted").unwrap_or(fg),
+            bone: primary,
+            ink_on_bone: s("accent_fg").unwrap_or(bg),
+            sun: primary,
+            alert: hex("#d33b32"),
+        })
+    }
+}
+
+/// Skin geometry and motion (`shape`, `motion` in a manifest).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    pub radius: f32,
+    pub radius_card: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AccentPolicy {
+    Artwork,
+    Provider,
+    Sun,
+    Fixed(Color),
+}
+
+/// The resolved look: palette + derived roles + the skin's choices.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Theme {
+    pub skin_id: String,
+    pub p: Palette,
+    pub shape: Shape,
+    pub accent_policy: AccentPolicy,
+    pub wash: f32,
+    pub decor_rich: bool,
+    /// `system` or `matugen`: the room wears the wallpaper's primary.
+    pub wallpaper_theme: bool,
+    pub ui_scale: f32,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            skin_id: "system".into(),
+            p: Palette::paper_dark(),
+            shape: Shape { radius: 8.0, radius_card: 12.0 },
+            accent_policy: AccentPolicy::Sun,
+            wash: 1.0,
+            decor_rich: true,
+            wallpaper_theme: true,
+            ui_scale: 1.0,
+        }
+    }
+}
+
+impl Theme {
+    // Tokens' derived roles.
+    pub fn ink_muted(&self) -> Color {
+        alpha(self.p.ink_dim, 0.88)
+    }
+    pub fn ink_faint(&self) -> Color {
+        alpha(self.p.ink_dim, 0.68)
+    }
+    pub fn ink_on_bone_dim(&self) -> Color {
+        alpha(self.p.ink_on_bone, 0.62)
+    }
+    pub fn line(&self) -> Color {
+        alpha(self.p.ink, 0.26)
+    }
+    pub fn line_soft(&self) -> Color {
+        alpha(self.p.ink, 0.13)
+    }
+    pub fn line_strong(&self) -> Color {
+        alpha(self.p.ink, 0.42)
+    }
+    fn tint(&self, k: f32, a: f32) -> Color {
+        let (i, s) = (self.p.ink, self.p.sun);
+        Color::from_rgba(
+            (1.0 - k) * i.r + k * s.r,
+            (1.0 - k) * i.g + k * s.g,
+            (1.0 - k) * i.b + k * s.b,
+            a,
+        )
+    }
+    /// Surface hover.
+    pub fn tint5(&self) -> Color {
+        self.tint(0.3, 0.07)
+    }
+    /// Control hover.
+    pub fn tint10(&self) -> Color {
+        self.tint(0.4, 0.12)
+    }
+    /// Pressed.
+    pub fn tint16(&self) -> Color {
+        self.tint(0.5, 0.18)
+    }
+    pub fn paper_dark(&self) -> bool {
+        (self.p.paper.r + self.p.paper.g + self.p.paper.b) / 3.0 < 0.5
+    }
+    pub fn is_light(&self) -> bool {
+        0.299 * self.p.paper.r + 0.587 * self.p.paper.g + 0.114 * self.p.paper.b > 0.5
+    }
+    /// Dialog backdrops: near-black tinted by the paper.
+    pub fn scrim(&self) -> Color {
+        Color::from_rgb(self.p.paper.r * 0.3, self.p.paper.g * 0.3, self.p.paper.b * 0.3)
+    }
+
+    /// Style.accent: the one saturated colour the chrome borrows.
+    pub fn accent(&self, provider: &str, art: Option<Color>, playing: bool) -> Color {
+        if self.wallpaper_theme {
+            return self.p.sun;
+        }
+        match &self.accent_policy {
+            AccentPolicy::Provider => provider_color(provider),
+            AccentPolicy::Sun => self.p.sun,
+            AccentPolicy::Fixed(c) => *c,
+            AccentPolicy::Artwork => match art.filter(|_| playing) {
+                None => provider_color(provider),
+                Some(c) => {
+                    let (h, s, _) = to_hsl(c);
+                    from_hsl(h, s.clamp(0.6, 0.85), if self.paper_dark() { 0.72 } else { 0.42 })
+                }
+            },
+        }
+    }
+    pub fn accent_deep(&self, accent: Color) -> Color {
+        let (h, s, _) = to_hsl(accent);
+        from_hsl(h, s, if self.paper_dark() { 0.44 } else { 0.5 })
+    }
+    pub fn accent_soft(accent: Color) -> Color {
+        alpha(accent, 0.16)
+    }
+    /// The room's light: the wallpaper's primary for wallpaper themes, else the catalogue's colour.
+    pub fn room_color(&self, accent: Color, provider: &str) -> Color {
+        if self.wallpaper_theme {
+            accent
+        } else {
+            provider_color(provider)
+        }
+    }
+
+    // Style's 4 px grid and metrics.
+    pub fn sp(&self, n: f32) -> f32 {
+        (n * 4.0 * self.ui_scale).round()
+    }
+    pub fn px(&self, n: f32) -> f32 {
+        (n * self.ui_scale).round()
+    }
+    pub fn radius(&self) -> f32 {
+        (self.shape.radius * self.ui_scale).round()
+    }
+}
+
+/// Style.fs: the type roles, px at scale 1.
+pub mod fs {
+    pub const MICRO: f32 = 10.0;
+    pub const XS: f32 = 11.0;
+    pub const SM: f32 = 13.0;
+    pub const MD: f32 = 15.0;
+    pub const LG: f32 = 18.0;
+    pub const XL: f32 = 24.0;
+    pub const TITLE: f32 = 36.0;
+    pub const HERO: f32 = 44.0;
+}
+
+/// Style's fixed sizes (px at scale 1).
+pub mod size {
+    pub const ROW_H: f32 = 52.0;
+    pub const CTL_H: f32 = 36.0;
+    pub const HERO_ART: f32 = 168.0;
+    pub const CARD_W: f32 = 168.0;
+    pub const SIDEBAR_W: f32 = 248.0;
+    pub const PANEL_W: f32 = 340.0;
+    pub const TITLE_BAR_H: f32 = 44.0;
+    pub const PLAYER_BAR_H: f32 = 88.0;
+    pub const PAGE_PAD: f32 = 32.0;
+}
+
+pub fn provider_color(p: &str) -> Color {
+    match p {
+        "spotify" => hex("#1db954"),
+        "soundcloud" => hex("#ff5500"),
+        "tidal" => hex("#4fc3dc"),
+        _ => hex("#ff2d2d"),
+    }
+}
+
+// --- resolving the theme from disk -------------------------------------------------------------
+
+pub fn config_home() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"))
+}
+pub fn data_home() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/share"))
+}
+pub fn cache_home() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".cache"))
+}
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
+}
+/// Where the packaged data lives (skins, fonts): `/usr/share/duskytunes`, or a dev override.
+pub fn share_dir() -> PathBuf {
+    std::env::var_os("DUSKYTUNES_SHARE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "/usr/share/duskytunes".into())
+}
+
+/// The files a theme depends on; the app watches these and re-resolves on change.
+pub fn watched_files() -> Vec<PathBuf> {
+    vec![
+        cache_home().join("dusky/colors.json"),
+        config_home().join("matugen/generated/dusky.json"),
+        config_home().join("duskytunes/skins/matugen/skin.json"),
+        config_home().join("duskytunes/client.json"),
+    ]
+}
+
+fn read_json(p: &Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+}
+
+/// One installed skin manifest.
+#[derive(Debug, Clone)]
+pub struct SkinFile {
+    pub id: String,
+    pub name: String,
+    pub source: &'static str,
+    pub manifest: Value,
+}
+
+/// Every skin on disk, first directory wins: dev dirs, user, store, shipped.
+pub fn list_skins() -> Vec<SkinFile> {
+    let mut dirs: Vec<(PathBuf, &'static str)> = std::env::var("DUSKYTUNES_SKIN_DIRS")
+        .unwrap_or_default()
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| (PathBuf::from(d), "dev"))
+        .collect();
+    dirs.push((config_home().join("duskytunes/skins"), "user"));
+    dirs.push((data_home().join("dusky/duskytunes-skins"), "store"));
+    dirs.push((share_dir().join("skins"), "shipped"));
+    let mut out: Vec<SkinFile> = Vec::new();
+    for (dir, source) in dirs {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let folder = e.file_name().to_string_lossy().to_string();
+            let Some(m) = read_json(&e.path().join("skin.json")) else { continue };
+            if m.get("modes").is_none() {
+                continue;
+            }
+            let id = m.get("id").and_then(Value::as_str).unwrap_or(&folder).to_string();
+            if id != folder || out.iter().any(|s| s.id == id) {
+                continue;
+            }
+            let name = m.get("name").and_then(Value::as_str).unwrap_or(&id).to_string();
+            out.push(SkinFile { id, name, source, manifest: m });
+        }
+    }
+    out
+}
+
+/// Dusky's live wallpaper palette: colors.json first, then dusky.json, then the generated
+/// matugen skin (Tokens.refreshWall's order).
+pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
+    if let Some(p) = read_json(&cache_home().join("dusky/colors.json")).and_then(|d| Palette::from_dusky(&d)) {
+        return Some(p);
+    }
+    if let Some(p) =
+        read_json(&config_home().join("matugen/generated/dusky.json")).and_then(|d| Palette::from_dusky(&d))
+    {
+        return Some(p);
+    }
+    let m = read_json(&config_home().join("duskytunes/skins/matugen/skin.json"))?;
+    let modes = m.get("modes")?;
+    let mode = if light_pref {
+        modes.get("light").or(modes.get("dark"))
+    } else {
+        modes.get("dark").or(modes.get("light"))
+    }?;
+    Some(Palette::from_mode(mode, Palette::paper_dark()))
+}
+
+/// Resolve the theme for `skin` ("system" or an id) and `mode` ("system" | "light" | "dark").
+pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
+    let skin = std::env::var("DUSKYTUNES_SKIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
+        if skin.is_empty() {
+            "system".into()
+        } else {
+            skin.to_string()
+        }
+    });
+    let mode = std::env::var("DUSKYTUNES_SKIN_MODE").ok().filter(|s| !s.is_empty()).unwrap_or(mode.to_string());
+    let skins = list_skins();
+    let follow_system = skin == "system";
+    let manifest = if follow_system {
+        skins.iter().find(|s| s.id == "matugen").or(skins.iter().find(|s| s.id == "paper"))
+    } else {
+        skins.iter().find(|s| s.id == skin).or(skins.iter().find(|s| s.id == "paper"))
+    }
+    .map(|s| s.manifest.clone())
+    .unwrap_or(Value::Null);
+
+    let pick = |section: &str, key: &str| manifest.get(section).and_then(|s| s.get(key)).and_then(Value::as_f64);
+    let shape = Shape {
+        radius: pick("shape", "radius").unwrap_or(8.0) as f32,
+        radius_card: pick("shape", "radiusCard").unwrap_or(12.0) as f32,
+    };
+    let wash = manifest.get("wash").and_then(Value::as_f64).map(|w| w.clamp(0.0, 2.0) as f32).unwrap_or(1.0);
+    let accent_policy = match manifest.get("accent").and_then(Value::as_str).unwrap_or("artwork") {
+        "provider" => AccentPolicy::Provider,
+        "sun" => AccentPolicy::Sun,
+        s if s.starts_with('#') => parse_hex(s).map(AccentPolicy::Fixed).unwrap_or(AccentPolicy::Artwork),
+        _ => AccentPolicy::Artwork,
+    };
+    let skin_decor = manifest.get("decor").and_then(Value::as_str).unwrap_or("rich");
+    let decor = if decor_pref == "skin" || decor_pref.is_empty() { skin_decor } else { decor_pref };
+
+    let light_pref = mode == "light";
+    let p = if follow_system || skin == "matugen" {
+        // The live wallpaper palette wins; a pinned light/dark mode picks the manifest's mode.
+        match (mode.as_str(), wallpaper_palette(light_pref)) {
+            ("system", Some(p)) => p,
+            (_, Some(p)) if skin == "matugen" || follow_system => {
+                let live_light = 0.299 * p.paper.r + 0.587 * p.paper.g + 0.114 * p.paper.b > 0.5;
+                if (mode == "light") == live_light || mode == "system" {
+                    p
+                } else {
+                    manifest_palette(&manifest, &mode)
+                }
+            }
+            _ => manifest_palette(&manifest, if mode == "system" { "dark" } else { &mode }),
+        }
+    } else {
+        let default_mode = manifest.get("default").and_then(Value::as_str).unwrap_or("dark");
+        manifest_palette(&manifest, if mode == "system" { default_mode } else { &mode })
+    };
+
+    Theme {
+        skin_id: skin.clone(),
+        p,
+        shape,
+        accent_policy,
+        wash,
+        decor_rich: decor == "rich",
+        wallpaper_theme: follow_system || skin == "matugen",
+        ui_scale: std::env::var("DUSKYTUNES_UI_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0),
+    }
+}
+
+fn manifest_palette(manifest: &Value, mode: &str) -> Palette {
+    let base = if mode == "light" { Palette::paper_light() } else { Palette::paper_dark() };
+    let modes = manifest.get("modes");
+    let obj = modes
+        .and_then(|m| m.get(mode))
+        .or_else(|| modes.and_then(|m| m.get(if mode == "dark" { "light" } else { "dark" })));
+    match obj {
+        Some(o) => Palette::from_mode(o, base),
+        None => base,
+    }
+}
+
+// --- colour helpers ------------------------------------------------------------------------
+
+pub fn hex(s: &str) -> Color {
+    parse_hex(s).unwrap_or(Color::BLACK)
+}
+
+/// `#rrggbb` or `#rrggbbaa` (CSS order) or Qt's `#aarrggbb`? Skins and Dusky use `#rrggbb`.
+pub fn parse_hex(s: &str) -> Option<Color> {
+    let h = s.strip_prefix('#')?;
+    let byte = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
+    match h.len() {
+        6 => Some(Color::from_rgb8(byte(0)?, byte(2)?, byte(4)?)),
+        8 => Some(Color::from_rgba8(byte(0)?, byte(2)?, byte(4)?, byte(6)? as f32 / 255.0)),
+        _ => None,
+    }
+}
+
+pub fn alpha(c: Color, a: f32) -> Color {
+    Color { a, ..c }
+}
+
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color::from_rgba(
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+        a.a + (b.a - a.a) * t,
+    )
+}
+
+pub fn to_hsl(c: Color) -> (f32, f32, f32) {
+    let max = c.r.max(c.g).max(c.b);
+    let min = c.r.min(c.g).min(c.b);
+    let l = (max + min) / 2.0;
+    if (max - min).abs() < f32::EPSILON {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let h = if max == c.r {
+        (c.g - c.b) / d + if c.g < c.b { 6.0 } else { 0.0 }
+    } else if max == c.g {
+        (c.b - c.r) / d + 2.0
+    } else {
+        (c.r - c.g) / d + 4.0
+    } / 6.0;
+    (h, s, l)
+}
+
+pub fn from_hsl(h: f32, s: f32, l: f32) -> Color {
+    if s <= 0.0 {
+        return Color::from_rgb(l, l, l);
+    }
+    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let p = 2.0 * l - q;
+    let f = |mut t: f32| {
+        if t < 0.0 {
+            t += 1.0;
+        }
+        if t > 1.0 {
+            t -= 1.0;
+        }
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    Color::from_rgb(f(h + 1.0 / 3.0), f(h), f(h - 1.0 / 3.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dusky_json_maps_like_tokens() {
+        let d: Value = serde_json::json!({"bg":"#060f14","card_bg":"#0a151a","fg":"#d9e4eb",
+            "fg_muted":"#bdc8cf","primary":"#6dd2ff","accent_fg":"#003547"});
+        let p = Palette::from_dusky(&d).unwrap();
+        assert_eq!(p.paper, hex("#060f14"));
+        assert_eq!(p.paper_lift, hex("#0a151a"));
+        assert_eq!(p.bone, hex("#6dd2ff"));
+        assert_eq!(p.ink_on_bone, hex("#003547"));
+        assert_eq!(p.sun, hex("#6dd2ff"));
+    }
+
+    #[test]
+    fn hsl_round_trips() {
+        let c = hex("#6dd2ff");
+        let (h, s, l) = to_hsl(c);
+        let back = from_hsl(h, s, l);
+        assert!((back.r - c.r).abs() < 1e-4 && (back.g - c.g).abs() < 1e-4 && (back.b - c.b).abs() < 1e-4);
+    }
+
+    #[test]
+    fn grid_scales() {
+        let t = Theme { ui_scale: 1.25, ..Theme::default() };
+        assert_eq!(t.sp(2.0), 10.0);
+        assert_eq!(t.px(13.0), 16.0);
+    }
+}

@@ -12,6 +12,7 @@ members = [
     "crates/protocol",
     "crates/duskytunesd",
     "crates/duskytunes-cli",
+    "crates/duskytunes-ui",
     "src-tauri",
 ]
 

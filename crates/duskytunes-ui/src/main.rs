@@ -1,0 +1,53 @@
+//! Duskytunes' interface, in Rust. The daemon (`duskytunesd`) does the music; this draws it.
+
+mod app;
+mod art;
+mod clock;
+mod daemon;
+mod ids;
+mod live;
+mod playback;
+mod prefs;
+mod room;
+mod theme;
+mod ui;
+mod widgets;
+
+use app::App;
+use iced::{window, Size};
+
+fn main() -> iced::Result {
+    let title = std::env::var("DUSKYTUNES_WINDOW_TITLE").unwrap_or_else(|_| "Duskytunes".into());
+    prefer_vulkan();
+    let mut app = iced::application(App::new, App::update, App::view)
+        .title(move |_: &App| title.clone())
+        .subscription(App::subscription)
+        .style(|a: &App, _| iced::theme::Style { background_color: a.look.p.paper, text_color: a.look.p.ink })
+        .default_font(theme::UI)
+        .window(window::Settings {
+            size: app::DEFAULT_SIZE,
+            // The app draws its own title bar, as the QML one did.
+            decorations: false,
+            min_size: Some(Size::new(900.0, 620.0)),
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "duskytunes".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    for f in theme::FONT_BYTES {
+        app = app.font(f);
+    }
+    app.run()
+}
+
+/// wgpu opens every graphics driver it knows before choosing one, and the OpenGL stack (Mesa's
+/// gallium, LLVM) then stays in memory unused. Where a Vulkan driver is installed, ask for Vulkan.
+fn prefer_vulkan() {
+    let installed = ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
+        .iter()
+        .any(|d| std::fs::read_dir(d).is_ok_and(|mut e| e.next().is_some()));
+    if installed && std::env::var_os("WGPU_BACKEND").is_none() {
+        std::env::set_var("WGPU_BACKEND", "vulkan");
+    }
+}
