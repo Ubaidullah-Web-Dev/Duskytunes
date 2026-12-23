@@ -404,9 +404,21 @@ fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
     let space = size * if font.family == theme::MONO_BOLD.family { 0.27 } else { 0.22 };
     let (mut pieces, mut x, mut top, mut wide) = (Vec::new(), 0.0f32, 0.0f32, 0.0f32);
     let mut tall = pitch;
+    // Where the word being laid began: it may come in syllables, and they stay together.
+    let mut head = 0;
     for (word, w) in line.words.iter().enumerate() {
         let para = Para::new(spec(&w.text, size, font, room));
         let b = para.raw().min_bounds();
+        if word > 0 && line.words[word - 1].gap {
+            head = word;
+        }
+        let from = pieces.get(head).map_or(0.0, |p: &Piece| p.at.x);
+        if x + b.width > room && from > 0.0 && x - from + b.width <= room {
+            for p in &mut pieces[head..] {
+                p.at = Point::new(p.at.x - from, top + tall);
+            }
+            (x, top, tall) = (x - from, top + tall, pitch);
+        }
         if x > 0.0 && x + b.width > room {
             (x, top, tall) = (0.0, top + tall, pitch);
         }
@@ -903,6 +915,22 @@ mod tests {
         assert!(
             w[0].from == 9000.0 && w[0].to <= w[1].from + 1.0 && w[1].to <= 9000.0 + 0.9 * 3000.0
         );
+    }
+
+    #[test]
+    fn a_word_in_syllables_is_not_split_over_lines() {
+        let word = |text: &str, gap| Word { text: text.into(), gap, ..Word::default() };
+        let words = vec![word("stillness", true), word("remem", false), word("bering", true)];
+        let line = Line { words, ..Line::default() };
+        let whole = row(&line, 0.0, 20.0, theme::UI, 1000.0);
+        let w = |i: usize| whole.pieces[i].size.width;
+        // Room for the first syllable but not the second, then for neither word on one line.
+        let r = row(&line, 0.0, 20.0, theme::UI, w(0) + w(1) + 10.0);
+        let at = |i: usize| r.pieces[i].at;
+        assert_eq!((at(1).x, at(1).y > at(0).y, at(2).y), (0.0, true, at(1).y));
+        assert!((at(2).x - w(1)).abs() < 0.1);
+        let r = row(&line, 0.0, 20.0, theme::UI, w(1) + 1.0);
+        assert!(r.pieces[2].at.y > r.pieces[1].at.y);
     }
 
     #[test]
