@@ -367,8 +367,8 @@ fn panel(app: &App) -> El<'_> {
             .into()
     };
     let tabs = container(row![
-        seg("queue", "Queue", true, Message::Noop),
-        seg("mic", "Lyrics", false, Message::NotYet("Lyrics")),
+        seg("queue", "Queue", !app.panel_lyrics, if app.panel_lyrics { Message::Panel(false) } else { Message::Noop }),
+        seg("mic", "Lyrics", app.panel_lyrics, if app.panel_lyrics { Message::Noop } else { Message::Panel(true) }),
     ])
     .padding(3)
     .height(32)
@@ -380,7 +380,7 @@ fn panel(app: &App) -> El<'_> {
         .align_y(Center);
     row![
         vline(l.line(), Fill),
-        container(column![head, hline(l.line()), queue(app)])
+        container(column![head, hline(l.line()), if app.panel_lyrics { super::lyrics::view(app) } else { queue(app) }])
             .width(size::PANEL_W - 1.0)
             .height(Fill)
             .style(bg(alpha(l.p.paper, 0.9)))
@@ -588,8 +588,8 @@ fn player_bar(app: &App) -> El<'_> {
     let right = row![
         container(volume).padding(pad(0.0, 4.0, 0.0, 0.0)),
         ib("sound").on(l, Some(Message::NotYet("The sound dialog"))),
-        ib("mic").on(l, Some(Message::NotYet("Lyrics"))),
-        ib("queue").active(app.panel_shown()).on(l, Some(Message::TogglePanel)),
+        ib("mic").active(app.lyrics_shown()).on(l, Some(Message::Panel(true))),
+        ib("queue").active(app.panel_shown() && !app.panel_lyrics).on(l, Some(Message::Panel(false))),
         ib("expand").on(l, Some(Message::NotYet("Now Playing"))),
     ]
     .spacing(4)

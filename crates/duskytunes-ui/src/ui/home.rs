@@ -148,7 +148,7 @@ fn hero(app: &App) -> El<'_> {
         buttons = buttons.push(btn(l, None, "Focus", false, Message::NotYet("Focus mode")));
     }
     if w >= 640.0 {
-        buttons = buttons.push(ib("queue").dia(36.0).outlined().on(l, Some(Message::TogglePanel)));
+        buttons = buttons.push(ib("queue").dia(36.0).outlined().on(l, Some(Message::Panel(false))));
     }
     let words = column![
         eyebrow(if paused { "CONTINUE LISTENING" } else { "NOW PLAYING" }, l.ink_muted()),

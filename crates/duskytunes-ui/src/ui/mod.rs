@@ -2,6 +2,7 @@ pub mod frame;
 pub mod home;
 pub mod kit;
 pub mod lab;
+pub mod lyrics;
 pub mod media;
 pub mod overlay;
 pub mod reg;

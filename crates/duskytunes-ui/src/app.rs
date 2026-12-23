@@ -3,6 +3,7 @@
 use crate::daemon::{self, Link};
 use crate::playback::{Playback, ToastKind};
 use crate::ui::kit::Look;
+use crate::ui::lyrics::{self, Lyrics};
 use crate::{art, ids, live, prefs::Prefs, room, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
@@ -154,6 +155,7 @@ enum Pending {
     Personal,
     /// A page's own data, by route.
     Media(u64),
+    Lyrics(String),
     MediaMore(u64),
     /// Done quietly except for this toast.
     Say(&'static str),
@@ -182,6 +184,16 @@ pub enum Message {
     Back,
     ToggleSidebar,
     TogglePanel,
+    /// Open the side panel on the queue (false) or the lyrics (true); again closes it.
+    Panel(bool),
+    LyricsRetry,
+    LyricsTick,
+    LyricsFrame(std::time::Instant),
+    LyricsCentred(f32),
+    LyricsScrolled(f32),
+    LyricsFollow,
+    LyricsSeek(f64),
+    LyricsNudge(i64),
     ToggleLab,
     LabMode(Lab),
     LabCurve(bool),
@@ -278,6 +290,8 @@ pub struct App {
     pub stack: Vec<Route>,
     pub sidebar_open: bool,
     pub panel_open: bool,
+    pub panel_lyrics: bool,
+    pub lyrics: Lyrics,
     pub queue_query: String,
     pub playlists: Vec<Value>,
     /// Ratings given in this session, over what the lists came with.
@@ -343,6 +357,8 @@ impl App {
             stack: vec![Route { uid: 0, page: Page::Home, params: json!({}), media: Media::default() }],
             sidebar_open: false,
             panel_open: true,
+            panel_lyrics: false,
+            lyrics: Lyrics::default(),
             queue_query: String::new(),
             playlists: Vec::new(),
             ratings: HashMap::new(),
@@ -415,7 +431,8 @@ impl App {
             ]);
         }
         self.look.accent = self.accent();
-        Task::batch([task, self.refresh_room()])
+        let follow = self.sync_lyrics();
+        Task::batch([task, follow, self.refresh_room()])
     }
 
     fn now_art(&self) -> Option<&art::Art> {
@@ -499,6 +516,55 @@ impl App {
             }
             Message::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
             Message::TogglePanel => self.panel_open = !self.panel_open,
+            Message::Panel(on_lyrics) => {
+                let showing = self.panel_shown() && self.panel_lyrics == on_lyrics;
+                self.panel_open = !showing;
+                self.panel_lyrics = on_lyrics;
+                // A freshly opened panel starts at the line being sung.
+                self.lyrics.active = None;
+                self.lyrics.held = None;
+            }
+            Message::LyricsRetry => self.lyrics.id.clear(),
+            Message::LyricsTick => {
+                if self.lyrics.held.is_some_and(|t| t.elapsed() >= lyrics::HOLD) {
+                    return self.apply(Message::LyricsFollow);
+                }
+            }
+            Message::LyricsFollow => {
+                self.lyrics.held = None;
+                return Self::centre_lyric();
+            }
+            Message::LyricsCentred(y) => {
+                if self.lyrics.held.is_none() {
+                    self.lyrics.glide = Some((self.lyrics.scroll, y, std::time::Instant::now()));
+                }
+            }
+            Message::LyricsFrame(now) => {
+                if let Some((y, done)) = self.lyrics.glide_at(now) {
+                    self.lyrics.expected = y;
+                    self.lyrics.scroll = y;
+                    if done {
+                        self.lyrics.glide = None;
+                    }
+                    let to = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
+                    return iced::widget::operation::scroll_to(lyrics::SCROLL, to);
+                }
+            }
+            Message::LyricsScrolled(y) => {
+                self.lyrics.scroll = y;
+                if self.lyrics.glide.is_none() && (y - self.lyrics.expected).abs() > 2.0 {
+                    self.lyrics.expected = y;
+                    self.lyrics.held = Some(std::time::Instant::now());
+                }
+            }
+            Message::LyricsSeek(ms) => {
+                self.lyrics.held = None;
+                self.pb.seek_drag = Some(((ms + self.lyrics.offset_ms as f64) / 1000.0).max(0.0));
+                return self.apply(Message::SeekDone);
+            }
+            Message::LyricsNudge(d) => {
+                self.lyrics.offset_ms = if d == 0 { 0 } else { self.lyrics.offset_ms + d };
+            }
             Message::ToggleLab => {
                 let on = !self.prefs.audiophile_mode();
                 self.prefs.set("audiophileMode", on);
@@ -526,6 +592,7 @@ impl App {
             Message::SeekDone => {
                 if let Some(p) = self.pb.seek_drag.take() {
                     self.pb.position = p;
+                    self.lyrics.heard = Some(std::time::Instant::now());
                     self.request("seek", json!({ "position": p }), Pending::Report);
                 }
             }
@@ -810,6 +877,54 @@ impl App {
         self.request(method, params, Pending::Media(uid));
     }
 
+    pub fn lyrics_shown(&self) -> bool {
+        self.panel_shown() && self.panel_lyrics
+    }
+    /// Playback position by the clock since the daemon's last word on it, less the user's offset.
+    pub fn lyric_pos_ms(&self) -> f64 {
+        let since = self.lyrics.heard.filter(|_| self.playing()).map_or(0.0, |t| t.elapsed().as_secs_f64().min(2.0));
+        (self.pb.shown_position() + since) * 1000.0 - self.lyrics.offset_ms as f64
+    }
+    fn centre_lyric() -> Task<Message> {
+        iced::advanced::widget::operate(lyrics::centre()).map(Message::LyricsCentred)
+    }
+    fn request_lyrics(&mut self) {
+        let Some(now) = &self.pb.now else { return };
+        let id = self.lyrics.id.clone();
+        if id.is_empty() || !self.lyrics_shown() {
+            self.lyrics.id.clear();
+            return;
+        }
+        let album = self.pb.queue_items.get(self.pb.current_index).map(|i| text(i, "album")).filter(|a| !a.is_empty());
+        let mut p = json!({ "videoId": id, "title": text(now, "title"), "artists": text(now, "artists"),
+            "album": album, "duration": crate::playback::duration_to_seconds(text(now, "duration")) });
+        if let Some(o) = p.as_object_mut() {
+            o.retain(|_, v| !v.is_null());
+        }
+        self.request("get_lyrics", p, Pending::Lyrics(id));
+    }
+    /// Fetch lyrics for a new track, and move to a new line.
+    fn sync_lyrics(&mut self) -> Task<Message> {
+        if !self.lyrics_shown() || self.link.is_none() {
+            return Task::none();
+        }
+        let id = self.pb.now.as_ref().map(|n| text(n, "videoId").to_string()).unwrap_or_default();
+        if id != self.lyrics.id {
+            self.lyrics = Lyrics { loading: !id.is_empty(), id, heard: self.lyrics.heard, ..Lyrics::default() };
+            self.request_lyrics();
+            return Task::none();
+        }
+        let at = lyrics::active_line(self.lyrics.lines(), self.lyric_pos_ms()).filter(|_| self.lyrics.synced());
+        if at == self.lyrics.active {
+            return Task::none();
+        }
+        self.lyrics.active = at;
+        match (at, self.lyrics.held) {
+            (Some(_), None) => Self::centre_lyric(),
+            _ => Task::none(),
+        }
+    }
+
     fn media_more(&mut self) {
         let r = self.route_mut();
         let m = &mut r.media;
@@ -1079,6 +1194,8 @@ impl App {
                             return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
                         }
                     }
+                    "position" | "playback-state" => self.lyrics.heard = Some(std::time::Instant::now()),
+                    "lyrics-changed" => self.request_lyrics(),
                     "library-changed" => self.request("get_library", json!({}), Pending::Library),
                     "personal-changed" => self.request("get_personal", json!({}), Pending::Personal),
                     _ => {}
@@ -1213,6 +1330,13 @@ impl App {
                     Err(e) => r.media.error = e,
                 }
             }
+            (Pending::Lyrics(id), res) => {
+                if id == self.lyrics.id {
+                    self.lyrics.loading = false;
+                    self.lyrics.data = res.ok().filter(|v| !v.is_null());
+                    self.lyrics.active = None;
+                }
+            }
             (Pending::MediaMore(uid), res) => {
                 let Some(r) = self.stack.iter_mut().find(|r| r.uid == uid) else { return Task::none() };
                 r.media.loading_more = false;
@@ -1312,6 +1436,10 @@ impl App {
             }
             "sidebar" => self.sidebar_open = arg == "on",
             "panel" => self.panel_open = arg == "on",
+            "np" => {
+                self.panel_open = true;
+                self.panel_lyrics = arg == "lyrics";
+            }
             "more" => {
                 if let Some(k) = ["songs", "albums", "artists", "playlists"].into_iter().find(|k| *k == arg) {
                     return self.apply(Message::SearchMore(k));
@@ -1359,6 +1487,16 @@ impl App {
         // The analyser runs only while its picture is on screen and there is sound to draw.
         if self.lab_on() && self.lab == Lab::Spectrum && self.playing() {
             subs.push(live::spectrum().map(Message::Levels));
+        }
+        if self.lyrics_shown() && self.lyrics.synced() {
+            if self.playing() {
+                // Words need a finer clock than lines.
+                let ms = if self.lyrics.worded() { 67 } else { 250 };
+                subs.push(iced::time::every(Duration::from_millis(ms)).map(|_| Message::LyricsTick));
+            }
+            if self.lyrics.glide.is_some() {
+                subs.push(window::frames().map(Message::LyricsFrame));
+            }
         }
         Subscription::batch(subs)
     }
