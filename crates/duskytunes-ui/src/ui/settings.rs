@@ -5,6 +5,7 @@ use super::frame::vscroll;
 use super::kit::*;
 use super::sound::Snd;
 use crate::app::{text, App, Lab, Message, Page, Pending};
+use crate::face::{self, Face};
 use crate::playback::ToastKind;
 use crate::theme::{self, fs, Palette, SkinFile};
 use crate::widgets::{button, icon, label};
@@ -682,7 +683,7 @@ fn log_line(e: &Value) -> String {
 fn prose<'a>(s: impl Into<String>, size: f32, c: Color) -> El<'a> {
     para(s.into())
         .size(size)
-        .line_height(theme::natural_line(theme::UI))
+        .line_height(theme::natural_line(theme::ui()))
         .color(c)
         .width(Fill)
         .into()
@@ -820,9 +821,10 @@ fn skin_card<'a>(
     if on {
         head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
-    let mut by = row![label(author).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()).fill()]
-        .spacing(8)
-        .align_y(Center);
+    let mut by =
+        row![label(author).font(theme::mono()).size(fs::MICRO).color(l.ink_faint()).fill()]
+            .spacing(8)
+            .align_y(Center);
     if !badge.is_empty() {
         let hot = badge == "Generated";
         let word = eyebrow(badge, if hot { l.accent } else { l.ink_faint() });
@@ -858,6 +860,39 @@ fn skin_card<'a>(
             }
         })
         .into()
+}
+
+/// An interface as a card, with a small picture of what makes it one.
+fn face_card<'a>(app: &App, f: Face, on: bool) -> El<'a> {
+    let l = &app.look;
+    let (t, accent) = (l.t.clone(), l.accent);
+    let p = f.colours().unwrap_or(theme::Palette::paper_dark());
+    let name = label(f.name()).size(fs::LG).color(l.p.ink).font(theme::bold()).fill();
+    let mut head = row![name].spacing(8).align_y(Center);
+    if on {
+        head = head.push(icon("check-circle", fs::MD).color(l.accent));
+    }
+    let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(36);
+    let pic = container(super::faces::preview(f, &p)).width(Fill).height(112).clip(true);
+    let b = button(column![pic.style(bg(p.paper)), head, words].spacing(8))
+        .padding(12)
+        .width(232)
+        .on_press(Message::Interface(f));
+    b.style(move |_, st| {
+        let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+        let line = match (on, hovered) {
+            (true, _) => accent,
+            (_, true) => t.line_strong(),
+            _ => t.line(),
+        };
+        looks::Style {
+            background: (on || hovered).then(|| t.tint5().into()),
+            text_color: t.p.ink,
+            border: border(line, 1.0, t.radius()),
+            ..looks::Style::default()
+        }
+    })
+    .into()
 }
 
 fn chips<'a>(
@@ -908,7 +943,32 @@ fn general(app: &App) -> El<'_> {
             choose(&f.id),
         ));
     }
+    let own = app.prefs.own_colours();
+    let worn_face = face::now();
+    let previews = Face::ALL.map(|f| face_card(app, f, f == worn_face)).into();
+    let mut faces = column![
+        title(l, "Interface"),
+        small(l, "How the whole window is laid out: its pages, type, player and mini player. Each has a picture of the sound of its own; press V to swap it for one of the twelve styles."),
+        below(8.0, wrapped(previews, 12.0)),
+    ]
+    .spacing(4);
+    if worn_face != Face::Lithic {
+        let colours = [("own", "Its own colours"), ("skin", "My skin")];
+        let now = if own { "own" } else { "skin" };
+        faces = faces.push(below(
+            10.0,
+            chips(l, &colours, now, |k| Set::Pref("interfaceColours", json!(k))),
+        ));
+        if own {
+            faces = faces.push(below(
+                4.0,
+                faint(l, "The skin below is not in use while the interface wears its own colours."),
+            ));
+        }
+    }
     let mut look = column![
+        faces,
+        space().height(22),
         title(l, "Skin"),
         small(l, "The palette Duskytunes wears. System follows your Dusky desktop; install more skins or drop a folder in ~/.config/duskytunes/skins to add your own."),
         below(8.0, wrapped(cards, 12.0)),
@@ -998,7 +1058,7 @@ fn general(app: &App) -> El<'_> {
 
     let factor = app.prefs.scroll_factor();
     let round = |v: f64| json!((v * 10.0).round() / 10.0);
-    let mono = |t: &str| label(t).font(theme::MONO).size(fs::XS).color(l.ink_muted());
+    let mono = |t: &str| label(t).font(theme::mono()).size(fs::XS).color(l.ink_muted());
     let speed = track(
         l,
         4.5,
@@ -1023,7 +1083,7 @@ fn general(app: &App) -> El<'_> {
     let scroll = column![
         row![
             column![title(l, "Scroll factor"), small(l, "Adjust scroll speed multiplier for mouse wheel and trackpad across all surfaces.")].spacing(1),
-            label(format!("{factor:.1}x")).font(theme::MONO_BOLD).size(fs::MD).color(l.accent)
+            label(format!("{factor:.1}x")).font(theme::bold()).size(fs::MD).color(l.accent)
         ]
         .spacing(8)
         .align_y(Center),
@@ -1043,7 +1103,7 @@ fn general(app: &App) -> El<'_> {
         column![
             title(l, "Discord rich presence"),
             small(l, "Show what you're listening to on your Discord profile through the local Discord client."),
-            label(format!("Status: {state}")).font(theme::MONO).size(fs::XS).color(l.ink_faint())
+            label(format!("Status: {state}")).font(theme::mono()).size(fs::XS).color(l.ink_faint())
         ]
         .spacing(1)
         .width(Fill),
@@ -1153,7 +1213,7 @@ fn playback(app: &App) -> El<'_> {
     .spacing(12);
     let off: Vec<&str> = app.setting("disabled_stream_clients").split(',').map(str::trim).collect();
     for c in &app.settings.clients {
-        let name = label(c.as_str()).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill();
+        let name = label(c.as_str()).font(theme::mono()).size(fs::SM).color(l.p.ink_dim).fill();
         let t = toggle(l, !off.contains(&c.as_str()), Message::Set(Set::Client(c.clone())));
         col = col.push(row![name, t].spacing(16).align_y(Center));
     }
@@ -1427,7 +1487,7 @@ fn account(app: &App) -> El<'_> {
         let mut words = column![title(l, name)].width(Fill);
         if !text(id, "handle").is_empty() {
             words = words.push(
-                label(text(id, "handle")).font(theme::MONO).size(fs::XS).color(l.ink_muted()),
+                label(text(id, "handle")).font(theme::mono()).size(fs::XS).color(l.ink_muted()),
             );
         }
         let go = (!on).then(|| Message::Set(Set::UseAccount(text(id, "selectionKey").into())));
@@ -1472,7 +1532,7 @@ fn local(app: &App) -> El<'_> {
     for f in folders {
         let r = row![
             icon("music", fs::SM).color(l.ink_muted()),
-            label(f.as_str()).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill(),
+            label(f.as_str()).font(theme::mono()).size(fs::SM).color(l.p.ink_dim).fill(),
             ib("close")
                 .size(fs::SM)
                 .dia(28.0)
@@ -1537,7 +1597,7 @@ fn diagnostics(app: &App) -> El<'_> {
     let head = row![
         column![
             title(l, counts),
-            label(file).font(theme::MONO).size(fs::XS).color(l.ink_faint()).fill()
+            label(file).font(theme::mono()).size(fs::XS).color(l.ink_faint()).fill()
         ]
         .spacing(1)
         .width(Fill),
@@ -1609,7 +1669,7 @@ fn diagnostics(app: &App) -> El<'_> {
     } else if !s.log_loading && all.is_empty() {
         col = col.push(small(l, "Nothing here. No failures have been recorded with these filters \u{2014} that is good news."));
     }
-    let mono = |t: String, c: Color| label(t).font(theme::MONO).size(fs::XS).color(c);
+    let mono = |t: String, c: Color| label(t).font(theme::mono()).size(fs::XS).color(c);
     let rows = all.iter().take(200).map(|e| {
         let c = if text(e, "level") == "error" { l.p.alert } else { l.p.sun };
         let dot = container(container(space()).width(8).height(8).style(plate_bare(c, 4.0)))
@@ -1617,7 +1677,7 @@ fn diagnostics(app: &App) -> El<'_> {
         let at = crate::clock::stamp(e.get("ts").and_then(Value::as_f64).unwrap_or(0.0));
         let from = format!("{} {}", text(e, "source"), text(e, "target"));
         let message =
-            para(text(e, "message")).font(theme::MONO).size(fs::XS).color(l.p.ink).width(Fill);
+            para(text(e, "message")).font(theme::mono()).size(fs::XS).color(l.p.ink).width(Fill);
         row![
             dot,
             mono(at, l.ink_faint()),
@@ -1670,7 +1730,7 @@ fn about(app: &App) -> El<'_> {
     let s = &app.settings;
     let fact = |k: &str, v: &str| -> El<'_> {
         row![
-            container(label(k).font(theme::MONO).size(fs::XS).color(l.ink_faint())).width(64),
+            container(label(k).font(theme::mono()).size(fs::XS).color(l.ink_faint())).width(64),
             label(v).size(fs::SM).color(l.p.ink_dim)
         ]
         .align_y(Center)

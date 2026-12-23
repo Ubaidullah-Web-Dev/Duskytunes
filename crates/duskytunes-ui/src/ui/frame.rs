@@ -3,6 +3,7 @@
 use super::kit::*;
 use super::{home, lab, search};
 use crate::app::{text, App, Dialog, MenuFor, Message, Page};
+use crate::face::{self, Face};
 use crate::playback::{fmt_time, ToastKind, Track};
 use crate::theme::{self, alpha, fs, size};
 use crate::widgets::{arrive, button, icon, label, reveal};
@@ -19,6 +20,9 @@ pub fn view(app: &App) -> El<'_> {
     if app.focus {
         let front = crate::widgets::wheel(app.prefs.scroll_factor(), super::stage::focus(app));
         return layered(app, front.into());
+    }
+    if face::now() != Face::Lithic {
+        return layered(app, super::faces::view(app));
     }
     let l = &app.look;
     let nav = if nav_width(app) == size::SIDEBAR_W { sidebar(app) } else { compact_nav(app) };
@@ -139,7 +143,9 @@ fn page_area(app: &App) -> El<'_> {
 
 /// How wide the navigation is.
 pub fn nav_width(app: &App) -> f32 {
-    if app.sidebar_open && app.size.width >= 820.0 {
+    if face::now() != Face::Lithic {
+        super::faces::rail()
+    } else if app.sidebar_open && app.size.width >= 820.0 {
         size::SIDEBAR_W
     } else {
         size::RAIL_W
@@ -490,7 +496,7 @@ fn sidebar(app: &App) -> El<'_> {
 
 // --- queue panel --------------------------------------------------------------------------------
 
-fn panel(app: &App) -> El<'_> {
+pub fn panel(app: &App) -> El<'_> {
     let l = &app.look;
     // The open one is the title; the other waits beside it.
     let tab = |title: &'static str, on: bool, lyrics: bool| -> El<'_> {
@@ -562,7 +568,7 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
         .align_y(Center)
     };
     let time = label(t.duration())
-        .font(theme::MONO)
+        .font(theme::mono())
         .size(fs::XS)
         .color(l.ink_faint())
         .width(36)
@@ -644,7 +650,7 @@ fn queue(app: &App) -> El<'_> {
                     label(t.artists()).size(fs::SM).color(l.ink_muted()).fill()
                 ]
                 .width(Fill),
-                label(t.duration()).font(theme::MONO).size(fs::XS).color(l.ink_faint())
+                label(t.duration()).font(theme::mono()).size(fs::XS).color(l.ink_faint())
             ]
             .spacing(8)
             .align_y(Center);
@@ -804,7 +810,7 @@ fn player_bar(app: &App) -> El<'_> {
     ]
     .spacing(6)
     .align_y(Center);
-    let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::XS).color(l.ink_faint());
+    let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::XS).color(l.ink_faint());
     if app.size.width < 940.0 {
         // No room for three columns: the timeline runs along the top, the song and the buttons
         // under it.
@@ -900,7 +906,7 @@ fn sleep_button(app: &App) -> El<'_> {
     let moon = ib("moon").active(on).tip("Sleep timer").on(l, Some(Message::SleepMenu));
     match left {
         Some(m) => {
-            let m = label(format!("{m} min")).font(theme::MONO).size(fs::XS).color(l.accent);
+            let m = label(format!("{m} min")).font(theme::mono()).size(fs::XS).color(l.accent);
             row![moon, m].spacing(2).align_y(Center).into()
         }
         None => moon,

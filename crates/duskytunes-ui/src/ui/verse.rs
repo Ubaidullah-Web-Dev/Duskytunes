@@ -7,6 +7,7 @@
 
 use super::kit::Look;
 use crate::app::Message;
+use crate::face::{self, Face};
 use crate::theme::{self, alpha, mix};
 use crate::widgets::fade;
 use iced::advanced::layout::{self, Layout};
@@ -31,7 +32,12 @@ const BEAT: f64 = 265.0;
 /// How long a word keeps bouncing (ms).
 const BOUNCE: f64 = 620.0;
 /// The size of a waiting line, as a part of a singing one.
-const WAITING: f32 = 0.78;
+fn waiting() -> f32 {
+    match face::now() {
+        Face::Minimal | Face::Glass => 0.64,
+        _ => 0.78,
+    }
+}
 
 type Para = Plain<<Renderer as text::Renderer>::Paragraph>;
 
@@ -263,6 +269,7 @@ impl Sing {
         match self {
             Sing::Mini => 19.0,
             Sing::Panel => 23.0,
+            Sing::Stage if face::now() != Face::Lithic => (w * 0.066).clamp(30.0, 72.0),
             Sing::Stage => (w * 0.052).clamp(26.0, 46.0),
             Sing::Focus => (w * 0.056).clamp(28.0, 54.0),
         }
@@ -291,7 +298,7 @@ impl Sing {
         if self.large() {
             theme::display()
         } else {
-            theme::MONO_BOLD
+            theme::bold()
         }
     }
 }
@@ -306,12 +313,17 @@ pub struct Verse {
     sing: Sing,
     ink: Color,
     accent: Color,
+    /// What the singing line is written in: the accent, or what can be read on it.
+    on: Color,
 }
 
 impl Verse {
     pub fn new(l: &Look, song: Arc<Song>, pos: f64, live: bool, held: bool, sing: Sing) -> Verse {
         let accent = mix(l.accent, l.p.ink, 0.12);
-        Verse { song, pos, at: Instant::now(), live, held, sing, ink: l.p.ink, accent }
+        let solid = face::now() == Face::Material;
+        let on = if solid { l.on_accent(l.accent) } else { accent };
+        let accent = if solid { l.accent } else { accent };
+        Verse { song, pos, at: Instant::now(), live, held, sing, ink: l.p.ink, accent, on }
     }
     fn clock(&self, now: Instant) -> f64 {
         let on = now.saturating_duration_since(self.at).as_secs_f64().min(3.0);
@@ -401,7 +413,7 @@ fn spec(s: &str, size: f32, font: Font, w: f32) -> text::Text<String, Font> {
 
 fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
     let pitch = size * 1.2;
-    let space = size * if font.family == theme::MONO_BOLD.family { 0.27 } else { 0.22 };
+    let space = size * if font.family == theme::bold().family { 0.27 } else { 0.22 };
     let (mut pieces, mut x, mut top, mut wide) = (Vec::new(), 0.0f32, 0.0f32, 0.0f32);
     let mut tall = pitch;
     // Where the word being laid began: it may come in syllables, and they stay together.
@@ -431,7 +443,7 @@ fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
     let mut h = top + tall;
     let mut under = Vec::new();
     for s in &line.under {
-        let para = Para::new(spec(s, (size * 0.54).max(12.0), theme::UI, room));
+        let para = Para::new(spec(s, (size * 0.54).max(12.0), theme::ui(), room));
         let b = para.raw().min_bounds();
         let left = if from_right(s) { (room - b.width).max(0.0) } else { 0.0 };
         wide = wide.max(left + b.width);
@@ -706,8 +718,10 @@ impl Widget<Message, Theme, Renderer> for Verse {
                 let lit = row.lit.at.clamp(0.0, 1.0);
                 // In steps, so that letters are cut at a dozen sizes and not at hundreds.
                 let line = &self.song.lines[i];
-                let pop = 0.045 * hop(s.ms - line.at.unwrap_or(f64::MAX)) * lit;
-                let k = ((WAITING + (1.0 - WAITING) * lit + pop) * 60.0).round() / 60.0;
+                let pop = if face::now() == Face::Minimal { 0.0 } else { 0.045 }
+                    * hop(s.ms - line.at.unwrap_or(f64::MAX))
+                    * lit;
+                let k = ((waiting() + (1.0 - waiting()) * lit + pop) * 60.0).round() / 60.0;
                 if line.words.is_empty() {
                     self.draw_rest(s, r, line, Point::new(left, yc), lit * clear, now);
                     continue;
@@ -739,12 +753,22 @@ impl Verse {
             return;
         }
         let pad = self.sing.size(b.width) * 0.26;
+        if !matches!(face::now(), Face::Lithic | Face::Material) {
+            return;
+        }
         let bounds = Rectangle {
             x: b.x + 4.0,
             y: mid + s.slab.0.at - row.scroll.at - pad,
             width: b.width - 8.0,
             height: s.slab.1.at + 2.0 * pad,
         };
+        if face::now() == Face::Material {
+            // One solid shape in the accent, with the words on it.
+            let border =
+                Border { radius: (bounds.height / 2.0).min(44.0).into(), ..Border::default() };
+            let q = renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() };
+            return r.fill_quad(q, alpha(self.accent, if words { row.lit.at } else { 0.0 }));
+        }
         let light = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
             .add_stop(0.0, alpha(self.accent, a))
             .add_stop(0.55, alpha(self.accent, a * 0.35))
@@ -830,12 +854,16 @@ impl Verse {
             }
         };
         let quiet = row.tone.at + (0.42 - row.tone.at) * lit;
+        let solid = face::now() == Face::Material;
+        let ink = if solid { mix(self.ink, self.on, lit) } else { self.ink };
         for p in &row.pieces {
             let w = &l.words[p.word];
             // How much of it has been sung.
             let sung = if lit > 0.0 { ((s.ms - w.from) / (w.to - w.from)) as f32 } else { 0.0 };
             let sung = if l.rtl { soft(lit) } else { sung.clamp(0.0, 1.0) };
-            let up = if l.rtl { 0.0 } else { hop(s.ms - w.from) * lit };
+            let calm =
+                matches!(face::now(), Face::Minimal | Face::Glass | Face::Magazine | Face::Ink);
+            let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
             let area = whole(p, at);
             // It swells as it jumps, standing on its own foot.
@@ -846,12 +874,12 @@ impl Verse {
             r.with_transformation(grow, |r| {
                 let hidden = sung >= 1.0 && lit > 0.98;
                 if !hidden {
-                    r.fill_paragraph(p.para.raw(), at, alpha(self.ink, quiet * clear), area);
+                    r.fill_paragraph(p.para.raw(), at, alpha(ink, quiet * clear), area);
                 }
                 if sung <= 0.0 {
                     return;
                 }
-                let hot = |a: f32| alpha(self.accent, a * lit * clear);
+                let hot = |a: f32| alpha(self.on, a * lit * clear);
                 if sung >= 1.0 || l.rtl {
                     let a = if l.rtl { sung } else { 1.0 };
                     return r.fill_paragraph(p.para.raw(), at, hot(a), area);
@@ -865,11 +893,11 @@ impl Verse {
                 }
             });
         }
-        if !l.rtl && lit > 0.02 && !fade::still() {
+        if !l.rtl && lit > 0.02 && !fade::still() && face::now() == Face::Lithic {
             self.draw_gem(s, r, row, l, lit * clear);
         }
         for (para, x, y) in &row.under {
-            let c = mix(self.ink, self.accent, lit * 0.5);
+            let c = if solid { ink } else { mix(self.ink, self.accent, lit * 0.5) };
             let a = (row.tone.at * 0.8 + (0.85 - row.tone.at * 0.8) * lit) * clear;
             let size = para.raw().min_bounds();
             let at = Point::new(*x, *y);
@@ -882,6 +910,251 @@ impl Verse {
 impl<'a> From<Verse> for Element<'a, Message> {
     fn from(v: Verse) -> Self {
         Element::new(v)
+    }
+}
+
+// --- one line at a time --------------------------------------------------------------------------
+
+/// The line being sung, or one `step` lines from it, set as large as fits: for the interfaces whose
+/// lyrics are not a list. It keeps time itself and turns to the next line on its own.
+pub struct Sung {
+    verse: Verse,
+    step: i32,
+    size: f32,
+    font: Font,
+    leading: f32,
+    /// How tall it may become; it is set smaller until it fits.
+    tall: f32,
+    inks: (Color, Color),
+    capitals: bool,
+    centred: bool,
+    outline: Option<(Color, f32)>,
+}
+
+impl Sung {
+    pub fn new(verse: Verse, step: i32, size: f32, font: Font, inks: (Color, Color)) -> Sung {
+        Sung {
+            verse,
+            step,
+            size,
+            font,
+            leading: 1.05,
+            tall: f32::INFINITY,
+            inks,
+            capitals: false,
+            centred: false,
+            outline: None,
+        }
+    }
+    pub fn leading(mut self, k: f32) -> Self {
+        self.leading = k;
+        self
+    }
+    pub fn within(mut self, h: f32) -> Self {
+        self.tall = h;
+        self
+    }
+    pub fn capitals(mut self) -> Self {
+        self.capitals = true;
+        self
+    }
+    pub fn centred(mut self) -> Self {
+        self.centred = true;
+        self
+    }
+    pub fn outline(mut self, c: Color, px: f32) -> Self {
+        self.outline = Some((c, px));
+        self
+    }
+    /// The line to show: none before the first and after the last.
+    fn line(&self, ms: f64) -> Option<usize> {
+        let now = self.verse.song.singing(ms).map_or(-1, |i| i as i32);
+        usize::try_from(now + self.step).ok().filter(|i| *i < self.verse.song.lines.len())
+    }
+}
+
+#[derive(Default)]
+struct Shown {
+    line: Option<usize>,
+    key: Option<(usize, Option<usize>, u32, u32)>,
+    pieces: Vec<Piece>,
+    size: f32,
+    ms: f64,
+    since: Option<Instant>,
+}
+
+impl Widget<Message, Theme, Renderer> for Sung {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Shown>()
+    }
+    fn state(&self) -> tree::State {
+        let ms = self.verse.pos;
+        tree::State::new(Shown { line: self.line(ms), ms, ..Shown::default() })
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Fill, Length::Shrink)
+    }
+    fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let s = tree.state.downcast_mut::<Shown>();
+        let w = limits.max().width;
+        let song = Arc::as_ptr(&self.verse.song) as usize;
+        if s.key.is_some_and(|k| k.0 != song) {
+            s.line = self.line(self.verse.pos);
+        }
+        let key = Some((song, s.line, w.to_bits(), self.size.to_bits()));
+        if s.key != key {
+            s.key = key;
+            s.since = None;
+            s.size = self.size;
+            s.pieces.clear();
+            let rest = Word { text: "\u{2026}".into(), gap: true, ..Word::default() };
+            let line = s.line.map(|i| &self.verse.song.lines[i]);
+            let words = match line {
+                Some(l) if l.words.is_empty() => std::slice::from_ref(&rest),
+                Some(l) => &l.words[..],
+                None => &[],
+            };
+            loop {
+                let (pieces, h, wide) = self.set(words, s.size, w);
+                if (h <= self.tall && wide <= w + 1.0) || s.size <= 14.0 || words.is_empty() {
+                    s.pieces = pieces;
+                    break;
+                }
+                s.size *= 0.92;
+            }
+        }
+        let h =
+            s.pieces.last().map_or(self.size * self.leading, |p| p.at.y + s.size * self.leading);
+        layout::Node::new(limits.resolve(Fill, Length::Shrink, Size::new(w, h)))
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else { return };
+        let (s, v) = (tree.state.downcast_mut::<Shown>(), &self.verse);
+        let ms = v.clock(*now);
+        s.ms = if ms < s.ms && s.ms - ms < 400.0 && v.live { s.ms } else { ms };
+        let since = *s.since.get_or_insert(*now);
+        let line = self.line(s.ms);
+        if line != s.line {
+            s.line = line;
+            shell.invalidate_layout();
+            shell.request_redraw();
+            return;
+        }
+        if !layout.bounds().intersects(viewport) {
+            return;
+        }
+        if now.saturating_duration_since(since) < Duration::from_millis(320) {
+            shell.request_redraw();
+        } else if v.live {
+            // The next word or the next line, whichever comes first.
+            let song = &v.song;
+            let turn = song.lines[song.singing(s.ms).map_or(0, |i| i + 1)..].iter();
+            let turn = turn.filter_map(|l| l.at).next();
+            let word = line
+                .filter(|_| self.step == 0)
+                .and_then(|i| song.lines[i].words.iter().map(|w| w.from).find(|t| *t > s.ms));
+            let next = [turn, word].into_iter().flatten().fold(f64::MAX, f64::min);
+            let wait = (next - s.ms).clamp(8.0, 2000.0) as u64;
+            shell.request_redraw_at(*now + Duration::from_millis(wait));
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        _: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let s = tree.state.downcast_ref::<Shown>();
+        let b = layout.bounds();
+        let Some(clip) = b.expand(self.size * 0.4).intersection(viewport) else { return };
+        let words = s.line.map(|i| &self.verse.song.lines[i].words[..]).unwrap_or_default();
+        let come = match s.since {
+            _ if fade::still() => 1.0,
+            Some(t) => soft(t.elapsed().as_secs_f32() / 0.3),
+            None => 0.0,
+        };
+        let up = (1.0 - come) * self.size * 0.18;
+        let part = |p: &Piece| Point::new(b.x + p.at.x, b.y + p.at.y + up);
+        if let Some((c, px)) = self.outline {
+            for p in &s.pieces {
+                let at = part(p);
+                for i in 0..12 {
+                    let a = i as f32 / 12.0 * std::f32::consts::TAU;
+                    let at = Point::new(at.x + a.cos() * px, at.y + a.sin() * px);
+                    r.fill_paragraph(p.para.raw(), at, alpha(c, come), clip);
+                }
+            }
+        }
+        for p in &s.pieces {
+            let sung = self.step != 0 || words.get(p.word).is_none_or(|w| w.from <= s.ms);
+            let c = if sung { self.inks.0 } else { self.inks.1 };
+            r.fill_paragraph(p.para.raw(), part(p), alpha(c, c.a * come), clip);
+        }
+    }
+}
+
+impl Sung {
+    /// The words in lines of `w`: where each stands, how tall and how wide they became.
+    fn set(&self, words: &[Word], size: f32, w: f32) -> (Vec<Piece>, f32, f32) {
+        let pitch = size * self.leading;
+        let space = size * theme::letter(self.font) * 0.56;
+        let (mut out, mut x, mut top, mut wide) = (Vec::<Piece>::new(), 0.0f32, 0.0f32, 0.0f32);
+        let mut row = 0;
+        let middle = |row: &mut [Piece], used: f32| {
+            row.iter_mut().for_each(|p| p.at.x += ((w - used) / 2.0).max(0.0));
+        };
+        // Syllables of a word stay together.
+        let mut head = 0;
+        for (i, word) in words.iter().enumerate() {
+            let text = if self.capitals { word.text.to_uppercase() } else { word.text.clone() };
+            let mut spec = spec(&text, size, self.font, f32::INFINITY);
+            spec.wrapping = text::Wrapping::None;
+            spec.line_height = text::LineHeight::Relative(self.leading);
+            let para = Para::new(spec);
+            let b = para.raw().min_bounds();
+            if i == 0 || words[i - 1].gap {
+                head = i;
+            }
+            let from = out.get(head).map_or(x, |p| p.at.x);
+            if x + b.width > w && from > 0.0 {
+                let used = out[..head].last().map_or(0.0, |p| p.at.x + p.size.width);
+                for p in &mut out[head..] {
+                    p.at = Point::new(p.at.x - from, top + pitch);
+                }
+                if self.centred {
+                    middle(&mut out[row..head], used);
+                }
+                (row, x, top) = (head, x - from, top + pitch);
+            }
+            out.push(Piece { para, at: Point::new(x, top), size: b, word: i });
+            wide = wide.max(x + b.width);
+            x += b.width + if word.gap { space } else { 0.0 };
+        }
+        if self.centred {
+            let used = out.last().map_or(0.0, |p| p.at.x + p.size.width);
+            middle(&mut out[row..], used);
+        }
+        (out, top + pitch, wide)
+    }
+}
+
+impl<'a> From<Sung> for Element<'a, Message> {
+    fn from(s: Sung) -> Self {
+        Element::new(s)
     }
 }
 
@@ -922,14 +1195,14 @@ mod tests {
         let word = |text: &str, gap| Word { text: text.into(), gap, ..Word::default() };
         let words = vec![word("stillness", true), word("remem", false), word("bering", true)];
         let line = Line { words, ..Line::default() };
-        let whole = row(&line, 0.0, 20.0, theme::UI, 1000.0);
+        let whole = row(&line, 0.0, 20.0, theme::ui(), 1000.0);
         let w = |i: usize| whole.pieces[i].size.width;
         // Room for the first syllable but not the second, then for neither word on one line.
-        let r = row(&line, 0.0, 20.0, theme::UI, w(0) + w(1) + 10.0);
+        let r = row(&line, 0.0, 20.0, theme::ui(), w(0) + w(1) + 10.0);
         let at = |i: usize| r.pieces[i].at;
         assert_eq!((at(1).x, at(1).y > at(0).y, at(2).y), (0.0, true, at(1).y));
         assert!((at(2).x - w(1)).abs() < 0.1);
-        let r = row(&line, 0.0, 20.0, theme::UI, w(1) + 1.0);
+        let r = row(&line, 0.0, 20.0, theme::ui(), w(1) + 1.0);
         assert!(r.pieces[2].at.y > r.pieces[1].at.y);
     }
 
@@ -962,7 +1235,7 @@ mod tests {
     fn state(v: &Verse) -> State {
         let mut y = 0.0;
         let rows = v.song.lines.iter().map(|l| {
-            let r = row(l, y, 30.0, theme::UI, 500.0);
+            let r = row(l, y, 30.0, theme::ui(), 500.0);
             y += r.size.height + 10.0;
             r
         });

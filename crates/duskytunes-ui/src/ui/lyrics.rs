@@ -45,7 +45,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     let ly = &app.lyrics;
     let now = app.pb.now.as_ref();
     let get = |k: &str| now.map(|n| text(n, k)).unwrap_or_default();
-    let mono = |s: &str| label(s).font(theme::MONO).size(fs::XS).color(l.ink_faint());
+    let mono = |s: &str| label(s).font(theme::mono()).size(fs::XS).color(l.ink_faint());
     if ly.loading {
         return container(
             column![
@@ -125,7 +125,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
         s => format!("Lyrics from {}", s),
     };
     let mut foot =
-        row![label(credit).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()).fill()]
+        row![label(credit).font(theme::mono()).size(fs::MICRO).color(l.ink_faint()).fill()]
             .spacing(4)
             .align_y(Center);
     foot = foot.push(
@@ -137,13 +137,13 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     );
     if ly.synced() {
         let nudge = |s: &str, d: i64| {
-            let t = label(s).font(theme::MONO).size(fs::MICRO).color(l.p.ink_dim);
+            let t = label(s).font(theme::mono()).size(fs::MICRO).color(l.p.ink_dim);
             row_btn(l, container(t).center_x(Fill), 24.0, None, None, Message::LyricsNudge(d))
         };
         foot = foot
             .push(
                 label(format!("Timing {}", offset(ly.offset_ms)))
-                    .font(theme::MONO)
+                    .font(theme::mono())
                     .size(fs::MICRO)
                     .color(l.ink_faint()),
             )

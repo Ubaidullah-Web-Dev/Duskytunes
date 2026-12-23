@@ -1,0 +1,526 @@
+// Pictures that are worked out instead of stored: the grounds, light and marks of the interfaces.
+// Everything is measured in the window's own pixels, `at` being the place inside the picture.
+
+struct S {
+    rect: vec4<f32>,               // x, y, width, height, in screen pixels
+    a: vec4<f32>,                  // kind, scale, seconds, corner
+    p: vec4<f32>,
+    q: vec4<f32>,
+    ink: array<vec4<f32>, 8>,
+    level: array<vec4<f32>, 8>,
+}
+@group(0) @binding(0) var<uniform> s: S;
+
+const PI = 3.14159265;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let c = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4(c * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+}
+
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+fn noise(x: f32, row: f32) -> f32 {
+    let i = floor(x);
+    let f = x - i;
+    return mix(hash(vec2(i, row)), hash(vec2(i + 1.0, row)), f * f * (3.0 - 2.0 * f));
+}
+/// The sound at 0..1 from low to high, eased from band to band.
+fn heard(t: f32) -> f32 {
+    let x = clamp(t * 32.0 - 0.5, 0.0, 31.0);
+    let i = u32(x);
+    let j = min(i + 1u, 31u);
+    let f = x - f32(i);
+    let a = s.level[i / 4u][i % 4u];
+    let b = s.level[j / 4u][j % 4u];
+    return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
+fn band(i: i32) -> f32 {
+    let j = u32(clamp(i, 0, 31));
+    return s.level[j / 4u][j % 4u];
+}
+fn bass() -> f32 {
+    return (s.level[0].x + s.level[0].y + s.level[0].z + s.level[0].w) * 0.25;
+}
+/// `c` over what is there, both with their own alpha.
+fn over(under: vec4<f32>, c: vec4<f32>, a: f32) -> vec4<f32> {
+    let k = c.a * clamp(a, 0.0, 1.0);
+    let all = k + under.a * (1.0 - k);
+    if (all <= 0.0) { return vec4(0.0); }
+    return vec4((c.rgb * k + under.rgb * under.a * (1.0 - k)) / all, all);
+}
+/// Coverage of a shape from the signed distance to its edge.
+fn edge(d: f32) -> f32 {
+    return clamp(0.5 - d * s.a.y, 0.0, 1.0);
+}
+fn box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - half + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
+}
+fn turn(p: vec2<f32>, a: f32) -> vec2<f32> {
+    return vec2(p.x * cos(a) + p.y * sin(a), p.y * cos(a) - p.x * sin(a));
+}
+
+// --- comic ------------------------------------------------------------------------------------
+
+/// Rays from a point, and printed dots over them. p: centre, how wide a ray is, dots on.
+fn rays(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = at - s.p.xy * size;
+    let wide = s.p.z;
+    let t = (atan2(v.x, -v.y) + s.a.z * 0.05) / wide;
+    let near = abs(fract(t) - 0.5) - 0.25;
+    // The edge between two rays is a pixel wide wherever it is.
+    let soft = 1.0 / max(length(v) * wide * s.a.y, 0.5);
+    var c = mix(s.ink[0], s.ink[1], smoothstep(-soft, soft, near));
+    return over(c, s.ink[2], dots(at) * s.p.w);
+}
+fn dots(at: vec2<f32>) -> f32 {
+    let step = max(s.q.x, 6.0);
+    let c = fract(at / step) - 0.5;
+    return edge(length(c) * step - step * s.q.y);
+}
+/// A star with `p.x` points; its inner corners lie at `p.y` of the way out. The points grow with
+/// the sound.
+fn burst(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let half = size * 0.5;
+    let v = at - half;
+    let n = s.p.x;
+    let line = s.p.z;
+    let u = v / half;
+    let step = PI / n;
+    let t = atan2(u.y, u.x);
+    let i = floor(t / step);
+    let a0 = i * step;
+    let odd = abs(i) % 2.0;
+    let which = i + select(0.0, 1.0, odd > 0.5);
+    let far = 0.86 + 0.14 * hash(vec2(which + 40.0, 3.0)) * 0.6 + 0.1 * heard(fract((which + 40.0) * 0.137));
+    let r0 = select(far, s.p.y, odd > 0.5);
+    let r1 = select(s.p.y, far, odd > 0.5);
+    let p0 = vec2(cos(a0), sin(a0)) * r0 * half;
+    let p1 = vec2(cos(a0 + step), sin(a0 + step)) * r1 * half;
+    let e = normalize(p1 - p0);
+    let d = dot(v - p0, vec2(e.y, -e.x));
+    var c = over(vec4(0.0), s.ink[1], edge(d));
+    return over(c, s.ink[0], edge(d + line));
+}
+/// A tilted sheet with a border and a hard shadow. p: angle, border, shadow; q.xy: its size.
+fn sheet(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = at - size * 0.5 + s.p.z * 0.5;
+    // Without a size of its own it is as large as fits.
+    let lean = abs(sin(s.p.x)) * size.yx;
+    let half = select(s.q.xy, size - lean - s.p.z - 1.0, s.q.x <= 0.0) * 0.5;
+    var c = over(vec4(0.0), s.ink[1], edge(box(turn(v - s.p.z, s.p.x), half, 0.0)));
+    c = over(c, s.ink[1], edge(box(turn(v, s.p.x), half, 0.0)));
+    return over(c, s.ink[0], edge(box(turn(v, s.p.x), half - s.p.y, 0.0)));
+}
+/// A speech bubble. p: border, where the tail is, how long, which way it leans.
+fn bubble(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let tail = s.p.z;
+    let half = vec2(size.x, size.y - tail) * 0.5;
+    let v = at - half;
+    let line = s.p.x;
+    let k = length(v / half);
+    let g = length(v / (half * half));
+    let d = select((k - 1.0) * k / max(g, 0.0001), -min(half.x, half.y), k < 0.02);
+    // The tail: from two points on the lower edge to one below.
+    let a = vec2(s.p.y * size.x - half.x, half.y * 0.72);
+    let b = a + vec2(tail * 1.05, -tail * 0.12);
+    let tip = vec2(a.x + s.p.w * tail, size.y - half.y - line);
+    let t = max(side(v, b, tip), max(side(v, tip, a), side(v, a, b)));
+    let all = min(d, t);
+    var c = over(vec4(0.0), s.ink[1], edge(all));
+    return over(c, s.ink[0], edge(all + line));
+}
+fn side(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let e = normalize(b - a);
+    return dot(p - a, vec2(e.y, -e.x));
+}
+/// Slanted stripes in a rounded bar, filled up to p.x. p.y: the border, p.z: a stripe's width.
+fn stripes(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let half = size * 0.5;
+    let d = box(at - half, half, half.y);
+    var c = over(vec4(0.0), s.ink[2], edge(d));
+    let on = edge(d + s.p.y) * edge(at.x - s.p.x * size.x);
+    let t = (at.x + at.y * 0.47) / s.p.z;
+    let f = fract(t);
+    let w = 1.0 / (s.p.z * s.a.y);
+    let red = smoothstep(0.66 - w, 0.66 + w, f) * (1.0 - smoothstep(1.0 - w, 1.0, f));
+    // Not filled, it is as the paper behind it.
+    c.a *= 1.0 - edge(d + s.p.y);
+    return over(c, mix(s.ink[0], s.ink[1], red), on);
+}
+
+// --- glass ------------------------------------------------------------------------------------
+
+/// Coloured light on a wall: ink 0 is the wall, 1 to 6 shine from around it.
+fn light(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    var c = s.ink[0].rgb;
+    let u = at / vec2(size.x, max(size.y, 1.0));
+    var where_ = array<vec4<f32>, 6>(
+        vec4(0.04, 0.06, 0.48, 0.64), vec4(0.98, 0.16, 0.56, 0.80), vec4(0.82, 0.62, 0.50, 0.62),
+        vec4(0.06, 0.70, 0.56, 0.74), vec4(0.94, 1.02, 0.56, 0.62), vec4(0.30, 1.04, 0.44, 0.50));
+    let up = s.p.x;
+    for (var i = 0; i < 6; i++) {
+        let w = where_[i];
+        let sway = vec2(sin(up * 0.7 + f32(i) * 2.1), cos(up * 0.5 + f32(i) * 1.3)) * 0.05;
+        let v = (u - w.xy - sway) / (w.zw * (1.0 + 0.10 * bass()));
+        let k = clamp(1.0 - length(v), 0.0, 1.0);
+        c = mix(c, s.ink[i + 1].rgb, k * s.ink[i + 1].a);
+    }
+    // A little grain, or the long gradients show their steps.
+    c += (hash(at * s.a.y) - 0.5) / 160.0;
+    return vec4(c, 1.0);
+}
+/// A sheet of glass: brighter towards the light, lit along its upper edge.
+fn pane(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let half = size * 0.5;
+    let r = min(s.a.w, min(half.x, half.y));
+    let d = box(at - half, half, r);
+    let t = clamp(dot(at / size, vec2(0.57, 0.82)) / 1.39, 0.0, 1.0);
+    let k = mix(mix(s.p.x, s.p.y, smoothstep(0.0, 0.45, t)), s.p.z, smoothstep(0.45, 1.0, t));
+    var c = over(s.ink[1], s.ink[0], k);
+    let below = box(at - half - vec2(0.0, 1.5), half, r);
+    c = over(c, s.ink[0], (1.0 - edge(below)) * 0.35);
+    c = over(c, s.ink[0], (1.0 - edge(d + 1.0)) * 0.14);
+    c = over(c, s.ink[0], smoothstep(40.0, 0.0, size.y - at.y) * 0.05);
+    return vec4(c.rgb, c.a * edge(d));
+}
+/// Round bars that stand on the floor. p: how many, how wide of their place, the least height.
+fn bars(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let n = s.p.x;
+    let slot = size.x / n;
+    let i = floor(at.x / slot);
+    let w = slot * s.p.y;
+    let v = heard((i + 0.5) / n);
+    let h = max(size.y * mix(s.p.z, 1.0, pow(v, 0.8)), w);
+    let c = vec2((i + 0.5) * slot, select(size.y - h * 0.5, size.y * 0.5, s.p.w > 0.5));
+    let d = box(at - c, vec2(w, h) * 0.5, w * 0.5 * s.q.x);
+    var ink = mix(s.ink[0], s.ink[1], (i + 0.5) / n);
+    ink.a *= mix(0.45, 1.0, v);
+    return over(vec4(0.0), ink, edge(d));
+}
+
+// --- minimal and magazine ----------------------------------------------------------------------
+
+/// One line drawn through the sound.
+fn thread(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let t = at.x / size.x;
+    let taper = smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t);
+    let f = height(t, size.y) * taper;
+    let g = height(t + 1.0 / size.x, size.y) * smoothstep(0.0, 0.08, t + 1.0 / size.x) * smoothstep(1.0, 0.92, t + 1.0 / size.x);
+    let y = size.y * 0.5 - f;
+    let d = abs(at.y - y) / sqrt(1.0 + (g - f) * (g - f)) - s.p.x * 0.5;
+    return over(vec4(0.0), s.ink[0], edge(d));
+}
+fn height(t: f32, h: f32) -> f32 {
+    let x = t * 26.0;
+    let up = select(-1.0, 1.0, fract(x * 0.5) < 0.5);
+    let hump = sin(fract(x) * PI);
+    return up * hump * heard(t) * h * 0.5;
+}
+/// Thick and thin, like the letters: every note is a stem, the louder the heavier.
+fn stems(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let n = s.p.x;
+    let slot = size.x / n;
+    let i = floor(at.x / slot);
+    let w = max(1.0, slot * 0.86 * pow(heard((i + 0.5) / n), 1.15));
+    let d = abs(at.x - (i + 0.5) * slot) - w * 0.5;
+    return over(vec4(0.0), s.ink[0], edge(d));
+}
+
+// --- material ----------------------------------------------------------------------------------
+
+/// A scalloped disc that swells with the sound. p: how many lobes, how deep.
+fn cookie(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let half = min(size.x, size.y) * 0.5;
+    let v = at - size * 0.5;
+    let t = atan2(v.y, v.x) + s.a.z * 0.12;
+    let a = s.p.y + 0.05 * bass();
+    let r = half * (1.0 - 2.0 * a + 2.0 * a * cos(s.p.x * t)) * (0.94 + 0.06 * bass());
+    return over(vec4(0.0), s.ink[0], edge((length(v) - r) * 0.92));
+}
+/// The timeline as a wave: played part waves, the rest is a line, a bar stands between.
+fn wave(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let th = s.p.y;
+    let x1 = clamp(s.p.x * size.x, th, size.x - th);
+    let mid = size.y * 0.5;
+    let amp = s.p.z;
+    let turnx = at.x / 6.2 - s.q.x;
+    let y = mid + amp * sin(turnx);
+    let slope = amp / 6.2 * cos(turnx);
+    let d = abs(at.y - y) / sqrt(1.0 + slope * slope) - th * 0.5;
+    let gap = th * 1.4;
+    let played = max(d, max(at.x - (x1 - gap), th * 0.4 - at.x));
+    var c = over(vec4(0.0), s.ink[0], edge(played));
+    let rest = box(at - vec2((x1 + gap + size.x) * 0.5, mid), vec2(max((size.x - x1 - gap) * 0.5, 0.0), th * 0.5), th * 0.5);
+    c = over(c, s.ink[1], edge(rest) * step(x1 + gap, at.x));
+    let grip = box(at - vec2(x1, mid), vec2(th * 0.42, size.y * 0.5 - 1.0), th * 0.42);
+    return over(c, s.ink[0], edge(grip));
+}
+
+// --- arcade ------------------------------------------------------------------------------------
+
+/// A landscape in large pixels whose hills are the sound. p: ground height, sun's radius, where
+/// the sun stands, where the runner is (or -1); q: a pixel, night, rain, seed.
+/// ink 0..5 the sky from the top, 6 and 7 the hills; the sun wears level-free ink 5 made lighter.
+fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let px = s.q.x;
+    let g = floor(at / px);
+    let w = floor(size.x / px);
+    let h = floor(size.y / px);
+    let floor_y = h - s.p.x;
+    let tall = ceil(floor_y / 6.0);
+    // The sky, its bands woven into each other.
+    let row = min(floor(g.y / tall), 5.0);
+    var i = i32(row);
+    let into = g.y - row * tall;
+    if (into >= tall - 1.0 && (g.x + g.y) % 2.0 < 0.5) { i = min(i + 1, 5); }
+    if (into == tall - 3.0 && g.x % 4.0 < 0.5) { i = min(i + 1, 5); }
+    var c = s.ink[i].rgb;
+    if (s.q.y > 0.5 && g.y < floor_y * 0.45 && hash(g + s.q.w * 17.0) > 0.9955) {
+        let blink = step(0.25, fract(hash(g.yx) * 7.0 + s.a.z * 0.4));
+        c = mix(c, vec3(1.0), 0.35 + 0.65 * blink);
+    }
+    // The sun, cut into slices towards its foot.
+    let sun = vec2(floor(s.p.z * w), floor(floor_y * 0.6));
+    let r = s.p.y;
+    let v = g - sun;
+    if (dot(v, v) <= r * r && !(s.q.y > 0.5 && v.y > r * 0.15 && ((v.y + 100.0) % 5.0) < 1.5)) {
+        c = mix(s.ink[5].rgb, vec3(1.0, 0.97, 0.72), 0.72);
+    }
+    let k = 1.0 + 0.9 * heard(clamp(g.x / w, 0.0, 1.0));
+    let f = 2.6 / min(w, 200.0);
+    let x = floor(g.x * 0.5) * 2.0;
+    let far = floor(abs(sin(x * f + s.q.w)) * h * 0.2 * k + abs(sin(x * f * 2.7 + 1.0)) * h * 0.08);
+    if (g.y >= floor_y - far - 3.0) { c = s.ink[6].rgb; }
+    let f2 = 4.0 / min(w, 200.0);
+    let near = floor(abs(sin(x * f2 + s.q.w * 2.0)) * h * 0.12 * k + abs(sin(x * f2 * 2.7 + 1.0)) * h * 0.048);
+    if (g.y >= floor_y - near - 3.0) { c = s.ink[7].rgb; }
+    if (s.q.z > 0.5) {
+        let fall = g + vec2(0.0, -floor(s.a.z * 60.0));
+        if (hash(vec2(g.x, floor(fall.y / 9.0))) > 0.955 && (fall.y % 9.0 + 9.0) % 9.0 < 3.0 && g.y < floor_y) { c = mix(c, vec3(0.86, 0.9, 1.0), 0.6); }
+    }
+    if (g.y >= floor_y) {
+        c = vec3(0.541, 0.294, 0.227);
+        if (hash(vec2(floor(g.x / 3.0), g.y) + 5.0) > 0.93 && g.y > floor_y + 5.0) { c = vec3(0.361, 0.176, 0.173); }
+        if (g.y < floor_y + 4.0) { c = vec3(0.122, 0.604, 0.388); }
+        if (g.y < floor_y + 3.0) { c = select(vec3(0.294, 0.878, 0.541), vec3(0.545, 0.612, 0.698), s.q.z > 0.5); }
+    }
+    if (s.p.w >= 0.0) { c = life(c, g, w, floor_y); }
+    return vec4(c, 1.0);
+}
+fn life(under: vec3<f32>, g: vec2<f32>, w: f32, ground: f32) -> vec3<f32> {
+    var c = under;
+    let run = s.p.w;
+    // Coins, which hop with the notes above them.
+    let x0 = run + 16.0;
+    if (g.x >= x0 && g.x < w - 20.0) {
+        let n = floor((g.x - x0) / 14.0);
+        let v = g - vec2(x0 + n * 14.0, ground - 20.0 - floor(sin(n * 1.1) * 4.0 + 5.0) - floor(band(i32(n) % 32) * 9.0));
+        if (v.x >= 0.0 && v.x < 6.0 && v.y >= 0.0 && v.y < 6.0) {
+            let corner = (v.x < 1.0 || v.x > 4.0) && (v.y < 1.0 || v.y > 4.0);
+            if (!corner) { c = vec3(1.0, 0.824, 0.247); }
+            if (v.x > 1.0 && v.x < 3.0 && v.y > 0.0 && v.y < 5.0) { c = vec3(1.0); }
+        }
+    }
+    // The flag at the end.
+    let q = g - vec2(w - 12.0, ground - 46.0);
+    if (q.x == 0.0 && q.y >= 0.0 && q.y < 46.0) { c = vec3(1.0); }
+    if (q.x >= -12.0 && q.x < 0.0 && q.y >= 1.0 && q.y < 9.0) { c = vec3(1.0, 0.302, 0.427); }
+    // The runner: eight wide, eleven high, see `runner`.
+    let hop = floor(bass() * 5.0);
+    let u = g - vec2(run, ground - 11.0 - hop);
+    if (u.x >= 0.0 && u.x < 8.0 && u.y >= 0.0 && u.y < 11.0) {
+        let k = runner(i32(u.x), i32(u.y));
+        if (k == 1) { c = vec3(0.102, 0.102, 0.165); }
+        if (k == 2) { c = vec3(0.91, 0.271, 0.184); }
+        if (k == 3) { c = vec3(1.0, 0.824, 0.247); }
+        if (k == 4) { c = vec3(0.961, 0.788, 0.627); }
+        if (k == 5) { c = vec3(1.0); }
+        if (k == 6) { c = vec3(0.184, 0.357, 0.847); }
+    }
+    return c;
+}
+fn runner(x: i32, y: i32) -> i32 {
+    // A digit a pixel, from the left.
+    var rows = array<i32, 11>(111100, 1222210, 31222213, 31044013, 1444410, 555500, 4555540, 4055040, 666600, 600600, 1100110);
+    var v = rows[y];
+    for (var place = 7 - x; place > 0; place--) { v = v / 10; }
+    return v % 10;
+}
+/// Grass with a river on either side, and trees where p.x..p.y (a row's pitch and offset) leaves
+/// room between the stops of a map.
+fn map(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let px = s.q.x;
+    let g = floor(at / px);
+    let w = floor(size.x / px);
+    let y = g.y + s.p.z;
+    let bank = (11.0 + 4.0 * sin(y / 9.0) + 2.0 * sin(y / 4.0)) * 0.55;
+    if (g.x < bank || g.x > w - bank) {
+        let c = select(s.ink[2], s.ink[2] * 1.12, (y + floor(s.a.z * 3.0) + floor(g.x * 0.5)) % 7.0 < 1.0);
+        return vec4(c.rgb, 1.0);
+    }
+    if (g.x < bank + 3.0 || g.x > w - bank - 3.0) { return s.ink[3]; }
+    var c = s.ink[0].rgb;
+    let n = hash(floor(vec2(g.x * 0.5, y)));
+    if (n > 0.95) { c = s.ink[1].rgb; }
+    if (n < 0.04) { c = mix(s.ink[0].rgb, vec3(1.0), 0.14); }
+    // Trees on a grid, each a little off its place.
+    let cell = vec2(15.0, s.p.x / 3.0);
+    let id = floor(vec2(g.x, y + s.p.y) / cell);
+    let row = id.y - floor(id.y / 3.0) * 3.0;
+    if (row > 1.5 && hash(id + 3.0) > 0.35 && g.x > bank + 10.0 && g.x < w - bank - 14.0) {
+        let o = floor(vec2(hash(id) * 6.0, hash(id.yx + 9.0) * max(cell.y - 13.0, 1.0)));
+        let v = vec2(g.x, y + s.p.y) - id * cell - o;
+        if (v.x >= 3.0 && v.x < 5.0 && v.y >= 8.0 && v.y < 12.0) { c = vec3(0.42, 0.247, 0.165); }
+        if ((v.x >= 1.0 && v.x < 7.0 && v.y >= 4.0 && v.y < 8.0) || (v.x >= 0.0 && v.x < 8.0 && v.y >= 5.0 && v.y < 7.0)) { c = s.ink[4].rgb; }
+        if (v.x >= 2.0 && v.x < 6.0 && v.y >= 0.0 && v.y < 5.0) { c = mix(s.ink[4].rgb, s.ink[0].rgb, 0.4); }
+    }
+    return vec4(c, 1.0);
+}
+
+// --- ink ---------------------------------------------------------------------------------------
+
+/// Mountains behind mountains, washed out towards their feet, a sun, birds, mist. The ridges rise
+/// with the sound. ink 0 brush, 1 paper, 2 seal. p: layers, seed, mist, fade; q: the sun, and the
+/// width the ranges are measured by.
+fn hills(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let h = size.y;
+    var c = vec4(s.ink[0].rgb, 0.0);
+    if (s.q.z > 0.0) {
+        let d = length(at - s.q.xy) - s.q.z * (1.0 + 0.05 * bass());
+        c = over(c, s.ink[2], edge(d + (noise(atan2(at.y - s.q.y, at.x - s.q.x) * 9.0, 2.0) - 0.5) * 1.6) * 0.92);
+    }
+    let layers = i32(s.p.x);
+    for (var l = 0; l < layers; l++) {
+        let lf = f32(l);
+        let b = h * (0.34 + 0.13 * lf);
+        let am = h * (0.30 - 0.025 * lf);
+        let y = b - am * ridge(at.x, lf) - am * 0.22 * heard(clamp(at.x / size.x, 0.0, 1.0)) * (0.4 + 0.3 * lf);
+        let a = 0.14 + 0.15 * lf;
+        if (at.y > y) {
+            let t = clamp((at.y - (b - am)) / (am + h * 0.2), 0.0, 1.0);
+            let k = select(mix(a, a * 0.55, t / 0.45), mix(a * 0.55, 0.0, (t - 0.45) / 0.55), t > 0.45);
+            c = over(c, vec4(s.ink[0].rgb, 1.0), k * s.ink[0].a);
+        }
+        let grain = 0.6 + 0.8 * noise(at.x * 0.4, lf + 7.0);
+        c = over(c, vec4(s.ink[0].rgb, 1.0), edge(abs(at.y - y) - 0.7 * grain) * a * 0.7 * s.ink[0].a);
+    }
+    if (s.q.z > 0.0) {
+        for (var i = 0; i < 3; i++) {
+            let f = f32(i);
+            let z = 16.0 - 3.0 * f;
+            let o = s.q.xy + vec2(-s.q.z * (2.75 - 0.5 * f), -6.0 + 22.0 * (f - 1.0) * select(1.0, -1.0, i == 1));
+            let v = (at - o) / z;
+            if (abs(v.x) < 1.0) {
+                let y = -0.42 * pow(abs(v.x), 0.6) * (1.0 + 0.3 * sin(s.a.z * 3.0 + f)) + 0.1 * v.x;
+                c = over(c, s.ink[0], edge((abs(v.y - y) * z) - 1.1) * 0.8);
+            }
+        }
+    }
+    // Mist where words stand, and the paper coming back at the foot.
+    let u = at / size;
+    let veil = smoothstep(0.35, 0.5, u.x) * (1.0 - smoothstep(0.75, 1.0, u.x)) * smoothstep(0.30, 0.42, u.y);
+    c.a *= 1.0 - veil * s.p.z;
+    c.a *= 1.0 - smoothstep(0.70, 1.0, u.y) * s.p.w;
+    return c;
+}
+fn ridge(x: f32, l: f32) -> f32 {
+    let u = x / s.q.w * (2.2 + l * 0.5);
+    let seed = s.p.y + l * 7.3;
+    var y = 0.0;
+    var a = 1.0;
+    var q = 1.0;
+    for (var n = 0; n < 6; n++) {
+        y += a * (1.0 - 2.0 * abs(fract(u * q + seed * f32(n + 1) * 0.37) - 0.5));
+        a *= 0.47;
+        q *= 2.03;
+    }
+    return y - 0.75;
+}
+/// The hairs of a brush: how much ink is left `along` 0..1 of the stroke, `across` -0.5..0.5.
+fn hairs(along: f32, across: f32, many: f32, seed: f32, dry: f32) -> f32 {
+    var a = 0.0;
+    for (var k = 0; k < 3; k++) {
+        let f = f32(k);
+        let n = many * (0.6 + 0.45 * f);
+        let x = (across + 0.5) * n + f * 0.37;
+        let id = floor(x);
+        let r = vec3(hash(vec2(id, seed + f)), hash(vec2(id + 90.0, seed + f)), hash(vec2(id, seed + f + 50.0)));
+        let e = 1.0 - abs(across) * 1.6;
+        let ends = 1.0 - r.x * r.x * 0.26 * (1.35 - e);
+        let starts = r.y * 0.012;
+        var ink = smoothstep(0.5, 0.18 + 0.2 * r.z, abs(x - id - 0.5)) * (0.35 + 0.65 * r.y * e);
+        ink *= smoothstep(starts - 0.004, starts + 0.004, along) * (1.0 - smoothstep(ends - 0.01, ends, along));
+        if (along > 0.55) {
+            ink *= smoothstep(dry * (along - 0.55), dry * (along - 0.55) + 0.2, noise(along * 26.0, id + seed * 3.0 + f * 40.0) + 0.12);
+        }
+        a = a + ink * (1.0 - a);
+    }
+    return a;
+}
+/// A circle in one stroke; the hairs spread where it is loud. p: radius, thickness, how far round,
+/// seed.
+fn enso(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = at - size * 0.5;
+    var t = atan2(v.y, v.x) + 1.3;
+    if (t < 0.0) { t += 2.0 * PI; }
+    let along = t / s.p.z;
+    if (along > 1.0) { return vec4(0.0); }
+    let r = s.p.x * (1.0 + 0.025 * sin(t * 2.0 + 1.0));
+    let loud = heard(abs(fract(t / PI) * 2.0 - 1.0));
+    let wide = s.p.y * (1.0 + 0.55 * loud);
+    let across = (length(v) - r) / wide;
+    if (abs(across) > 0.5) { return vec4(0.0); }
+    return vec4(s.ink[0].rgb, s.ink[0].a * hairs(along, across, wide * 0.9, s.p.w, 1.5));
+}
+/// A straight stroke. p: how far it goes, thickness, seed; the sound makes it swell.
+fn stroke(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let long = max(s.p.x * size.x, 1.0);
+    let along = at.x / long;
+    if (along > 1.0) { return vec4(0.0); }
+    let wide = s.p.y * (0.62 + 0.42 * sin(along * 3.0)) * (1.0 + 0.9 * heard(at.x / size.x));
+    let y = size.y * 0.5 + sin(at.x / 70.0 + s.p.z) * s.p.y * 0.09;
+    let across = (at.y - y) / max(wide, 1.0);
+    if (abs(across) > 0.5) { return vec4(0.0); }
+    return vec4(s.ink[0].rgb, s.ink[0].a * hairs(along, across, max(wide * 0.9, 5.0), s.p.z, 1.2));
+}
+
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let scale = s.a.y;
+    let at = (pos.xy - s.rect.xy) / scale;
+    let size = s.rect.zw / scale;
+    var c = vec4(0.0);
+    switch i32(s.a.x) {
+        case 0: { c = rays(at, size); }
+        case 1: { c = over(vec4(0.0), s.ink[0], dots(at)); }
+        case 2: { c = burst(at, size); }
+        case 3: { c = sheet(at, size); }
+        case 4: { c = bubble(at, size); }
+        case 5: { c = stripes(at, size); }
+        case 6: { c = light(at, size); }
+        case 7: { return done(pane(at, size)); }
+        case 8: { c = bars(at, size); }
+        case 9: { c = thread(at, size); }
+        case 10: { c = stems(at, size); }
+        case 11: { c = cookie(at, size); }
+        case 12: { c = wave(at, size); }
+        case 13: { c = land(at, size); }
+        case 14: { c = map(at, size); }
+        case 15: { c = hills(at, size); }
+        case 16: { c = enso(at, size); }
+        default: { c = stroke(at, size); }
+    }
+    if (s.a.w > 0.0) {
+        c.a *= edge(box(at - size * 0.5, size * 0.5, min(s.a.w, min(size.x, size.y) * 0.5)));
+    }
+    return done(c);
+}
+fn done(c: vec4<f32>) -> vec4<f32> {
+    return vec4(c.rgb * c.a, c.a);
+}

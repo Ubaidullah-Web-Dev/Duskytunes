@@ -150,6 +150,8 @@ pub struct Viz {
     pub phase: Phase,
     /// The picture on Home, once one was chosen.
     pub hero: Option<Shape>,
+    /// The one shown in the other interfaces instead of their own picture of the sound.
+    pub face: Option<Shape>,
     /// Shown behind Focus.
     pub focus: bool,
 }

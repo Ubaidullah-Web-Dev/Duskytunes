@@ -72,6 +72,15 @@ use crate::graphics::mesh;
 use crate::graphics::text::{Editor, Paragraph};
 use crate::graphics::{Shell, Viewport};
 
+static WORN_FONT: std::sync::RwLock<Option<Font>> = std::sync::RwLock::new(None);
+
+/// What text without a font of its own is set in from now on, instead of the one from the settings.
+pub fn wear_font(font: Option<Font>) {
+    if let Ok(mut f) = WORN_FONT.write() {
+        *f = font;
+    }
+}
+
 /// A [`wgpu`] graphics renderer for [`iced`].
 ///
 /// [`wgpu`]: https://github.com/gfx-rs/wgpu-rs
@@ -786,7 +795,8 @@ impl core::text::Renderer for Renderer {
     const SCROLL_RIGHT_ICON: char = '\u{e805}';
 
     fn default_font(&self) -> Self::Font {
-        self.default_font
+        // Duskytunes: its interfaces are set in different type, and change while it runs.
+        WORN_FONT.read().ok().and_then(|f| *f).unwrap_or(self.default_font)
     }
 
     fn default_size(&self) -> Pixels {

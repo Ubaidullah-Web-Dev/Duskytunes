@@ -1,6 +1,7 @@
 //! The application: state, messages and what each does. Views live in `ui/`.
 
 use crate::daemon::{self, Link};
+use crate::face::{self, Face};
 use crate::playback::{Playback, ToastKind};
 use crate::soloist::{self, Soloist};
 use crate::ui::card::{Card, C};
@@ -104,6 +105,8 @@ pub enum MenuFor {
     /// The open playlist, album or artist.
     Page,
     Sort,
+    /// All that has no button of its own in the other interfaces.
+    App,
 }
 
 #[derive(Debug, Clone)]
@@ -380,6 +383,13 @@ pub enum Message {
     Scope(Result<live::Scope, String>),
     /// Now Playing over the page.
     Stage(bool),
+    /// Now Playing as a picture of the song.
+    Poster,
+    Interface(Face),
+    /// Its type was read.
+    FaceReady(Face),
+    /// The volume, set in one step.
+    Hearts(f64),
     Focus(bool),
     /// Play or pause from the big cover, which shows what it did.
     CoverClick,
@@ -466,6 +476,10 @@ pub struct App {
     pub stack: Vec<Route>,
     pub sidebar_open: bool,
     pub panel_open: bool,
+    /// Now Playing shows the song as a picture instead of its lyrics, where an interface has one.
+    pub poster: bool,
+    /// The interfaces whose type was read already, a bit each.
+    faces_read: u8,
     pub panel_lyrics: bool,
     pub lyrics: Lyrics,
     pub radio: Radio,
@@ -666,6 +680,7 @@ impl App {
         let prefs = Prefs::load();
         let history = kept_searches(&prefs);
         let t = theme::resolve(&prefs.skin(), &prefs.theme_mode());
+        let t = face::now().dress(t, prefs.own_colours());
         theme::set_ground(!t.paper_dark());
         let accent = t.accent("youtube", None, false);
         let (id, open) = window::open(main_window(DEFAULT_SIZE));
@@ -676,6 +691,7 @@ impl App {
             trace: Trace::parse(&pick("scopeStyle")),
             phase: Phase::parse(&pick("vectorStyle")),
             hero: Some(pick("homeStyle")).filter(|s| !s.is_empty()).map(|s| Shape::parse(&s)),
+            face: Some(pick("faceStyle")).filter(|s| !s.is_empty()).map(|s| Shape::parse(&s)),
             focus: prefs.get("vizFocus").and_then(Value::as_bool).unwrap_or(false),
         };
         let app = App {
@@ -691,7 +707,9 @@ impl App {
                 media: Media::default(),
             }],
             sidebar_open: false,
-            panel_open: true,
+            panel_open: face::now() == Face::Lithic,
+            poster: false,
+            faces_read: 1 << face::now() as u8,
             panel_lyrics: false,
             lyrics: Lyrics::default(),
             radio: Radio::default(),
@@ -994,12 +1012,12 @@ impl App {
 
     /// Home's picture of the sound is on screen and there is something to hear.
     pub fn hero_live(&self) -> bool {
-        self.page() == Page::Home
-            && !self.stage
-            && !self.focus
-            && !self.theatre
-            && self.playing()
-            && self.route().media.scroll < ui::home::hero_height(self)
+        let page = if self.stage {
+            face::now() != Face::Lithic
+        } else {
+            self.page() == Page::Home && self.route().media.scroll < ui::home::hero_height(self)
+        };
+        page && !self.focus && !self.theatre && self.playing()
     }
 
     /// The screen's own pixels to one of ours: what a picture has to be decoded at to be sharp.
@@ -1030,7 +1048,7 @@ impl App {
 
     /// Recompose the backdrop when anything it depends on changed.
     fn refresh_room(&mut self) -> Task<Message> {
-        if !self.focus && !self.stage {
+        if !self.focus && (!self.stage || face::now() != Face::Lithic) {
             // Every other page is bare stone.
             (self.room, self.room_spec) = (None, None);
             return Task::none();
@@ -1115,7 +1133,19 @@ impl App {
             Message::Scope(s) => self.scope = s,
             Message::Stage(on) => {
                 self.stage = on && self.pb.now.is_some();
+                self.poster = false;
                 self.lyrics.held = false;
+            }
+            Message::Poster => {
+                self.stage = self.pb.now.is_some();
+                self.poster = self.stage && matches!(face::now(), Face::Comic | Face::Ink);
+                self.lyrics.held = false;
+            }
+            Message::Interface(f) => return self.change_face(f),
+            Message::FaceReady(f) => self.wear_face(f),
+            Message::Hearts(v) => {
+                self.set_volume(v);
+                self.save_volume();
             }
             Message::Focus(on) => {
                 self.focus = on && self.pb.now.is_some();
@@ -1200,8 +1230,9 @@ impl App {
                 // Read where it was first, only then close it.
                 if let Some(m) = self.mini.take() {
                     if settled && at != hypr::Left::Tiled && mini::sane(m.size) {
-                        self.prefs.set("miniWidth", m.size.width);
-                        self.prefs.set("miniHeight", m.size.height);
+                        let (kw, kh) = mini::keys();
+                        self.prefs.set(kw, m.size.width);
+                        self.prefs.set(kh, m.size.height);
                         self.prefs.save();
                     }
                     let hide = if self.window.is_none() { self.park() } else { Task::none() };
@@ -1852,9 +1883,10 @@ impl App {
     pub fn shrink(&mut self) -> Task<Message> {
         let num =
             |k: &str, d: f32| self.prefs.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
-        let (w, h) =
-            (num("miniWidth", mini::DEFAULT.width), num("miniHeight", mini::DEFAULT.height));
-        let size = Some(Size::new(w, h)).filter(|s| mini::sane(*s)).unwrap_or(mini::DEFAULT);
+        let usual = mini::usual();
+        let (kw, kh) = mini::keys();
+        let size = Size::new(num(kw, usual.width), num(kh, usual.height));
+        let size = Some(size).filter(|s| mini::sane(*s)).unwrap_or(usual);
         let look = window_of(hypr::MINI, size, size);
         let (id, open) = window::open(window::Settings {
             max_size: Some(size),
@@ -1884,6 +1916,7 @@ impl App {
         for (k, s) in [
             ("vizStyle", v.shape.key()),
             ("homeStyle", v.hero.map_or("", Shape::key)),
+            ("faceStyle", v.face.map_or("", Shape::key)),
             ("vizColour", v.tint.key()),
             ("scopeStyle", v.trace.key()),
             ("vectorStyle", v.phase.key()),
@@ -1950,8 +1983,26 @@ impl App {
         all
     }
 
+    /// Put another interface on: its type is read first, so nothing is ever set in the wrong one.
+    fn change_face(&mut self, f: Face) -> Task<Message> {
+        self.prefs.set("interface", f.key());
+        self.prefs.save();
+        let bit = 1 << f as u8;
+        let new = if self.faces_read & bit == 0 { f.fonts() } else { &[] };
+        self.faces_read |= bit;
+        let read = new.iter().map(|b| iced::font::load(*b).discard());
+        Task::batch(read).chain(Task::done(Message::FaceReady(f)))
+    }
+    fn wear_face(&mut self, f: Face) {
+        face::put_on(f);
+        self.panel_open = f == Face::Lithic;
+        self.poster = false;
+        (self.room, self.room_spec) = (None, None);
+        self.retheme();
+    }
     pub fn retheme(&mut self) {
-        self.look.t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
+        let t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
+        self.look.t = face::now().dress(t, self.prefs.own_colours());
         // This also runs when only our own settings were saved, as every change of window does, so
         // it goes straight to what is worn now, not through the bare palette.
         let mut wear = Wear { base: self.look.t.p, since: None, ..self.wear };
@@ -2342,6 +2393,34 @@ impl App {
                         msg: Message::RemoveRow(i),
                     });
                 }
+            }
+            MenuFor::App => {
+                let on = |k: &str| self.setting(k) == "true";
+                add("download", "Saved songs", Message::Nav(Page::Downloads, json!({})));
+                add("sound", "Sound", Message::Sound(Snd::Open));
+                add("moon", "Sleep timer", Message::SleepMenu);
+                add("group", "Listen together", Message::Together(T::Open));
+                add("dashboard", "Audio lab", Message::ToggleLab);
+                let rpc = json!({ "key": "discord_rpc", "value": if on("discord_rpc") { "false" } else { "true" } });
+                add(
+                    "discord",
+                    if on("discord_rpc") { "Hide from Discord" } else { "Show on Discord" },
+                    Message::Call("set_setting", rpc),
+                );
+                if self.pb.now.is_some() {
+                    add("expand", "Focus", Message::Focus(true));
+                    add("theatre", "Whole screen", Message::Theatre(true));
+                }
+                for (id, glyph, name) in [
+                    ("youtube", "youtube-music", "YouTube Music"),
+                    ("spotify", "spotify", "Spotify"),
+                    ("soundcloud", "soundcloud", "SoundCloud"),
+                    ("tidal", "tidal", "Tidal"),
+                ] {
+                    let here = self.pb.provider == id;
+                    add(if here { "check-circle" } else { glyph }, name, Message::SetProvider(id));
+                }
+                add("settings", "Settings", Message::Nav(Page::Settings, json!({})));
             }
             MenuFor::Sort => {
                 let now = self.route().media.sort.clone();
@@ -3370,6 +3449,13 @@ impl App {
                     .unwrap_or("songs")
             }
             "close" => return self.apply(Message::CloseOverlay),
+            "interface" => return self.apply(Message::Interface(Face::parse(arg))),
+            "colours" => {
+                self.prefs.set("interfaceColours", arg);
+                self.retheme();
+            }
+            "poster" => return self.apply(Message::Poster),
+            "mini" => return self.apply(Message::Mini(mini::M::Toggle)),
             "theme" => {
                 self.prefs.set("skin", arg);
                 return self.apply(Message::ThemeChanged);
@@ -3428,8 +3514,10 @@ impl App {
         if lab_seen && self.lab != Lab::Spectrum && self.playing() {
             subs.push(live::scope().map(Message::Scope));
         }
-        let wave =
-            open && (self.theatre || (self.stage && !self.focus) || (self.focus && self.viz.focus));
+        let wave = open
+            && (self.theatre
+                || (self.stage && !self.focus && !covered)
+                || (self.focus && self.viz.focus));
         if self.wear.since.is_some() {
             subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::Wearing));
         }
@@ -3450,7 +3538,9 @@ impl App {
         }
         let hero = open && !covered && self.hero_live();
         let equal = open && self.sound.is_some();
-        if (lab || wave || hero || equal) && self.playing() {
+        // Two of the small players have a picture that moves.
+        let small = self.mini.is_some() && matches!(face::now(), Face::Arcade | Face::Ink);
+        if (small || lab || wave || hero || equal) && self.playing() {
             subs.push(live::spectrum().map(|()| Message::Noop));
         }
         if self.soloist.on && self.link.is_some() {

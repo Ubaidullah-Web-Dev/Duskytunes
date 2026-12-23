@@ -168,7 +168,7 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
         return None;
     }
     let open = app.route().media.expanded;
-    let lh = theme::natural_line(theme::UI);
+    let lh = theme::natural_line(theme::ui());
     let body = para(s).size(fs::SM).line_height(lh).color(l.p.ink_dim).width(Fill);
     let body = container(body).clip(true).max_height(if open {
         f32::INFINITY

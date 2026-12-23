@@ -51,6 +51,15 @@ impl Prefs {
         }
     }
 
+    /// The interface in use, and whether it wears its own colours or the skin's.
+    pub fn face(&self) -> crate::face::Face {
+        let own = std::env::var("DUSKYTUNES_INTERFACE").ok().filter(|s| !s.is_empty());
+        crate::face::Face::parse(&own.unwrap_or_else(|| self.str_or("interface", "lithic")))
+    }
+    pub fn own_colours(&self) -> bool {
+        self.str_or("interfaceColours", "own") != "skin"
+    }
+
     fn str_or(&self, k: &str, d: &str) -> String {
         self.raw.get(k).and_then(Value::as_str).unwrap_or(d).to_string()
     }

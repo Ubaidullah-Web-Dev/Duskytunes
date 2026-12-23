@@ -182,7 +182,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
                     .on_action(Message::EditDesc)
                     .height(96)
                     .padding([8, 8]);
-                let desc = desc.size(fs::MD).font(crate::theme::UI).style(move |_, _| {
+                let desc = desc.size(fs::MD).font(crate::theme::ui()).style(move |_, _| {
                     iced::widget::text_editor::Style {
                         background: t.p.paper_lift.into(),
                         border: border(t.line(), 1.0, t.radius()),
@@ -293,7 +293,7 @@ fn keys(app: &App) -> El<'_> {
             let mut c = column![eyebrow(name, l.ink_faint())].spacing(9).width(Fill);
             for (k, what) in rows.iter() {
                 let caps =
-                    container(label(*k).font(crate::theme::MONO).size(fs::XS).color(l.p.ink))
+                    container(label(*k).font(crate::theme::mono()).size(fs::XS).color(l.p.ink))
                         .padding([3, 7])
                         .style(plate(l.p.paper_lift, l.line(), -4.0));
                 c = c.push(

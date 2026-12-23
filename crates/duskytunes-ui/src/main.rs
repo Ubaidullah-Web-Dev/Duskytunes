@@ -4,6 +4,7 @@ mod app;
 mod art;
 mod clock;
 mod daemon;
+mod face;
 mod glibc_compat;
 mod hypr;
 mod ids;
@@ -57,6 +58,12 @@ fn main() -> iced::Result {
         .default_font(theme::UI);
     for f in theme::FONT_BYTES {
         app = app.font(f);
+    }
+    // The other interfaces bring their own type; only the one in use is read.
+    let face = prefs::Prefs::load().face();
+    face::put_on(face);
+    for f in face.fonts() {
+        app = app.font(*f);
     }
     let end = app.run();
     if let Err(e) = &end {

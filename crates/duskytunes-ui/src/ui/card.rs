@@ -440,7 +440,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         format!("{}\u{2026}", s.chars().take(n.saturating_sub(1)).collect::<String>().trim_end())
     };
     let (name, th, _) = set(fonts, &one(&s.title, 22.0), titles, 50.0, 1.1, room);
-    let (by, bh, _) = set(fonts, &one(&s.artists, 17.0), theme::UI, 30.0, 1.25, room);
+    let (by, bh, _) = set(fonts, &one(&s.artists, 17.0), theme::ui(), 30.0, 1.25, room);
     let y = foot + (cover - th - bh - 6.0) / 2.0;
     write(&mut img, fonts, &name, x, y, s.ink);
     write(&mut img, fonts, &by, x, y + th + 6.0, mix(s.ink, s.paper, 0.3));

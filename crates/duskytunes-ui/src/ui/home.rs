@@ -330,7 +330,7 @@ fn hero(app: &App) -> El<'_> {
             );
     }
     let song = mouse_area(song).on_right_press(Message::NowMenu);
-    let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::SM).color(l.ink_muted());
+    let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::SM).color(l.ink_muted());
     let line = row![time(app.pb.shown_position()), timeline(app, 58.0), time(app.pb.duration)]
         .spacing(12)
         .align_y(Center);
@@ -338,7 +338,7 @@ fn hero(app: &App) -> El<'_> {
 }
 
 /// Grey shapes where the shelves will be. They do not move: a waiting page costs nothing.
-fn waiting(app: &App) -> El<'_> {
+pub fn waiting(app: &App) -> El<'_> {
     let l = &app.look;
     let block = |w: f32, h: f32| {
         container(space()).width(w).height(h).style(plate_bare(l.tint5(), l.radius()))
@@ -359,7 +359,7 @@ fn waiting(app: &App) -> El<'_> {
     column![shelf(), shelf(), shelf()].spacing(28).into()
 }
 
-fn empty(app: &App) -> El<'_> {
+pub fn empty(app: &App) -> El<'_> {
     let l = &app.look;
     if super::library::gated(app) {
         return container(super::library::spotify_gate(app)).height(260).into();
@@ -417,7 +417,7 @@ fn song_grid<'a>(app: &'a App, s: &'a Value, glyph: &'static str, most: usize) -
             ]
             .spacing(1)
             .width(Fill),
-            label(text(it, "duration")).font(theme::MONO).size(fs::XS).color(l.ink_faint())
+            label(text(it, "duration")).font(theme::mono()).size(fs::XS).color(l.ink_faint())
         ];
         let play = Message::Call(
             "play_playlist",
@@ -469,7 +469,7 @@ fn familiar(app: &App) -> El<'_> {
     };
     let count = |i: usize| {
         label(format!("{:02}", i + 1))
-            .font(theme::MONO)
+            .font(theme::mono())
             .size(fs::MICRO)
             .color(l.ink_faint())
             .width(20)
@@ -522,7 +522,7 @@ fn familiar(app: &App) -> El<'_> {
     };
     let songs = a.get("topSongs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let mut side = column![
-        label(what).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()).fill(),
+        label(what).font(theme::mono()).size(fs::MICRO).color(l.ink_faint()).fill(),
         name,
         space::vertical()
     ]
@@ -533,7 +533,7 @@ fn familiar(app: &App) -> El<'_> {
         let r = row![
             count(i),
             label(text(s, "title")).size(fs::MD).color(l.p.ink).fill(),
-            label(text(s, "duration")).font(theme::MONO).size(fs::XS).color(l.ink_faint())
+            label(text(s, "duration")).font(theme::mono()).size(fs::XS).color(l.ink_faint())
         ];
         let play = Message::Call(
             "play_playlist",

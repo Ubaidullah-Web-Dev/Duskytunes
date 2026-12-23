@@ -32,7 +32,7 @@ fn frame<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
 }
 
 fn note<'a>(l: &Look, s: &str) -> El<'a> {
-    container(label(s).font(theme::MONO).size(fs::SM).color(l.ink_muted())).center(Fill).into()
+    container(label(s).font(theme::mono()).size(fs::SM).color(l.ink_muted())).center(Fill).into()
 }
 
 /// AudioStereoScope.qml.
@@ -199,7 +199,7 @@ fn picks<'a, T: Copy + PartialEq + 'a>(
         }
         let on = *v == now;
         let word = label(sentence(name(*v)))
-            .font(if on { theme::MONO_BOLD } else { theme::MONO })
+            .font(if on { theme::bold() } else { theme::mono() })
             .size(fs::XS)
             .color(if on { l.p.ink } else { l.ink_faint() });
         r = r.push(mouse_area(word).on_press(msg(*v)).interaction(mouse::Interaction::Pointer));
@@ -210,7 +210,7 @@ fn picks<'a, T: Copy + PartialEq + 'a>(
 fn spectrum(app: &App) -> El<'_> {
     let l = &app.look;
     let v = &app.viz;
-    let small = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
+    let small = |s: &str| label(s).font(theme::mono()).size(fs::MICRO).color(l.ink_faint());
     let live = app.playing();
     let chart = v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13))).view(Fill);
     let tints = picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint);

@@ -138,7 +138,7 @@ pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let (t, lt) = (&app.together, &app.pb.lt);
     let status = text(lt, "status");
-    let mono = |s: String, c| label(s).font(theme::MONO).size(fs::XS).color(c);
+    let mono = |s: String, c| label(s).font(theme::mono()).size(fs::XS).color(c);
     let note = |s: &'static str| para(s).size(fs::SM).color(l.ink_muted()).width(Fill);
     let send = |m: &'static str, p: Value| Some(Message::Call(m, p));
     let rows = |k: &str| lt.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -243,7 +243,7 @@ pub fn view(app: &App) -> El<'_> {
             format!("{} \u{b7} {}", if host { "Host" } else { "Guest" }, status.to_uppercase());
         let code = make_invite(text(lt, "serverUrl"), text(lt, "roomCode"));
         let code = container(
-            row![label(code).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill()]
+            row![label(code).font(theme::mono()).size(fs::SM).color(l.p.ink_dim).fill()]
                 .align_y(Center),
         )
         .padding([0, 12])
@@ -289,7 +289,7 @@ pub fn view(app: &App) -> El<'_> {
                 let id = json!({ "userId": text(j, "userId") });
                 col = col.push(
                     row![
-                        label("?").font(theme::MONO).size(fs::MD).color(l.p.sun),
+                        label("?").font(theme::mono()).size(fs::MD).color(l.p.sun),
                         label(text(j, "username")).size(fs::MD).color(l.p.ink).fill(),
                         small("check-circle")
                             .tip("Let them in")

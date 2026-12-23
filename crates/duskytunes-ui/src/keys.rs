@@ -1,6 +1,7 @@
 //! Every key. Letters count only while no text field has the keyboard.
 
 use crate::app::{App, Dialog, Message, Page, Pending};
+use crate::face::{self, Face};
 use crate::playback::ToastKind;
 use crate::ui::{quick::Q, sound::Snd};
 use iced::keyboard::{key::Named, Key, Modifiers};
@@ -201,6 +202,14 @@ impl App {
             } else {
                 "OFF"
             }
+        } else if (on_home || self.stage) && !self.theatre && face::now() != Face::Lithic {
+            // The interface's own picture, then every style, then its own again.
+            v.face = match v.face {
+                None => Some(Shape::default()),
+                Some(s) if s.next() == Shape::default() => None,
+                Some(s) => Some(s.next()),
+            };
+            v.face.map_or("the interface's own", Shape::key)
         } else if on_home || self.theatre {
             let next = hero.next();
             v.hero = Some(next);

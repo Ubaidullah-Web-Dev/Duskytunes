@@ -528,7 +528,7 @@ fn fx_row<'a>(
     let rest = if from < 0.0 { -from } else { 0.0 };
     let turn = move |x| Message::Sound(msg(x + from));
     let bar = track_from(l, to - from, rest, v - from, turn, Message::Noop);
-    let value = label(value).font(theme::MONO).size(fs::XS).color(l.ink_muted());
+    let value = label(value).font(theme::mono()).size(fs::XS).color(l.ink_muted());
     row![head, bar, container(value).width(56).align_x(iced::Right)]
         .spacing(12)
         .align_y(Center)
@@ -765,9 +765,9 @@ fn bands<'a>(app: &App, s: &Sound, pic: Pic, slim: bool) -> El<'a> {
     let faders =
         Canvas::new(Faders(pic)).width(Fill).height((app.size.height * 0.19).clamp(136.0, 188.0));
     let words = row![
-        label(short_hz(b.frequency)).font(theme::MONO_BOLD).size(fs::SM).color(l.p.ink),
+        label(short_hz(b.frequency)).font(theme::bold()).size(fs::SM).color(l.p.ink),
         label(format!("{} dB", signed(b.gain, format!("{:.1}", b.gain))))
-            .font(theme::MONO)
+            .font(theme::mono())
             .size(fs::SM)
             .color(l.accent)
     ]
@@ -1023,7 +1023,7 @@ impl canvas::Program<Message> for Graph {
                 position: at,
                 color,
                 size: fs::MICRO.into(),
-                font: theme::MONO,
+                font: theme::mono(),
                 align_x: x,
                 align_y: y,
                 ..Text::default()
@@ -1216,7 +1216,7 @@ impl canvas::Program<Message> for Faders {
                     mid,
                     4.0,
                     c,
-                    theme::MONO,
+                    theme::mono(),
                     alignment::Vertical::Top,
                 );
             }
@@ -1238,7 +1238,7 @@ impl canvas::Program<Message> for Faders {
             );
             f.fill(&knob, if on { pic.accent } else { pic.muted });
             let (c, font) =
-                if on { (pic.p.ink, theme::MONO_BOLD) } else { (pic.muted, theme::MONO) };
+                if on { (pic.p.ink, theme::bold()) } else { (pic.muted, theme::mono()) };
             write(
                 &mut f,
                 short_hz(band.frequency),

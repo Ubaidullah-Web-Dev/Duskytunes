@@ -40,7 +40,10 @@ fn solid_vs_main(input: SolidVertexInput) -> SolidVertexOutput {
         scale_snap = round(pos + scale + vec2(0.001, 0.001)) - pos - pos_snap - scale;
     }
 
-    let border_radius = min(input.border_radius, vec4(min(input.scale.x, input.scale.y) / 2.0));
+    var border_radius = min(input.border_radius, vec4(min(input.scale.x, input.scale.y) / 2.0));
+    if (input.border_radius.x > 1.0e5) {
+        border_radius = input.border_radius;
+    }
 
     var transform: mat4x4<f32> = mat4x4<f32>(
         vec4<f32>(scale.x + scale_snap.x + 1.0, 0.0, 0.0, 0.0),

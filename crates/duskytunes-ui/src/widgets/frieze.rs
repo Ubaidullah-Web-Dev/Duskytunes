@@ -239,8 +239,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Frieze<'_, M> {
         let said = (self.tell)(value_at(at, b, self.max));
         let mut tag = s.tag.borrow_mut();
         if tag.as_ref().is_none_or(|t| t.said != said) {
-            let when = words(&said.0, theme::fs::SM, theme::MONO_BOLD);
-            let sung = said.1.as_deref().map(|t| cut(t, theme::fs::SM, theme::UI, 320.0));
+            let when = words(&said.0, theme::fs::SM, theme::bold());
+            let sung = said.1.as_deref().map(|t| cut(t, theme::fs::SM, theme::ui(), 320.0));
             *tag = Some(Tag { said, when, sung });
         }
         let Some(Tag { when, sung, .. }) = &*tag else { return };

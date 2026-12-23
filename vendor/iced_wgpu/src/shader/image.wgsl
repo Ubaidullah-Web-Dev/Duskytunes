@@ -96,6 +96,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
     out.position = globals.transform * out.position;
     out.border_radius = globals.scale_factor * min(input.border_radius, vec4(min(input.clip_bounds.z, input.clip_bounds.w) / 2.0));
+    if (input.border_radius.x > 1.0e5) {
+        out.border_radius = input.border_radius;
+    }
     out.atlas = vec4(input.atlas_pos, input.atlas_pos + input.atlas_scale);
     out.layer = input.layer;
     out.opacity = input.opacity;
@@ -126,7 +129,20 @@ fn cut_box_sdf(q: vec2<f32>, cut: f32) -> f32 {
     return max(max(q.x, q.y), (q.x + q.y + cut) * 0.70710678);
 }
 
+// Duskytunes: a corner this large asks for a scalloped disc: how many lobes and how deep follow as
+// parts of it, so the whole may be scaled (`lobes` in crates/duskytunes-ui/src/face.rs).
+fn lobed_sdf(p: vec2<f32>, size: vec2<f32>, corners: vec4<f32>) -> f32 {
+    let n = round(corners.y / corners.x * 100.0);
+    let a = corners.z / corners.x;
+    let half = min(size.x, size.y);
+    let r = half * (1.0 - 2.0 * a + 2.0 * a * cos(n * atan2(p.y, p.x)));
+    return (length(p) - r) * 0.93;
+}
+
 fn rounded_box_sdf(p: vec2<f32>, size: vec2<f32>, corners: vec4<f32>) -> f32 {
+    if (corners.x > 1.0e5) {
+        return lobed_sdf(p, size, corners);
+    }
     var box_half = select(corners.yz, corners.xw, p.x > 0.0);
     var corner = select(box_half.y, box_half.x, p.y > 0.0);
     if (corner < 0.0) {

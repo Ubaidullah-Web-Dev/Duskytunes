@@ -102,7 +102,7 @@ pub fn view(app: &App) -> El<'_> {
     ]
     .spacing(8)
     .align_y(Center);
-    let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::SM).color(l.ink_muted());
+    let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::SM).color(l.ink_muted());
     let line = row![time(pb.shown_position()), timeline(app, 64.0), time(pb.duration)]
         .spacing(16)
         .align_y(Center);

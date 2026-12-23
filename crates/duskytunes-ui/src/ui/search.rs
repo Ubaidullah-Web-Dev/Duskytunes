@@ -136,7 +136,7 @@ fn ideas(personal: &Value, shelves: &[Value], searched: &[String], most: usize) 
 }
 
 /// The page before anything is searched.
-fn landing(app: &App) -> El<'_> {
+pub fn landing(app: &App) -> El<'_> {
     let l = &app.look;
     let h = &app.home;
     let searched = &app.search.history;

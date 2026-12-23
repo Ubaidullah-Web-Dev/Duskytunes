@@ -35,7 +35,7 @@ pub fn local(app: &App) -> El<'_> {
     for f in folders.iter().filter_map(Value::as_str) {
         let r = row![
             label(super::settings::shorten(f, 44))
-                .font(theme::MONO)
+                .font(theme::mono())
                 .size(fs::SM)
                 .color(l.p.ink_dim),
             ib("close")
@@ -161,13 +161,13 @@ pub fn insights(app: &App) -> El<'_> {
             ];
             let line = row![
                 label(format!("{:02}", i + 1))
-                    .font(theme::MONO)
+                    .font(theme::mono())
                     .size(fs::XS)
                     .color(l.ink_faint())
                     .width(24),
                 words,
                 label(format!("{plays} play{}", if plays == 1.0 { "" } else { "s" }))
-                    .font(theme::MONO)
+                    .font(theme::mono())
                     .size(fs::XS)
                     .color(l.ink_muted())
             ];

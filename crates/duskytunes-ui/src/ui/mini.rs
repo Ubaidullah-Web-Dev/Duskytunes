@@ -3,6 +3,7 @@
 
 use super::kit::*;
 use crate::app::{App, Message};
+use crate::face::{self, Face};
 use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs};
 use crate::widgets::{icon, label};
@@ -17,9 +18,23 @@ use serde_json::json;
 pub const DEFAULT: Size = Size::new(724.0, 356.0);
 pub const MIN: Size = Size::new(300.0, 84.0);
 
+/// The size it opens in, and where the size it was given is kept: Lithic's is wide, the others'
+/// stand.
+pub fn usual() -> Size {
+    super::faces::mini_size()
+}
+pub fn keys() -> (&'static str, &'static str) {
+    if face::now() == Face::Lithic {
+        ("miniWidth", "miniHeight")
+    } else {
+        ("faceMiniWidth", "faceMiniHeight")
+    }
+}
+
 /// Whether a size is one a mini player was dragged to. Larger ones came from a tiling compositor.
 pub fn sane(s: Size) -> bool {
-    (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
+    let tall = face::now() == Face::Lithic || (320.0..=760.0).contains(&s.height);
+    tall && (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
 }
 const ROUND: f32 = -14.0;
 
@@ -157,7 +172,7 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     over(pic, dark)
 }
 
-fn draggable<'a>(content: impl Into<El<'a>>) -> El<'a> {
+pub fn draggable<'a>(content: impl Into<El<'a>>) -> El<'a> {
     mouse_area(content)
         .on_press(Message::Mini(M::Press))
         .on_move(|p| Message::Mini(M::Move(p)))
@@ -208,7 +223,7 @@ fn centred<'a>(middle: El<'a>, right: El<'a>) -> El<'a> {
 }
 
 fn mono(s: impl Into<String>, c: Color) -> crate::widgets::label::Label {
-    label(s).font(theme::MONO).size(fs::MICRO).color(c)
+    label(s).font(theme::mono()).size(fs::MICRO).color(c)
 }
 
 fn like(app: &App) -> Option<El<'_>> {
@@ -338,7 +353,7 @@ fn panel(app: &App, view: View, h: f32) -> El<'_> {
                     label(t.artists()).size(fs::XS).color(l.ink_muted()).fill()
                 ]
                 .width(Fill),
-                label(t.duration()).font(theme::MONO).size(fs::MICRO).color(l.ink_faint())
+                label(t.duration()).font(theme::mono()).size(fs::MICRO).color(l.ink_faint())
             ]
             .spacing(8)
             .align_y(Center);
@@ -363,16 +378,18 @@ fn panel(app: &App, view: View, h: f32) -> El<'_> {
 pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     let l = &app.look;
     let (w, h) = (m.size.width, m.size.height);
+    let round = super::faces::mini_round();
     let body = match shape(m.size) {
+        _ if face::now() != Face::Lithic && h >= 320.0 => super::faces::mini(app, m),
         Shape::Card => card(app, m, w, h),
         Shape::Tall => tall(app, m, w, h),
         Shape::Bar => bar(app, w, h),
     };
-    let base = container(body).width(Fill).height(Fill).style(plate_bare(l.p.paper, ROUND));
+    let base = container(body).width(Fill).height(Fill).style(plate_bare(l.p.paper, round));
     let line = container(space()).width(Fill).height(Fill).style(plate(
         Color::TRANSPARENT,
         alpha(l.p.ink, 0.14),
-        ROUND,
+        round,
     ));
     let menu = super::overlay::menu_only(app, m.size);
     let all = stack![base, line, edges(l), menu].width(Fill).height(Fill);
@@ -381,7 +398,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     let all = crate::widgets::pop(all)
         .from(1.0, 1.0)
         .small(0.7)
-        .veil(l.p.paper, ROUND)
+        .veil(l.p.paper, round)
         .over(std::time::Duration::from_millis(280))
         .closing(back);
     crate::widgets::press(

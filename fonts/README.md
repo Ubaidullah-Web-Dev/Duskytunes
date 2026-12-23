@@ -8,3 +8,19 @@ They are fixed weights cut from the variable originals.
 | `Geologica-Regular.ttf`, `Geologica-SemiBold.ttf` | Text, controls and numbers | [google/fonts `ofl/geologica`](https://github.com/google/fonts/tree/main/ofl/geologica) | SIL OFL 1.1, `Geologica-OFL.txt` |
 | `GrenzeGotisch-SemiBold.ttf` | Titles on a dark ground | [google/fonts `ofl/grenzegotisch`](https://github.com/google/fonts/tree/main/ofl/grenzegotisch) | SIL OFL 1.1, `GrenzeGotisch-OFL.txt` |
 | `Forum-Regular.ttf` | Titles on a light ground | [google/fonts `ofl/forum`](https://github.com/google/fonts/tree/main/ofl/forum) | SIL OFL 1.1, `Forum-OFL.txt` |
+
+`faces/` holds the type of the other interfaces. Each file is one weight, cut down to Latin letters
+(the brush face: numbers and a few signs), some set tighter for titles, and named "Dt ..." since a
+changed font may not carry the original's name. Only the interface in use loads its own.
+
+| File | Interface | Made from |
+| --- | --- | --- |
+| `DtGrotesk*` | Minimal | Hanken Grotesk |
+| `DtFlex-*` | Material You | Google Sans Flex |
+| `DtRound-*` | Glass | Manrope |
+| `DtDidone*` | Magazine | Bodoni Moda |
+| `DtPixel-*`, `DtPress-*` | Arcade | Pixelify Sans, Press Start 2P |
+| `DtBang-*`, `DtComic-*` | Comic | Bangers, Comic Neue |
+| `DtMincho-*`, `DtBrush-*` | Ink | Shippori Mincho, Yuji Boku |
+
+All of them are under the SIL OFL 1.1, `faces/OFL.txt`.

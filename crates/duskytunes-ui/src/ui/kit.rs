@@ -24,7 +24,9 @@ impl std::ops::Deref for Look {
     }
 }
 
-pub fn border(color: Color, width: f32, radius: f32) -> Border {
+pub fn border(color: Color, width: f32, radius: impl Into<iced::border::Radius>) -> Border {
+    // The ordinary line is as heavy as the interface draws its lines.
+    let width = if width == 1.0 { crate::face::now().line() } else { width };
     Border { color, width, radius: radius.into() }
 }
 
@@ -33,12 +35,21 @@ pub fn fill_style(bg: impl Into<Background>, b: Border) -> container::Style {
 }
 
 /// A filled, bordered box style.
-pub fn plate(bg: Color, line: Color, radius: f32) -> impl Fn(&iced::Theme) -> container::Style {
+pub fn plate(
+    bg: Color,
+    line: Color,
+    radius: impl Into<iced::border::Radius>,
+) -> impl Fn(&iced::Theme) -> container::Style {
+    let radius = radius.into();
     move |_| fill_style(bg, border(line, 1.0, radius))
 }
 
 /// A filled box without a border.
-pub fn plate_bare(bg: Color, radius: f32) -> impl Fn(&iced::Theme) -> container::Style {
+pub fn plate_bare(
+    bg: Color,
+    radius: impl Into<iced::border::Radius>,
+) -> impl Fn(&iced::Theme) -> container::Style {
+    let radius = radius.into();
     move |_| fill_style(bg, border(Color::TRANSPARENT, 0.0, radius))
 }
 
@@ -496,18 +507,32 @@ pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
 }
 
 /// Artwork.qml: a rounded cover over a plate with a placeholder glyph while it loads.
-pub fn artwork<'a>(app: &App, url: &str, px: f32, radius: f32, placeholder: &str) -> El<'a> {
+pub fn artwork<'a>(
+    app: &App,
+    url: &str,
+    px: f32,
+    radius: impl Into<iced::border::Radius>,
+    placeholder: &str,
+) -> El<'a> {
     let l = &app.look;
+    let radius = radius.into();
+    let arcade = crate::face::now() == crate::face::Face::Arcade;
     let src = if url.starts_with("duskytunes-collage:") {
         String::new()
     } else {
-        crate::art::thumb(url, px * app.density())
+        // In the arcade a cover is a picture in large pixels: a small one, shown as it is.
+        crate::art::thumb(url, if arcade && px >= 60.0 { 64.0 } else { px * app.density() })
     };
     match app.art.get(&src) {
         Some(a) => over(
             crate::widgets::shown(
                 &a.seen,
                 image(a.handle.clone())
+                    .filter_method(if arcade {
+                        image::FilterMethod::Nearest
+                    } else {
+                        image::FilterMethod::Linear
+                    })
                     .width(px)
                     .height(px)
                     .content_fit(iced::ContentFit::Cover)
@@ -603,6 +628,20 @@ pub fn field<'a>(
     on: impl Fn(String) -> Message + 'a,
     submit: Message,
 ) -> El<'a> {
+    field_in(l, id, hint, value, size, theme::ui(), on, submit)
+}
+/// The same in type of its own.
+#[allow(clippy::too_many_arguments)]
+pub fn field_in<'a>(
+    l: &Look,
+    id: &'static str,
+    hint: &str,
+    value: &str,
+    size: f32,
+    font: iced::Font,
+    on: impl Fn(String) -> Message + 'a,
+    submit: Message,
+) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
     text_input(hint, value)
@@ -611,7 +650,7 @@ pub fn field<'a>(
         .on_submit(submit)
         .padding(0)
         .size(size)
-        .font(theme::UI)
+        .font(font)
         .style(move |_, _| text_input::Style {
             background: Color::TRANSPARENT.into(),
             border: Border::default(),

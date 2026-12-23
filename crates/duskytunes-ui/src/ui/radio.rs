@@ -160,14 +160,14 @@ fn station<'a>(app: &'a App, s: &'a Value) -> El<'a> {
         artwork(app, text(s, "favicon"), 96.0, l.radius(), "radio"),
         container(live).width(96).height(96).padding(4).align_y(iced::Bottom)
     ];
-    let lh = theme::natural_line(theme::UI);
+    let lh = theme::natural_line(theme::ui());
     let name = container(para(text(s, "name")).size(fs::MD).line_height(lh).color(l.p.ink))
         .clip(true)
         .max_height((fs::MD * lh * 2.0).ceil());
     let mut col = column![
         art,
         name,
-        label(detail(s)).font(theme::MONO).size(fs::MICRO).color(l.ink_muted()).fill()
+        label(detail(s)).font(theme::mono()).size(fs::MICRO).color(l.ink_muted()).fill()
     ]
     .spacing(8)
     .width(Fill)

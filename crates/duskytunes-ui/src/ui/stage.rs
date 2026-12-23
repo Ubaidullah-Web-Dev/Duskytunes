@@ -2,6 +2,7 @@
 
 use super::kit::*;
 use crate::app::{text, App, Message};
+use crate::face::{self, Face};
 use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs, mix, size};
 use crate::widgets::{button, icon, label};
@@ -149,7 +150,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
         title_lines(t.title(), fs::XL, art, l.p.ink, false),
         label(t.artists()).size(fs::SM).color(l.ink_muted()).fill(),
         label(facts.join("  \u{b7}  "))
-            .font(theme::MONO)
+            .font(theme::mono())
             .size(fs::MICRO)
             .color(l.ink_faint())
             .fill()
@@ -242,7 +243,7 @@ pub fn focus(app: &App) -> El<'_> {
     ]
     .align_y(Center);
 
-    let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::XS).color(l.ink_faint());
+    let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::XS).color(l.ink_faint());
     let pb = &app.pb;
     let seek = row![time(pb.shown_position()), timeline(app, 52.0), time(pb.duration)]
         .spacing(12)
@@ -303,6 +304,10 @@ pub fn focus(app: &App) -> El<'_> {
 
 /// How tall the content area is under the title bar, above the player bar.
 pub fn area_height(app: &App) -> f32 {
+    if face::now() != Face::Lithic {
+        let bar = if app.pb.now.is_some() { super::faces::foot() } else { 0.0 };
+        return (app.size.height - super::faces::top() - bar).max(0.0);
+    }
     let bar = if app.pb.now.is_some() { size::PLAYER_BAR_H } else { 0.0 };
     (app.size.height - size::TITLE_BAR_H - bar).max(0.0)
 }
@@ -487,7 +492,7 @@ impl canvas::Program<Message> for Bars {
                 position: Point::new(left + 20.0, 9.0),
                 color: self.l.on_accent(self.l.accent),
                 size: fs::XS.into(),
-                font: theme::MONO,
+                font: theme::mono(),
                 align_x: iced::widget::text::Alignment::Center,
                 align_y: iced::alignment::Vertical::Center,
                 ..canvas::Text::default()

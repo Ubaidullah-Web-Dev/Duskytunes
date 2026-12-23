@@ -42,7 +42,7 @@ pub fn window(n: usize, row_h: f32, scroll: f32, view_h: f32) -> Range<usize> {
 pub fn table<'a>(app: &'a App, songs: &[&Value], o: Opts, on: impl Fn(usize) -> Message) -> El<'a> {
     let l = &app.look;
     let wide = o.album && page_width(app) >= 900.0;
-    let h = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
+    let h = |s: &str| label(s).font(theme::mono()).size(fs::MICRO).color(l.ink_faint());
     let mut head = row![h("#").width(40).center()].spacing(12).align_y(Center);
     if o.thumbs {
         head = head.push(space().width(40));
@@ -83,7 +83,7 @@ fn track_row<'a>(
     let lead: El = if on {
         icon("music", fs::MD).color(l.accent).into()
     } else {
-        label((index + 1).to_string()).font(theme::MONO).size(fs::SM).color(l.ink_muted()).into()
+        label((index + 1).to_string()).font(theme::mono()).size(fs::SM).color(l.ink_muted()).into()
     };
     let mut title =
         row![label(t.title()).size(fs::MD).color(if on { l.accent } else { l.p.ink }).fill()]
@@ -117,7 +117,7 @@ fn track_row<'a>(
         )
         .push(
             label(t.duration())
-                .font(theme::MONO)
+                .font(theme::mono())
                 .size(fs::XS)
                 .color(l.ink_faint())
                 .width(56)

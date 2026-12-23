@@ -6,6 +6,7 @@
 //! interface paints is derived here, with the same formulas the QML used, so a wallpaper change
 //! repaints the Rust client exactly as it did the old one.
 
+use crate::face;
 use iced::font::Weight;
 use iced::{Color, Font};
 use serde_json::Value;
@@ -14,10 +15,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 // --- fonts ----------------------------------------------------------------------------------
 
-/// Body type, and the figures and small notes, which used to be a typewriter face.
+/// Lithic's body type.
 pub const UI: Font = Font::with_name("Geologica");
-pub const MONO: Font = UI;
-pub const MONO_BOLD: Font = Font { weight: Weight::Semibold, ..UI };
+/// Body type.
+pub fn ui() -> Font {
+    face::now().text().unwrap_or(UI)
+}
+/// Figures and small notes, which used to be a typewriter face.
+pub fn mono() -> Font {
+    ui()
+}
+pub fn bold() -> Font {
+    face::now().strong().unwrap_or(Font { weight: Weight::Semibold, ..UI })
+}
 /// Titles on dark stone, and on light.
 const GOTHIC: Font = Font { weight: Weight::Semibold, ..Font::with_name("Grenze Gotisch") };
 const CARVED: Font = Font::with_name("Forum");
@@ -26,7 +36,9 @@ static LIGHT: AtomicBool = AtomicBool::new(false);
 
 /// Titles: blackletter on a dark ground, inscriptional capitals on a light one.
 pub fn display() -> Font {
-    if LIGHT.load(Ordering::Relaxed) {
+    if let Some(f) = face::now().title() {
+        f
+    } else if LIGHT.load(Ordering::Relaxed) {
         CARVED
     } else {
         GOTHIC
@@ -43,6 +55,12 @@ pub fn natural_line(f: Font) -> f32 {
         1.22
     } else if f.family == CARVED.family {
         1.13
+    } else if f.family == face::PRESS.family {
+        1.4
+    } else if f.family == face::BANG.family {
+        1.08
+    } else if f.family == face::ROUND.family || f.family == face::MINCHO.family {
+        1.3
     } else {
         1.25
     }
@@ -51,12 +69,18 @@ pub fn natural_line(f: Font) -> f32 {
 pub fn letter(f: Font) -> f32 {
     if f.family == GOTHIC.family {
         0.42
+    } else if f.family == face::PRESS.family {
+        1.0
+    } else if f.family == face::BANG.family {
+        0.42
+    } else if f.family == face::TIGHT.family || f.family == face::DIDONE_LARGE.family {
+        0.46
     } else {
         0.5
     }
 }
 
-/// The bundled faces (SIL OFL), loaded into the text system at start-up.
+/// Lithic's faces (SIL OFL), loaded into the text system at start-up.
 pub const FONT_BYTES: [&[u8]; 4] = [
     include_bytes!("../../../fonts/Geologica-Regular.ttf"),
     include_bytes!("../../../fonts/Geologica-SemiBold.ttf"),
@@ -309,14 +333,23 @@ impl Theme {
     // Corners are cut, not rounded: a negative radius (see vendor/iced_wgpu).
     /// The cut of buttons, rows and covers.
     pub fn radius(&self) -> f32 {
+        if let Some((r, _)) = face::now().corners() {
+            return r;
+        }
         -(self.shape.radius * 0.9 * self.ui_scale).round()
     }
     /// The cut of what sits inside such a box.
     pub fn inner(&self) -> f32 {
+        if let Some((r, _)) = face::now().corners() {
+            return (r - 3.0).max(0.0);
+        }
         (self.radius() + 2.0).min(0.0)
     }
     /// The cut of large slabs.
     pub fn slab(&self) -> f32 {
+        if let Some((_, r)) = face::now().corners() {
+            return r;
+        }
         -(self.shape.radius_card * self.ui_scale).round()
     }
     /// The ink on something filled with the accent.
@@ -609,6 +642,17 @@ pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
         modes.get("dark").or(modes.get("light"))
     }?;
     Some(Palette::from_mode(mode, Palette::paper_dark()))
+}
+
+/// How well one can be read on the other (WCAG).
+#[cfg(test)]
+pub fn contrast(a: Color, b: Color) -> f32 {
+    let light = |c: Color| {
+        let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b) + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
 }
 
 /// Resolve the theme for `skin` ("system" or an id) and `mode` ("system" | "light" | "dark").

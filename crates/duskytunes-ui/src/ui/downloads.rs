@@ -292,7 +292,7 @@ fn job<'a>(app: &'a App, j: &'a Value) -> El<'a> {
         "downloading" => row![
             bar(l, percent(j)),
             label(format!("{}%", percent(j).round()))
-                .font(theme::MONO)
+                .font(theme::mono())
                 .size(fs::SM)
                 .color(l.ink_muted())
         ]
@@ -368,8 +368,10 @@ fn collection<'a>(app: &'a App, name: &'a str, kind: &str, jobs: Vec<&'a Value>)
     .spacing(2)
     .width(Fill);
     if active {
-        let p =
-            label(format!("{}%", pct.round())).font(theme::MONO).size(fs::SM).color(l.ink_muted());
+        let p = label(format!("{}%", pct.round()))
+            .font(theme::mono())
+            .size(fs::SM)
+            .color(l.ink_muted());
         words = words.push(row![bar(l, pct), p].spacing(8).align_y(Center));
     }
     let tone = if failed + cancelled > 0 { l.p.alert } else { l.ink_muted() };

@@ -31,13 +31,13 @@ pub fn label(content: impl Into<String>) -> Label {
     Label {
         content: content.into(),
         size: 13.0,
-        font: crate::theme::UI,
+        font: crate::theme::ui(),
         color: None,
         spacing: 0.0,
         width: Length::Shrink,
         align_right: false,
         center: false,
-        line_height: crate::theme::natural_line(crate::theme::UI),
+        line_height: crate::theme::natural_line(crate::theme::ui()),
     }
 }
 

@@ -26,3 +26,6 @@ pub mod pop;
 pub mod switch;
 pub use blade::blade;
 pub use pop::{pop, shade};
+pub mod scene;
+pub mod seek;
+pub mod shout;

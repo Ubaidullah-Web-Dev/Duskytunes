@@ -49,6 +49,9 @@ fn gradient_vs_main(input: GradientVertexInput) -> GradientVertexOutput {
         min(input.border_radius.z, min_border_radius),
         min(input.border_radius.w, min_border_radius)
     );
+    if (input.border_radius.x > 1.0e5) {
+        border_radius = input.border_radius;
+    }
 
     var transform: mat4x4<f32> = mat4x4<f32>(
         vec4<f32>(scale.x + scale_snap.x + 1.0, 0.0, 0.0, 0.0),
