@@ -174,6 +174,9 @@ pub struct Format {
     pub cipher: Option<String>,
     #[serde(default)]
     pub audio_track: Option<AudioTrack>,
+    /// The twin of a format with its loud and quiet parts evened out ("stable volume").
+    #[serde(default)]
+    pub is_drc: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -225,9 +228,12 @@ impl Format {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioQuality {
+    /// The best there is, also where that is YouTube Premium's 256 kbps.
+    Max,
+    /// The best of the ordinary ones, up to about 160 kbps.
     High,
     Low,
-    /// Desktop has no metered-network concept → treat AUTO as "prefer HIGH" (desktop policy).
+    /// Desktop has no metered-network concept → the same as MAX (desktop policy).
     Auto,
 }
 
@@ -238,14 +244,22 @@ pub fn find_format(data: &StreamingData, quality: AudioQuality) -> Option<&Forma
     if audio.is_empty() {
         return None;
     }
+    // The untouched master before its evened-out twin.
+    let full: Vec<&Format> = audio.iter().copied().filter(|f| !f.is_drc).collect();
+    let mut audio = if full.is_empty() { audio } else { full };
+    if quality == AudioQuality::High && audio.iter().any(|f| f.quality_rank() < 3) {
+        audio.retain(|f| f.quality_rank() < 3);
+    }
     match quality {
-        AudioQuality::High | AudioQuality::Auto => audio.into_iter().max_by(|a, b| {
-            a.quality_rank()
-                .cmp(&b.quality_rank())
-                .then(a.audio_channels.unwrap_or(2).cmp(&b.audio_channels.unwrap_or(2)))
-                .then(a.codec_score().cmp(&b.codec_score()))
-                .then(a.bitrate.cmp(&b.bitrate))
-        }),
+        AudioQuality::Max | AudioQuality::High | AudioQuality::Auto => {
+            audio.into_iter().max_by(|a, b| {
+                a.quality_rank()
+                    .cmp(&b.quality_rank())
+                    .then(a.audio_channels.unwrap_or(2).cmp(&b.audio_channels.unwrap_or(2)))
+                    .then(a.codec_score().cmp(&b.codec_score()))
+                    .then(a.bitrate.cmp(&b.bitrate))
+            })
+        }
         AudioQuality::Low => {
             let capped: Vec<&&Format> = audio.iter().filter(|f| f.bitrate <= 128_000).collect();
             let pool = if capped.is_empty() { audio.iter().collect() } else { capped };
@@ -349,6 +363,38 @@ mod tests {
         assert_eq!(sd.expires_in_seconds, Some(21540));
         assert_eq!(sd.adaptive_formats[0].bitrate, 141210);
         assert!(find_format(&sd, AudioQuality::High).is_some());
+    }
+
+    #[test]
+    fn max_takes_the_premium_stream_and_high_does_not() {
+        let f = |itag: i32, mime: &str, bitrate: i64, quality: &str, drc: bool| {
+            serde_json::json!({ "itag": itag, "url": "https://example.com/a", "mimeType": mime,
+                "bitrate": bitrate, "audioQuality": format!("AUDIO_QUALITY_{quality}"), "isDrc": drc })
+        };
+        let opus = "audio/webm; codecs=\"opus\"";
+        let aac = "audio/mp4; codecs=\"mp4a.40.2\"";
+        let pick = |all: Vec<serde_json::Value>, q| {
+            let sd = serde_json::json!({ "expiresInSeconds": "1", "adaptiveFormats": all });
+            let sd: StreamingData = serde_json::from_value(sd).unwrap();
+            find_format(&sd, q).unwrap().itag
+        };
+        let free = vec![
+            f(140, aac, 130_000, "MEDIUM", false),
+            f(251, opus, 141_000, "MEDIUM", false),
+            f(2511, opus, 143_000, "MEDIUM", true),
+            f(250, opus, 70_000, "LOW", false),
+        ];
+        let mut paid = free.clone();
+        paid.extend([f(141, aac, 256_000, "HIGH", false), f(774, opus, 260_000, "HIGH", false)]);
+        for q in [AudioQuality::Max, AudioQuality::Auto] {
+            assert_eq!((pick(free.clone(), q), pick(paid.clone(), q)), (251, 774));
+        }
+        assert_eq!(
+            (pick(free.clone(), AudioQuality::High), pick(paid.clone(), AudioQuality::High)),
+            (251, 251)
+        );
+        // Only the evened-out one left: better than silence.
+        assert_eq!(pick(vec![free[2].clone()], AudioQuality::Max), 2511);
     }
 
     /// Video-only picker (video playback): VP9 only, capped by height, 60fps preferred over the 30fps

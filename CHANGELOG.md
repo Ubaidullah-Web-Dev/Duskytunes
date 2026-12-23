@@ -9,6 +9,22 @@
 - Right-click the song in the player bar, on Home or on the Now Playing cover for its menu (Add to playlist, Start radio, Share and more).
 - If the window ever closes on an error, the reason is written to `~/.local/state/duskytunes/ui-crash.log`.
 - Buttons, cards and pages move softly when pointed at or opened. Nothing is redrawn once a movement ends, and Low resource mode turns the movement off.
+- Sound is new: an equalizer you draw by hand over the live spectrum. Simple has bass, middle and treble; Full has all twenty bands with frequency and width. Thirteen ready-made curves, your own kept by name, and profiles from AutoEq, Equalizer APO, GraphicEQ and ArchiveTune can be opened or pasted. Right-click the sound button to switch curves without opening it.
+- Boosted sound no longer distorts: room is made for what an equalizer or bass boost adds, and a limiter catches the rest. Stereo width leaves voices alone, and Blend mixes the sides for headphones.
+- Audio quality Max takes the best stream your account is offered (256 kbps with YouTube Premium, about 160 without) and never the evened-out copy. Settings shows what is really playing.
+- Crossfade, up to 12 seconds, and a sleep timer that fades the music out.
+- Play videos as official audio, skip the parts of a music video that are not music (SponsorBlock) and download what you like: three new switches in Settings ▸ Playback, off until you want them.
+- Spotify without Premium: your library and playlists, played from the matching songs on YouTube Music.
+- Real word-by-word timing for many more lyrics, from Boidu and Kugou.
+- A full-screen visualizer with your statue (and the words, if you like), lyric cards to save or copy, colours from the album cover, and nine more statues.
+- The timeline shows the shape of the song, and the line that is sung where you point. It is on Home too.
+- The columns of Colonnade are ruins now: whole, cracked, snapped or down to a stump, different for each song.
+- Pages, menus, dialogs, switches and the change to and from the mini player are animated.
+- The window fits any size from a phone's width up and keeps its pages in the middle of a wide screen.
+- Much less memory: the browser engine is a program of its own (`duskytunes-web`) that runs only for a sign-in or when YouTube scrambles an address, and leaves by itself. Playing with the window open takes about a quarter of what it did.
+- Signing in or changing the account loads its playlists at once.
+- Fixed: the volume slider moved without changing the volume.
+- The Light setting works with Matugen even when the wallpaper only gives dark colours.
 - The whole interface is now written in Rust (`duskytunes-ui`) and drawn on the GPU. Quickshell, QML, Python and cava are no longer used or installed, and the installer removes the QML files older versions left behind.
 - Every page, dialog and setting carries over: Home, Search, Library, Radio, albums, artists, playlists, Local, Insights, Downloads, Now Playing, Focus Mode, lyrics, queue, Sound, Audio Lab, Listen Together, Soloist and skins. Matugen and Dusky wallpaper colours still apply the moment they change.
 - The mini player can be dragged anywhere and resized.

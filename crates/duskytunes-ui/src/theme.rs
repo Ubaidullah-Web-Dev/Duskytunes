@@ -106,6 +106,39 @@ impl Palette {
         }
     }
 
+    /// This palette in the colour of a cover: every role keeps how light it is, which keeps it as
+    /// readable as it was, and takes the cover's hue.
+    pub fn worn(&self, c: Color) -> Palette {
+        let (h, s, _) = to_hsl(c);
+        let dark = luma(self.paper) < 0.5;
+        // A dull cover makes a dull room.
+        let k = (s / 0.55).clamp(0.45, 1.0);
+        let tone = |c: Color, sat: f32| from_hsl(h, sat * k, to_hsl(c).2);
+        Palette {
+            paper: tone(self.paper, if dark { 0.4 } else { 0.3 }),
+            paper_lift: tone(self.paper_lift, if dark { 0.34 } else { 0.3 }),
+            ink: tone(self.ink, 0.3),
+            ink_dim: tone(self.ink_dim, 0.18),
+            bone: tone(self.bone, 0.3),
+            ink_on_bone: tone(self.ink_on_bone, 0.3),
+            sun: from_hsl(h, (s * 1.1).clamp(0.5, 0.86), if dark { 0.73 } else { 0.38 }),
+            alert: self.alert,
+        }
+    }
+    pub fn toward(&self, to: &Palette, t: f32) -> Palette {
+        let f = |a, b| mix(a, b, t);
+        Palette {
+            paper: f(self.paper, to.paper),
+            paper_lift: f(self.paper_lift, to.paper_lift),
+            ink: f(self.ink, to.ink),
+            ink_dim: f(self.ink_dim, to.ink_dim),
+            bone: f(self.bone, to.bone),
+            ink_on_bone: f(self.ink_on_bone, to.ink_on_bone),
+            sun: f(self.sun, to.sun),
+            alert: f(self.alert, to.alert),
+        }
+    }
+
     /// A skin manifest's `modes.<mode>` object over a base palette (missing keys keep the base).
     fn from_mode(obj: &Value, base: Palette) -> Palette {
         let get =
@@ -470,6 +503,17 @@ fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
             modes[other] = o.clone();
         }
     }
+    if modes.get(other).is_none() {
+        // A wallpaper is read in one mode. The other is made from its hue, so that both can be had.
+        let base = if other == "light" { Palette::paper_light() } else { Palette::paper_dark() };
+        let mut made = base.worn(p.sun);
+        if other == "light" {
+            // Paper with a breath of the hue, not a coloured wall.
+            let h = to_hsl(p.sun).0;
+            (made.paper, made.paper_lift) = (from_hsl(h, 0.42, 0.925), from_hsl(h, 0.5, 0.965));
+        }
+        modes[other] = mode_json(&made);
+    }
     m["modes"] = modes;
     m["default"] = mode.into();
     m["generated"] = "matugen".into();
@@ -755,6 +799,10 @@ mod tests {
         assert!(with_live(Vec::new(), None).is_empty());
         let made = with_live(Vec::new(), Some(p));
         assert_eq!((made[0].id.as_str(), made[0].palette()), ("matugen", p));
+        // Read from a dark wallpaper, it can still be light, in the same hue and readable.
+        let day = manifest_palette(&made[0].manifest, "light");
+        assert!(luma(day.paper) > 0.6 && luma(day.ink) < 0.25, "{day:?}");
+        assert!((to_hsl(day.sun).0 - to_hsl(p.sun).0).abs() < 0.02);
         // A template file from another wallpaper keeps its shape but not its colours.
         let old = SkinFile {
             id: "matugen".into(),
@@ -766,8 +814,24 @@ mod tests {
         let s = &with_live(vec![old], Some(p))[0];
         assert_eq!(
             (s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palette()),
-            (Some(3), false, p)
+            (Some(3), true, p)
         );
+        // Its light colours are this wallpaper's, not the old one's green.
+        assert_eq!(s.manifest["modes"]["light"], made[0].manifest["modes"]["light"]);
+    }
+
+    #[test]
+    fn a_cover_changes_the_hue_and_not_the_contrast() {
+        for base in [Palette::paper_dark(), Palette::paper_light()] {
+            for cover in ["#d02040", "#20a060", "#3050e0", "#808a80"] {
+                let p = base.worn(hex(cover));
+                let gap = |p: &Palette| (luma(p.ink) - luma(p.paper)).abs();
+                assert!(gap(&p) > gap(&base) - 0.14, "{cover}: {} {}", gap(&p), gap(&base));
+                assert!((luma(p.sun) - luma(p.paper)).abs() > 0.2, "{cover}");
+            }
+            let to = base.worn(hex("#3050e0"));
+            assert_eq!((base.toward(&to, 0.0), base.toward(&to, 1.0)), (base, to));
+        }
     }
 
     #[test]

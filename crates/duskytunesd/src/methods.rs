@@ -357,6 +357,10 @@ impl Dispatch for Methods {
                 st.clone().set_stop_after_current(arg(&params, "enabled")?).await;
                 null()
             }
+            "set_sleep_timer" => {
+                st.set_sleep_timer(arg::<Option<u64>>(&params, "minutes")?);
+                null()
+            }
             "toggle_pause" => {
                 st.clone().resume_or_toggle().await;
                 null()
@@ -384,13 +388,20 @@ impl Dispatch for Methods {
                 null()
             }
             "get_audio_fx" => ok(st.audio_fx()),
+            "get_stream_info" => ok(st.stream_info().await),
             "get_queue" => ok(st.queue_snapshot().await),
             "get_playback" => ok(st.playback_snapshot().await),
 
             // --- settings --------------------------------------------------------------------
             "get_settings" => ok(st.settings_snapshot()),
             "discord_status" => ok(st.discord_status()),
-            "set_setting" => set_setting(st, &params),
+            "set_setting" => {
+                let done = set_setting(st, &params)?;
+                if arg::<String>(&params, "key")? == "crossfade" {
+                    st.set_crossfade(&arg::<String>(&params, "value")?).await;
+                }
+                Ok(done)
+            }
             "get_personal" => ok(json!({ "personal": st.personal() })),
             "set_personal" => {
                 st.set_personal(arg::<Value>(&params, "personal")?).map_err(err)?;
@@ -513,7 +524,7 @@ impl Dispatch for Methods {
                             let name = spotify_name(&task).await;
                             task.emit(
                                 "spotify-auth",
-                                json!({ "state": "signed_in", "name": name }),
+                                json!({ "state": "signed_in", "name": name, "premium": task.spotify.premium() }),
                             );
                         }
                         Err(e) => {
@@ -697,6 +708,18 @@ impl Dispatch for Methods {
             "rate" => {
                 let video_id = arg::<String>(&params, "videoId")?;
                 let rating = arg::<Rating>(&params, "rating")?;
+                if matches!(rating, Rating::Like)
+                    && st.db.get_setting("download_liked").as_deref() == Some("true")
+                {
+                    // What cannot be downloaded (live radio, a Spotify stream) is liked all the same.
+                    if let Some(i) = st.queued_item(&video_id).await {
+                        let art = i.thumbnail.unwrap_or_default();
+                        if let Err(e) = self.downloads.enqueue(i.video_id, i.title, i.artists, art)
+                        {
+                            tracing::debug!(error = %e, "liked song not downloaded");
+                        }
+                    }
+                }
                 if let Some(tid) = spotify_track_id(&video_id) {
                     let client = st.spotify.client().await.ok_or_else(spotify_signed_out)?;
                     client
@@ -1221,11 +1244,11 @@ impl Dispatch for Methods {
 // --- Spotify command bodies -------------------------------------------------------------------
 
 /// The `{signedIn, stored, name, premium}` block for `spotify_status` and the subscribe snapshot.
-/// A signed-in session implies Premium (the crate gates both sign-in and restore on it).
+/// A free account browses here; its songs play from their match on YouTube Music.
 async fn spotify_status_json(st: &Arc<AppState>) -> Value {
     let signed_in = st.spotify.status().await;
     let name = if signed_in { spotify_name(st).await } else { None };
-    let premium = signed_in.then_some(true);
+    let premium = signed_in.then(|| st.spotify.premium());
     json!({
         "signedIn": signed_in,
         "stored": st.spotify.stored(),
@@ -2275,15 +2298,14 @@ fn normalize_ui_setting(key: &str, raw: &str) -> Result<String, String> {
                 .ok_or_else(|| "Volume must be between 0 and 100.".into())
         }
         "proxy" => normalize_proxy_setting(raw),
-        "quality" => matches!(raw, "LOW" | "AUTO" | "HIGH")
+        "quality" => matches!(raw, "LOW" | "AUTO" | "HIGH" | "MAX")
             .then(|| raw.to_owned())
             .ok_or_else(|| "Unknown audio quality.".into()),
         "enable_history" | "discord_rpc" | "close_to_tray" | "autostart" | "autoplay"
-        | "prevent_duplicates" | "lyrics_boidu" | "lyrics_romanize" | "low_resource_mode" => {
-            matches!(raw, "true" | "false")
-                .then(|| raw.to_owned())
-                .ok_or_else(|| format!("{key} must be true or false."))
-        }
+        | "prevent_duplicates" | "lyrics_boidu" | "lyrics_romanize" | "low_resource_mode"
+        | "official_audio" | "sponsorblock" | "download_liked" => matches!(raw, "true" | "false")
+            .then(|| raw.to_owned())
+            .ok_or_else(|| format!("{key} must be true or false.")),
         "disabled_stream_clients" => {
             let mut names: Vec<&str> =
                 raw.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
@@ -2300,6 +2322,10 @@ fn normalize_ui_setting(key: &str, raw: &str) -> Result<String, String> {
                 .then(|| value.to_string())
                 .ok_or_else(|| "Interface scale must be 80–140% in 10% steps.".into())
         }
+        "crossfade" => match raw.parse::<u32>() {
+            Ok(secs) if secs <= 12 => Ok(secs.to_string()),
+            _ => Err("Crossfade must be 0 to 12 seconds.".into()),
+        },
         "discord_presence_name" => Ok(raw.to_owned()),
         _ => Err(format!("unknown setting: {key}")),
     }

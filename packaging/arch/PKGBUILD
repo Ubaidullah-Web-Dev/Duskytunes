@@ -9,7 +9,7 @@ url="https://github.com/Ubaidullah-Web-Dev/Duskytunes"
 # The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license;
 # the bundled Geologica, Grenze Gotisch and Forum faces are SIL OFL 1.1.
 license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
-# duskytunesd links WebKitGTK 4.1 (GTK 3, libsoup 3, JavaScriptCore) and libmpv; duskytunes-ui
+# duskytunesd links libmpv, duskytunes-web WebKitGTK 4.1 (GTK 3, libsoup 3, JavaScriptCore); duskytunes-ui
 # opens libwayland, libxkbcommon and Vulkan (or OpenGL) at run time, records the visualizer's sound
 # with pw-record, opens file pickers with zenity and sets its type in Geologica, Grenze
 # Gotisch and Forum (built in, OFL), with Noto CJK for CJK titles.
@@ -53,7 +53,7 @@ package() {
 
   # Binaries. A missing one fails the build: a package without its window or daemon is useless.
   local b
-  for b in duskytunes duskytunesd duskytunes-ui duskytunes-cli; do
+  for b in duskytunes duskytunesd duskytunes-web duskytunes-ui duskytunes-cli; do
     install -Dm755 "$binaries/$b" "$pkgdir/usr/bin/$b"
   done
   if [[ -f "$binaries/duskytunes-sync" ]]; then

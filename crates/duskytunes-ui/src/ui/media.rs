@@ -13,10 +13,10 @@ use iced::{Center, Fill};
 use serde_json::{json, Value};
 
 pub const LIBRARY_TABS: [(&str, &str); 6] = [
+    ("playlists", "Playlists"),
     ("songs", "Songs"),
     ("albums", "Albums"),
     ("artists", "Artists"),
-    ("playlists", "Playlists"),
     ("local", "Local"),
     ("insights", "Insights"),
 ];

@@ -18,6 +18,7 @@ pub mod romanize;
 pub mod session;
 pub mod soloist;
 pub mod soundcloud_bridge;
+pub mod sponsorblock;
 pub mod spotify;
 pub mod spotify_bridge;
 pub mod state;

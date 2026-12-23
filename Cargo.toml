@@ -11,6 +11,7 @@ members = [
     "crates/tidal",
     "crates/protocol",
     "crates/duskytunesd",
+    "crates/web",
     "crates/duskytunes-cli",
     "crates/duskytunes-ui",
 ]

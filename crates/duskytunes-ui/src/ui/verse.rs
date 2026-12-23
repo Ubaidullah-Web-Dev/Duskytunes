@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 const HOLD: Duration = Duration::from_secs(5);
 /// A silence this long (ms) gets a line of its own.
 const REST: f64 = 4500.0;
-/// About how long a letter is sung (ms), for the many songs that only say when a line begins.
-const LETTER: f64 = 88.0;
+/// About how long a syllable is sung (ms), for the songs that only say when a line begins.
+const BEAT: f64 = 265.0;
 /// How long a word keeps bouncing (ms).
 const BOUNCE: f64 = 620.0;
 /// The size of a waiting line, as a part of a singing one.
@@ -60,10 +60,68 @@ pub struct Line {
     rtl: bool,
 }
 
+impl Line {
+    pub fn text(&self) -> String {
+        let mut s = String::new();
+        for w in &self.words {
+            s.push_str(&w.text);
+            if w.gap {
+                s.push(' ');
+            }
+        }
+        s.truncate(s.trim_end().len());
+        s
+    }
+    pub fn starts(&self) -> Option<f64> {
+        self.at
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Song {
     pub lines: Vec<Line>,
     pub synced: bool,
+}
+
+/// How long a word takes to sing, in syllables. The short words between the others are hurried
+/// over, a comma is a breath, and the last word of a line is held.
+fn weight(word: &str, last: bool) -> f64 {
+    let bare: String =
+        word.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    let vowel = |c: char| "aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýœ".contains(c);
+    let latin = bare.chars().all(|c| (c as u32) < 0x250);
+    let mut beats = if latin {
+        let (mut n, mut was) = (0u32, false);
+        for c in bare.chars() {
+            let v = vowel(c);
+            n += u32::from(v && !was);
+            was = v;
+        }
+        // A closing "e" is mostly silent: "time", "gone".
+        if n > 1 && bare.ends_with('e') && !bare.ends_with("le") && !bare.ends_with("ee") {
+            n -= 1;
+        }
+        n.max(1) as f64
+    } else if bare.chars().any(|c| c as u32 >= 0x2e80) {
+        // Chinese, Japanese and Korean sing about a syllable a letter.
+        bare.chars().count().max(1) as f64
+    } else {
+        (bare.chars().count() as f64 / 2.4).max(1.0)
+    };
+    const HURRIED: [&str; 22] = [
+        "a", "an", "the", "to", "of", "in", "on", "at", "and", "i", "it", "is", "my", "we", "you",
+        "for", "but", "or", "so", "as", "was", "with",
+    ];
+    if HURRIED.contains(&bare.as_str()) {
+        beats *= 0.66;
+    }
+    if word.ends_with([',', ';', '.', '!', '?', '\u{2026}', '\u{2014}']) && !last {
+        beats += 0.7;
+    }
+    if last {
+        beats += 0.8;
+    }
+    beats
 }
 
 fn from_right(s: &str) -> bool {
@@ -121,13 +179,16 @@ impl Song {
             if let (Some(at), None) = (at, timed) {
                 // Nobody said when each word is sung: long ones take longer, and the line ends
                 // before the next begins.
-                let all: usize = words.iter().map(|w| w.text.chars().count() + 1).sum();
-                let over = (LETTER * all as f64).max(500.0).min((until - at).max(0.0) * 0.9);
-                let mut done = 0;
-                for w in &mut words {
-                    w.from = at + over * done as f64 / all as f64;
-                    done += w.text.chars().count() + 1;
-                    w.to = (at + over * done as f64 / all as f64).max(w.from + 1.0);
+                let n = words.len();
+                let weigh = |i: usize, w: &Word| weight(&w.text, i + 1 == n);
+                let all: f64 = words.iter().enumerate().map(|(i, w)| weigh(i, w)).sum();
+                let end = num(row, "end_time_ms").filter(|e| *e > at).unwrap_or(until).min(until);
+                let over = (BEAT * all).max(500.0).min((end - at).max(0.0) * 0.92);
+                let mut done = 0.0;
+                for i in 0..n {
+                    words[i].from = at + over * done / all;
+                    done += weigh(i, &words[i]);
+                    words[i].to = (at + over * done / all).max(words[i].from + 1.0);
                 }
             }
             if let (Some(at), Some(q), false) = (at, quiet, words.is_empty()) {
@@ -156,6 +217,28 @@ impl Song {
             }
         }
         Song { lines, synced }
+    }
+
+    /// What is being sung at `ms`.
+    pub fn at(&self, ms: f64) -> Option<String> {
+        let l = &self.lines[self.singing(ms)?];
+        Some(l.text()).filter(|s| !s.is_empty() && ms < l.until)
+    }
+
+    /// Whether somebody sings in each of `n` even parts of a song `of` ms long; empty when nobody
+    /// said when the lines are sung.
+    pub fn sung_parts(&self, of: f64, n: usize) -> Vec<bool> {
+        if !self.synced || of <= 0.0 {
+            return Vec::new();
+        }
+        let mut parts = vec![false; n];
+        for l in &self.lines {
+            let (Some(from), Some(last)) = (l.at, l.words.last()) else { continue };
+            let part = |ms: f64| ((ms / of * n as f64).max(0.0) as usize).min(n - 1);
+            let to = last.to.min(l.until).max(from);
+            parts[part(from)..=part(to)].fill(true);
+        }
+        parts
     }
 
     /// The last line that has started.

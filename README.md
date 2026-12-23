@@ -41,9 +41,11 @@ The interface is a native **Rust** window drawn on the GPU with [iced](https://i
 - **Dynamic Theming**: Automatically consumes live wallpaper and palette roles. Changes in wallpaper or theme retint the main player and mini-player instantly.
 - **Multi-Provider Support**: Seamlessly browse and play music from YouTube Music, Spotify, and SoundCloud.
 - **One-Click Downloads**: Download music in original format, MP3, Opus, or FLAC with automatically embedded cover art and synced `.lrc` lyrics.
-- **Synced Lyrics**: Interactive synced lyrics with click-to-seek support.
+- **Synced Lyrics**: Word by word, in the panel or full screen, with click-to-seek and lyric cards to share.
+- **Equalizer**: Draw the curve over the live sound, pick a ready-made one, or bring your own from AutoEq, Equalizer APO or ArchiveTune.
+- **Light on memory**: No browser engine in the background; it starts only when a sign-in needs it.
 - **Mini-Player**: Compact floating player you can drag anywhere and resize.
-- **Visualizer**: Nine spectrum styles, an oscilloscope and a vectorscope, computed in Rust from the sound PipeWire is playing.
+- **Visualizer**: Twelve spectrum styles, an oscilloscope and a vectorscope, computed in Rust from the sound PipeWire is playing.
 - **Keyboard control**: `Space` plays and pauses; press `?` for the rest.
 
 ---
@@ -113,5 +115,6 @@ duskytunes-cli events                          # Stream real-time playback event
 
 - **Maintained & Packaged by**: [Ubaid](https://github.com/Ubaidullah-Web-Dev)
 - **GitHub**: [https://github.com/Ubaidullah-Web-Dev/Duskytunes](https://github.com/Ubaidullah-Web-Dev/Duskytunes)
+- Playing music videos as official audio, SponsorBlock, headphone blend and the profile format follow ideas from [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0); the code here is our own.
 - Based on the Duskytunes and LiMusic open-source foundations under the GNU General Public License v3.0 or later.
 - The Japanese lyrics-romanization dictionary (mecab-ipadic 2.7.0, compiled for vibrato) is package data, not part of the binary, and keeps NAIST's own permissive license. It is installed as `/usr/share/licenses/duskytunes/IPADIC-COPYING` and `IPADIC-NOTICE`. See **[UPSTREAM.md](UPSTREAM.md)**.

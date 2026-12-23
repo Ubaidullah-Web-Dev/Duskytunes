@@ -1,20 +1,14 @@
-//! The visible Google sign-in window (authentication flow Path A), ported from
-//! `src-tauri/src/login_webview.rs` onto the GTK thread. It opens a real WebKitGTK window with a
-//! spoofed desktop UA, refuses any navigation off Google/YouTube, watches for the redirect back to
-//! music.youtube.com, harvests the youtube cookies from the shared jar and hands them to the core.
+//! The visible Google sign-in window (authentication flow Path A). It opens a real WebKitGTK window
+//! with a spoofed desktop UA, refuses any navigation off Google/YouTube, watches for the redirect
+//! back to music.youtube.com and harvests the youtube cookies from the shared jar.
 //!
 //! Persistent (the default `WebContext`) on purpose: the webview keeps its own Google session, so a
 //! later re-login is one click with no password/paste.
 
+use duskytunes_protocol::web::{allowed_in_login, What, LOGIN_URL};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-
-use tokio::sync::oneshot;
-
-use duskytunes_core::host::{LoginError, LoginFlow, LoginResult};
-use duskytunes_core::session::{allowed_login_navigation, LOGIN_URL};
-
-use crate::gtk_thread::Gtk;
+use std::rc::Rc;
 
 /// WebKitGTK is a WebKit engine, so a macOS Safari UA is the most internally-consistent spoof and
 /// the least likely to trip Google's "this browser may not be secure" block. **Tune here** if
@@ -25,34 +19,9 @@ const LOGIN_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWeb
 /// The cookie jar is read for this origin — the same one YouTube Music serves from.
 const MUSIC_ORIGIN: &str = "https://music.youtube.com";
 
-/// Success or a reason the sign-in ended, funneled through the oneshot the window resolves.
-type Outcome = Result<LoginResult, LoginError>;
-
-/// The host's [`LoginFlow`]: one visible Google sign-in window per call, on the GTK thread.
-pub struct GtkLogin {
-    gtk: Gtk,
-}
-
-impl GtkLogin {
-    pub fn new(gtk: Gtk) -> Self {
-        GtkLogin { gtk }
-    }
-}
-
-#[async_trait::async_trait]
-impl LoginFlow for GtkLogin {
-    async fn sign_in(&self) -> Result<LoginResult, LoginError> {
-        let (tx, rx) = oneshot::channel::<Outcome>();
-        let tx = Arc::new(Mutex::new(Some(tx)));
-        self.gtk.call(move || build_login_window(tx)).await;
-        // The sender is dropped when the window is torn down without resolving → cancelled.
-        rx.await.unwrap_or(Err(LoginError::Cancelled))
-    }
-}
-
-/// Build the sign-in window on the GTK thread and wire its two exits: a finished load whose jar
-/// carries the auth cookies resolves `Ok`; the user closing the window resolves `Err(Cancelled)`.
-fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
+/// Open the sign-in window and wire its two exits: a finished load whose jar carries the auth
+/// cookies, or the user closing it. `done` hears of the first of them.
+pub fn open(done: impl FnOnce(What) + 'static) {
     use gtk::prelude::*;
     use webkit2gtk::{
         gio, CookieManagerExt, LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt,
@@ -60,10 +29,8 @@ fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
         WebContextExt, WebView, WebViewExt,
     };
 
+    let done = Rc::new(RefCell::new(Some(done)));
     let view = WebView::new();
-    // See `gtk_thread::install_clean_exit`: register our exit shim right after WebKit's own
-    // aborting teardown registers (on the first view build), in case login opens the first view.
-    crate::gtk_thread::install_clean_exit();
     if let Some(settings) = WebViewExt::settings(&view) {
         settings.set_user_agent(Some(LOGIN_UA));
     }
@@ -83,7 +50,7 @@ fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
         let allowed = uri
             .as_deref()
             .and_then(|u| url::Url::parse(u).ok())
-            .map(|u| allowed_login_navigation(&u))
+            .map(|u| allowed_in_login(u.scheme(), u.host_str()))
             .unwrap_or(false);
         if allowed {
             decision.use_();
@@ -94,7 +61,7 @@ fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
     });
 
     // On every finished load, read the youtube jar; once SAPISID is present sign-in is complete.
-    let tx_load = tx.clone();
+    let on_load = done.clone();
     view.connect_load_changed(move |view, event| {
         if event != LoadEvent::Finished {
             return;
@@ -102,7 +69,7 @@ fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
         let Some(cm) = WebContext::default().and_then(|c| c.cookie_manager()) else {
             return;
         };
-        let tx = tx_load.clone();
+        let done = on_load.clone();
         let view = view.clone();
         cm.cookies(MUSIC_ORIGIN, None::<&gio::Cancellable>, move |res| {
             let Ok(cookies) = res else {
@@ -121,9 +88,9 @@ fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
                 })
                 .collect();
             let pairs = youtube_cookie_pairs(triples);
-            if innertube::cookie_sapisid(&cookie_header(&pairs)).is_some() {
-                if let Some(tx) = tx.lock().unwrap().take() {
-                    let _ = tx.send(Ok(LoginResult { cookies: pairs, authuser: 0 }));
+            if signed_in(&pairs) {
+                if let Some(done) = done.take() {
+                    done(What::Cookies(pairs));
                 }
                 if let Some(w) = view.toplevel() {
                     unsafe { w.destroy() };
@@ -138,10 +105,9 @@ fn build_login_window(tx: Arc<Mutex<Option<oneshot::Sender<Outcome>>>>) {
     window.add(&view);
 
     // Closing the window before the cookies land is a cancel.
-    let tx_cancel = tx;
     window.connect_delete_event(move |_, _| {
-        if let Some(tx) = tx_cancel.lock().unwrap().take() {
-            let _ = tx.send(Err(LoginError::Cancelled));
+        if let Some(done) = done.take() {
+            done(What::Cancelled);
         }
         glib::Propagation::Proceed
     });
@@ -178,14 +144,18 @@ fn youtube_cookie_pairs(cookies: Vec<(String, String, String)>) -> Vec<(String, 
     jar.into_iter().collect()
 }
 
-/// The `Cookie` header a browser would send: `name=value` joined with `; `.
-fn cookie_header(pairs: &[(String, String)]) -> String {
-    pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+/// Without one of these YouTube knows nobody.
+fn signed_in(pairs: &[(String, String)]) -> bool {
+    pairs.iter().any(|(k, _)| k == "SAPISID" || k == "__Secure-3PAPISID")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cookie_header(pairs: &[(String, String)]) -> String {
+        pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+    }
 
     /// `"SAPISID=abc; Domain=.youtube.com"` → `(name, value, domain)`, as the cookie jar hands them.
     fn cookie(s: &str) -> (String, String, String) {
@@ -197,16 +167,16 @@ mod tests {
     #[test]
     fn keeps_the_youtube_jar_and_drops_everything_else() {
         // `.youtube.com` is where the auth cookies actually live.
-        let header = cookie_header(&youtube_cookie_pairs(vec![
+        let pairs = youtube_cookie_pairs(vec![
             cookie("SAPISID=abc; Domain=.youtube.com"),
             cookie("SID=def; Domain=.youtube.com"),
             cookie("VISITOR_INFO1_LIVE=xyz; Domain=music.youtube.com"),
             cookie("SAPISID=notthisone; Domain=.google.com"),
             cookie("nodomain=1"),
-        ]));
-        assert_eq!(header, "SAPISID=abc; SID=def; VISITOR_INFO1_LIVE=xyz");
+        ]);
+        assert_eq!(cookie_header(&pairs), "SAPISID=abc; SID=def; VISITOR_INFO1_LIVE=xyz");
         // The check the harvest gates on: no SAPISID means sign-in silently gives up.
-        assert_eq!(innertube::cookie_sapisid(&header), Some("abc"));
+        assert!(signed_in(&pairs) && !signed_in(&pairs[1..]));
     }
 
     #[test]

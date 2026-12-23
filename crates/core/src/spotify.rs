@@ -129,14 +129,17 @@ pub struct SpotifyState {
     provider: SpotifyProvider,
     client: RwLock<Option<Arc<Client>>>,
     last_recovery: parking_lot::Mutex<Option<std::time::Instant>>,
-    /// Set when the stored credentials were refused for a reason no retry fixes (no Premium,
-    /// out of region, revoked). Recovery then stays off until a sign-in or sign-out, instead of
+    /// Set when the stored credentials were refused for a reason no retry fixes (out
+    /// of region, revoked). Recovery then stays off until a sign-in or sign-out, instead of
     /// reconnecting librespot once per cooldown for an account that can never play.
     refused: std::sync::atomic::AtomicBool,
     /// Serialises session restores so an on-demand recovery never runs a second librespot
     /// connect against the same cached credentials while the startup restore is mid-flight.
     recover_lock: tokio::sync::Mutex<()>,
     selected: parking_lot::RwLock<Provider>,
+    /// The signed-in account streams from Spotify itself. A free one's songs play from their
+    /// match on YouTube Music.
+    premium: std::sync::atomic::AtomicBool,
 }
 
 impl SpotifyState {
@@ -148,12 +151,25 @@ impl SpotifyState {
             refused: std::sync::atomic::AtomicBool::new(false),
             recover_lock: tokio::sync::Mutex::new(()),
             selected: parking_lot::RwLock::new(selected),
+            premium: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     /// The catalogue the browsing commands read from right now.
     pub fn selected(&self) -> Provider {
         *self.selected.read()
+    }
+
+    pub fn premium(&self) -> bool {
+        self.premium.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// Whether `id` plays through librespot's FIFO rather than from a URL.
+    pub fn pipes(&self, id: &str) -> bool {
+        is_spotify_id(id) && self.premium()
+    }
+    async fn hold(&self, client: Client) {
+        self.premium.store(client.premium(), std::sync::atomic::Ordering::Relaxed);
+        *self.client.write().await = Some(Arc::new(client));
     }
 
     pub fn select(&self, p: Provider) {
@@ -264,7 +280,7 @@ impl SpotifyState {
         })?;
         match restored {
             Some(client) => {
-                *self.client.write().await = Some(Arc::new(client));
+                self.hold(client).await;
                 Ok(true)
             }
             None => Ok(false),
@@ -278,7 +294,7 @@ impl SpotifyState {
         F: FnOnce(String) + Send + 'static,
     {
         let client = self.provider.sign_in(on_url).await?;
-        *self.client.write().await = Some(Arc::new(client));
+        self.hold(client).await;
         *self.last_recovery.lock() = None;
         self.refused.store(false, std::sync::atomic::Ordering::Relaxed);
         Ok(())
@@ -288,6 +304,7 @@ impl SpotifyState {
     pub async fn sign_out(&self) {
         self.provider.sign_out();
         *self.client.write().await = None;
+        self.premium.store(false, std::sync::atomic::Ordering::Relaxed);
         *self.last_recovery.lock() = None;
         self.refused.store(false, std::sync::atomic::Ordering::Relaxed);
     }

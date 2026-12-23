@@ -13,6 +13,8 @@ pub struct Blade<'a, M> {
     value: f64,
     moved: Box<dyn Fn(f64) -> M + 'a>,
     done: M,
+    /// Where the filled part begins: at the start, or for a value that goes both ways at its rest.
+    rest: f64,
     thick: f32,
     height: f32,
     fill: Color,
@@ -29,7 +31,14 @@ pub fn blade<'a, M>(
 ) -> Blade<'a, M> {
     let max = max.max(0.001);
     let (value, moved) = (value.clamp(0.0, max), Box::new(moved));
-    Blade { max, value, moved, done, thick: 4.0, height: 20.0, fill, rail, grip }
+    Blade { max, value, moved, done, rest: 0.0, thick: 4.0, height: 20.0, fill, rail, grip }
+}
+
+impl<M> Blade<'_, M> {
+    pub fn rest(mut self, at: f64) -> Self {
+        self.rest = at.clamp(0.0, self.max);
+        self
+    }
 }
 
 #[derive(Default)]
@@ -121,7 +130,21 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
         };
         strip(b.x, y, b.width, h, 0.0.into(), self.rail);
         let w = b.width * (self.value / self.max) as f32;
-        if w >= 1.0 {
+        let from = b.width * (self.rest / self.max) as f32;
+        if from > 0.0 {
+            // A notch where it rests, and the blade from there to either side.
+            strip(b.x + from - 1.0, y - 2.0, 2.0, h + 4.0, 0.0.into(), self.fill);
+            let (x, wide) = (from.min(w), (w - from).abs());
+            if wide >= 1.0 {
+                let tip = -h.min(wide);
+                let slant = if w > from {
+                    Radius { bottom_right: tip, ..Radius::default() }
+                } else {
+                    Radius { bottom_left: tip, ..Radius::default() }
+                };
+                strip(b.x + x, y, wide, h, slant, self.fill);
+            }
+        } else if w >= 1.0 {
             let slant = Radius { bottom_right: -h.min(w), ..Radius::default() };
             strip(b.x, y, w, h, slant, self.fill);
         }

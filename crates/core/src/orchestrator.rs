@@ -166,7 +166,7 @@ impl Orchestrator {
         quality: AudioQuality,
         disabled: &HashSet<String>,
     ) -> Result<PlaybackData, ResolveError> {
-        let prefer_high = matches!(quality, AudioQuality::High | AudioQuality::Auto);
+        let prefer_high = matches!(quality, AudioQuality::Max | AudioQuality::Auto);
         let logged_in = self.it.is_logged_in();
         let visitor = self.it.visitor_data();
         let order: &[&str] =

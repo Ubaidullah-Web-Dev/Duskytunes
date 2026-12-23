@@ -230,25 +230,28 @@ pub fn build(
         });
     }
 
-    // Keep the hidden webviews resident while media is loaded; release them after a long idle.
+    // The hidden webviews are two browser processes of over 100 MB each, needed for a few seconds
+    // per song at most (and the next song is prepared while this one plays): let go of them soon,
+    // and of the memory freed along the way.
     {
         let cipher = cipher.clone();
         let potoken = potoken.clone();
-        let st = app_state.clone();
         rt.spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_secs(30)).await;
-                if st.player.has_loaded_media() {
-                    continue;
-                }
-                cipher.teardown_if_idle(Duration::from_secs(300)).await;
-                potoken.teardown_if_idle(Duration::from_secs(300)).await;
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                cipher.teardown_if_idle(WEBVIEW_IDLE).await;
+                potoken.teardown_if_idle(WEBVIEW_IDLE).await;
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                let _ = tokio::task::spawn_blocking(|| unsafe { libc::malloc_trim(0) }).await;
             }
         });
     }
 
     Ok((app_state, events, media_rx, lt_sync_rx))
 }
+
+/// How long a hidden webview waits for more work.
+const WEBVIEW_IDLE: Duration = Duration::from_secs(30);
 
 /// Spawn the three drains that feed `AppState`: the mpv event pump, the OS media-control drain, and
 /// the Listen Together sync bridge. Ports `src-tauri/src/lib.rs` `spawn_event_pump` and the two

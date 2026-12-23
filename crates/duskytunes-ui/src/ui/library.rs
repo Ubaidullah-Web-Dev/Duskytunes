@@ -206,13 +206,11 @@ pub fn spotify_gate(app: &App) -> El<'_> {
             "Finish the authorization in the tab that opened, then come back here.".to_string(),
             l.ink_muted(),
         ),
-        (_, "") => ("Premium is required for playback.".into(), l.ink_muted()),
-        (_, e) => (
-            format!(
-                "{e}\nSpotify streams only to Premium accounts; YouTube Music plays without one."
-            ),
-            l.accent,
+        (_, "") => (
+            "Premium plays from Spotify itself. With a free account your library and playlists are here too, and the songs play from YouTube Music.".into(),
+            l.ink_muted(),
         ),
+        (_, e) => (e.to_string(), l.accent),
     };
     let col = column![
         icon("spotify", 40.0).color(theme::provider_color("spotify")),

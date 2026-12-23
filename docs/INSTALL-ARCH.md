@@ -81,7 +81,7 @@ Developers can build the repository directly. You need `base-devel`, a Rust tool
 ```bash
 cargo fmt --all -- --check
 cargo test --workspace --locked
-cargo build --release
+./scripts/build-binaries.sh
 ```
 
 For a pacman package from the local checkout:

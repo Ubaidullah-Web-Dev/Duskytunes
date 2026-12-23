@@ -213,16 +213,15 @@ fn spectrum(app: &App) -> El<'_> {
     let small = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
     let live = app.playing();
     let chart = v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13))).view(Fill);
-    let mut inner = column![
-        row![
-            picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint),
-            space::horizontal(),
-            picks(l, Shape::ALL, v.shape, Shape::key, Message::LabShape)
-        ]
-        .align_y(Center),
-        chart
-    ]
-    .spacing(8);
+    let tints = picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint);
+    let shapes = picks(l, Shape::ALL, v.shape, Shape::key, Message::LabShape);
+    // Side by side where there is room for all their names.
+    let choices: El = if super::home::full_width(app) < 1000.0 {
+        column![tints, super::frame::hscroll(l, shapes)].spacing(8).into()
+    } else {
+        row![tints, space::horizontal(), shapes].align_y(Center).into()
+    };
+    let mut inner = column![choices, chart].spacing(8);
     if !v.shape.free() {
         inner = inner.push(row![
             small("Low"),

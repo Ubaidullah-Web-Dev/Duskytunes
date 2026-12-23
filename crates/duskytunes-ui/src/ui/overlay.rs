@@ -3,7 +3,7 @@
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message};
 use crate::theme::{alpha, fs};
-use crate::widgets::{icon, label};
+use crate::widgets::{icon, label, pop, shade};
 use iced::widget::{column, container, mouse_area, opaque, row, space, stack, text as para};
 use iced::{Center, Color, Fill};
 
@@ -16,12 +16,20 @@ pub fn place(x: f32, y: f32, h: f32, win: iced::Size) -> (f32, f32) {
     (left, top)
 }
 
+/// What closed a moment ago, on its way out.
+#[derive(Debug, Clone)]
+pub enum Gone {
+    Menu(crate::app::Menu),
+    Account(f32),
+    Dialog(Dialog),
+}
+
 pub fn view(app: &App) -> El<'_> {
     if let Some(m) = &app.menu {
-        return menu(app, m, app.size);
+        return menu(app, m, app.size, false);
     }
     if let Some(right) = app.account {
-        return super::quick::account_menu(app, right);
+        return super::quick::account_menu(app, right, false);
     }
     if app.quick.place == Some(super::quick::Place::Palette) {
         return super::quick::palette(app);
@@ -30,9 +38,13 @@ pub fn view(app: &App) -> El<'_> {
         return super::sound::view(app, s);
     }
     if app.together.open {
-        let sheet = container(opaque(super::together::view(app))).center(Fill);
+        let sheet = sheet(&app.look, super::together::view(app), app.look.radius(), false);
         return stack![
-            catcher(alpha(app.look.scrim(), 0.6), Message::Together(super::together::T::Close)),
+            catcher(
+                alpha(app.look.scrim(), 0.6),
+                Message::Together(super::together::T::Close),
+                false
+            ),
             sheet
         ]
         .width(Fill)
@@ -40,18 +52,30 @@ pub fn view(app: &App) -> El<'_> {
         .into();
     }
     match &app.dialog {
-        Some(d) => dialog(app, d),
-        None => space().into(),
+        Some(d) => dialog(app, d, false),
+        None => match &app.gone {
+            Some(Gone::Menu(m)) => menu(app, m, app.size, true),
+            Some(Gone::Account(right)) => super::quick::account_menu(app, *right, true),
+            Some(Gone::Dialog(d)) => dialog(app, d, true),
+            None => space().into(),
+        },
     }
 }
 
-/// A full-window catcher behind the floating thing.
-fn catcher<'a>(tint: Color, msg: Message) -> El<'a> {
-    opaque(
-        mouse_area(container(space()).width(Fill).height(Fill).style(bg(tint)))
-            .on_press(msg.clone())
-            .on_right_press(msg),
-    )
+/// A full-window catcher behind the floating thing. While that closes the page is free again.
+fn catcher<'a>(tint: Color, msg: Message, closing: bool) -> El<'a> {
+    let tint = shade(tint, closing);
+    if closing {
+        return tint.into();
+    }
+    opaque(mouse_area(tint).on_press(msg.clone()).on_right_press(msg))
+}
+
+/// A sheet in the middle of the window, opening or closing.
+pub fn sheet<'a>(l: &Look, content: impl Into<El<'a>>, radius: f32, closing: bool) -> El<'a> {
+    let content = if closing { content.into() } else { opaque(content) };
+    let content = pop(content).from(0.5, 0.62).veil(l.p.paper, radius).closing(closing);
+    container(content).center(Fill).into()
 }
 
 /// A full-window dialog: the window's blurred picture, a scrim that closes it, and `front`.
@@ -67,7 +91,7 @@ pub fn modal<'a>(app: &'a App, scrim: f32, close: Message, front: impl Into<El<'
     };
     // Without the picture the page would show through sharply: cover it more.
     let tint = alpha(l.scrim(), if app.backdrop.is_some() { scrim } else { 0.72 });
-    stack![behind, catcher(tint, close), front.into()].width(Fill).height(Fill).into()
+    stack![behind, catcher(tint, close, false), front.into()].width(Fill).height(Fill).into()
 }
 
 /// The window's picture, small and soft: drawn stretched, it is the blur behind a dialog.
@@ -79,7 +103,7 @@ pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Han
     Some(iced::widget::image::Handle::from_rgba(soft.width(), soft.height(), soft.into_raw()))
 }
 
-fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size) -> El<'a> {
+fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size, closing: bool) -> El<'a> {
     let l = &app.look;
     let rows = m.items.iter().enumerate().map(|(i, it)| {
         let (ink, tint) = if it.danger { (l.p.alert, l.p.alert) } else { (l.p.ink, l.p.ink_dim) };
@@ -98,16 +122,24 @@ fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size) -> El<'a> {
         l.line_strong(),
         l.radius(),
     ));
+    let panel: El = if closing { panel.into() } else { opaque(panel) };
+    // Out of the pointer, whichever way it had to be put.
+    let from = (((m.at.x - x) / MENU_W).clamp(0.0, 1.0), if y < m.at.y { 1.0 } else { 0.0 });
+    let panel = pop(panel)
+        .from(from.0, from.1)
+        .small(0.82)
+        .veil(l.p.paper_lift, l.radius())
+        .closing(closing);
     stack![
-        catcher(Color::TRANSPARENT, Message::CloseOverlay),
-        container(opaque(panel)).padding(pad(y, 0.0, 0.0, x))
+        catcher(Color::TRANSPARENT, Message::CloseOverlay, closing),
+        container(panel).padding(pad(y, 0.0, 0.0, x))
     ]
     .width(Fill)
     .height(Fill)
     .into()
 }
 
-fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
+fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
     let l = &app.look;
     let title = |s: &'a str| label(s).size(fs::LG).color(l.p.ink).fill();
     let small = |s: &'a str| para(s).size(fs::SM).color(l.ink_muted()).width(Fill);
@@ -139,6 +171,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
     };
     let body: El = match d {
         Dialog::Keys => keys(app),
+        Dialog::Card => super::card::view(app),
         Dialog::Shortcuts => super::shortcuts::dialog(app),
         Dialog::EditPlaylist { name, public, device, .. } => {
             let mut col = column![title("Edit playlist"), name_box(name)].spacing(12);
@@ -229,14 +262,15 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
     let wide = match d {
         Dialog::Keys => 720.0f32.min(app.size.width - 48.0),
         Dialog::Shortcuts => 480.0,
+        Dialog::Card => super::card::SHEET_W.min(app.size.width - 48.0),
         Dialog::EditPlaylist { .. } => 400.0,
         _ => 360.0,
     };
-    let sheet =
+    let body =
         container(body).padding(24).width(wide).style(plate(l.p.paper, l.line(), l.radius()));
     stack![
-        catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay),
-        container(opaque(sheet)).center(Fill)
+        catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay, closing),
+        sheet(l, body, l.radius(), closing)
     ]
     .width(Fill)
     .height(Fill)
@@ -245,7 +279,11 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
 
 /// The playing track's menu inside the mini player.
 pub fn menu_only(app: &App, win: iced::Size) -> El<'_> {
-    app.menu.as_ref().map_or_else(|| space().into(), |m| menu(app, m, win))
+    match (&app.menu, &app.gone) {
+        (Some(m), _) => menu(app, m, win, false),
+        (_, Some(Gone::Menu(m))) => menu(app, m, win, true),
+        _ => space().into(),
+    }
 }
 
 fn keys(app: &App) -> El<'_> {

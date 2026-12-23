@@ -77,7 +77,11 @@ pub const TIDAL_CREDENTIALS_KEY: &str = "tidal_credentials";
 /// into the renderer: they'd otherwise ship the login credential out on every open, and the
 /// renderer can't overwrite them either. Lives here so `settings_snapshot`, the Tauri host and the
 /// daemon share one list.
-pub const UI_SETTINGS: [&str; 15] = [
+pub const UI_SETTINGS: [&str; 19] = [
+    "crossfade",
+    "official_audio",
+    "sponsorblock",
+    "download_liked",
     "volume",
     "proxy",
     "quality",
@@ -182,6 +186,15 @@ pub struct AppState {
     /// replaces it (dropping the previous handle and aborting its watcher); a non-Spotify track or
     /// an explicit stop drops it. `None` whenever YouTube/local/radio audio is playing.
     spotify_stream: parking_lot::Mutex<Option<SpotifyStream>>,
+    /// The YouTube Music song that stands in for a Spotify one on a free account.
+    stand_ins: parking_lot::Mutex<std::collections::HashMap<String, String>>,
+    /// The parts of the song playing that are not music, by its id.
+    skips: parking_lot::Mutex<(String, Vec<(f64, f64)>)>,
+    /// How many seconds two songs overlap; 0 plays them end to end.
+    crossfade: AtomicU32,
+    /// When the sleep timer pauses the music (Unix ms), and which setting of it is in force.
+    sleep_until: AtomicU64,
+    sleep_turn: AtomicU64,
     /// The SoundCloud provider (guest api-v2 client), cache dir `<data>/soundcloud`. SoundCloud
     /// tracks stream over plain HTTPS, so unlike `spotify_stream` there is no live handle to hold.
     pub soundcloud: Arc<duskytunes_soundcloud::SoundCloud>,
@@ -444,6 +457,9 @@ struct QueueState {
     /// Loudness gain (dB) for the primed lookahead. mpv's `af` is global, so this can't ride along
     /// with the appended entry — it's applied when the gapless advance is observed.
     lookahead_gain: Option<Option<f64>>,
+    /// The primed track's stream while it waits to be faded in. mpv has not been given it: with
+    /// `None` here a primed track is already appended for a gapless change.
+    lookahead_data: Option<PlaybackData>,
     /// Watch-history tracking URL for the current track + the primed lookahead's (promoted on a
     /// gapless advance, mirroring current/lookahead_client). write API §registerPlayback.
     playback_ping: Option<PlaybackPing>,
@@ -487,6 +503,12 @@ fn validate_audio_fx(fx: &AudioFx) -> Result<(), String> {
     }
     if !fx.bass_db.is_finite() || !(-6.0..=12.0).contains(&fx.bass_db) {
         return Err("Bass must be between -6 and +12 dB.".into());
+    }
+    if !fx.preamp.is_finite() || !(-12.0..=12.0).contains(&fx.preamp) {
+        return Err("Output level must be between -12 and +12 dB.".into());
+    }
+    if !fx.crossfeed.is_finite() || !(0.0..=1.0).contains(&fx.crossfeed) {
+        return Err("Headphone blend must be between 0 and 1.".into());
     }
     if !fx.width.is_finite() || !(0.0..=1.0).contains(&fx.width) {
         return Err("Width must be between 0 and 1.".into());
@@ -542,6 +564,13 @@ impl AppState {
         lastfm: crate::lastfm::LastfmHandle,
     ) -> Self {
         let low_resource_mode = db.get_setting("low_resource_mode").as_deref() == Some("true");
+        // "High" used to mean the best there is; that is "Max" now.
+        if db.get_setting("quality_has_max").is_none() {
+            if db.get_setting("quality").as_deref() == Some("HIGH") {
+                db.set_setting("quality", "MAX");
+            }
+            db.set_setting("quality_has_max", "true");
+        }
         let selected = db
             .get_setting("provider")
             .as_deref()
@@ -602,6 +631,7 @@ impl AppState {
                 }
             }
         };
+        let crossfade = crossfade_secs(db.get_setting("crossfade").as_deref());
         AppState {
             it,
             clients,
@@ -635,6 +665,11 @@ impl AppState {
             low_resource_mode: AtomicBool::new(low_resource_mode),
             audio_fx: parking_lot::RwLock::new(live_audio_fx),
             spotify_stream: parking_lot::Mutex::new(None),
+            stand_ins: Default::default(),
+            skips: Default::default(),
+            crossfade: AtomicU32::new(crossfade),
+            sleep_until: AtomicU64::new(0),
+            sleep_turn: AtomicU64::new(0),
         }
     }
 
@@ -651,7 +686,8 @@ impl AppState {
         match self.db.get_setting("quality").as_deref() {
             Some("LOW") => AudioQuality::Low,
             Some("AUTO") => AudioQuality::Auto,
-            _ => AudioQuality::High,
+            Some("HIGH") => AudioQuality::High,
+            _ => AudioQuality::Max,
         }
     }
 
@@ -1086,6 +1122,12 @@ impl AppState {
                     "Sign in to Spotify to play this".to_owned(),
                 ));
             };
+            if !client.premium() {
+                // Spotify gives a free account no audio outside its own app.
+                let stand_in = self.stand_in(video_id).await?;
+                let data = Box::pin(self.resolve(&stand_in, false)).await?;
+                return Ok(PlaybackData { video_id: video_id.to_owned(), ..data });
+            }
             let handle = client
                 .stream(tid)
                 .map_err(|e| ResolveError::AllClientsFailed(format!("{video_id}: {e}")))?;
@@ -1119,6 +1161,22 @@ impl AppState {
                 is_video: Some(false),
                 stream_client: "spotify".to_owned(),
             });
+        }
+        // A music video, where the song itself is wanted: without the intro, the talking and the
+        // sound effects, and from the album's master.
+        if !is_upload && self.wants_song_for(video_id).await {
+            if let Ok(song) = self.stand_in(video_id).await {
+                if song != video_id {
+                    match Box::pin(self.resolve(&song, false)).await {
+                        // It is still a video to whoever shows it.
+                        Ok(data) => {
+                            let video_id = video_id.to_owned();
+                            return Ok(PlaybackData { video_id, is_video: None, ..data });
+                        }
+                        Err(e) => tracing::debug!(error = %e, "the song of this video won't play"),
+                    }
+                }
+            }
         }
         // Latency cache first (UI state) — honor expiry, never a source of truth.
         // 60s safety margin: a URL that expires mid-load/mid-buffer fails as Raw(-13).
@@ -1296,6 +1354,107 @@ impl AppState {
             );
         }
         Ok(data)
+    }
+
+    /// The YouTube Music song to play for a Spotify one: the same title by the same artist, of the
+    /// same length where there is one.
+    async fn stand_in(&self, id: &str) -> Result<String, ResolveError> {
+        if let Some(known) = self.stand_ins.lock().get(id) {
+            return Ok(known.clone());
+        }
+        let none = || ResolveError::AllClientsFailed(id.to_owned());
+        let (title, artists) = self.foreign_track_meta(id).await.ok_or_else(none)?;
+        let (title, artists) = (known_meta(&title), known_meta(&artists));
+        let client = self.clients.get(innertube::METADATA_CLIENT).ok_or_else(none)?;
+        let query = format!("{title} {}", primary_artist(&artists));
+        let found = self.it.search_songs(client, &query).await.map_err(|e| {
+            tracing::warn!(error = %e, "looking a Spotify song up on YouTube Music failed");
+            ResolveError::TransientNetwork(id.to_owned())
+        })?;
+        let length = {
+            let q = self.queue.lock().await;
+            let item = q.items.iter().find(|i| i.video_id == id);
+            parse_duration_ms(item.and_then(|i| i.duration.as_deref()))
+        };
+        let song = pick_stand_in(&title, &artists, length, found.items).ok_or_else(none)?;
+        tracing::debug!(spotify = id, youtube = %song, "playing a Spotify song from YouTube Music");
+        let mut known = self.stand_ins.lock();
+        if known.len() >= 2000 {
+            known.clear();
+        }
+        known.insert(id.to_owned(), song.clone());
+        Ok(song)
+    }
+
+    /// Whether to look for the song a music video belongs to.
+    async fn wants_song_for(&self, id: &str) -> bool {
+        self.db.get_setting("official_audio").as_deref() == Some("true")
+            && self.queued_item(id).await.is_some_and(|i| i.is_video)
+    }
+
+    pub async fn queued_item(&self, id: &str) -> Option<SongItem> {
+        self.queue.lock().await.items.iter().find(|i| i.video_id == id).cloned()
+    }
+
+    /// What is really coming out: the codec, its bitrate and the sample rate as mpv decodes them.
+    pub async fn stream_info(&self) -> serde_json::Value {
+        let (id, client) = {
+            let q = self.queue.lock().await;
+            (q.items.get(q.current).map(|i| i.video_id.clone()), q.current_client.clone())
+        };
+        let Some(id) = id else { return serde_json::Value::Null };
+        let itag = self.db.get_stream(&self.streamed_as(&id), now_secs()).map(|c| c.itag);
+        let (codec, bitrate, rate) = self.player.decoding();
+        serde_json::json!({
+            "codec": codec, "bitrate": bitrate, "sampleRate": rate, "itag": itag, "client": client,
+            "swapped": self.streamed_as(&id) != id,
+        })
+    }
+
+    /// Jump over a part of a music video that is not music. Whether it did. The parts are asked
+    /// for when a song is first heard from.
+    async fn skip_over(self: &std::sync::Arc<Self>, pos: f64) -> bool {
+        let Some(item) = self.current_item().await else { return false };
+        let id = item.video_id;
+        let end = {
+            let mut skips = self.skips.lock();
+            if skips.0 != id {
+                *skips = (id.clone(), Vec::new());
+                let wanted = item.is_video
+                    && self.streamed_as(&id) == id
+                    && self.db.get_setting("sponsorblock").as_deref() == Some("true");
+                if wanted {
+                    let me = std::sync::Arc::clone(self);
+                    tokio::spawn(async move {
+                        match crate::sponsorblock::parts(&id).await {
+                            Ok(parts) => {
+                                let mut skips = me.skips.lock();
+                                if skips.0 == id {
+                                    skips.1 = parts;
+                                }
+                            }
+                            Err(e) => tracing::debug!(error = %e, "SponsorBlock did not answer"),
+                        }
+                    });
+                }
+                return false;
+            }
+            let Some(i) = skips.1.iter().position(|(a, z)| pos >= *a && pos < z - 0.3) else {
+                return false;
+            };
+            // Once: whoever goes back into it wants to hear it.
+            skips.1.remove(i).1
+        };
+        if self.lt.is_guest().await || self.lt.is_host().await {
+            return false;
+        }
+        self.emit("part-skipped", serde_json::json!({ "to": end }));
+        self.user_seek(end).await.is_ok()
+    }
+
+    /// The id a track is really streamed by.
+    fn streamed_as(&self, id: &str) -> String {
+        self.stand_ins.lock().get(id).cloned().unwrap_or_else(|| id.to_owned())
     }
 
     /// The on-demand visitorData (re)bootstrap a bot-gated resolve triggers: fetch a fresh
@@ -1958,9 +2117,11 @@ impl AppState {
         }
         let (has_next, primed) = {
             let mut q = self.queue.lock().await;
+            // A track still waiting to be faded in was never given to mpv.
+            let waiting = q.lookahead_data.take().is_some();
             match next_index(q.items.len(), q.current, q.repeat) {
                 Some(next) => {
-                    let primed = q.lookahead_loaded == Some(next);
+                    let primed = q.lookahead_loaded == Some(next) && !waiting;
                     q.seek_to(next); // repeat-all wraps to 0, which starts the played run over
                     (true, primed)
                 }
@@ -2021,6 +2182,11 @@ impl AppState {
             return;
         }
         // mpv already advanced into the primed lookahead. Sync pointer + UI, prime the next.
+        self.advanced("gapless").await;
+    }
+
+    /// The primed track is what plays now, by itself: catch the queue and everyone else up with it.
+    async fn advanced(self: &std::sync::Arc<Self>, how: &str) {
         let gen = self.generation.load(Ordering::SeqCst);
         {
             let mut q = self.queue.lock().await;
@@ -2042,14 +2208,14 @@ impl AppState {
             q.duration = 0.0;
         }
         if let Some(item) = self.current_item().await {
-            self.emit_now_playing(&item, "gapless");
+            self.emit_now_playing(&item, how);
             self.refresh_rating(&item.video_id, gen);
         }
         self.emit_queue().await;
         self.persist_queue().await; // index advanced without an explicit load → persist it
                                     // Listen Together host: announce the gapless advance to the room.
         self.lt_broadcast_current_track(0, true).await;
-        tracing::info!("advanced to next track (gapless)");
+        tracing::info!(how, "advanced to next track");
         // Prime off the pump, not on it. `prime_lookahead` resolves the next stream over the
         // network, and this fn is awaited by the mpv event pump — blocking here stops mpv's events
         // being drained for the length of a round-trip, which delays the new track's `duration`
@@ -2081,10 +2247,11 @@ impl AppState {
                 return true;
             }
             // Whatever served it, the URL is dead — evict so the retry can't replay it from cache.
-            self.db.evict_stream(&vid);
+            let streamed = self.streamed_as(&vid);
+            self.db.evict_stream(&streamed);
             if c == MAIN_CLIENT && already_retried {
                 tracing::warn!(video_id = %vid, "WEB_REMIX stream failed after one retry — marking failed");
-                self.orchestrator.mark_web_remix_failed(&vid).await;
+                self.orchestrator.mark_web_remix_failed(&streamed).await;
             }
             // Retry the same item once for URL failures, regardless of which client served it. A
             // fallback URL can fail for the same network reason as WEB_REMIX or a cached URL.
@@ -2295,7 +2462,7 @@ impl AppState {
                 }
             }
         }
-        if crate::spotify::is_spotify_id(&item.video_id) {
+        if self.spotify.pipes(&item.video_id) {
             // mpv can't measure a FIFO's length, so seed the duration from the queue item and push
             // it exactly like `on_duration` would (mpv's own `duration` events are ignored while a
             // Spotify track plays).
@@ -2345,9 +2512,9 @@ impl AppState {
                 // would start a second librespot decode into it (corrupting the current track), and
                 // a FIFO can't be gaplessly appended to a URL either. When either side of the
                 // boundary is Spotify, don't prime — `on_track_ended` loads across it explicitly.
-                let boundary_spotify = [q.current, next].iter().any(|&i| {
-                    q.items.get(i).is_some_and(|it| crate::spotify::is_spotify_id(&it.video_id))
-                });
+                let boundary_spotify = [q.current, next]
+                    .iter()
+                    .any(|&i| q.items.get(i).is_some_and(|it| self.spotify.pipes(&it.video_id)));
                 if boundary_spotify {
                     return;
                 }
@@ -2419,6 +2586,8 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return;
         }
+        // Everyone in a room changes songs at the same moment.
+        let in_room = self.lt.is_host().await || self.lt.is_guest().await;
         let mut q = self.queue.lock().await;
         // The queue can change under a resolve (a guest add inserts at current+1) — enqueueing
         // then would gaplessly play the wrong song. Verify the slot still holds the same track.
@@ -2444,9 +2613,18 @@ impl AppState {
         // current track already set. Just append the URL.
         let title =
             q.items.get(next_idx).map(|i| media_title(&i.title, &i.artists)).unwrap_or_default();
-        if let Err(e) = self.player.enqueue(&data.stream_url, &title) {
+        // An album played in order keeps its own transitions.
+        let album = |i: usize| q.items.get(i).and_then(|i| i.album_id.clone());
+        let in_order = next_idx == q.current + 1 && q.shuffle_orig.is_none();
+        let one_album =
+            in_order && album(q.current).is_some() && album(q.current) == album(next_idx);
+        if self.crossfade.load(Ordering::Relaxed) > 0 && !one_album && !in_room {
+            q.lookahead_data = Some(data.clone());
+        } else if let Err(e) = self.player.enqueue(&data.stream_url, &title) {
             tracing::warn!(error = %e, "enqueue lookahead failed");
             return;
+        } else {
+            q.lookahead_data = None;
         }
         q.lookahead_loaded = Some(next_idx);
         q.lookahead_client = Some(data.stream_client.clone());
@@ -2547,6 +2725,7 @@ impl AppState {
             "duration": duration,
             "volume": saved_volume(&self.db),
             "stopAfterCurrent": self.stop_after_current.load(Ordering::Relaxed),
+            "sleepTimer": self.sleep_json(),
         })
     }
 
@@ -2884,8 +3063,11 @@ impl AppState {
     /// §registerPlayback) this counts the play locally (the On Repeat playlist) and fires the
     /// watch-history ping, latched to happen exactly once per play. The ping is additionally
     /// gated on the `enable_history` setting + being logged in. Best-effort (errors logged).
-    pub async fn on_position(&self, pos: f64) {
+    pub async fn on_position(self: &std::sync::Arc<Self>, pos: f64) {
         self.record_position(pos);
+        if self.skip_over(pos).await || self.fade_over(pos).await {
+            return;
+        }
         let crossed = {
             let mut q = self.queue.lock().await;
             if should_clear_retry_guard(
@@ -2952,6 +3134,114 @@ impl AppState {
         });
     }
 
+    /// Near enough to the end, start the next song over this one. Whether it did.
+    async fn fade_over(self: &std::sync::Arc<Self>, pos: f64) -> bool {
+        let secs = self.crossfade.load(Ordering::Relaxed) as f64;
+        if secs <= 0.0 || self.stop_after_current.load(Ordering::SeqCst) {
+            return false;
+        }
+        {
+            let mut q = self.queue.lock().await;
+            let speed = self.audio_fx().speed.max(0.25);
+            let left = (q.duration - pos) / speed;
+            let next = next_index(q.items.len(), q.current, q.repeat);
+            // A jingle has no room for it, and at the very end mpv is about to say so itself.
+            if q.lookahead_data.is_none()
+                || next.is_none()
+                || q.lookahead_loaded != next
+                || q.duration < secs * 3.0
+                || !(0.4..=secs).contains(&left)
+            {
+                return false;
+            }
+            let (Some(data), Some(next)) = (q.lookahead_data.take(), next) else { return false };
+            let title =
+                q.items.get(next).map(|i| media_title(&i.title, &i.artists)).unwrap_or_default();
+            // Whatever happens now, nothing is primed: a failure loads the song when this one ends.
+            q.lookahead_loaded = None;
+            if let Err(e) = self.player.crossfade(
+                &data.stream_url,
+                &data.headers,
+                loudness_gain(data.loudness_db),
+                &title,
+                &data.mpv_options,
+                left,
+            ) {
+                tracing::warn!(error = %e, "crossfade failed");
+                return false;
+            }
+            q.lookahead_gain = None; // the new deck has it already
+            q.seek_to(next);
+        }
+        self.advanced("crossfade").await;
+        true
+    }
+
+    /// Seconds two songs overlap (0 turns it off), from the `crossfade` setting.
+    pub async fn set_crossfade(self: &std::sync::Arc<Self>, value: &str) {
+        let secs = crossfade_secs(Some(value));
+        let was = self.crossfade.swap(secs, Ordering::Relaxed);
+        if (was > 0) == (secs > 0) {
+            return;
+        }
+        if secs == 0 {
+            self.player.drop_spare();
+        }
+        // Prime the next track the other way.
+        {
+            let mut q = self.queue.lock().await;
+            q.lookahead_loaded = None;
+            q.lookahead_data = None;
+            let _ = self.player.clear_playlist();
+        }
+        let (me, gen) = (self.clone(), self.generation.load(Ordering::SeqCst));
+        tokio::spawn(async move { me.prime_lookahead(gen).await });
+    }
+
+    /// Pause the music `minutes` from now, fading it out first. `None` calls the timer off.
+    pub fn set_sleep_timer(self: &std::sync::Arc<Self>, minutes: Option<u64>) {
+        const FADE_MS: u64 = 20_000;
+        let turn = self.sleep_turn.fetch_add(1, Ordering::SeqCst) + 1;
+        let _ = self.player.duck(1.0);
+        let now = || now_ms().max(0) as u64;
+        let until = minutes.map_or(0, |m| now() + m.clamp(1, 24 * 60) * 60_000);
+        self.sleep_until.store(until, Ordering::SeqCst);
+        self.emit("sleep-timer", self.sleep_json());
+        if until == 0 {
+            return;
+        }
+        let me = self.clone();
+        tokio::spawn(async move {
+            let mine = || me.sleep_turn.load(Ordering::SeqCst) == turn;
+            let nap = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+            // By the clock on the wall, which goes on while the computer is asleep.
+            while mine() && now() + FADE_MS < until {
+                nap((until - FADE_MS - now().min(until - FADE_MS)).clamp(100, 30_000)).await;
+            }
+            while mine() && now() < until {
+                let _ = me.player.duck((until - now().min(until)) as f64 / FADE_MS as f64);
+                nap(100).await;
+            }
+            if !mine() {
+                return;
+            }
+            let _ = me.player.pause();
+            me.sleep_until.store(0, Ordering::SeqCst);
+            me.emit("sleep-timer", me.sleep_json());
+            nap(400).await;
+            if mine() {
+                let _ = me.player.duck(1.0);
+            }
+        });
+    }
+
+    fn sleep_json(&self) -> serde_json::Value {
+        match self.sleep_until.load(Ordering::SeqCst) {
+            0 => serde_json::json!({ "until": null }),
+            t => serde_json::json!({ "until": t }),
+        }
+    }
+
     /// Latest mpv-reported track duration (secs), feeding the history-ping threshold + OS scrubber.
     pub async fn on_duration(&self, secs: f64) {
         if !(secs.is_finite() && secs > 0.0) {
@@ -2961,8 +3251,7 @@ impl AppState {
             let mut q = self.queue.lock().await;
             // A Spotify track's length is seeded from its queue item (`seed_spotify_duration`);
             // mpv reports 0/inf for a FIFO and would clobber it. Ignore mpv here for Spotify.
-            let spotify =
-                q.items.get(q.current).is_some_and(|i| crate::spotify::is_spotify_id(&i.video_id));
+            let spotify = q.items.get(q.current).is_some_and(|i| self.spotify.pipes(&i.video_id));
             if spotify {
                 return;
             }
@@ -3165,13 +3454,18 @@ impl AppState {
                 if q.radio_seed.is_none()
                     && (crate::local::is_local_song(&last.video_id)
                         || crate::radio::is_radio_id(&last.video_id)
-                        || crate::spotify::is_spotify_id(&last.video_id))
+                        || crate::spotify::is_spotify_id(&self.streamed_as(&last.video_id)))
                 {
                     return 0;
                 }
-                let seed =
-                    q.radio_seed.clone().unwrap_or_else(|| format!("RDAMVM{}", last.video_id));
-                (AutoplaySource::Radio { last_video: last.video_id.clone(), seed }, existing)
+                let seed = q
+                    .radio_seed
+                    .clone()
+                    .unwrap_or_else(|| format!("RDAMVM{}", self.streamed_as(&last.video_id)));
+                (
+                    AutoplaySource::Radio { last_video: self.streamed_as(&last.video_id), seed },
+                    existing,
+                )
             }
         };
         // Snapshot → network → re-lock, same discipline as `prime_lookahead`; the generation
@@ -4242,6 +4536,32 @@ fn norm(s: &str) -> String {
 
 fn loosely_eq(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a == b || a.contains(b) || b.contains(a))
+}
+
+/// The hit that is `title` by `artists` itself, `length_ms` long if one is (0 when not known).
+fn pick_stand_in(
+    title: &str,
+    artists: &str,
+    length_ms: i64,
+    hits: Vec<SongItem>,
+) -> Option<String> {
+    const APART_MS: i64 = 4000;
+    let want = norm_title(title);
+    let mut good = rank_song_matches(title, artists, hits);
+    good.retain(|i| loosely_eq(&norm_title(&i.title), &want));
+    let by = norm(primary_artist(artists));
+    let theirs = |i: &&SongItem| by.is_empty() || loosely_eq(&norm(&i.artists), &by);
+    let long = |i: &&SongItem| {
+        let ms = parse_duration_ms(i.duration.as_deref());
+        length_ms > 0 && ms > 0 && (ms - length_ms).abs() <= APART_MS
+    };
+    let pick = good.iter().filter(theirs).find(long).or_else(|| good.iter().find(theirs))?;
+    Some(pick.video_id.clone())
+}
+
+/// The `crossfade` setting as seconds.
+fn crossfade_secs(value: Option<&str>) -> u32 {
+    value.and_then(|v| v.parse().ok()).unwrap_or(0).min(12)
 }
 
 /// Order YouTube Music song hits by how well they match `title` / `artists`: title *and* artist
@@ -5779,6 +6099,31 @@ mod foreign_radio_tests {
         );
         let ids: Vec<&str> = ranked.iter().map(|i| i.video_id.as_str()).collect();
         assert_eq!(ids, ["real"]);
+    }
+
+    #[test]
+    fn a_stand_in_is_the_same_song_of_the_same_length() {
+        let long = |mut i: innertube::SongItem, d: &str| {
+            i.duration = Some(d.into());
+            i
+        };
+        let hits = || {
+            vec![
+                long(hit("live", "Song (Live)", "Band"), "5:40"),
+                long(hit("other", "Another", "Band"), "3:20"),
+                long(hit("cover", "Song", "Somebody Else"), "3:20"),
+                long(hit("right", "Song", "Band & Friend"), "3:21"),
+            ]
+        };
+        let pick = |title, by, ms| super::pick_stand_in(title, by, ms, hits());
+        assert_eq!(pick("Song (feat. Friend)", "Band, Friend", 200_000).as_deref(), Some("right"));
+        // No length to go by: the first that is the song at all.
+        assert_eq!(pick("Song", "Band", 0).as_deref(), Some("live"));
+        assert_eq!(pick("Unheard", "Band", 200_000), None);
+        assert_eq!(pick("Song", "Nobody", 200_000), None, "never somebody else's");
+        assert_eq!(super::crossfade_secs(Some("6")), 6);
+        assert_eq!(super::crossfade_secs(Some("99")), 12);
+        assert_eq!(super::crossfade_secs(None), 0);
     }
 
     #[test]

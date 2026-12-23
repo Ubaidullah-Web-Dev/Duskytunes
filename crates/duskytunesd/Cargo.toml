@@ -26,11 +26,7 @@ innertube = { path = "../innertube" }
 player = { path = "../player" }
 libc = "0.2"
 parking_lot = "0.12"
-gtk = "0.18"
-glib = "0.18"
-webkit2gtk = { version = "2.0", features = ["v2_40"] }
 urlencoding = "2"
-javascriptcore = { package = "javascriptcore-rs", version = "1.1" }
 url = "2"
 base64 = "0.22"
 ksni = "0.3"

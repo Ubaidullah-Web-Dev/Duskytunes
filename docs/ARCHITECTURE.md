@@ -32,7 +32,8 @@ The workspace separates the playback core from whoever renders it. Everything th
 | `crates/innertube`, `crates/player`, `crates/listen-protocol`, `crates/sync-server` | unchanged | existing |
 | `crates/core` | `AppState`, orchestrator, db, lyrics, local, discord, lastfm, media (MPRIS), radio, listentogether, cipher, potoken, session (login), settings. Talks to the outside through three traits (4.2) | moved from the first (Tauri) app |
 | `crates/protocol` | request/response/event types, `serde` only, shared by daemon, CLI, tests | new |
-| `crates/duskytunesd` | binary: socket server, single-instance lock, systemd-friendly lifecycle, GTK thread hosting the hidden WebKitGTK views, tray | new; absorbs `tray.rs`, `webview.rs`, the login part of `session.rs` |
+| `crates/duskytunesd` | binary: socket server, single-instance lock, systemd-friendly lifecycle, tray; starts `duskytunes-web` when it needs a browser | new; absorbs `tray.rs`, the login part of `session.rs` |
+| `crates/web` | binary `duskytunes-web`: the WebKitGTK engine by itself, for the sign-in window and YouTube's scrambled addresses. Talks to the daemon over its stdin and stdout and leaves a few seconds after its last page is closed | split off the daemon |
 | `crates/duskytunes-cli` | `duskytunes-cli <method> [json]` and `duskytunes-cli events`; the shell's and scripts' entry point | new |
 | `crates/duskytunes-ui` | binary: the window and the mini player, drawn with iced on Vulkan or OpenGL. No Quickshell, QML or web view | new, replaces the QML client of v1 to v2.1 |
 

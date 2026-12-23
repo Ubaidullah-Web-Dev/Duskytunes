@@ -17,7 +17,7 @@ pub fn still() -> bool {
 }
 
 pub const QUICK: Duration = Duration::from_millis(140);
-pub const EASY: Duration = Duration::from_millis(260);
+pub const EASY: Duration = Duration::from_millis(320);
 
 /// How far along a change that began at `since` is, 0 to 1, fast at first and settling at the end.
 pub fn along(since: Instant, now: Instant, over: Duration) -> f32 {
@@ -39,6 +39,10 @@ pub struct Fade {
 }
 
 impl Fade {
+    /// Already there.
+    pub fn resting(on: bool) -> Self {
+        Self { on, from: 0.0, since: None, at: if on { 1.0 } else { 0.0 } }
+    }
     /// Moves towards `on`; true while another frame is needed.
     pub fn step(&mut self, on: bool, now: Instant, over: Duration) -> bool {
         if on != self.on {

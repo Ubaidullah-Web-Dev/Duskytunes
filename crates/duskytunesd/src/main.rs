@@ -5,14 +5,12 @@ mod download_media;
 mod downloads;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod glibc_compat;
-mod gtk_thread;
-mod js;
 mod lifecycle;
-mod login;
 mod methods;
 mod server;
 mod sink;
 mod tray;
+mod web;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -22,7 +20,19 @@ use std::sync::Arc;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
+/// glibc keeps up to eight heaps per core and gives none of them back by itself. Two are plenty
+/// for a player, and [`app`] hands the free memory back now and then.
+fn frugal() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 256 * 1024);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
+    frugal();
     // Panics and warn+ tracing land in the diagnostics ring + rolling file before anything
     // else can fail, so even a daemon that dies on launch leaves evidence for the next session.
     diagnostics::install_panic_hook();
@@ -43,12 +53,11 @@ fn main() -> anyhow::Result<()> {
         None => return Ok(()),
     };
 
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    let gtk = gtk_thread::Gtk::start();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build()?;
     let sink = Arc::new(sink::SocketSink::default());
-    let js: Arc<dyn duskytunes_core::host::JsBridge> = Arc::new(js::GtkJs::new(gtk.clone()));
-    let login: Arc<dyn duskytunes_core::host::LoginFlow> =
-        Arc::new(login::GtkLogin::new(gtk.clone()));
+    let web = web::Web::default();
+    let js: Arc<dyn duskytunes_core::host::JsBridge> = Arc::new(web.clone());
+    let login: Arc<dyn duskytunes_core::host::LoginFlow> = Arc::new(web);
 
     rt.block_on(async {
         let (quit_tx, mut quit_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -94,7 +103,11 @@ fn main() -> anyhow::Result<()> {
                 match state.spotify.restore().await {
                     Ok(true) => {
                         tracing::info!("spotify: restored a cached session");
-                        state.emit("spotify-auth", serde_json::json!({ "state": "restored" }));
+                        let premium = state.spotify.premium();
+                        state.emit(
+                            "spotify-auth",
+                            serde_json::json!({ "state": "restored", "premium": premium }),
+                        );
                     }
                     Ok(false) => tracing::debug!("spotify: no cached session to restore"),
                     Err(e) => {

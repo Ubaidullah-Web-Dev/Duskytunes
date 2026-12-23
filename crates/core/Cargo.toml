@@ -24,6 +24,7 @@ duskytunes-soundcloud = { path = "../soundcloud" }
 duskytunes-tidal = { path = "../tidal" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
+flate2 = "1"
 regex = "1"
 urlencoding = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "stream"] }

@@ -1490,6 +1490,7 @@ dependencies = [
  "duskytunes-soundcloud",
  "duskytunes-spotify",
  "duskytunes-tidal",
+ "flate2",
  "futures-util",
  "innertube",
  "libc",
@@ -1602,6 +1603,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "duskytunes-web"
+version = "2.1.0"
+dependencies = [
+ "duskytunes-protocol",
+ "glib",
+ "gtk",
+ "javascriptcore-rs",
+ "libc",
+ "serde_json",
+ "url",
+ "urlencoding",
+ "webkit2gtk",
+]
+
+[[package]]
 name = "duskytunesd"
 version = "2.1.0"
 dependencies = [
@@ -1614,10 +1630,7 @@ dependencies = [
  "duskytunes-protocol",
  "duskytunes-soundcloud",
  "duskytunes-tidal",
- "glib",
- "gtk",
  "innertube",
- "javascriptcore-rs",
  "ksni",
  "libc",
  "libm",
@@ -1637,7 +1650,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "urlencoding",
- "webkit2gtk",
 ]
 
 [[package]]
@@ -5035,9 +5047,9 @@ dependencies = [
  "libmpv2",
  "parking_lot",
  "serde",
+ "serde_json",
  "thiserror 2.0.20",
  "tokio",
- "tracing",
 ]
 
 [[package]]

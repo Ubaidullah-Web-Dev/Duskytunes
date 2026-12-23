@@ -145,7 +145,7 @@ jobs:
 
       - name: Build every binary
         if: steps.plan.outputs.action != 'skip'
-        run: cargo build --release --locked --package duskytunes-ui --package duskytunes-cli --package duskytunesd --package sync-server
+        run: ./scripts/build-binaries.sh
 
       - name: Skins validate
         if: steps.plan.outputs.action != 'skip'

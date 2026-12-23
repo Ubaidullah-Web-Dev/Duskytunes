@@ -1,0 +1,17 @@
+[package]
+name = "duskytunes-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Duskytunes' browser: runs YouTube's scripts and the sign-in window, only while they are needed"
+
+[dependencies]
+serde_json = { workspace = true }
+duskytunes-protocol = { workspace = true }
+libc = "0.2"
+gtk = "0.18"
+glib = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+javascriptcore = { package = "javascriptcore-rs", version = "1.1" }
+urlencoding = "2"
+url = "2"

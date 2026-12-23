@@ -1,32 +1,13 @@
-//! Login session logic shared across hosts: the navigation allow-list the interactive sign-in
-//! window enforces, and the orchestration that applies the host's [`LoginResult`].
+//! Applying the host's [`LoginResult`].
 //!
-//! The visible Google sign-in window itself lives in the host (`login_webview.rs`), because it
-//! needs a real browser surface; it hands its harvested cookies back through
+//! The visible Google sign-in window itself lives in the host (`duskytunes-web`), because it needs
+//! a real browser surface; it hands its harvested cookies back through
 //! [`crate::host::LoginFlow`] and this module applies them through the same cookie path as before.
 
 use std::sync::Arc;
 
 use crate::host::{LoginError, LoginResult};
 use crate::state::{AppState, SignInOutcome};
-
-/// Google sign-in with `continue` back to YTM, so a successful login redirects to
-/// music.youtube.com (the host's completion signal). Kept here so every host opens the same URL.
-pub const LOGIN_URL: &str =
-    "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/";
-
-/// The navigation allow-list the login window enforces: only https on Google/YouTube. Shared with
-/// the host so a phishing redirect can never keep the sign-in window.
-pub fn allowed_login_navigation(url: &url::Url) -> bool {
-    if url.scheme() != "https" {
-        return false;
-    }
-    let Some(host) = url.host_str() else { return false };
-    host == "google.com"
-        || host.ends_with(".google.com")
-        || host == "youtube.com"
-        || host.ends_with(".youtube.com")
-}
 
 impl AppState {
     /// Run the host's interactive sign-in and apply the result exactly as the old login webview
@@ -54,22 +35,5 @@ impl AppState {
             Ok(SignInOutcome::SelectionRequired) => {}
             Err(e) => self.emit("login-error", e),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn login_navigation_stays_on_google_and_youtube_https() {
-        assert!(allowed_login_navigation(
-            &url::Url::parse("https://accounts.google.com/ServiceLogin").unwrap()
-        ));
-        assert!(allowed_login_navigation(&url::Url::parse("https://music.youtube.com/").unwrap()));
-        assert!(!allowed_login_navigation(
-            &url::Url::parse("http://accounts.google.com/").unwrap()
-        ));
-        assert!(!allowed_login_navigation(&url::Url::parse("https://example.com/phish").unwrap()));
     }
 }

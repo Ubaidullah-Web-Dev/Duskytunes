@@ -31,7 +31,10 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("I", "Mini player"),
             ("Q  Y", "Queue, lyrics"),
             ("A", "Audio lab"),
+            ("T", "Visualizer on the whole screen"),
             ("V  Shift V", "Visualizer style, colours"),
+            ("G", "Statue"),
+            ("C", "Lyric card"),
             ("X", "Sound and equalizer"),
         ],
     ),
@@ -86,7 +89,7 @@ impl App {
         }
         if mods.command() || mods.alt() || mods.logo() {
             let page = |p: Page| {
-                (p, if p == Page::Library { json!({ "tab": "songs" }) } else { json!({}) })
+                (p, if p == Page::Library { json!({ "tab": "playlists" }) } else { json!({}) })
             };
             let go = match key {
                 Key::Named(Named::ArrowLeft) if mods.alt() && !small => {
@@ -148,6 +151,11 @@ impl App {
             _ if small => return Task::none(),
             _ if typed == Key::Character("?") => Message::OpenDialog(Dialog::Keys),
             Key::Character("/") => return self.quick(Q::Palette),
+            Key::Character("t") if playing => Message::Theatre(!self.theatre),
+            Key::Character("g") => Message::StatueNext,
+            Key::Character("c") if playing => Message::Card(crate::ui::card::C::Open),
+            Key::Character("y") if self.theatre => Message::TheatreWords,
+            Key::Character("e") if self.theatre => Message::Theatre(false),
             Key::Character("e") => Message::Stage(!self.stage),
             Key::Character("f") => Message::Focus(!self.focus),
             Key::Character("q") if !self.focus => Message::Panel(false),
@@ -179,7 +187,7 @@ impl App {
         let (lab_on, hero) = (self.lab_on(), self.hero_shape());
         let on_home = self.page() == crate::app::Page::Home && !self.stage;
         let v = &mut self.viz;
-        let name = if self.focus {
+        let name = if self.focus && !self.theatre {
             // Off, then every style, then off again.
             if !v.focus {
                 (v.focus, v.shape) = (true, Shape::default());
@@ -193,7 +201,7 @@ impl App {
             } else {
                 "OFF"
             }
-        } else if on_home {
+        } else if on_home || self.theatre {
             let next = hero.next();
             v.hero = Some(next);
             next.key()

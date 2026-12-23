@@ -302,6 +302,9 @@ impl App {
     }
     fn enter(&mut self, section: &'static str) {
         self.settings.section = section;
+        if section == "playback" {
+            self.ask_playing();
+        }
         match section {
             "general" => self.ask("discord_status", json!({}), Got::Discord),
             "account" => self.ask("get_account_identities", json!({}), Got::Identities),
@@ -721,6 +724,10 @@ fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
 fn link<'a>(l: &Look, name: &str, url: &str) -> El<'a> {
     btn(l, Some("link"), name, false, Message::Call("open_external", json!({ "url": url })))
 }
+/// Signed in to Spotify without Premium.
+pub fn free(spotify: &Value) -> bool {
+    spotify.get("premium").and_then(Value::as_bool) == Some(false)
+}
 fn tf(on: bool) -> String {
     if on {
         "true".into()
@@ -742,7 +749,14 @@ pub fn view(app: &App) -> El<'_> {
     for (k, name) in SECTIONS {
         rail = rail.push(rail_item(l, name, s.section == k, Message::Set(Set::Section(k))));
     }
-    let rail = row![container(vscroll(l, "settings-rail", rail)).width(183), vline(l.line(), Fill)];
+    let rail = row![
+        container(vscroll(l, "settings-rail", rail)).width(if app.size.width < 820.0 {
+            140.0
+        } else {
+            183.0
+        }),
+        vline(l.line(), Fill)
+    ];
     let body: El = if s.loaded {
         let content = match s.section {
             "playback" => playback(app),
@@ -756,7 +770,9 @@ pub fn view(app: &App) -> El<'_> {
             "about" => about(app),
             _ => general(app),
         };
-        vscroll(l, "page", container(content).padding(pad(16.0, 24.0, 64.0, 24.0))).into()
+        // A name and its switch stay within one glance of each other.
+        let content = container(content).max_width(920).padding(pad(16.0, 24.0, 64.0, 24.0));
+        vscroll(l, "page", container(content).center_x(Fill)).into()
     } else {
         container(label("Loading\u{2026}").size(fs::MD).color(l.ink_muted())).center(Fill).into()
     };
@@ -947,6 +963,28 @@ fn general(app: &App) -> El<'_> {
         .spacing(8);
         look = look.push(below(4.0, r));
     }
+    let worn = app.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
+    look = look.push(below(
+        12.0,
+        flip(l, "Colours from the album cover", "The whole window takes on the colours of what plays and goes back to your theme when nothing does.",
+            worn, Set::Pref("albumColors", json!(!worn))),
+    ));
+    let choice = app.statue_choice();
+    let mut figures = vec![("", "By itself"), ("each", "One for each song")];
+    figures.extend(crate::stone::FIGURES.iter().map(|f| (f.key, f.name)));
+    let figures = figures
+        .into_iter()
+        .map(|(k, name)| chip(l, name, choice == k, Message::StatueIs(k)))
+        .collect();
+    look = look.push(below(
+        12.0,
+        column![
+            title(l, "Statue"),
+            small(l, "Who stands on Home. By itself, it is Terpsichore in the dark and the goddess where it is light."),
+            wrapped(figures, 8.0)
+        ]
+        .spacing(6),
+    ));
     let modes = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
     let history = if app.signed_in() {
         "Register completed plays in your YouTube Music history."
@@ -1079,20 +1117,33 @@ fn playback(app: &App) -> El<'_> {
     let l = &app.look;
     let on = |k: &str| app.setting(k) == "true";
     let not_off = |k: &str| app.setting(k) != "false";
-    let quality = if app.setting("quality").is_empty() { "HIGH" } else { app.setting("quality") };
-    let qualities = [("LOW", "Low"), ("AUTO", "Auto"), ("HIGH", "High")];
+    let quality = if app.setting("quality").is_empty() { "MAX" } else { app.setting("quality") };
+    let fade = if app.setting("crossfade").is_empty() { "0" } else { app.setting("crossfade") };
+    let qualities = [("AUTO", "Auto"), ("MAX", "Max"), ("HIGH", "High"), ("LOW", "Low")];
+    let now =
+        app.stream_words().map_or("Nothing is playing.".into(), |w| format!("Playing now: {w}"));
     let mut col = column![
         heading(l, None, "Sound"),
-        item(l, "Sound", "Shape playback with tempo, pitch, reverb, bass and stereo width \u{2014} and one-tap presets like Slowed + Reverb.",
+        item(l, "Sound", "The equalizer with its ready-made curves and your own, bass, width, headphone blend, tempo, pitch and reverb.",
             btn(l, Some("sound"), "Open", false, Message::Sound(Snd::Open))),
         below(12.0, heading(l, None, "Engine")),
-        item(l, "Audio quality", "Preferred stream quality when resolving a track. Changing it clears cached URLs.",
+        item(l, "Audio quality", "Max takes the best stream your account is offered: 256 kbps with YouTube Premium, about 160 without. High stops at 160, Low saves data.",
             chips(l, &qualities, quality, Set::Quality)),
+        small(l, &now),
+        flip(l, "Play videos as official audio", "When a music video comes up, play the song's own recording instead: no intros or talking, and usually a better master.",
+            on("official_audio"), Set::Put("official_audio", tf(!on("official_audio")))),
+        flip(l, "Skip parts without music", "Jump over intros, outros and talking in music videos. Asks sponsor.ajay.app with only the start of a scrambled video id, so it cannot tell which video it is.",
+            on("sponsorblock"), Set::Put("sponsorblock", tf(!on("sponsorblock")))),
+        item(l, "Crossfade", "Let the end of one song run into the start of the next. Songs of one album played in order keep their own transitions.",
+            chips(l, &[("0", "Off"), ("2", "2 s"), ("4", "4 s"), ("6", "6 s"), ("8", "8 s"), ("12", "12 s")], fade,
+                |s| Set::Put("crossfade", s.into()))),
         flip(l, "Autoplay", "Keep the music going with similar songs when your queue ends.", not_off("autoplay"),
             Set::Put("autoplay", tf(!not_off("autoplay")))),
+        flip(l, "Download what you like", "A song you give a heart is also kept on this computer.",
+            on("download_liked"), Set::Put("download_liked", tf(!on("download_liked")))),
         flip(l, "Prevent duplicate tracks in queue", "Adding a track already queued moves it instead of adding a second copy.",
             on("prevent_duplicates"), Set::Put("prevent_duplicates", tf(!on("prevent_duplicates")))),
-        flip(l, "Word-by-word lyrics", "Ask lyrics-api.boidu.dev first for per-word timings. Turning this off keeps your listening off that service; line-by-line lyrics still work.",
+        flip(l, "Word-by-word lyrics", "Ask lyrics-api.boidu.dev, and Kugou where it has none, when each word is sung. Turning this off keeps your listening off those services; line-by-line lyrics still work.",
             not_off("lyrics_boidu"), Set::Put("lyrics_boidu", tf(!not_off("lyrics_boidu")))),
         flip(l, "Romanized lyrics", "Shows a Latin reading under Japanese, Korean, Chinese, Cyrillic, Hindi and Punjabi lyrics. Worked out on this device.",
             on("lyrics_romanize"), Set::Put("lyrics_romanize", tf(!on("lyrics_romanize")))),
@@ -1306,17 +1357,18 @@ fn account(app: &App) -> El<'_> {
             icon: "spotify",
             name: named(&pb.spotify, "Not signed in"),
             state: match (sp, err(&pb.spotify), text(&pb.spotify, "flow")) {
+                (true, ..) if free(&pb.spotify) => "Connected \u{b7} Free account, played from YouTube Music".into(),
                 (true, ..) => "Connected \u{b7} Premium".into(),
                 (_, e, _) if !e.is_empty() => e,
                 (_, _, "browser") => "Waiting for your browser\u{2026}".into(),
-                _ => "Not connected \u{b7} Premium is required for playback.".into(),
+                _ => "Not connected \u{b7} Works with Premium and with free accounts.".into(),
             },
             alarmed: false,
             signed_in: sp,
             sign_in: "Sign in to Spotify",
             methods: ("spotify_sign_in", "spotify_sign_out"),
         }),
-        flip(l, "Play Spotify through Spotify Soloist", "Off: Spotify plays in Duskytunes itself (Premium sign-in above). On: while Spotify is the selected catalogue, play, pause, skip and the queue drive a Spotify Soloist app that is already running on this computer.",
+        flip(l, "Play Spotify through Spotify Soloist", "Off: Spotify plays in Duskytunes itself. On: while Spotify is the selected catalogue, play, pause, skip and the queue drive a Spotify Soloist app that is already running on this computer.",
             bridge, Set::Pref("soloistBridge", json!(!bridge))),
         below(12.0, heading(l, None, "SoundCloud")),
         service(l, Service {

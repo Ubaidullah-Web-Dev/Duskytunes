@@ -4,7 +4,7 @@
 //! browser itself or prints the authorization URL to stdout and blocks. A daemon can do neither, so
 //! the PKCE authorization-code flow is driven here (via the `oauth2` crate librespot-oauth wraps):
 //! the authorization URL is handed to a caller-supplied sink, and the loopback redirect is caught by
-//! a small one-shot listener. Everything else — the credential cache, the Premium gate, the error
+//! a small one-shot listener. Everything else — the credential cache, the error
 //! classification — is Sonora's, near-verbatim.
 
 use std::path::PathBuf;
@@ -110,7 +110,10 @@ fn socket_address(uri: &str) -> Option<String> {
     }
 }
 
-pub async fn restore(config: &AuthConfig) -> Result<Option<Session>> {
+/// A signed-in session, and whether Spotify streams to it (Premium). A free one browses.
+pub type SignedIn = (Session, bool);
+
+pub async fn restore(config: &AuthConfig) -> Result<Option<SignedIn>> {
     let session = session(config)?;
     let Some(credentials) = session.cache().and_then(|cache| cache.credentials()) else {
         return Ok(None);
@@ -118,14 +121,14 @@ pub async fn restore(config: &AuthConfig) -> Result<Option<Session>> {
 
     session.connect(credentials, true).await.map_err(denied)?;
     credentials::secure(&config.file());
-    premium(&session).await?;
-    Ok(Some(session))
+    let premium = premium(&session).await;
+    Ok(Some((session, premium)))
 }
 
 /// Run the PKCE authorization-code flow. `on_url` receives the authorization URL the moment it is
 /// known — the daemon hands it to the client to open — then this blocks on the loopback redirect and
 /// exchanges the code for a session.
-pub async fn sign_in<F>(config: &AuthConfig, on_url: F) -> Result<Session>
+pub async fn sign_in<F>(config: &AuthConfig, on_url: F) -> Result<SignedIn>
 where
     F: FnOnce(String) + Send + 'static,
 {
@@ -134,8 +137,8 @@ where
     let session = session(config)?;
     session.connect(Credentials::with_access_token(access_token), true).await.map_err(denied)?;
     credentials::secure(&config.file());
-    premium(&session).await?;
-    Ok(session)
+    let premium = premium(&session).await;
+    Ok((session, premium))
 }
 
 async fn authorize<F>(config: &AuthConfig, on_url: F) -> Result<String>
@@ -222,20 +225,16 @@ fn query_param(redirect_url: &str, key: &str) -> Option<String> {
     url.query_pairs().find(|(name, _)| name == key).map(|(_, value)| value.into_owned())
 }
 
-async fn premium(session: &Session) -> Result<()> {
+/// Whether the account is a Premium one. Spotify says so shortly after connecting; an account it
+/// says nothing about is taken for one.
+async fn premium(session: &Session) -> bool {
     let deadline = tokio::time::Instant::now() + PRODUCT_WAIT;
     loop {
         if let Some(account) = session.user_data().attributes.get("type") {
-            match account.as_str() {
-                "premium" => return Ok(()),
-                _ => {
-                    session.shutdown();
-                    return Err(anyhow::Error::new(SignInFailure(SignInProblem::Premium)));
-                }
-            }
+            return account == "premium";
         }
         if tokio::time::Instant::now() >= deadline {
-            return Ok(());
+            return true;
         }
         tokio::time::sleep(PRODUCT_POLL).await;
     }

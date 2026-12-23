@@ -95,8 +95,8 @@ fi
 sudo rm -f /usr/share/applications/duskytunes.desktop 2>/dev/null || true
 rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
 
-# Step 1: Install system dependencies. duskytunesd links WebKitGTK 4.1 (and through it GTK 3,
-# libsoup 3, JavaScriptCore) and libmpv; duskytunes-ui draws with Vulkan or OpenGL on Wayland,
+# Step 1: Install system dependencies. duskytunesd links libmpv, duskytunes-web WebKitGTK 4.1 (and
+# through it GTK 3, libsoup 3, JavaScriptCore); duskytunes-ui draws with Vulkan or OpenGL on Wayland,
 # listens for the visualizer with pw-record, opens file pickers with zenity and links with
 # xdg-open; the type is Geologica, Grenze Gotisch and Forum (built in), with Noto CJK for
 # Japanese/Chinese/Korean titles.
@@ -142,9 +142,11 @@ fi
 log_info "Installing Duskytunes binaries..."
 BIN_DIR="$SRC_ROOT/bin/x86_64"
 
-if [[ -f "$BIN_DIR/duskytunes" && -f "$BIN_DIR/duskytunes-ui" ]]; then
+if [[ -f "$BIN_DIR/duskytunes" && -f "$BIN_DIR/duskytunes-ui" && -f "$BIN_DIR/duskytunes-web" ]]; then
   sudo install -Dm755 "$BIN_DIR/duskytunes" "/usr/bin/duskytunes"
   sudo install -Dm755 "$BIN_DIR/duskytunesd" "/usr/bin/duskytunesd"
+  # The browser engine by itself: started only for a sign-in or a scrambled address.
+  sudo install -Dm755 "$BIN_DIR/duskytunes-web" "/usr/bin/duskytunes-web"
   sudo install -Dm755 "$BIN_DIR/duskytunes-ui" "/usr/bin/duskytunes-ui"
   sudo install -Dm755 "$BIN_DIR/duskytunes-cli" "/usr/bin/duskytunes-cli"
   if [[ -f "$BIN_DIR/duskytunes-sync" ]]; then
@@ -164,7 +166,7 @@ log_ok "Binaries installed to /usr/bin."
 # The daemon must load every library it links (libmpv -> ffmpeg -> codecs, WebKitGTK). A system
 # left half-upgraded (a library newer than its dependencies) fails here with "cannot open shared
 # object file"; the only safe repair on Arch is a full upgrade.
-missing_libs() { ldd /usr/bin/duskytunesd 2>/dev/null | awk '/not found/{print $1}' | sort -u | tr '\n' ' '; }
+missing_libs() { ldd /usr/bin/duskytunesd /usr/bin/duskytunes-web 2>/dev/null | awk '/not found/{print $1}' | sort -u | tr '\n' ' '; }
 BROKEN="$(missing_libs)"
 if [[ -n "$BROKEN" ]]; then
   log_warn "System libraries are out of step (a partial upgrade); missing: $BROKEN"

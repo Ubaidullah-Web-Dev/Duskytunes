@@ -1,4 +1,5 @@
 //! The daemon's socket protocol. One JSON object per line in both directions.
+pub mod web;
 pub mod wire;
 
 pub use wire::{ErrorBody, Event, Incoming, Outgoing, Request, Response, PROTOCOL_VERSION};

@@ -132,7 +132,7 @@ pub struct Cache {
 
 /// Decoded covers kept in memory. An evicted cover that scrolls back is re-read from disk. More are
 /// kept when more are on screen: evicting those would only load them again, over and over.
-const MAX_BYTES: usize = 48 * 1024 * 1024;
+const MAX_BYTES: usize = 20 * 1024 * 1024;
 
 impl Cache {
     pub fn get(&self, url: &str) -> Option<&Art> {
@@ -344,7 +344,7 @@ mod tests {
         // Scrolled away, they go, the longest unseen first.
         c.ready["screen3"].0.seen.0.store(70_000, Relaxed);
         c.trim(130_000, 90_000);
-        assert_eq!(c.bytes, 48 << 20);
+        assert!(c.bytes <= MAX_BYTES && c.bytes > MAX_BYTES - (8 << 20), "{}", c.bytes);
         assert!(c.ready.contains_key("screen3"));
     }
 

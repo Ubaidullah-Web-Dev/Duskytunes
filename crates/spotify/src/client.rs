@@ -33,14 +33,22 @@ pub struct SearchResults {
 
 pub struct Client {
     session: Session,
-    engine: stream::Engine,
+    /// Only a Premium account has one: Spotify gives its audio to no other.
+    engine: Option<stream::Engine>,
 }
 
 impl Client {
-    pub(crate) fn new(session: Session) -> Result<Self> {
-        let engine = stream::Engine::new(session.clone())
+    pub(crate) fn new(session: Session, premium: bool) -> Result<Self> {
+        let engine = premium
+            .then(|| stream::Engine::new(session.clone()))
+            .transpose()
             .context("cannot start the Spotify playback engine")?;
         Ok(Self { session, engine })
+    }
+
+    /// Whether this account may stream. Without it, everything but [`Client::stream`] works.
+    pub fn premium(&self) -> bool {
+        self.engine.is_some()
     }
 
     /// The underlying librespot session, for callers that need it directly.
@@ -68,7 +76,7 @@ impl Client {
 
     /// Start streaming `track_id` (bare id or `spotify:track:` URI) through the FIFO mpv reads.
     pub fn stream(&self, track_id: &str) -> Result<StreamHandle> {
-        self.engine.stream(track_id)
+        self.engine.as_ref().context("streaming from Spotify needs Premium")?.stream(track_id)
     }
 
     // -- Profile / library --------------------------------------------------------------------

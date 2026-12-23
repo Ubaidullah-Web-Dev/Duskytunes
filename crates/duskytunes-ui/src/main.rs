@@ -18,6 +18,7 @@ mod room;
 mod soloist;
 mod spectrum;
 mod stone;
+mod strand;
 mod theme;
 mod ui;
 mod widgets;
@@ -28,7 +29,9 @@ fn main() -> iced::Result {
     let title = std::env::var("DUSKYTUNES_WINDOW_TITLE").unwrap_or_else(|_| "Duskytunes".into());
     note_crashes();
     prefer_vulkan();
+    frugal();
     let mut app = iced::daemon(App::new, App::update, App::view)
+        .executor::<Few>()
         .title(
             move |a: &App, id| {
                 if a.is_mini(id) {
@@ -58,6 +61,42 @@ fn main() -> iced::Result {
         note(&format!("the window system ended it: {e}"));
     }
     end
+}
+
+/// glibc keeps an arena for every thread and what was freed in all of them, which for pictures that
+/// come and go adds up to more than is in use. Two arenas, and large pieces go straight back.
+fn frugal() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 96 * 1024);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+    }
+}
+
+/// Two workers are plenty for a socket and some pictures; the default is one per core.
+struct Few(tokio::runtime::Runtime);
+impl iced::Executor for Few {
+    fn new() -> Result<Self, std::io::Error> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(4)
+            .thread_keep_alive(std::time::Duration::from_secs(3))
+            .thread_stack_size(1024 * 1024)
+            .enable_all()
+            .build()
+            .map(Self)
+    }
+    fn spawn(&self, future: impl std::future::Future<Output = ()> + Send + 'static) {
+        let _ = self.0.spawn(future);
+    }
+    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+        self.0.block_on(future)
+    }
+    fn enter<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _in = self.0.enter();
+        f()
+    }
 }
 
 /// Where a crash leaves its reason: `~/.local/state/duskytunes/ui-crash.log`.

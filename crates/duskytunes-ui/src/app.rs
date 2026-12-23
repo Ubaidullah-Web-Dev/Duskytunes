@@ -3,6 +3,7 @@
 use crate::daemon::{self, Link};
 use crate::playback::{Playback, ToastKind};
 use crate::soloist::{self, Soloist};
+use crate::ui::card::{Card, C};
 use crate::ui::downloads::{self, Downloads};
 use crate::ui::kit::Look;
 use crate::ui::lyrics::Lyrics;
@@ -14,7 +15,9 @@ use crate::ui::shortcuts::{self, Pins, P};
 use crate::ui::sound::{Snd, Sound};
 use crate::ui::together::{Together, T};
 use crate::ui::viz::{Phase, Shape, Tint, Trace, Viz};
-use crate::{art, hypr, ids, live, personal, prefs::Prefs, recommend, room, stone, theme, ui};
+use crate::{
+    art, hypr, ids, live, personal, prefs::Prefs, recommend, room, stone, strand, theme, ui,
+};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
 use iced::widget::text_editor;
@@ -23,6 +26,7 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,6 +114,7 @@ pub struct MenuItem {
     pub msg: Message,
 }
 
+#[derive(Debug, Clone)]
 pub struct Menu {
     pub at: Point,
     pub items: Vec<MenuItem>,
@@ -140,6 +145,8 @@ pub enum Dialog {
     },
     /// Add tiles to Home.
     Shortcuts,
+    /// Lines of the song as a picture; what is chosen is in `App::card`.
+    Card,
 }
 
 /// Songs on their way into a playlist, one request at a time.
@@ -181,6 +188,8 @@ pub enum Pending {
     /// Say so when it fails.
     Report,
     Quiet,
+    /// What the current stream is made of.
+    Stream,
     Snapshot,
     Home(u64),
     HomeMore(u64),
@@ -290,6 +299,19 @@ pub enum Message {
     EditDesc(text_editor::Action),
     PickCover,
     LibraryAgain(u64),
+    LibraryRetry,
+    /// Something that closed is out of sight.
+    Out(u64),
+    Card(C),
+    /// The whole screen for the visualizer.
+    Theatre(bool),
+    TheatreWords,
+    StatueNext,
+    StatueIs(&'static str),
+    /// The palette is on its way to another cover's colours.
+    Wearing,
+    SleepMenu,
+    Sleep(Option<u64>),
     SoloTick,
     SoloPoll,
     Statue(Option<stone::Statue>),
@@ -446,9 +468,17 @@ pub struct App {
     pub daemon_version: String,
     pub stage: bool,
     pub focus: bool,
+    pub theatre: bool,
+    pub theatre_words: bool,
+    pub card: Card,
+    pub strand: strand::Strand,
+    wear: Wear,
+    library_tries: u32,
     pub flash: &'static str,
     flash_id: u64,
     pub sound: Option<Sound>,
+    /// Codec, bitrate and origin of what plays, as last asked.
+    pub stream: Value,
     pub quick: Quick,
     /// The account menu's right edge while it is open.
     pub account: Option<f32>,
@@ -465,6 +495,11 @@ pub struct App {
     pub home: Home,
     pub search: Search,
     pub menu: Option<Menu>,
+    /// What closed last, until it is out of sight.
+    pub gone: Option<ui::overlay::Gone>,
+    gone_id: u64,
+    /// The way the last page came from: 1 forward, -1 back.
+    pub way: f32,
     pub dialog: Option<Dialog>,
     pub queue_scroll: f32,
     /// Where the pointer last pressed.
@@ -512,6 +547,18 @@ pub struct App {
 
 pub const DEFAULT_SIZE: Size = Size::new(1600.0, 886.0);
 
+/// The palette while the window wears the colours of a cover: what it is without, where it is going
+/// and since when.
+struct Wear {
+    base: theme::Palette,
+    from: theme::Palette,
+    goal: theme::Palette,
+    since: Option<std::time::Instant>,
+}
+
+/// How long the room takes to change into another cover's colours.
+const CHANGE: Duration = Duration::from_millis(900);
+
 /// A queue row on its way to another place, `from` and `to` counted in the whole queue.
 #[derive(Debug, Clone)]
 pub struct Drag {
@@ -539,7 +586,7 @@ fn window_of(id: &str, size: Size, min: Size) -> window::Settings {
     }
 }
 fn main_window(size: Size) -> window::Settings {
-    window_of("duskytunes", size, Size::new(900.0, 620.0))
+    window_of("duskytunes", size, Size::new(600.0, 480.0))
 }
 
 /// App.qml's opening size for a screen.
@@ -593,7 +640,7 @@ impl App {
             focus: prefs.get("vizFocus").and_then(Value::as_bool).unwrap_or(false),
         };
         let app = App {
-            look: Look { t, accent },
+            look: Look { t: t.clone(), accent },
             prefs,
             pb: Playback::default(),
             art: art::Cache::default(),
@@ -614,9 +661,16 @@ impl App {
             daemon_version: String::new(),
             stage: false,
             focus: false,
+            theatre: false,
+            theatre_words: false,
+            card: Card::default(),
+            strand: strand::Strand::default(),
+            wear: Wear { base: t.p, goal: t.p, from: t.p, since: None },
+            library_tries: 0,
             flash: "",
             flash_id: 0,
             sound: None,
+            stream: Value::Null,
             quick: Quick::default(),
             account: None,
             scope: Ok(live::Scope::default()),
@@ -629,6 +683,9 @@ impl App {
             home: Home { loading: true, ..Home::default() },
             search: Search::default(),
             menu: None,
+            gone: None,
+            gone_id: 0,
+            way: 1.0,
             dialog: None,
             queue_scroll: 0.0,
             pressed: Rc::default(),
@@ -689,7 +746,7 @@ impl App {
     fn sync_wave(&mut self) {
         let id = self.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
         if !id.starts_with("sc:")
-            || !self.stage
+            || self.window.is_none()
             || self.link.is_none()
             || self.waves.contains_key(id)
         {
@@ -737,7 +794,15 @@ impl App {
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         let before = self.route().uid;
         let scale = self.window.map_or(1.0, |w| self.scale(w));
+        let pages = self.stack.len();
+        let open = (self.menu.clone(), self.account, self.dialog.clone());
         let mut task = self.apply(msg);
+        if let Some(t) = self.see_out(open) {
+            task = Task::batch([task, t]);
+        }
+        if self.route().uid != before {
+            self.way = if self.stack.len() < pages { -1.0 } else { 1.0 };
+        }
         let now = self.window.map_or(scale, |w| self.scale(w));
         if now != scale {
             // The window stays as it is; only what fits in it changes.
@@ -757,7 +822,13 @@ impl App {
         }
         if self.pb.now.is_none() {
             (self.stage, self.focus) = (false, false);
+            if self.theatre {
+                task = Task::batch([task, self.theatre(false)]);
+            }
         }
+        ui::viz::close_up(self.theatre || self.focus);
+        self.sync_wear();
+        self.sync_strand();
         self.sync_wave();
         self.look.accent = self.accent();
         self.sync_lyrics();
@@ -768,15 +839,102 @@ impl App {
         Task::batch([task, self.refresh_room(), self.refresh_statue()])
     }
 
+    /// Keep what was open before this message, if it closed, for as long as closing takes.
+    fn see_out(
+        &mut self,
+        was: (Option<Menu>, Option<f32>, Option<Dialog>),
+    ) -> Option<Task<Message>> {
+        use ui::overlay::Gone;
+        if self.menu.is_some() || self.account.is_some() || self.dialog.is_some() {
+            self.gone = None;
+            return None;
+        }
+        let gone = match was {
+            (Some(m), ..) => Gone::Menu(m),
+            (_, Some(a), _) => Gone::Account(a),
+            (_, _, Some(d)) => Gone::Dialog(d),
+            _ => return None,
+        };
+        if crate::widgets::fade::still() {
+            return None;
+        }
+        self.gone = Some(gone);
+        self.gone_id += 1;
+        let id = self.gone_id;
+        let wait = async { tokio::time::sleep(crate::widgets::pop::CLOSE).await };
+        Some(Task::perform(wait, move |()| Message::Out(id)))
+    }
+
+    /// Dress in the colours of the cover of what plays, if that is wanted.
+    fn sync_wear(&mut self) {
+        let on = self.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
+        let w = &self.wear;
+        let goal = match self.now_art() {
+            _ if !on || self.pb.now.is_none() => w.base,
+            Some(a) => a.accent.map_or(w.base, |c| w.base.worn(c)),
+            // The cover is not here yet: stay as it is.
+            None => w.goal,
+        };
+        if goal != self.wear.goal {
+            let since = (!crate::widgets::fade::still()).then(std::time::Instant::now);
+            self.wear = Wear { from: self.look.t.p, goal, since, base: self.wear.base };
+        }
+        let along = self
+            .wear
+            .since
+            .map_or(1.0, |t| (t.elapsed().as_secs_f32() / CHANGE.as_secs_f32()).min(1.0));
+        if along >= 1.0 {
+            self.wear.since = None;
+        }
+        let eased = along * along * (3.0 - 2.0 * along);
+        self.look.t.p = self.wear.from.toward(&self.wear.goal, eased);
+        if along >= 1.0 {
+            self.look.t.p = self.wear.goal;
+        }
+    }
+
+    /// The timeline's picture of the song.
+    fn sync_strand(&mut self) {
+        let id = self.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
+        ui::viz::ruins_of(id);
+        self.strand.open(id);
+        let none = Arc::default();
+        let song = if self.lyrics.id == id { &self.lyrics.song } else { &none };
+        let samples = self.waves.get(id).map(Vec::as_slice).unwrap_or_default();
+        self.strand.draw(song, self.pb.duration, samples);
+    }
+
+    fn theatre(&mut self, on: bool) -> Task<Message> {
+        self.theatre = on && self.pb.now.is_some();
+        self.lyrics.held = false;
+        let mode = if self.theatre { window::Mode::Fullscreen } else { window::Mode::Windowed };
+        self.window.map_or(Task::none(), |id| window::set_mode(id, mode))
+    }
+
+    pub fn statue_choice(&self) -> &str {
+        self.prefs.get("statue").and_then(Value::as_str).unwrap_or_default()
+    }
+    /// Which figure stands on Home.
+    pub fn statue_now(&self) -> usize {
+        let id = self.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
+        stone::figure(self.statue_choice(), id, !self.look.t.paper_dark())
+    }
+
     /// Inks the statue again when the colours, the light or the size of Home changed.
     fn refresh_statue(&mut self) -> Task<Message> {
-        let Some(id) = self.window.filter(|_| !self.statue_busy && self.up) else {
-            return Task::none();
-        };
+        // Once in the new colours, not at every step on the way to them.
+        let still = !self.statue_busy && self.up && self.wear.since.is_none();
+        let Some(id) = self.window.filter(|_| still) else { return Task::none() };
         let t = &self.look.t;
         let light = !t.paper_dark();
-        let tall = ui::home::statue_height(self) * self.scale(id) * self.monitor_scale;
+        let tall = if self.theatre {
+            ui::theatre::statue_height(self)
+        } else {
+            ui::home::statue_height(self)
+        };
+        let tall = tall * self.scale(id) * self.monitor_scale;
         let spec = stone::Spec {
+            who: self.statue_now(),
             light,
             ink: if light { t.p.ink } else { theme::mix(t.p.ink, iced::Color::WHITE, 0.15) },
             body: if light { theme::mix(t.p.paper, iced::Color::WHITE, 0.35) } else { t.scrim() },
@@ -800,6 +958,7 @@ impl App {
         self.page() == Page::Home
             && !self.stage
             && !self.focus
+            && !self.theatre
             && self.playing()
             && self.route().media.scroll < ui::home::hero_height(self)
     }
@@ -821,7 +980,7 @@ impl App {
             (self.room, self.room_spec) = (None, None);
             return Task::none();
         }
-        if self.room_busy {
+        if self.room_busy || self.wear.since.is_some() {
             return Task::none();
         }
         let t = &self.look.t;
@@ -1007,6 +1166,8 @@ impl App {
                     return window::close(id);
                 }
                 self.window = None;
+                self.theatre = false;
+                self.strand.save();
                 self.prefs.save();
                 if text(&self.pb.settings, "close_to_tray") == "false" && self.playing() {
                     self.request("toggle_pause", json!({}), Pending::Quiet);
@@ -1175,6 +1336,38 @@ impl App {
             }
             Message::Rescaled(id, by) if self.window == Some(id) => self.monitor_scale = by,
             Message::Rescaled(..) => {}
+            Message::LibraryRetry => self.load_library(),
+            Message::Out(id) => {
+                if id == self.gone_id {
+                    self.gone = None;
+                }
+            }
+            Message::Card(c) => return self.card(c),
+            Message::Theatre(on) => return self.theatre(on),
+            Message::TheatreWords => self.theatre_words = !self.theatre_words,
+            Message::StatueNext => {
+                let next = stone::next(self.statue_choice());
+                let _ = self.apply(Message::StatueIs(next));
+                return self.say(format!("Statue: {}", stone::name(next)), ToastKind::Info);
+            }
+            Message::StatueIs(k) => {
+                self.prefs.set("statue", k);
+                self.prefs.save();
+            }
+            // `update` moves the colours on.
+            Message::Wearing => {}
+            Message::SleepMenu => {
+                let at = self.pressed.get();
+                self.menu = Some(Menu { at, items: self.sleep_items() });
+            }
+            Message::Sleep(minutes) => {
+                self.request("set_sleep_timer", json!({ "minutes": minutes }), Pending::Report);
+                let what = match minutes {
+                    Some(m) => format!("The music fades out in {m} minutes"),
+                    None => "Sleep timer off".into(),
+                };
+                return self.say(what, ToastKind::Info);
+            }
             Message::HeroStyle(s) => {
                 self.viz.hero = Some(s);
                 self.save_viz();
@@ -1564,6 +1757,10 @@ impl App {
     pub fn is_mini(&self, id: window::Id) -> bool {
         self.mini.as_ref().is_some_and(|m| m.id == id)
     }
+    /// The main window is opening in the mini player's place.
+    pub fn window_coming(&self) -> bool {
+        self.window.is_some() && self.mini.is_some()
+    }
     /// The main window, brought to where you are: closed and opened anew, as the QML client did.
     pub fn present(&mut self) -> Task<Message> {
         let (id, open) = window::open(main_window(self.size));
@@ -1662,8 +1859,34 @@ impl App {
         }
     }
 
+    /// Minutes until the sleep timer ends the music.
+    pub fn sleep_left(&self) -> Option<u64> {
+        let left = self.pb.sleep_until? - crate::clock::now_ms();
+        (left > 0.0).then(|| (left / 60_000.0).ceil() as u64)
+    }
+    fn sleep_items(&self) -> Vec<MenuItem> {
+        let item = |icon, label: String, msg| MenuItem { icon, label, danger: false, msg };
+        let mut all: Vec<MenuItem> = [15, 30, 45, 60, 90]
+            .into_iter()
+            .map(|m| item("moon", format!("In {m} minutes"), Message::Sleep(Some(m))))
+            .collect();
+        let after = self.pb.stop_after_current;
+        all.push(item(
+            "music",
+            if after { "Don't stop after this song" } else { "After this song" }.into(),
+            Message::Call("set_stop_after_current", json!({ "enabled": !after })),
+        ));
+        if let Some(m) = self.sleep_left() {
+            all.push(item("close", format!("Turn off ({m} min left)"), Message::Sleep(None)));
+        }
+        all
+    }
+
     pub fn retheme(&mut self) {
         self.look.t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
+        // The new palette at once, and from it to the cover's.
+        let p = self.look.t.p;
+        self.wear = Wear { base: p, from: p, goal: p, since: None };
         theme::set_ground(!self.look.t.paper_dark());
         if self.page() == Page::Settings {
             self.scan_skins();
@@ -1672,7 +1895,8 @@ impl App {
 
     fn set_volume(&mut self, v: f64) {
         self.pb.volume = v.clamp(0.0, 100.0).round();
-        self.request("set_volume", json!({ "volume": self.pb.volume }), Pending::Quiet);
+        // A whole number on the wire: the daemon refuses `50.0`.
+        self.request("set_volume", json!({ "volume": self.pb.volume as i64 }), Pending::Quiet);
     }
     fn save_volume(&mut self) {
         let value = format!("{}", self.pb.volume as i64);
@@ -1722,7 +1946,7 @@ impl App {
     }
     pub fn library_tab(&self) -> &str {
         match text(&self.route().params, "tab") {
-            "" => "songs",
+            "" => "playlists",
             t => t,
         }
     }
@@ -1827,7 +2051,17 @@ impl App {
 
     pub fn lyrics_shown(&self) -> bool {
         let small = self.mini.as_ref().map(|m| m.view == mini::View::Lyrics);
-        small.unwrap_or(self.stage || self.focus || (self.panel_shown() && self.panel_lyrics))
+        small.unwrap_or(
+            self.stage
+                || self.focus
+                || self.theatre
+                || self.dialog.is_some()
+                || (self.panel_shown() && self.panel_lyrics),
+        )
+    }
+    /// The timeline shows where somebody sings, so the words are of use even unseen.
+    fn lyrics_wanted(&self) -> bool {
+        self.lyrics_shown() || (self.window.is_some() && !crate::widgets::fade::still())
     }
     /// Playback position by the clock since the daemon's last word on it, less the user's offset.
     pub fn lyric_pos_ms(&self) -> f64 {
@@ -1841,7 +2075,7 @@ impl App {
     fn request_lyrics(&mut self) {
         let Some(now) = &self.pb.now else { return };
         let id = self.lyrics.id.clone();
-        if id.is_empty() || !self.lyrics_shown() {
+        if id.is_empty() || !self.lyrics_wanted() {
             self.lyrics.id.clear();
             return;
         }
@@ -1860,7 +2094,7 @@ impl App {
     }
     /// Fetch lyrics for a new track.
     fn sync_lyrics(&mut self) {
-        if !self.lyrics_shown() || self.link.is_none() {
+        if !self.lyrics_wanted() || self.link.is_none() {
             return;
         }
         let id = self.pb.now.as_ref().map(|n| text(n, "videoId").to_string()).unwrap_or_default();
@@ -2010,6 +2244,9 @@ impl App {
                 if catalogue && !album.is_empty() {
                     let p = json!({ "id": album, "title": text(&song, "album") });
                     add("cd", "Go to album", Message::Nav(Page::Album, p));
+                }
+                if playing && !self.card_lines().is_empty() {
+                    add("card", "Make a lyric card", Message::Card(C::Open));
                 }
                 if catalogue {
                     add(
@@ -2359,6 +2596,7 @@ impl App {
     }
 
     fn daemon_event(&mut self, ev: daemon::Event) -> Task<Message> {
+        let mut later = Task::none();
         match ev {
             daemon::Event::Connected(link) => {
                 self.link = Some(link);
@@ -2370,7 +2608,8 @@ impl App {
                 self.waves.retain(|_, w| !w.is_empty());
                 self.request("hello", json!({}), Pending::Hello);
                 self.request("subscribe", json!({ "events": ["*"] }), Pending::Snapshot);
-                self.request("get_library", json!({}), Pending::Library);
+                self.library_tries = 0;
+                self.load_library();
                 self.request("get_personal", json!({}), Pending::Personal);
             }
             daemon::Event::Disconnected => {
@@ -2383,7 +2622,11 @@ impl App {
                         return self.present();
                     }
                     "position" | "playback-state" => {
-                        self.lyrics.heard = Some(std::time::Instant::now())
+                        self.lyrics.heard = Some(std::time::Instant::now());
+                        if name == "position" {
+                            let at = data.get("position").and_then(Value::as_f64).unwrap_or(0.0);
+                            self.strand.hear(at, self.pb.duration, ui::viz::loudness());
+                        }
                     }
                     "lyrics-changed" => self.request_lyrics(),
                     "downloads-changed" => self.downloads.apply(&data),
@@ -2407,13 +2650,30 @@ impl App {
                     "personal-changed" if self.personal_saves == 0 => {
                         self.request("get_personal", json!({}), Pending::Personal)
                     }
-                    "now-playing" => self.note_play(&data),
+                    "part-skipped" => {
+                        return self.say("Skipped a part without music", ToastKind::Info);
+                    }
+                    "now-playing" => {
+                        self.note_play(&data);
+                        self.stream = Value::Null;
+                        if self.stream_shown() {
+                            // The player knows its codec once it has begun.
+                            let wait =
+                                async { tokio::time::sleep(Duration::from_millis(1800)).await };
+                            later =
+                                Task::perform(wait, |_| Message::Sound(ui::sound::Snd::Playing));
+                        }
+                    }
                     _ => {}
                 }
                 let before = self.pb.provider.clone();
                 let on = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
                 let were = (on(&self.pb.auth), on(&self.pb.spotify));
+                let account = self.account_now();
                 let effect = self.pb.apply_event(&name, &data);
+                if self.account_now() != account {
+                    self.account_changed(self.pb.provider == before);
+                }
                 for (was, is, spotify) in
                     [(were.0, on(&self.pb.auth), false), (were.1, on(&self.pb.spotify), true)]
                 {
@@ -2442,11 +2702,40 @@ impl App {
             }
             daemon::Event::Reply(id, res) => {
                 if let Some(p) = self.pending.remove(&id) {
+                    // Not everything is worth a message on screen, but nothing fails in silence.
+                    if let Err(e) = &res {
+                        eprintln!("the daemon refused {p:?}: {e}");
+                    }
                     return self.reply(p, res);
                 }
             }
         }
-        Task::none()
+        later
+    }
+
+    /// Whose library this is: the catalogue and the accounts signed in.
+    fn account_now(&self) -> (String, [Value; 4]) {
+        let pb = &self.pb;
+        // Not everything a provider says about itself: how far a sign-in has come is no change.
+        let who = |v: &Value| {
+            let get = |k: &str| v.get(k).cloned().unwrap_or(Value::Null);
+            json!([get("signedIn"), get("name"), get("handle"), get("channelId"), get("id")])
+        };
+        (pb.provider.clone(), [&pb.auth, &pb.spotify, &pb.soundcloud, &pb.tidal].map(who))
+    }
+    /// Another account has other playlists, another Home and another library.
+    fn account_changed(&mut self, home: bool) {
+        self.library_tries = 0;
+        self.load_library();
+        if home {
+            self.load_home(String::new());
+        }
+        if matches!(self.page(), Page::Library | Page::Playlist) {
+            self.load_page();
+        }
+    }
+    fn load_library(&mut self) {
+        self.request("get_library", json!({}), Pending::Library);
     }
 
     fn reply(&mut self, p: Pending, res: Result<Value, String>) -> Task<Message> {
@@ -2463,6 +2752,7 @@ impl App {
                 self.daemon_version =
                     res.ok().map(|v| text(&v, "daemon").to_string()).unwrap_or_default();
             }
+            (Pending::Stream, res) => self.stream = res.unwrap_or_default(),
             (Pending::Quiet, _) | (Pending::Report, Ok(_)) => {}
             (Pending::Report | Pending::Played(_), Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
@@ -2545,7 +2835,16 @@ impl App {
                     }
                 }
             }
+            // The network may not be up yet, or a sign-in still being restored.
+            (Pending::Library, Err(_)) if self.library_tries < 6 => {
+                self.library_tries += 1;
+                let wait = Duration::from_secs(1 << self.library_tries.min(5));
+                return Task::perform(async move { tokio::time::sleep(wait).await }, |()| {
+                    Message::LibraryRetry
+                });
+            }
             (Pending::Library, Ok(v)) => {
+                self.library_tries = 0;
                 let all = v.as_array().map(Vec::as_slice).unwrap_or_default();
                 self.playlists = self
                     .edits
@@ -2854,6 +3153,7 @@ impl App {
             Key::Named(Named::Escape) if self.sound.is_some() => {
                 self.apply(Message::Sound(Snd::Close))
             }
+            Key::Named(Named::Escape) if self.theatre => self.apply(Message::Theatre(false)),
             Key::Named(Named::Escape) if self.focus => self.apply(Message::Focus(false)),
             Key::Named(Named::Escape) if self.stage => self.apply(Message::Stage(false)),
             Key::Named(Named::Escape) if !self.search.expanded.is_empty() => {
@@ -2906,10 +3206,23 @@ impl App {
             }
             "stage" => return self.apply(Message::Stage(arg == "on")),
             "focus" => return self.apply(Message::Focus(arg == "on")),
+            "theatre" => return self.apply(Message::Theatre(arg == "on")),
+            "words" => self.theatre_words = arg == "on",
+            "statue" => {
+                self.prefs.set("statue", arg);
+            }
+            "colors" => self.prefs.set("albumColors", arg == "on"),
+            "audiophile" => self.prefs.set("audiophileMode", arg == "on"),
+            "card" => {
+                return match arg.parse() {
+                    Ok(i) => self.card(C::Line(i)),
+                    _ => self.card(C::Open),
+                }
+            }
             "sound" => {
                 return match arg {
                     "off" => self.apply(Message::Sound(Snd::Close)),
-                    "eq" => self.apply(Message::Sound(Snd::ShowEq(true))),
+                    "eq" => self.apply(Message::Sound(Snd::Effects(false))),
                     _ => self.apply(Message::Sound(Snd::Open)),
                 }
             }
@@ -2985,10 +3298,19 @@ impl App {
         if let Some(m) = self.mini.as_ref().filter(|m| m.id == id) {
             return ui::mini::view(self, m);
         }
-        if self.window != Some(id) {
+        // The mini player has taken over: what is left of the window draws back towards it.
+        let leaving = self.window != Some(id);
+        if leaving && !self.leaving.contains(&id) {
             return iced::widget::space().into();
         }
-        ui::frame::view(self)
+        let from = if leaving { (0.94, 0.94) } else { (0.5, 0.5) };
+        crate::widgets::pop(ui::frame::view(self))
+            .from(from.0, from.1)
+            .small(if leaving { 0.8 } else { 0.965 })
+            .veil(self.look.p.paper, 0.0)
+            .over(Duration::from_millis(280))
+            .closing(leaving)
+            .into()
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -3013,14 +3335,23 @@ impl App {
             }),
         ];
         // The analyser runs only while its picture is on screen and there is sound to draw.
-        let covered = self.focus || self.sound.is_some() || self.modal_open(Modal::Palette);
+        let covered =
+            self.focus || self.theatre || self.sound.is_some() || self.modal_open(Modal::Palette);
         let open = self.window.is_some();
         let lab_seen = self.lab_on() && !covered && open;
         let lab = lab_seen && self.lab == Lab::Spectrum;
         if lab_seen && self.lab != Lab::Spectrum && self.playing() {
             subs.push(live::scope().map(Message::Scope));
         }
-        let wave = open && ((self.stage && !self.focus) || (self.focus && self.viz.focus));
+        let wave =
+            open && (self.theatre || (self.stage && !self.focus) || (self.focus && self.viz.focus));
+        if self.wear.since.is_some() {
+            subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::Wearing));
+        }
+        if self.pb.sleep_until.is_some() && open {
+            // The minutes left.
+            subs.push(iced::time::every(Duration::from_secs(20)).map(|_| Message::Noop));
+        }
         if self.drag.is_some() {
             subs.push(iced::event::listen_with(|ev, _, _| match ev {
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
@@ -3033,7 +3364,8 @@ impl App {
             }));
         }
         let hero = open && !covered && self.hero_live();
-        if (lab || wave || hero) && self.playing() {
+        let equal = open && self.sound.is_some();
+        if (lab || wave || hero || equal) && self.playing() {
             subs.push(live::spectrum().map(|()| Message::Noop));
         }
         if self.soloist.on && self.link.is_some() {
@@ -3150,22 +3482,37 @@ mod tests {
     }
 
     #[test]
-    fn sound_changes_wait_for_the_last_one() {
+    fn a_dragged_sound_is_heard_now_and_then_and_at_its_end() {
         let (mut a, mut rx) = app();
         let _ = a.apply(Message::ModalShot(Modal::Sound, None));
+        let fx = |rx: &mut _| -> Vec<Value> {
+            sent(rx).into_iter().filter(|m| m["method"] == "set_audio_fx").collect()
+        };
         let _ = a.apply(Message::Sound(Snd::Gain(3, 6.04)));
-        let _ = a.apply(Message::Sound(Snd::Preset(2)));
+        let _ = a.apply(Message::Sound(Snd::Trick(2)));
         let _ = a.apply(Message::Sound(Snd::Apply(1)));
-        assert!(sent(&mut rx).is_empty(), "an older change must not send");
+        assert!(fx(&mut rx).is_empty(), "too soon after the last, and not the latest");
         let _ = a.apply(Message::Sound(Snd::Apply(2)));
-        let _ = a.apply(Message::Sound(Snd::Close));
-        let out = sent(&mut rx);
-        assert_eq!(out.len(), 1, "closing does not send it again");
+        let _ = a.apply(Message::Sound(Snd::Apply(2)));
+        let out = fx(&mut rx);
+        assert_eq!(out.len(), 1, "the same is not sent again");
         assert_eq!(
             (&out[0]["params"]["semitones"], &out[0]["params"]["eq"]["bands"][3]["gain"]),
             (&json!(2), &json!(6.0))
         );
         assert_eq!(a.pb.audio_fx["speed"], 1.25);
+        // A long drag is heard on the way, and closing loses nothing.
+        std::thread::sleep(Duration::from_millis(80));
+        let _ = a.apply(Message::Sound(Snd::Gain(3, 5.0)));
+        let _ = a.apply(Message::Sound(Snd::Gain(3, 4.0)));
+        assert_eq!(fx(&mut rx).len(), 1);
+        let _ = a.apply(Message::Sound(Snd::Close));
+        assert_eq!(fx(&mut rx)[0]["params"]["eq"]["bands"][3]["gain"], json!(4.0));
+        assert_eq!(a.sound_name().as_deref(), Some("Custom"));
+        // From the menu, with the window shut.
+        let _ = a.apply(Message::Sound(Snd::Preset(1)));
+        assert!(a.sound.is_none() && a.sound_name().as_deref() == Some("Bass"));
+        assert_eq!(fx(&mut rx).len(), 1);
     }
 
     #[test]
@@ -3238,6 +3585,8 @@ mod tests {
         let out = sent(&mut rx);
         let said: Vec<_> = out
             .iter()
+            // The timeline wants to know where somebody sings.
+            .filter(|m| m["method"] != "get_lyrics")
             .map(|m| (m["method"].as_str().unwrap(), m["params"]["position"].as_f64()))
             .collect();
         assert_eq!(
@@ -3577,6 +3926,117 @@ mod tests {
         a.pb.provider = "youtube".into();
         a.sync_soloist();
         assert_eq!(methods(&mut rx), ["soloist_control", "get_playback", "get_queue"]);
+    }
+
+    #[test]
+    fn another_account_brings_its_own_playlists() {
+        let (mut a, mut rx) = app();
+        let methods = |rx: &mut _| -> Vec<String> {
+            sent(rx).iter().map(|m| m["method"].as_str().unwrap().to_string()).collect()
+        };
+        let auth = |a: &mut App, v: Value| {
+            let _ = a.daemon_event(daemon::Event::Push("auth-changed".into(), v));
+        };
+        auth(&mut a, json!({ "signedIn": true, "name": "One", "channelId": "a" }));
+        let asked = methods(&mut rx);
+        assert!(asked.contains(&"get_library".into()) && asked.contains(&"get_home".into()));
+        auth(&mut a, json!({ "signedIn": true, "name": "One", "channelId": "a" }));
+        assert!(methods(&mut rx).is_empty(), "nothing new, nothing asked");
+        auth(&mut a, json!({ "signedIn": true, "name": "Two", "channelId": "b" }));
+        assert!(methods(&mut rx).contains(&"get_library".into()), "the other channel");
+        // Not reached at first: asked again later, but not for ever.
+        for i in 0..8 {
+            let _ = a.reply(Pending::Library, Err("offline".into()));
+            assert_eq!(a.library_tries, (i + 1).min(6));
+        }
+        let _ = a.reply(Pending::Library, Ok(json!([])));
+        assert_eq!(a.library_tries, 0);
+    }
+
+    #[test]
+    fn sounds_can_be_kept_brought_in_and_forgotten() {
+        let (mut a, _rx) = app();
+        a.prefs.set("soundProfiles", json!([]));
+        let _ = a.apply(Message::ModalShot(Modal::Sound, None));
+        let names = |a: &App| a.profiles().into_iter().map(|p| p.name).collect::<Vec<_>>();
+        let _ = a.apply(Message::Sound(Snd::Gain(3, 5.0)));
+        let _ = a.apply(Message::Sound(Snd::Name(Some("  ".into()))));
+        let _ = a.apply(Message::Sound(Snd::Save));
+        assert!(names(&a).is_empty(), "it needs a name");
+        let _ = a.apply(Message::Sound(Snd::Name(Some("Car".into()))));
+        let _ = a.apply(Message::Sound(Snd::Save));
+        assert_eq!((names(&a), a.sound_name().as_deref()), (vec!["Car".to_string()], Some("Car")));
+        // From elsewhere, and put on at once.
+        let apo = "Filter 1: ON PK Fc 1000 Hz Gain -5 dB Q 1.0";
+        let _ = a.apply(Message::Sound(Snd::Got(Some((apo.into(), "HD 600".into())))));
+        assert_eq!(a.sound_name().as_deref(), Some("HD 600"));
+        let _ = a.apply(Message::Sound(Snd::Got(Some(("nothing".into(), String::new())))));
+        assert_eq!(names(&a), ["Car", "HD 600"]);
+        let _ = a.apply(Message::Sound(Snd::Mine(0)));
+        assert_eq!(a.sound_name().as_deref(), Some("Car"));
+        for _ in 0..3 {
+            let _ = a.apply(Message::Sound(Snd::Forget(0)));
+        }
+        assert!(names(&a).is_empty() && a.sound_name().as_deref() == Some("Custom"));
+    }
+
+    #[test]
+    fn the_volume_is_sent_as_the_daemon_reads_it() {
+        let (mut a, mut rx) = app();
+        for m in [
+            Message::Volume(41.7),
+            Message::VolumeDone,
+            Message::VolumeStep(-5.0),
+            Message::ToggleMute,
+            Message::ToggleMute,
+        ] {
+            let _ = a.update(m);
+        }
+        let levels: Vec<Option<i64>> = sent(&mut rx)
+            .iter()
+            .filter(|m| m["method"] == "set_volume")
+            .map(|m| m["params"]["volume"].as_i64())
+            .collect();
+        assert_eq!(levels, [42, 37, 0, 37].map(Some), "whole numbers, or nothing happens");
+        assert!(!a.pb.vol_drag);
+    }
+
+    #[test]
+    fn a_menu_stays_in_sight_while_it_closes() {
+        let (mut a, _rx) = app();
+        a.menu = Some(Menu { at: Point::ORIGIN, items: Vec::new() });
+        let _ = a.update(Message::CloseOverlay);
+        assert!(a.menu.is_none() && matches!(a.gone, Some(ui::overlay::Gone::Menu(_))));
+        let _ = a.update(Message::Out(a.gone_id));
+        assert!(a.gone.is_none());
+    }
+
+    #[test]
+    fn the_window_wears_the_cover_and_takes_it_off_again() {
+        let (mut a, _rx) = app();
+        let own = a.look.t.p;
+        a.pb.now = Some(json!({ "videoId": "x", "thumbnail": "file:///x.png" }));
+        let art = art::Art {
+            handle: Handle::from_rgba(1, 1, vec![0; 4]),
+            seen: Default::default(),
+            accent: Some(iced::Color::from_rgb(0.1, 0.2, 0.9)),
+            bytes: 4,
+            small: Arc::new((1, 1, vec![0; 4])),
+        };
+        a.art.insert(art::thumb("file:///x.png", 96.0), Ok(art));
+        let _ = a.update(Message::Noop);
+        assert_eq!(a.look.t.p, own, "not unless it is wanted");
+        a.prefs.set("albumColors", true);
+        let _ = a.update(Message::Noop);
+        assert!(a.wear.since.is_some());
+        a.wear.since = std::time::Instant::now().checked_sub(CHANGE);
+        let _ = a.update(Message::Wearing);
+        assert!(a.look.t.p != own && a.wear.since.is_none());
+        a.pb.now = None;
+        let _ = a.update(Message::Noop);
+        a.wear.since = std::time::Instant::now().checked_sub(CHANGE);
+        let _ = a.update(Message::Wearing);
+        assert_eq!(a.look.t.p, own);
     }
 
     #[test]

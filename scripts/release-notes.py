@@ -52,7 +52,7 @@ Or run the installer, which also pulls every dependency and sets up Matugen them
 curl -fsSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash
 ```
 
-The package includes Duskytunes, duskytunesd, the CLI and the native window (duskytunes-ui). Its permanent
+The package includes Duskytunes, duskytunesd, its browser helper (duskytunes-web), the CLI and the native window (duskytunes-ui). Its permanent
 pacman epoch (every release is `1:X.Y.Z`) keeps each version an upgrade of the last.
 `dusky update` can consume the same package. Independently, use **About → Check for
 new version → Update** (it opens the installer in a terminal for your password).

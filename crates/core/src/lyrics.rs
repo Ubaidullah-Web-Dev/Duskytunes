@@ -68,6 +68,7 @@ pub struct Lyrics {
     pub lines: Vec<LyricLine>,
 }
 
+#[derive(Clone)]
 pub struct LyricsRequest {
     pub video_id: String,
     pub title: String,
@@ -103,7 +104,19 @@ pub async fn get_lyrics(state: &AppState, req: LyricsRequest) -> Option<Lyrics> 
             return cached.and_then(|json| serde_json::from_str(&json).ok());
         }
     }
-    let (lyrics, cacheable) = fetch(state, req).await;
+    // Where only the lines have times, one more place may know the words' too.
+    let wish = req.clone();
+    let (mut lyrics, cacheable) = fetch(state, req).await;
+    if forced.is_none() && state.db.get_setting("lyrics_boidu").as_deref() != Some("false") {
+        if let Some(l) = lyrics.as_mut().filter(|l| l.synced && !l.instrumental && !has_words(l)) {
+            if let Ok(Some(sung)) =
+                tokio::time::timeout(Duration::from_secs(9), kugou_words(&wish)).await
+            {
+                let n = lend_words(&mut l.lines, &sung);
+                tracing::debug!(lines = l.lines.len(), timed = n, "lyrics: word times from Kugou");
+            }
+        }
+    }
     if cacheable && forced.is_none() {
         let json = lyrics.as_ref().and_then(|l| serde_json::to_string(l).ok());
         state.db.put_lyrics(&video_id, json.as_deref(), now);
@@ -213,6 +226,13 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
     if state.db.get_setting("lyrics_boidu").as_deref() != Some("false") {
         if let Ok(Some(l)) = boidu_get(req).await {
             return (Some(l), req.duration.is_some());
+        }
+        // "Song (feat. B) [Remastered]" by "A, B & C" is often only known as "Song" by "A".
+        let plain = plainer(req);
+        if (&plain.title, &plain.artists) != (&req.title, &req.artists) {
+            if let Ok(Some(l)) = boidu_get(&plain).await {
+                return (Some(l), req.duration.is_some());
+            }
         }
     }
 
@@ -756,72 +776,159 @@ async fn qqmusic_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Err
 }
 
 /// Kugou provider
-async fn kugou_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
+/// The request with the extras of its title and all but the first artist left out.
+fn plainer(req: &LyricsRequest) -> LyricsRequest {
+    let title = req.title.split(['(', '[']).next().unwrap_or_default().trim();
+    let artist = req.artists.split([',', '&', '\u{2022}']).next().unwrap_or_default().trim();
+    LyricsRequest {
+        title: if title.is_empty() { req.title.clone() } else { title.to_owned() },
+        artists: if artist.is_empty() { req.artists.clone() } else { artist.to_owned() },
+        album: None,
+        ..req.clone()
+    }
+}
+
+fn has_words(l: &Lyrics) -> bool {
+    l.lines.iter().any(|l| l.words.as_ref().is_some_and(|w| w.len() > 1))
+}
+
+/// Kugou's own format, which times every word: `krc1`, then zlib under a repeating key.
+fn unlock_krc(bytes: &[u8]) -> Option<String> {
+    use std::io::Read;
+    const KEY: [u8; 16] = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+    const LIMIT: u64 = 1024 * 1024;
+    let body: Vec<u8> = bytes
+        .strip_prefix(b"krc1")?
+        .iter()
+        .enumerate()
+        .map(|(i, b)| b ^ KEY[i % KEY.len()])
+        .collect();
+    let mut text = String::new();
+    flate2::read::ZlibDecoder::new(&body[..]).take(LIMIT).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// `[line start,length]<word start,length,0>word<…>word`, the words counted from their line.
+fn parse_krc(text: &str) -> Vec<LyricLine> {
+    let two = |s: &str| -> Option<(u64, u64)> {
+        let mut n = s.split(',').map(|n| n.trim().parse::<u64>().ok());
+        Some((n.next()??, n.next()??))
+    };
+    let line = |l: &str| -> Option<LyricLine> {
+        let (head, rest) = l.trim().strip_prefix('[')?.split_once(']')?;
+        let (at, len) = two(head)?;
+        let mut words = Vec::new();
+        for part in rest.split('<').skip(1) {
+            let (when, word) = part.split_once('>')?;
+            let (from, long) = two(when)?;
+            words.push(LyricWord {
+                text: word.to_owned(),
+                start_ms: at + from,
+                end_ms: at + from + long,
+            });
+        }
+        let text: String = words.iter().map(|w| w.text.as_str()).collect();
+        Some(LyricLine {
+            end_time_ms: Some(at + len),
+            words: Some(words),
+            ..LyricLine::simple(Some(at), text.trim().to_owned())
+        })
+    };
+    text.lines().filter_map(line).filter(|l| !l.text.is_empty()).collect()
+}
+
+/// Give `lines` the word times of the same words in `sung`; how many lines got them. The two were
+/// timed by different people, so `sung` is first moved by what they usually differ. A recording
+/// that differs by more, or shares few lines, is another cut: its times are worth nothing here.
+fn lend_words(lines: &mut [LyricLine], sung: &[LyricLine]) -> usize {
+    const APART: i64 = 2500;
+    let bare = |s: &str| -> String {
+        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    };
+    let keys: Vec<String> = sung.iter().map(|l| bare(&l.text)).collect();
+    let mut pairs: Vec<(usize, usize, i64)> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let (Some(at), key) = (l.time_ms, bare(&l.text)) else { continue };
+        if key.is_empty() {
+            continue;
+        }
+        let near = sung
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| keys[*k] == key)
+            .filter_map(|(k, s)| Some((k, at as i64 - s.time_ms? as i64)))
+            .filter(|(_, d)| d.abs() <= APART)
+            .min_by_key(|(_, d)| d.abs());
+        pairs.extend(near.map(|(k, d)| (i, k, d)));
+    }
+    let said = lines.iter().filter(|l| l.time_ms.is_some() && !bare(&l.text).is_empty()).count();
+    if pairs.is_empty() || pairs.len() * 3 < said {
+        return 0;
+    }
+    let mut off: Vec<i64> = pairs.iter().map(|p| p.2).collect();
+    off.sort_unstable();
+    let shift = off[off.len() / 2];
+    for (i, k, _) in &pairs {
+        let line = &mut lines[*i];
+        let Some(mut words) = sung[*k].words.clone() else { continue };
+        for w in &mut words {
+            w.start_ms = w.start_ms.saturating_add_signed(shift);
+            w.end_ms = w.end_ms.saturating_add_signed(shift);
+        }
+        // Our own spelling, where the words are the same ones.
+        let ours: Vec<&str> = line.text.split_whitespace().collect();
+        if ours.len() == words.len() {
+            for (w, o) in words.iter_mut().zip(&ours) {
+                w.text = format!("{o} ");
+            }
+        }
+        line.words = Some(words);
+    }
+    pairs.len()
+}
+
+/// The song's lines from Kugou with a time for every word.
+async fn kugou_words(req: &LyricsRequest) -> Option<Vec<LyricLine>> {
+    let bytes = kugou_file(&plainer(req), "krc").await?;
+    let lines = parse_krc(&unlock_krc(&bytes)?);
+    (!lines.is_empty()).then_some(lines)
+}
+
+/// A song's lyrics file from Kugou, as `krc` or `lrc`.
+async fn kugou_file(req: &LyricsRequest, format: &str) -> Option<Vec<u8>> {
+    let get = |url: String| async move {
+        let sent = crate::http::client().get(&url).timeout(Duration::from_secs(8)).send().await;
+        sent.ok()?.json::<serde_json::Value>().await.ok()
+    };
     let query = format!("{} {}", req.title, req.artists);
-    let search_url = format!(
+    let found = get(format!(
         "https://songsearch.kugou.com/song_search_v2?keyword={}&page=1&pagesize=5",
         urlencoding::encode(&query)
-    );
-    let resp: serde_json::Value =
-        match crate::http::client().get(&search_url).timeout(Duration::from_secs(8)).send().await {
-            Ok(r) => match r.json().await {
-                Ok(j) => j,
-                Err(_) => return Ok(None),
-            },
-            Err(_) => return Ok(None),
-        };
-
-    let songs = resp
-        .pointer("/data/lists")
-        .and_then(|v| v.as_array())
-        .map(|v| v.as_slice())
-        .unwrap_or_default();
+    ))
+    .await?;
+    let songs = found.pointer("/data/lists")?.as_array()?;
     // Kugou reports track length in whole seconds, as `Duration`.
-    let hit = best_by_duration(req.duration, songs, |s| s.get("Duration")?.as_f64());
-    let Some(h) = hit.and_then(|s| s.get("FileHash")).and_then(|v| v.as_str()) else {
-        return Ok(None);
-    };
-
+    let hit = best_by_duration(req.duration, songs, |s| s.get("Duration")?.as_f64())?;
+    let hash = hit.get("FileHash")?.as_str()?;
     // `hash=`, not `h=`: the latter is not a parameter this endpoint knows, so it answered
     // "paramter_error: empty hash and keyword" for every track and the provider never returned
     // anything at all.
-    let krc_url = format!("https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&hash={h}");
-    let krc_resp: serde_json::Value =
-        match crate::http::client().get(&krc_url).timeout(Duration::from_secs(8)).send().await {
-            Ok(r) => match r.json().await {
-                Ok(j) => j,
-                Err(_) => return Ok(None),
-            },
-            Err(_) => return Ok(None),
-        };
+    let known =
+        get(format!("https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&hash={hash}")).await?;
+    let id = known.pointer("/candidates/0/id")?.as_str()?;
+    let key = known.pointer("/candidates/0/accesskey")?.as_str()?;
+    let file = get(format!(
+        "https://lyrics.kugou.com/download?ver=1&client=pc&id={id}&accesskey={key}&fmt={format}"
+    ))
+    .await?;
+    let content = file.get("content")?.as_str()?;
+    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, content).ok()
+}
 
-    let id = krc_resp.pointer("/candidates/0/id").and_then(|v| v.as_str());
-    let accesskey = krc_resp.pointer("/candidates/0/accesskey").and_then(|v| v.as_str());
-    let (Some(id_str), Some(key_str)) = (id, accesskey) else {
-        return Ok(None);
-    };
-
-    let dl_url = format!(
-        "https://lyrics.kugou.com/download?ver=1&client=pc&id={id_str}&accesskey={key_str}&fmt=lrc"
-    );
-    let dl_resp: serde_json::Value =
-        match crate::http::client().get(&dl_url).timeout(Duration::from_secs(8)).send().await {
-            Ok(r) => match r.json().await {
-                Ok(j) => j,
-                Err(_) => return Ok(None),
-            },
-            Err(_) => return Ok(None),
-        };
-
-    let b64_content = dl_resp.get("content").and_then(|v| v.as_str()).unwrap_or("");
-    if let Ok(bytes) =
-        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64_content)
-    {
-        if let Ok(lrc_str) = String::from_utf8(bytes) {
-            return Ok(from_parsed("Kugou", parse_lrc_or_ttml(&lrc_str)));
-        }
-    }
-    Ok(None)
+async fn kugou_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
+    let Some(bytes) = kugou_file(req, "lrc").await else { return Ok(None) };
+    let text = String::from_utf8(bytes).unwrap_or_default();
+    Ok(from_parsed("Kugou", parse_lrc_or_ttml(&text)))
 }
 
 // --- TTML / AAML / eLRC Parsing & LRCMux ----------------------------------------------------
@@ -1305,6 +1412,28 @@ mod tests {
 
     /// Real Kugou/Netease search shapes: the original is not first, and a remix sits inside the
     /// tolerance window, so only closest-match picks the right cut.
+    #[test]
+    fn word_times_are_lent_to_the_same_words() {
+        let krc =
+            "[ti:x]\n[1000,900]<0,300,0>Do <300,300,0>I <600,300,0>know\n[3000,500]<0,500,0>Yes\n";
+        let sung = parse_krc(krc);
+        assert_eq!((sung.len(), sung[0].text.as_str()), (2, "Do I know"));
+        assert_eq!(sung[0].words.as_ref().unwrap()[1].start_ms, 1300);
+        // Ours says it 400 ms later, and spells it its own way.
+        let mut ours = vec![
+            LyricLine::simple(Some(1400), "Do I know?".into()),
+            LyricLine::simple(Some(3400), "Yes".into()),
+            LyricLine::simple(Some(9000), "Only here".into()),
+        ];
+        assert_eq!(lend_words(&mut ours, &sung), 2);
+        let w = ours[0].words.as_ref().unwrap();
+        assert_eq!((w[2].text.as_str(), w[2].start_ms, w[2].end_ms), ("know? ", 2000, 2300));
+        assert!(ours[2].words.is_none());
+        // Another cut of the song, ten seconds off, lends nothing.
+        let mut other = vec![LyricLine::simple(Some(11000), "Do I know".into())];
+        assert_eq!(lend_words(&mut other, &sung), 0);
+    }
+
     #[test]
     fn best_by_duration_skips_remixes_and_wrong_cuts() {
         let secs = |t: &(f64, &str)| Some(t.0);

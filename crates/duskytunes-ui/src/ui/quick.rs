@@ -266,12 +266,13 @@ pub fn palette(app: &App) -> El<'_> {
         .align_y(Center);
         col = col.push(choice(l, container(all).padding([0, 12]), PALETTE_ROW, q.active == i, i));
     }
-    let card = container(col).width(640).clip(true).style(plate(
+    let card = container(col).width(640.0f32.min(app.size.width - 32.0)).clip(true).style(plate(
         l.p.paper_lift,
         l.line_strong(),
         l.slab(),
     ));
-    let card = container(opaque(card)).padding(pad(80.0, 0.0, 0.0, 0.0)).center_x(Fill);
+    let card = crate::widgets::pop(opaque(card)).from(0.5, 0.0).veil(l.p.paper_lift, l.slab());
+    let card = container(card).padding(pad(80.0, 16.0, 0.0, 16.0)).center_x(Fill);
     super::overlay::modal(app, 0.45, Message::Quick(Q::Close), card)
 }
 
@@ -299,7 +300,7 @@ pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> 
 }
 
 /// The account menu, its right edge at the button that opened it.
-pub fn account_menu(app: &App, right: f32) -> El<'_> {
+pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;
     let is = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
@@ -372,7 +373,12 @@ pub fn account_menu(app: &App, right: f32) -> El<'_> {
         head(
             brand("spotify", sp),
             who(&pb.spotify),
-            if sp { "Spotify" } else { "Premium required" }.into()
+            match (sp, super::settings::free(&pb.spotify)) {
+                (false, _) => "Premium or free",
+                (_, true) => "Free \u{b7} plays from YouTube Music",
+                _ => "Premium",
+            }
+            .into()
         ),
         act(sp, "spotify", "Sign in to Spotify", ("spotify_sign_in", "spotify_sign_out")),
         hline(l.line()),
@@ -411,7 +417,14 @@ pub fn account_menu(app: &App, right: f32) -> El<'_> {
             snap: true,
         },
     );
-    stack![away, container(opaque(menu)).padding(pad(theme::size::TITLE_BAR_H, 0.0, 0.0, x))]
+    let menu: El = if closing { menu.into() } else { opaque(menu) };
+    let menu = crate::widgets::pop(menu)
+        .from(0.85, 0.0)
+        .small(0.82)
+        .veil(l.p.paper_lift, l.radius())
+        .closing(closing);
+    let away: El = if closing { space().into() } else { away.into() };
+    stack![away, container(menu).padding(pad(theme::size::TITLE_BAR_H, 0.0, 0.0, x))]
         .width(Fill)
         .height(Fill)
         .into()

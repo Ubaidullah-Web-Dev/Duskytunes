@@ -13,12 +13,15 @@ use iced::{Background, Border, Center, Color, Fill, Shadow};
 use serde_json::json;
 
 pub fn view(app: &App) -> El<'_> {
+    if app.theatre {
+        return layered(app, super::theatre::view(app));
+    }
     if app.focus {
         let front = crate::widgets::wheel(app.prefs.scroll_factor(), super::stage::focus(app));
         return layered(app, front.into());
     }
     let l = &app.look;
-    let nav = if app.sidebar_open { sidebar(app) } else { compact_nav(app) };
+    let nav = if nav_width(app) == size::SIDEBAR_W { sidebar(app) } else { compact_nav(app) };
     let mut middle = row![nav, page_area(app)];
     if app.panel_shown() {
         middle = middle.push(arrive("panel", (28.0, 0.0), None, panel(app)));
@@ -115,11 +118,16 @@ fn page_area(app: &App) -> El<'_> {
         // Its picture runs from edge to edge.
         column![page]
     } else {
-        column![container(page).padding(pad(20.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill)]
+        let edge = if app.size.width < 820.0 { 16.0 } else { 32.0 };
+        let page = container(page).max_width(super::home::WIDEST).height(Fill);
+        let page = container(page).center_x(Fill).height(Fill);
+        column![page.padding(pad(20.0, edge, edge, edge))]
     };
     let body = body.width(Fill).height(Fill);
     // A new page slides the last few pixels into place as it clears.
-    let body = arrive((app.route().uid, app.stage), (0.0, 14.0), Some(app.look.p.paper), body);
+    // From the right going on, from the left going back, and Now Playing from below.
+    let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
+    let body = arrive((app.route().uid, app.stage), way, Some(app.look.p.paper), body);
     match app.room.as_ref().filter(|_| app.stage) {
         Some(h) => {
             let room = image(h.clone()).width(Fill).height(Fill);
@@ -131,7 +139,7 @@ fn page_area(app: &App) -> El<'_> {
 
 /// How wide the navigation is.
 pub fn nav_width(app: &App) -> f32 {
-    if app.sidebar_open {
+    if app.sidebar_open && app.size.width >= 820.0 {
         size::SIDEBAR_W
     } else {
         size::RAIL_W
@@ -168,7 +176,7 @@ fn title_bar(app: &App) -> El<'_> {
                 .align_y(Center),
             )
             .padding([0, 10])
-            .width(280)
+            .width((app.size.width * 0.2).clamp(130.0, 280.0))
             .height(32)
             .align_y(Center)
             .style(plate(l.p.paper_lift, l.line(), l.radius())),
@@ -182,36 +190,45 @@ fn title_bar(app: &App) -> El<'_> {
             .on_press(Message::AccountMenu)
             .into()
     };
-    let discord = text(&app.pb.settings, "discord_rpc") == "true";
-    r = r
-        .push(account)
-        .push(sep())
-        .push(
-            ib("group")
-                .active(super::together::in_room(&app.pb.lt))
-                .tip("Listen Together")
-                .on(l, Some(Message::Together(super::together::T::Open))),
-        )
-        .push(ib("discord").active(discord).tip("Discord status").on(
-            l,
-            Some(Message::Call(
-                "set_setting",
-                json!({ "key": "discord_rpc", "value": if discord { "false" } else { "true" } }),
-            )),
-        ))
-        .push(sep())
-        .push(
+    r = r.push(account);
+    // A small window keeps what cannot be reached any other way.
+    let w = app.size.width;
+    if w >= 860.0 {
+        let discord = text(&app.pb.settings, "discord_rpc") == "true";
+        r = r
+            .push(sep())
+            .push(
+                ib("group")
+                    .active(super::together::in_room(&app.pb.lt))
+                    .tip("Listen Together")
+                    .on(l, Some(Message::Together(super::together::T::Open))),
+            )
+            .push(ib("discord").active(discord).tip("Discord status").on(
+                l,
+                Some(Message::Call(
+                    "set_setting",
+                    json!({ "key": "discord_rpc", "value": if discord { "false" } else { "true" } }),
+                )),
+            ));
+    }
+    r = r.push(sep());
+    if w >= 1100.0 {
+        r = r.push(
             ib("panel")
                 .active(app.panel_shown())
                 .tip("Side panel")
                 .on(l, Some(Message::TogglePanel)),
-        )
-        .push(
+        );
+    }
+    if w >= 760.0 {
+        r = r.push(
             ib("dashboard")
                 .active(app.lab_on())
                 .tip("Audio Lab \u{b7} A")
                 .on(l, Some(Message::ToggleLab)),
-        )
+        );
+    }
+    r = r
         .push(
             ib("sound").tip("Sound \u{b7} X").on(l, Some(Message::Sound(super::sound::Snd::Open))),
         )
@@ -279,7 +296,7 @@ fn destination<'a>(app: &App, name: &'static str, title: &str, page: Page) -> El
         let n = container(n).padding([0, 6]).style(plate_bare(l.accent, -4.0));
         face = over(face, container(n).width(Fill).align_x(iced::Right).padding(5));
     }
-    let params = if page == Page::Library { json!({ "tab": "songs" }) } else { json!({}) };
+    let params = if page == Page::Library { json!({ "tab": "playlists" }) } else { json!({}) };
     button(face)
         .width(68)
         .height(60)
@@ -331,13 +348,35 @@ fn compact_nav(app: &App) -> El<'_> {
         destination(app, "library", "Library", Page::Library),
         destination(app, "radio", "Radio", Page::Radio),
         destination(app, "download", "Saved", Page::Downloads),
-        space::vertical(),
+        rail_playlists(app),
         destination(app, "settings", "Settings", Page::Settings),
     ]
     .spacing(6)
     .align_x(Center)
     .width(Fill);
     container(col).padding([10, 0]).width(size::RAIL_W).height(Fill).into()
+}
+
+/// The playlists as covers under the rail's destinations.
+fn rail_playlists(app: &App) -> El<'_> {
+    let l = &app.look;
+    if app.playlists.is_empty() {
+        return space::vertical().into();
+    }
+    let covers = app.playlists.iter().map(|p| {
+        let (id, title) = (text(p, "id"), text(p, "title"));
+        let open = app.page() == Page::Playlist && text(&app.route().params, "id") == id;
+        let cover = artwork(app, text(p, "thumbnail"), 48.0, l.radius(), "playlist");
+        let edge = if open { l.accent } else { Color::TRANSPARENT };
+        let cover =
+            container(cover).padding(3).style(plate(Color::TRANSPARENT, edge, l.radius() - 2.0));
+        let go = Message::Nav(Page::Playlist, json!({ "id": id, "title": title }));
+        let cover = mouse_area(cover).on_press(go).interaction(iced::mouse::Interaction::Pointer);
+        tipped(l, cover, title)
+    });
+    let list = column(covers).spacing(4).width(size::RAIL_W).align_x(Center);
+    let list = vscroll(l, "rail", container(list).padding([6, 0]));
+    column![container(hline(l.line_soft())).padding([4, 20]), list].height(Fill).into()
 }
 
 fn section_label<'a>(l: &Look, s: &str) -> El<'a> {
@@ -700,7 +739,8 @@ fn queue(app: &App) -> El<'_> {
 
 // --- player bar ---------------------------------------------------------------------------------
 
-const ZONE: f32 = 280.0;
+/// The least the player bar's sides take.
+const SIDE: f32 = 320.0;
 
 fn player_bar(app: &App) -> El<'_> {
     let l = &app.look;
@@ -709,8 +749,12 @@ fn player_bar(app: &App) -> El<'_> {
     let t = Track(now);
     let id = t.id();
 
-    let mut title =
-        row![label(t.title()).size(fs::MD).color(l.p.ink).fill()].spacing(6).align_y(Center);
+    let (side, width) = bar_zones(app.size.width);
+    let name = label(t.title()).size(fs::MD).color(l.p.ink).fill();
+    // What does not fit is there to be read when the pointer asks.
+    let fits = t.title().chars().count() as f32 * fs::MD * 0.52 < side - 190.0;
+    let name: El = if fits { name.into() } else { tipped_above(l, name, t.title()) };
+    let mut title = row![name].spacing(6).align_y(Center);
     let autoplay = pb
         .queue_items
         .get(pb.current_index)
@@ -734,7 +778,7 @@ fn player_bar(app: &App) -> El<'_> {
     .spacing(12)
     .align_y(Center);
     let song = mouse_area(song).on_right_press(Message::NowMenu);
-    let mut left = row![song].spacing(12).align_y(Center).width(ZONE);
+    let mut left = row![song].spacing(12).align_y(Center).width(side);
     if crate::ids::provider_of(&id) == "youtube" {
         left = left.push(
             ib("heart").size(fs::MD).active(pb.rating == "like").on(l, Some(Message::ToggleLike)),
@@ -761,14 +805,39 @@ fn player_bar(app: &App) -> El<'_> {
     .spacing(6)
     .align_y(Center);
     let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::XS).color(l.ink_faint());
-    let seek = row![
-        time(pb.shown_position()),
-        track(l, pb.duration, pb.shown_position(), Message::Seek, Message::SeekDone),
-        time(pb.duration)
-    ]
-    .spacing(8)
-    .align_y(Center);
-    let width = (app.size.width - 2.0 * (ZONE + 24.0 + 16.0)).clamp(120.0, 620.0);
+    if app.size.width < 940.0 {
+        // No room for three columns: the timeline runs along the top, the song and the buttons
+        // under it.
+        let mini = row![
+            ib(if pb.paused { "play" } else { "pause" })
+                .dia(38.0)
+                .wide(56.0)
+                .primary()
+                .on(l, call("toggle_pause")),
+            plate(ib("next"), "next_track"),
+            ib("moon")
+                .active(app.sleep_left().is_some())
+                .tip("Sleep timer")
+                .on(l, Some(Message::SleepMenu)),
+            ib("expand").active(app.stage).on(l, Some(Message::Stage(!app.stage))),
+        ]
+        .spacing(6)
+        .align_y(Center);
+        let row_h = size::PLAYER_BAR_H - 1.0 - 24.0;
+        let low = row![left.width(Fill), plate(ib("previous"), "prev_track"), mini].spacing(6);
+        let line = row![time(pb.shown_position()), timeline(app, 20.0), time(pb.duration)]
+            .spacing(8)
+            .align_y(Center);
+        return column![
+            hline(l.line_soft()),
+            container(line).padding([0, 16]).height(24).align_y(Center),
+            container(low.align_y(Center)).padding([0, 16]).height(row_h).align_y(Center)
+        ]
+        .into();
+    }
+    let seek = row![time(pb.shown_position()), timeline(app, 24.0), time(pb.duration)]
+        .spacing(8)
+        .align_y(Center);
     let centre = column![buttons, seek].spacing(2).align_x(Center).width(width);
 
     let volume = mouse_area(
@@ -790,16 +859,17 @@ fn player_bar(app: &App) -> El<'_> {
     });
     let right = row![
         container(volume).padding(pad(0.0, 4.0, 0.0, 0.0)),
-        ib("sound").tip("Sound \u{b7} X").on(l, Some(Message::Sound(super::sound::Snd::Open))),
+        sound_button(app),
         ib("mic").active(app.panel_shown() && app.panel_lyrics).on(l, Some(Message::Panel(true))),
         ib("queue")
             .active(app.panel_shown() && !app.panel_lyrics)
             .on(l, Some(Message::Panel(false))),
+        sleep_button(app),
         ib("expand").active(app.stage).on(l, Some(Message::Stage(!app.stage))),
     ]
     .spacing(4)
     .align_y(Center);
-    let right = container(right).width(ZONE).align_x(iced::Right);
+    let right = container(right).width(side).align_x(iced::Right);
 
     let sides = container(row![left, space::horizontal(), right].align_y(Center))
         .padding([0, 24])
@@ -810,6 +880,39 @@ fn player_bar(app: &App) -> El<'_> {
         .width(Fill)
         .height(size::PLAYER_BAR_H - 1.0);
     column![hline(l.line_soft()), body].into()
+}
+
+/// The moon: lit and with the minutes left while the sleep timer runs.
+/// Lit while the sound is shaped, and says how; a right click offers the curves.
+fn sound_button(app: &App) -> El<'_> {
+    use super::sound::Snd;
+    let name = app.sound_name();
+    let on = name.is_some();
+    let tip = name.map_or("Sound \u{b7} X".into(), |n| format!("Sound: {n} \u{b7} X"));
+    let b = ib("sound").active(on).on(&app.look, Some(Message::Sound(Snd::Open)));
+    tipped(&app.look, mouse_area(b).on_right_press(Message::Sound(Snd::Menu)), tip)
+}
+
+fn sleep_button(app: &App) -> El<'_> {
+    let l = &app.look;
+    let left = app.sleep_left();
+    let on = left.is_some() || app.pb.stop_after_current;
+    let moon = ib("moon").active(on).tip("Sleep timer").on(l, Some(Message::SleepMenu));
+    match left {
+        Some(m) => {
+            let m = label(format!("{m} min")).font(theme::MONO).size(fs::XS).color(l.accent);
+            row![moon, m].spacing(2).align_y(Center).into()
+        }
+        None => moon,
+    }
+}
+
+/// How wide the song's name and the buttons on the right may be, and the middle between them. The
+/// middle stays in the middle; what it leaves goes to the sides.
+fn bar_zones(w: f32) -> (f32, f32) {
+    let middle = (w * 0.42).clamp(300.0, 760.0);
+    let side = ((w - middle) / 2.0 - 40.0).max(SIDE);
+    (side, (w - 2.0 * (side + 40.0)).max(120.0))
 }
 
 /// A vertical scroll area with the client's thin bar.

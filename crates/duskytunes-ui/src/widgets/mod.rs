@@ -21,4 +21,8 @@ pub use reveal::reveal;
 pub mod arrive;
 pub use arrive::arrive;
 pub mod blade;
+pub mod frieze;
+pub mod pop;
+pub mod switch;
 pub use blade::blade;
+pub use pop::{pop, shade};

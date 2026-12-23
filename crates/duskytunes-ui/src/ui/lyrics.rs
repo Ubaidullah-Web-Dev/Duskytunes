@@ -128,6 +128,13 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
         row![label(credit).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()).fill()]
             .spacing(4)
             .align_y(Center);
+    foot = foot.push(
+        ib("card")
+            .dia(24.0)
+            .size(fs::MD)
+            .tip("Lyric card \u{b7} C")
+            .on(l, Some(Message::Card(super::card::C::Open))),
+    );
     if ly.synced() {
         let nudge = |s: &str, d: i64| {
             let t = label(s).font(theme::MONO).size(fs::MICRO).color(l.p.ink_dim);

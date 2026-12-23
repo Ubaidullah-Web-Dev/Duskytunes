@@ -191,8 +191,24 @@ fn artist_line<'a>(app: &App, size: f32, c: Color) -> El<'a> {
     r.push(label(artists).size(size).color(c).fill()).into()
 }
 
+/// The same in the middle of the line.
+fn artist_middle<'a>(app: &App, size: f32, c: Color) -> El<'a> {
+    let (_, artists, glyph) = words(app);
+    let mut r = row![].spacing(5).align_y(Center);
+    if !glyph.is_empty() {
+        r = r.push(icon(glyph, 14.0).color(c));
+    }
+    container(r.push(label(artists).size(size).color(c))).center_x(Fill).into()
+}
+
+/// `middle` in the middle, whatever stands at the right.
+fn centred<'a>(middle: El<'a>, right: El<'a>) -> El<'a> {
+    let side = container(right).width(Fill).align_x(iced::Right).center_y(36);
+    stack![side, container(middle).center_x(Fill).center_y(36)].into()
+}
+
 fn mono(s: impl Into<String>, c: Color) -> crate::widgets::label::Label {
-    label(s).font(theme::MONO).size(8.0).color(c)
+    label(s).font(theme::MONO).size(fs::MICRO).color(c)
 }
 
 fn like(app: &App) -> Option<El<'_>> {
@@ -247,7 +263,7 @@ fn seek(app: &App) -> El<'_> {
     let (l, pb) = (&app.look, &app.pb);
     row![
         mono(fmt_time(pb.shown_position()), l.ink_faint()).width(36),
-        track(l, pb.duration.max(1.0), pb.shown_position(), Message::Seek, Message::SeekDone),
+        timeline(app, 24.0),
         mono(fmt_time(pb.duration), l.ink_faint()).width(36).align_right()
     ]
     .spacing(10)
@@ -360,6 +376,14 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     ));
     let menu = super::overlay::menu_only(app, m.size);
     let all = stack![base, line, edges(l), menu].width(Fill).height(Fill);
+    // It opens out of its corner, and goes back into it when the window returns.
+    let back = app.window_coming();
+    let all = crate::widgets::pop(all)
+        .from(1.0, 1.0)
+        .small(0.7)
+        .veil(l.p.paper, ROUND)
+        .over(std::time::Duration::from_millis(280))
+        .closing(back);
     crate::widgets::press(
         app.pressed.clone(),
         crate::widgets::wheel(app.prefs.scroll_factor(), all),
@@ -409,12 +433,7 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
         hline(l.line_soft())
     ];
 
-    let foot = row![
-        transport(app, w - art_w >= 330.0),
-        space::horizontal(),
-        volume(app, w - art_w >= 400.0)
-    ]
-    .align_y(Center);
+    let foot = centred(transport(app, w - art_w >= 330.0), volume(app, w - art_w >= 520.0));
     let foot = column![
         hline(l.line_soft()),
         container(foot).height(65).padding(pad(11.0, 0.0, 0.0, 0.0)).align_y(Center)
@@ -422,8 +441,8 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let mid_h = h - 24.0 - 54.0 - 66.0;
     let mid: El = if m.view == View::Now {
         let name = column![
-            label(title).font(theme::display()).size(29.0).color(l.p.ink).fill(),
-            artist_line(app, 11.0, l.ink_muted())
+            label(title).font(theme::display()).size(32.0).color(l.p.ink).fill().center(),
+            artist_middle(app, fs::SM, l.ink_muted())
         ]
         .spacing(8);
         let next = app
@@ -485,15 +504,14 @@ fn tall<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
         .into()
     };
     let name = column![
-        label(title).size(fs::MD).color(l.p.ink).fill(),
-        artist_line(app, 11.0, l.ink_muted())
+        label(title).size(fs::LG).color(l.p.ink).fill().center(),
+        artist_middle(app, fs::SM, l.ink_muted())
     ]
     .spacing(3);
     let foot = column![
         handle(container(name).width(Fill).padding(pad(12.0, 0.0, 4.0, 0.0))),
         seek(app),
-        row![transport(app, w >= 330.0), space::horizontal(), volume(app, w >= 420.0)]
-            .align_y(Center)
+        centred(transport(app, w >= 316.0), volume(app, w >= 500.0))
     ]
     .spacing(4);
     column![top, container(foot).padding([0, 16]).height(foot_h).width(Fill)].into()

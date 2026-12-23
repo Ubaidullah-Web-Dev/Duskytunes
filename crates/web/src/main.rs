@@ -1,0 +1,162 @@
+//! Duskytunes' browser. The daemon starts it when YouTube's scripts have to be run or somebody
+//! signs in, talks to it over stdin and stdout (`duskytunes_protocol::web`), and it leaves by
+//! itself soon after its last page has closed.
+
+mod login;
+
+use duskytunes_protocol::web::{Ask, Told, What};
+use gtk::prelude::*;
+use javascriptcore::ValueExt;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::io::{BufRead, Write};
+use std::time::Duration;
+use webkit2gtk::{gio, WebView, WebViewExt};
+
+/// How long it stays with nothing to do.
+const LINGER: Duration = Duration::from_secs(6);
+
+thread_local! {
+    static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
+    static LOGINS: Cell<usize> = const { Cell::new(0) };
+    /// Counts what was asked, to tell whether anything came while lingering.
+    static ASKED: Cell<u64> = const { Cell::new(0) };
+}
+
+fn main() {
+    unsafe {
+        // Never outlive the daemon, whichever way that ends.
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+    // The hidden pages never paint. Asking for a GL context would load the graphics driver, and
+    // aborts the process where there is none to be had. (Nothing else runs yet.)
+    std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    std::env::set_var("GDK_GL", "disable");
+    // Not seen, so not read out either; the bridge crashes where the session's bus is stale.
+    std::env::set_var("NO_AT_BRIDGE", "1");
+    // The browser used to live in the daemon: its Google session is kept under that name.
+    glib::set_prgname(Some("duskytunesd"));
+    if let Err(e) = gtk::init() {
+        eprintln!("duskytunes-web: no display: {e}");
+        leave(1);
+    }
+    let ctx = glib::MainContext::default();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            match serde_json::from_str::<Ask>(&line) {
+                Ok(ask) => ctx.invoke(move || answer(ask)),
+                Err(e) => eprintln!("duskytunes-web: {e}"),
+            }
+        }
+        leave(0);
+    });
+    linger();
+    gtk::main();
+}
+
+/// WebKit's own teardown aborts when it runs on another thread than its first page did.
+fn leave(code: i32) -> ! {
+    let _ = std::io::stdout().flush();
+    unsafe { libc::_exit(code) }
+}
+
+pub fn tell(id: u64, what: What) {
+    if let Ok(line) = serde_json::to_string(&Told { id, what }) {
+        let mut out = std::io::stdout().lock();
+        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+            leave(0);
+        }
+    }
+}
+
+/// Go, unless something is open or is asked for in the meantime.
+fn linger() {
+    let asked = ASKED.get();
+    glib::timeout_add_local_once(LINGER, move || {
+        let idle = VIEWS.with_borrow(HashMap::is_empty) && LOGINS.get() == 0;
+        if idle && ASKED.get() == asked {
+            leave(0);
+        }
+    });
+}
+
+fn answer(ask: Ask) {
+    ASKED.set(ASKED.get() + 1);
+    match ask {
+        Ask::Create { id, label, html, init } => {
+            close(&label);
+            let view = page(&html, &init);
+            VIEWS.with_borrow_mut(|v| v.insert(label, view));
+            tell(id, What::Value(serde_json::Value::Null));
+        }
+        Ask::Run { label, js } => VIEWS.with_borrow(|v| {
+            if let Some(view) = v.get(&label) {
+                view.evaluate_javascript(&js, None, None, None::<&gio::Cancellable>, |_| {});
+            }
+        }),
+        Ask::Eval { id, label, js } => VIEWS.with_borrow(|v| {
+            let Some(view) = v.get(&label) else { return tell(id, What::Gone) };
+            view.evaluate_javascript(&js, None, None, None::<&gio::Cancellable>, move |res| {
+                tell(id, value(res));
+            });
+        }),
+        Ask::Drop { id, label } => {
+            close(&label);
+            tell(id, What::Value(serde_json::Value::Null));
+            linger();
+        }
+        Ask::Login { id } => {
+            LOGINS.set(LOGINS.get() + 1);
+            login::open(move |what| {
+                tell(id, what);
+                LOGINS.set(LOGINS.get() - 1);
+                linger();
+            });
+        }
+    }
+}
+
+fn value(res: Result<javascriptcore::Value, glib::Error>) -> What {
+    let raw = match res {
+        Ok(v) => v.to_json(0).map(|g| g.to_string()).unwrap_or_default(),
+        Err(e) => return What::Failed(e.to_string()),
+    };
+    if raw.is_empty() || raw == "undefined" {
+        return What::Value(serde_json::Value::Null);
+    }
+    match serde_json::from_str(&raw) {
+        Ok(v) => What::Value(v),
+        Err(e) => What::Failed(format!("bad json {raw:?}: {e}")),
+    }
+}
+
+/// A page nobody sees, with `init` run in it before anything else.
+fn page(html: &str, init: &str) -> WebView {
+    use webkit2gtk::{
+        UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript,
+        UserScriptInjectionTime,
+    };
+    let ucm = UserContentManager::new();
+    ucm.add_script(&UserScript::new(
+        init,
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        &[],
+        &[],
+    ));
+    let view = WebView::builder().user_content_manager(&ucm).build();
+    let win = gtk::OffscreenWindow::new();
+    win.add(&view);
+    win.show_all();
+    view.load_uri(&format!("data:text/html,{}", urlencoding::encode(html)));
+    view
+}
+
+fn close(label: &str) {
+    if let Some(w) = VIEWS.with_borrow_mut(|v| v.remove(label)).and_then(|v| v.toplevel()) {
+        unsafe { w.destroy() };
+    }
+}

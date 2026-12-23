@@ -5,7 +5,7 @@ use super::kit::*;
 use super::lab;
 use super::viz::Shape;
 use crate::app::{text, App, Message};
-use crate::playback::Track;
+use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs, size};
 use crate::widgets::{arrive, button, icon, label, reveal};
 use iced::widget::text as para;
@@ -25,22 +25,32 @@ pub fn greeting(hour: u32) -> &'static str {
 
 /// The page's own margins.
 const SIDE: f32 = 40.0;
+/// Past this a page stops growing and stays in the middle of the window.
+pub const WIDEST: f32 = 1480.0;
 const TOP: f32 = 16.0;
 const SEARCH_H: f32 = 44.0;
 
 /// How wide Home is, without its margins.
-fn full_width(app: &App) -> f32 {
+pub fn full_width(app: &App) -> f32 {
     let panel = if app.panel_shown() { size::PANEL_W } else { 0.0 };
     (app.size.width - super::frame::nav_width(app) - panel).max(200.0)
 }
 /// How wide the page column is, for the layouts that change with it.
 pub fn page_width(app: &App) -> f32 {
-    (full_width(app) - 2.0 * SIDE).max(200.0)
+    (full_width(app) - 2.0 * side(app)).clamp(200.0, WIDEST)
+}
+/// The page's margin: slimmer in a small window.
+fn side(app: &App) -> f32 {
+    if full_width(app) < 700.0 {
+        20.0
+    } else {
+        SIDE
+    }
 }
 
 /// How tall the picture at the top is.
 pub fn hero_height(app: &App) -> f32 {
-    (super::stage::area_height(app) * 0.68).round().clamp(340.0, 620.0)
+    (super::stage::area_height(app) * 0.7).round().clamp(380.0, 660.0)
 }
 pub fn statue_height(app: &App) -> f32 {
     (hero_height(app) * 0.97).round()
@@ -63,7 +73,7 @@ pub fn view(app: &App) -> El<'_> {
     ]
     .spacing(10)
     .align_y(Center);
-    if h.query.is_empty() {
+    if h.query.is_empty() && full_width(app) >= 700.0 {
         bar = bar.push(eyebrow("Ctrl K", l.ink_faint()));
     }
     let bar = container(bar)
@@ -88,9 +98,11 @@ pub fn view(app: &App) -> El<'_> {
             ..looks::Style::default()
         }
     });
+    let figure = ib("statue").tip("Next statue \u{b7} G").on(l, Some(Message::StatueNext));
     let head = row![
         container(typed(l, bar)).max_width(420).width(Fill),
         space::horizontal(),
+        figure,
         tipped(l, style, "Next visualizer \u{b7} V")
     ]
     .align_y(Center);
@@ -169,8 +181,8 @@ pub fn view(app: &App) -> El<'_> {
     let rest = column![words, column![col, shelves].spacing(32)];
     // The suggestions hang 4 px under the field, over whatever follows.
     let rest = super::quick::under(app, super::quick::Place::Home, rest);
-    let front =
-        container(column![head, rest].spacing(4)).padding(pad(TOP, SIDE, 40.0, SIDE)).width(Fill);
+    let front = container(column![head, rest].spacing(4)).max_width(WIDEST + 2.0 * side(app));
+    let front = container(front.padding(pad(TOP, side(app), 40.0, side(app)))).center_x(Fill);
     vscroll(l, "page", stack![front].push_under(picture(app, hero_h)))
         .on_scroll(|v| {
             let y = v.absolute_offset().y;
@@ -184,7 +196,9 @@ fn picture(app: &App, h: f32) -> El<'_> {
     let l = &app.look;
     let w = full_width(app);
     let light = !l.paper_dark();
-    let at = if w < 760.0 { w * 0.84 } else { w * 0.75 };
+    // On a very wide window it stays beside the words, which stay in the middle.
+    let page = w.min(WIDEST + 2.0 * SIDE);
+    let at = (w - page) / 2.0 + if w < 760.0 { page * 0.84 } else { page * 0.76 };
     let mut pic = app.viz.picture(app.hero_live(), l.accent, l.p.sun, None);
     pic.shape = app.hero_shape();
     let r = if pic.shape == Shape::Radial { h * 0.27 } else { h * 0.38 };
@@ -198,19 +212,24 @@ fn picture(app: &App, h: f32) -> El<'_> {
     let paper = l.p.paper;
     // Pictures as wide as the page are held back further than the sun, which stands to the side.
     let (edge, words) = if pic_shape == Shape::Helios { (0.82, 0.62) } else { (0.94, 0.84) };
+    // In a small window there is no side to stand on: it all lies faintly under the words.
+    let small = w < 760.0;
+    let (edge, words, far) = if small { (0.95, 0.88, 0.45) } else { (edge, words, 0.0) };
+    let (from, to) = if small { (0.55, 1.0) } else { (0.36, 0.62) };
     let veil = container(space()).width(Fill).height(h).style(move |_| {
         let g = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
             .add_stop(0.0, alpha(paper, edge))
-            .add_stop(0.36, alpha(paper, words))
-            .add_stop(0.62, alpha(paper, 0.0));
+            .add_stop(from, alpha(paper, words))
+            .add_stop(to, alpha(paper, far));
         fill_style(g, iced::Border::default())
     });
     let statue: El = match &app.statue {
         Some(s) => {
-            let tall = statue_height(app);
+            // A lion is wider than it is tall.
+            let tall = statue_height(app).min(page * 0.44 / s.aspect);
             let wide = tall * s.aspect;
             let img = image(s.handle.clone()).width(wide).height(tall);
-            container(img.opacity(if w < 760.0 { 0.45_f32 } else { 1.0 }))
+            container(img.opacity(if small { 0.22_f32 } else { 1.0 }))
                 .padding(pad(0.0, 0.0, 0.0, (at - wide / 2.0).max(0.0)))
                 .width(Fill)
                 .height(h)
@@ -301,11 +320,21 @@ fn hero(app: &App) -> El<'_> {
             .push(ib("mic").dia(42.0).on(l, Some(Message::Panel(true))))
             .push(ib("expand").dia(42.0).on(l, Some(Message::Stage(true))))
             .push(
+                ib("theatre")
+                    .dia(42.0)
+                    .tip("Whole screen \u{b7} T")
+                    .on(l, Some(Message::Theatre(true))),
+            )
+            .push(
                 ib("music").dia(42.0).tip("Focus Mode \u{b7} F").on(l, Some(Message::Focus(true))),
             );
     }
     let song = mouse_area(song).on_right_press(Message::NowMenu);
-    column![song, acts].spacing(26).width(wide).into()
+    let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::SM).color(l.ink_muted());
+    let line = row![time(app.pb.shown_position()), timeline(app, 58.0), time(app.pb.duration)]
+        .spacing(12)
+        .align_y(Center);
+    column![song, line, acts].spacing(22).width(wide).into()
 }
 
 /// Grey shapes where the shelves will be. They do not move: a waiting page costs nothing.
@@ -591,7 +620,9 @@ pub fn section_head<'a>(l: &Look, title: &str, more: Option<Message>) -> El<'a> 
 
 /// A rail of cards.
 pub fn cards<'a>(app: &'a App, items: &[Value], w: f32, gap: f32) -> El<'a> {
-    hscroll(&app.look, row(items.iter().map(|i| card(app, i, w))).spacing(gap))
+    // Room for a card to rise in, with its outline.
+    let rail = row(items.iter().map(|i| card(app, i, w))).spacing(gap);
+    hscroll(&app.look, container(rail).padding(pad(8.0, 3.0, 4.0, 0.0)))
 }
 
 /// MediaCard.qml.

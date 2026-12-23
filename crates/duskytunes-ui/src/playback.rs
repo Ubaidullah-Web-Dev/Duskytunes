@@ -33,6 +33,8 @@ pub struct Playback {
     pub paused: bool,
     pub volume: f64,
     pub stop_after_current: bool,
+    /// When the sleep timer pauses the music, in ms since 1970.
+    pub sleep_until: Option<f64>,
     pub rating: String,
     pub last_error: Option<String>,
     pub provider: String,
@@ -62,6 +64,7 @@ impl Default for Playback {
             paused: false,
             volume: 100.0,
             stop_after_current: false,
+            sleep_until: None,
             rating: "indifferent".into(),
             last_error: None,
             provider: "youtube".into(),
@@ -128,6 +131,7 @@ impl Playback {
             // The volume first: the slider is stale either way.
             self.volume = pb.get("volume").and_then(Value::as_f64).unwrap_or(self.volume);
         }
+        self.sleep_until = snap.pointer("/playback/sleepTimer/until").and_then(Value::as_f64);
         // A real now-playing event may have beaten the snapshot: keep it.
         if let Some(pb) = snap.get("playback").filter(|_| !soloist_active && self.now.is_none()) {
             self.now = pb.get("now").filter(|n| !n.is_null()).cloned();
@@ -242,6 +246,10 @@ impl Playback {
                 self.paused = data.as_str() == Some("paused");
                 None
             }
+            "sleep-timer" => {
+                self.sleep_until = data.get("until").and_then(Value::as_f64);
+                None
+            }
             "stop-after-current" => {
                 self.stop_after_current = data.as_bool().unwrap_or(false);
                 None
@@ -345,7 +353,7 @@ impl Playback {
                 })
             }
             "signed_in" => {
-                let premium = self.spotify.get("premium").cloned().unwrap_or(Value::Null);
+                let premium = data.get("premium").cloned().unwrap_or(json!(true));
                 let named = name.as_str().map(|n| format!(" as {n}")).unwrap_or_default();
                 self.spotify = json!({ "signedIn": true, "stored": true, "name": name, "premium": premium,
                     "flow": "", "error": "" });
@@ -356,7 +364,8 @@ impl Playback {
             }
             "restored" => {
                 let keep = self.spotify.get("name").cloned().unwrap_or(Value::Null);
-                self.spotify = json!({ "signedIn": true, "stored": true, "name": keep, "premium": true,
+                let premium = data.get("premium").cloned().unwrap_or(json!(true));
+                self.spotify = json!({ "signedIn": true, "stored": true, "name": keep, "premium": premium,
                     "flow": "", "error": "" });
                 None
             }

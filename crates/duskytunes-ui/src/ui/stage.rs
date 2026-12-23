@@ -229,6 +229,11 @@ pub fn focus(app: &App) -> El<'_> {
     let head = row![
         brand,
         space::horizontal(),
+        ib("card")
+            .dia(36.0)
+            .tip("Lyric card \u{b7} C")
+            .on(l, Some(Message::Card(super::card::C::Open))),
+        ib("theatre").dia(36.0).tip("Whole screen \u{b7} T").on(l, Some(Message::Theatre(true))),
         ib("close")
             .dia(36.0)
             .outlined()
@@ -239,13 +244,9 @@ pub fn focus(app: &App) -> El<'_> {
 
     let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::XS).color(l.ink_faint());
     let pb = &app.pb;
-    let seek = row![
-        time(pb.shown_position()),
-        track(l, pb.duration.max(1.0), pb.shown_position(), Message::Seek, Message::SeekDone),
-        time(pb.duration)
-    ]
-    .spacing(12)
-    .align_y(Center);
+    let seek = row![time(pb.shown_position()), timeline(app, 52.0), time(pb.duration)]
+        .spacing(12)
+        .align_y(Center);
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
     let buttons = row![
         ib("shuffle").active(pb.shuffle).on(l, call("toggle_shuffle")),

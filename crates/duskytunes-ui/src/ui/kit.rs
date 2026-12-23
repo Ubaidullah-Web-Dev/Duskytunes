@@ -216,7 +216,7 @@ fn usual_tip(icon: &str) -> &'static str {
 }
 
 /// A few words under the thing the pointer rests on.
-pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: &'a str) -> El<'a> {
+pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: impl Into<String>) -> El<'a> {
     use iced::widget::tooltip;
     let words = container(label(tip).size(fs::XS).color(l.p.ink)).padding([4, 8]).style(plate(
         l.p.paper_lift,
@@ -226,6 +226,20 @@ pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: &'a str) -> El<'a> {
     tooltip(what, words, tooltip::Position::Bottom)
         .gap(6)
         .delay(std::time::Duration::from_millis(450))
+        .into()
+}
+
+/// The same above it, for what sits at the window's foot.
+pub fn tipped_above<'a>(l: &Look, what: impl Into<El<'a>>, tip: String) -> El<'a> {
+    use iced::widget::tooltip;
+    let words = container(label(tip).size(fs::SM).color(l.p.ink)).padding([6, 10]).style(plate(
+        l.p.paper_lift,
+        l.line_strong(),
+        l.radius(),
+    ));
+    tooltip(what, words, tooltip::Position::Top)
+        .gap(8)
+        .delay(std::time::Duration::from_millis(350))
         .into()
 }
 
@@ -321,27 +335,16 @@ fn sized_btn<'a>(
 
 /// Toggle.qml.
 pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
-    let t = l.t.clone();
-    let accent = l.accent;
-    let on_it = l.on_accent(accent);
-    let knob = container(space())
-        .width(18)
-        .height(18)
-        .style(plate_bare(if on { on_it } else { t.p.ink }, -6.0));
-    let side = if on { iced::Right } else { iced::Left };
-    button(container(knob).width(Fill).height(Fill).align_x(side).align_y(iced::Center))
-        .padding([0, 3])
-        .width(44)
-        .height(24)
-        .on_press(msg)
-        .style(move |_, _| looks::Style {
-            background: Some(if on { accent } else { t.tint16() }.into()),
-            text_color: t.p.ink,
-            border: border(if on { accent } else { t.line() }, 1.0, t.radius()),
-            shadow: Shadow::default(),
-            snap: true,
-        })
-        .into()
+    use crate::widgets::switch::{Look as Face, Switch};
+    let t = &l.t;
+    Switch {
+        on,
+        off_look: Face { ground: t.tint16(), line: t.line(), knob: t.p.ink },
+        on_look: Face { ground: l.accent, line: l.accent, knob: l.on_accent(l.accent) },
+        radius: t.radius(),
+        msg,
+    }
+    .into()
 }
 
 /// Pill.qml: 40 px, small text, faded when disabled.
@@ -542,8 +545,52 @@ pub fn track<'a>(
     moved: impl Fn(f64) -> Message + 'a,
     done: Message,
 ) -> El<'a> {
+    track_from(l, max, 0.0, value, moved, done)
+}
+
+/// A value that goes both ways from where it rests.
+pub fn track_from<'a>(
+    l: &Look,
+    max: f64,
+    rest: f64,
+    value: f64,
+    moved: impl Fn(f64) -> Message + 'a,
+    done: Message,
+) -> El<'a> {
     let rail = alpha(l.p.ink, if l.paper_dark() { 0.18 } else { 0.24 });
-    crate::widgets::blade(max, value, moved, done, (l.accent, rail, l.p.ink)).into()
+    crate::widgets::blade(max, value, moved, done, (l.accent, rail, l.p.ink)).rest(rest).into()
+}
+
+/// The timeline of what plays, `height` tall. Tall ones stand on a ground that mirrors them.
+pub fn timeline(app: &App, height: f32) -> El<'_> {
+    let l = &app.look;
+    let pb = &app.pb;
+    // A station has no end.
+    if pb.duration <= 0.0 {
+        return track(l, 1.0, 0.0, Message::Seek, Message::SeekDone);
+    }
+    let offset = app.lyrics.offset_ms as f64;
+    crate::widgets::frieze::Frieze {
+        max: pb.duration,
+        value: pb.shown_position().clamp(0.0, pb.duration),
+        shape: app.strand.shape.clone(),
+        height,
+        pitch: if height > 40.0 { 5.0 } else { 4.0 },
+        inks: crate::widgets::frieze::Inks {
+            played: l.accent,
+            ink: l.p.ink,
+            rest: alpha(l.p.ink, if l.paper_dark() { 0.22 } else { 0.28 }),
+            paper: l.p.paper_lift,
+            line: l.line_strong(),
+        },
+        mirror: height > 40.0,
+        moved: Box::new(Message::Seek),
+        done: Message::SeekDone,
+        tell: Box::new(move |s| {
+            (crate::playback::fmt_time(s), app.lyrics.song.at(s * 1000.0 - offset))
+        }),
+    }
+    .into()
 }
 
 /// A bare text field; the caller draws the box.

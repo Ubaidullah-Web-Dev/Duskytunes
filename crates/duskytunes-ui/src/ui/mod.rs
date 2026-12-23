@@ -1,3 +1,4 @@
+pub mod card;
 pub mod downloads;
 pub mod frame;
 pub mod home;
@@ -15,6 +16,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod sound;
 pub mod stage;
+pub mod theatre;
 pub mod together;
 pub mod tracks;
 pub mod verse;

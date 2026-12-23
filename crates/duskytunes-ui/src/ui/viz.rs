@@ -49,6 +49,8 @@ struct Feed {
     peaks: Vec<f32>,
     past: VecDeque<Vec<f32>>,
     at: Option<Instant>,
+    /// Loudness heard since it was last asked for: its sum, and of how many frames.
+    loud: (f32, u32),
 }
 
 static FEED: Mutex<Feed> = Mutex::new(Feed {
@@ -57,6 +59,7 @@ static FEED: Mutex<Feed> = Mutex::new(Feed {
     peaks: Vec::new(),
     past: VecDeque::new(),
     at: None,
+    loud: (0.0, 0),
 });
 
 fn feed() -> std::sync::MutexGuard<'static, Feed> {
@@ -68,18 +71,36 @@ pub fn hear(v: Vec<f32>) {
     feed().hear(v, Instant::now());
 }
 
+/// How loud it was on the whole since the last time this was asked, if anybody listened.
+pub fn loudness() -> Option<f32> {
+    let (sum, n) = std::mem::take(&mut feed().loud);
+    (n > 3).then(|| sum / n as f32)
+}
+
 /// The levels as they stand now, for a picture of its own.
 pub fn levels() -> Vec<f32> {
     feed().levels_at(Instant::now())
 }
 
-/// When a picture of the sound needs its next frame: at the display's pace while there is something
-/// to hear, seldom while the track is silent, never once it has come to rest.
+/// Whether the picture is what is being looked at, and not one thing on a page among others.
+static CLOSE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn close_up(on: bool) {
+    CLOSE_UP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// When a picture of the sound needs its next frame: at the display's pace in a full-screen view,
+/// about as often as there is news on a page (each frame draws the whole window), while there is something to hear, seldom while the track is silent, never once it has come to rest.
 pub fn beat(live: bool, ev: &canvas::Event) -> Option<canvas::Action<Message>> {
     let canvas::Event::Window(iced::window::Event::RedrawRequested(now)) = ev else { return None };
     let f = feed();
     let wait = match f.loudness(*now) {
-        k if k > 0.0 && f.levels.iter().chain(&f.last).any(|v| *v > 0.0) => 14,
+        k if k > 0.0 && f.levels.iter().chain(&f.last).any(|v| *v > 0.0) => {
+            if CLOSE_UP.load(std::sync::atomic::Ordering::Relaxed) {
+                14
+            } else {
+                24
+            }
+        }
         _ if live => 120,
         _ => return None,
     };
@@ -92,6 +113,8 @@ impl Feed {
         for (p, l) in self.peaks.iter_mut().zip(&v) {
             *p = (*p - 0.014).max(*l);
         }
+        self.loud.0 += v.iter().sum::<f32>() / v.len().max(1) as f32;
+        self.loud.1 += 1;
         self.past.push_back(v.clone());
         while self.past.len() > ROWS {
             self.past.pop_front();
@@ -621,6 +644,35 @@ impl Shape {
     }
 }
 
+/// Which ruins stand on the page: another song, other ruins.
+static RUINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(5);
+pub fn ruins_of(song: &str) {
+    let n = song.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+    RUINS.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+/// The same number from 0 to 1 every time it is asked for.
+fn roll(seed: u32, i: u32, k: u32) -> f32 {
+    let mut h = seed ^ i.wrapping_mul(0x9E37_79B1) ^ k.wrapping_mul(0x85EB_CA77);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    ((h ^ (h >> 15)) >> 8) as f32 / (1 << 24) as f32
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ruin {
+    Whole,
+    Cracked,
+    Broken,
+    Stump,
+}
+fn ruin(seed: u32, i: usize) -> Ruin {
+    match roll(seed, i as u32, 0) {
+        r if r < 0.36 => Ruin::Whole,
+        r if r < 0.6 => Ruin::Cracked,
+        r if r < 0.88 => Ruin::Broken,
+        _ => Ruin::Stump,
+    }
+}
+
 /// The band for line `i` of `n` across a sun: the lowest notes at its equator, the highest at its poles.
 fn band_of(i: usize, n: usize) -> usize {
     let d = i as f32 + 0.5 - n as f32 / 2.0;
@@ -671,43 +723,169 @@ impl Chart {
         }
     }
 
-    /// A row of fluted columns that grow with the sound.
+    /// A colonnade in ruins. Every column stands by itself, whole, cracked, snapped off or down to
+    /// a stump, and which is which comes with the song. The sound climbs it as light, raises it a
+    /// little, and lifts the loose drums of a broken one off each other.
     fn columns(&self, pen: Pen<'_>, b: Size, levels: &[f32]) {
         const FLUTES: usize = 5;
-        let n = ((b.width / 46.0) as usize).clamp(6, 40);
+        let n = ((b.width / 58.0) as usize).clamp(6, 30);
         let slot = b.width / n as f32;
-        let w = slot * 0.6;
-        for i in 0..n {
-            let t = (i as f32 + 0.5) / n as f32;
-            let v = height(level_at(levels, t));
-            let c = self.hue(t);
-            let x = (i as f32 + 0.5) * slot;
-            let cap = (slot * 0.09).clamp(2.0, 6.0);
-            let tall = (0.1 + 0.88 * v) * b.height;
-            let top = b.height - tall;
-            let mut slab = |half: f32, y: f32, h: f32, a: f32| {
-                pen(rect(x - half, y, half * 2.0, h), Ink::Flat(self.dim(c, a)));
-            };
-            // The capital: a slab, and the cushion under it in two steps.
-            slab(w * 0.72, top, cap, 0.95);
-            slab(w * 0.62, top + cap + 1.0, cap * 0.6, 0.85);
-            slab(w * 0.54, top + cap * 1.6 + 2.0, cap * 0.5, 0.75);
-            // The foot.
-            slab(w * 0.66, b.height - cap, cap, 0.9);
-            slab(w * 0.57, b.height - cap * 1.7 - 1.0, cap * 0.7, 0.8);
-            let (from, to) = (top + cap * 2.1 + 3.0, b.height - cap * 1.7 - 2.0);
-            if to <= from {
-                continue;
+        let w = slot * 0.54;
+        let seed = RUINS.load(std::sync::atomic::Ordering::Relaxed);
+        let chance = |i: usize, k: u32| roll(seed, i as u32, k);
+        let state = |i: usize| ruin(seed, i);
+        let cap = (slot * 0.085).clamp(2.0, 6.0);
+        let mut put = |x: f32, y: f32, w: f32, h: f32, c: Color| {
+            if w > 0.4 && h > 0.4 {
+                pen(rect(x, y, w, h), Ink::Flat(c));
             }
+        };
+        // Two whole ones side by side may still carry their lintel, and then move as one.
+        let carries = |i: usize| {
+            i + 1 < n
+                && state(i) == Ruin::Whole
+                && state(i + 1) == Ruin::Whole
+                && chance(i, 1) < 0.7
+        };
+        let level = |i: usize| height(level_at(levels, (i as f32 + 0.5) / n as f32));
+        let mut under = false;
+        for i in 0..n {
+            let (ruin, t, x) = (state(i), (i as f32 + 0.5) / n as f32, (i as f32 + 0.5) * slot);
+            let second = std::mem::take(&mut under);
+            let lintel = !second && carries(i);
+            under = lintel;
+            let first = if second { i - 1 } else { i };
+            let v = if second || lintel { level(first).max(level(first + 1)) } else { level(i) };
+            let c = self.hue(t);
+            // How high it stands by itself, and how much of the rest the sound adds.
+            let r = chance(first, 2);
+            let (stand, grow, drums) = match ruin {
+                Ruin::Whole | Ruin::Cracked => (0.52 + 0.14 * r, 0.3, 5),
+                Ruin::Broken => (0.26 + 0.26 * r, 0.16, 4),
+                Ruin::Stump => (0.13 + 0.06 * r, 0.05, 2),
+            };
+            let glow = 0.5 + 0.45 * v;
+            // The foot.
+            let floor = b.height;
+            put(x - w * 0.68, floor - cap, w * 1.36, cap, self.dim(c, glow));
+            put(
+                x - w * 0.59,
+                floor - cap * 1.75 - 1.0,
+                w * 1.18,
+                cap * 0.75,
+                self.dim(c, glow * 0.85),
+            );
+            let mut y = floor - cap * 1.75 - 3.0;
+            let whole = matches!(ruin, Ruin::Whole | Ruin::Cracked);
+            let head = if whole { cap * 2.6 + 4.0 } else { 0.0 };
+            let shaft = (b.height * (stand + grow * v) - (floor - y) - head).max(4.0);
+            let loose = if whole { 1.2 } else { 1.2 + 7.0 * v * v };
+            let tall =
+                (shaft - if whole { loose * (drums - 1) as f32 } else { 0.0 }) / drums as f32;
             let each = w / FLUTES as f32;
-            for k in 0..FLUTES {
-                // Lit from the left.
-                let a = 0.86 - 0.13 * k as f32;
-                let (head, foot) = (self.dim(c, a), self.dim(c, a * 0.45));
-                pen(
-                    rect(x - w / 2.0 + k as f32 * each, from, (each - 1.0).max(1.0), to - from),
-                    Ink::Down([(0.0, head), (0.5, mix(head, foot, 0.5)), (1.0, foot)]),
+            let cracked = 1 + (chance(i, 3) * (drums - 1) as f32) as usize;
+            let chipped = (chance(i, 4) * drums as f32) as usize;
+            for d in 0..drums {
+                let up = d as f32 / drums as f32;
+                // As they came to rest, a little beside each other.
+                let askew = if whole { 0.02 } else { 0.05 + 0.12 * up };
+                let left = x - w / 2.0 + (chance(i, 10 + d as u32) - 0.5) * w * askew * 2.0;
+                let lit = ((v * 1.25 - up) * 4.0).clamp(0.0, 1.0);
+                let last = d + 1 == drums;
+                for k in 0..FLUTES {
+                    // Lit from the left.
+                    let a = (0.26 + 0.66 * lit) * (1.0 - 0.14 * k as f32);
+                    let (fx, fw) = (left + k as f32 * each, (each - 1.0).max(1.0));
+                    let ink = self.dim(c, a);
+                    // Where it snapped every flute ends somewhere else.
+                    let lost =
+                        if last && !whole { chance(i, 20 + k as u32) * tall * 0.85 } else { 0.0 };
+                    let edge = k == 0 || k == FLUTES - 1;
+                    if edge
+                        && d == chipped
+                        && ruin != Ruin::Whole
+                        && (chance(i, 5) < 0.5) == (k == 0)
+                    {
+                        // A piece is out of its side.
+                        put(fx, y - tall * 0.3, fw, tall * 0.3, ink);
+                        put(fx, y - tall, fw, tall * 0.25, ink);
+                        continue;
+                    }
+                    if ruin == Ruin::Cracked && (d == cracked || d + 1 == cracked) {
+                        // The crack runs down across two drums in steps.
+                        let part = (k as f32 + chance(i, 30 + k as u32)) / FLUTES as f32;
+                        let at = y - tall * if d == cracked { part } else { 1.0 - part * 0.6 };
+                        let gap = 2.2 + 2.0 * chance(i, 40 + k as u32) + 2.5 * v;
+                        put(fx, (at + gap / 2.0).min(y), fw, (y - at - gap / 2.0).max(0.0), ink);
+                        put(fx, y - tall, fw, (at - gap / 2.0 - y + tall).max(0.0), ink);
+                        continue;
+                    }
+                    put(fx, y - tall + lost, fw, tall - lost, ink);
+                }
+                y -= tall + if last { 0.0 } else { loose };
+            }
+            if whole {
+                // The capital: the cushion in two steps and its slab, which may have lost a corner.
+                let lost = if ruin == Ruin::Cracked { w * (0.2 + 0.4 * chance(i, 6)) } else { 0.0 };
+                put(
+                    x - w * 0.54,
+                    y - cap * 0.6 - 1.0,
+                    w * 1.08,
+                    cap * 0.6,
+                    self.dim(c, glow * 0.8),
                 );
+                put(
+                    x - w * 0.62,
+                    y - cap * 1.3 - 2.0,
+                    w * 1.24,
+                    cap * 0.7,
+                    self.dim(c, glow * 0.9),
+                );
+                put(x - w * 0.72, y - cap * 2.3 - 3.0, w * 1.44 - lost, cap, self.dim(c, glow));
+                y -= cap * 2.3 + 3.0;
+            }
+            if lintel {
+                // One in three has broken off on its way across.
+                let whole = chance(i, 7) < 0.67;
+                let long =
+                    slot * if whole { 1.0 } else { 0.62 } + w * if whole { 1.6 } else { 0.8 };
+                let (at, high) = (x - w * 0.8, cap * 1.5);
+                put(at, y - high - 1.0, long, high, self.dim(c, glow * 0.8));
+                put(
+                    at - 2.0,
+                    y - high - cap * 0.7 - 2.0,
+                    long * 0.98 + 4.0,
+                    cap * 0.7,
+                    self.dim(c, glow),
+                );
+                if !whole {
+                    put(at + long, y - high * 0.6 - 1.0, cap, high * 0.6, self.dim(c, glow * 0.7));
+                }
+            }
+            if !whole {
+                // What came down lies about, and a stump's last drum beside it.
+                let side = if chance(i, 8) < 0.5 { -1.0 } else { 1.0 };
+                for k in 0..3 {
+                    let size = 2.0 + cap * chance(i, 50 + k);
+                    let far = w * (0.74 + 0.2 * k as f32 * chance(i, 53 + k));
+                    let hop = v * v * 4.0 * chance(i, 56 + k);
+                    put(
+                        x + side * far - size / 2.0,
+                        floor - size * 0.8 - hop,
+                        size,
+                        size * 0.8,
+                        self.dim(c, 0.55),
+                    );
+                }
+                if ruin == Ruin::Stump && slot > 40.0 {
+                    let (long, thick) = (w * 0.62, w * 0.3);
+                    let at = x + side * w * 0.95 - long / 2.0;
+                    for k in 0..3 {
+                        let a = (0.6 - 0.14 * k as f32) * (0.6 + 0.4 * v);
+                        let h = thick / 3.0;
+                        put(at, floor - thick + k as f32 * h, long, h - 1.0, self.dim(c, a));
+                    }
+                }
             }
         }
     }
@@ -762,8 +940,14 @@ mod tests {
     }
     #[test]
     fn peaks_hang_then_fall_and_the_past_is_kept_short() {
-        let mut f =
-            Feed { levels: vec![], last: vec![], peaks: vec![], past: VecDeque::new(), at: None };
+        let mut f = Feed {
+            levels: vec![],
+            last: vec![],
+            peaks: vec![],
+            past: VecDeque::new(),
+            at: None,
+            loud: (0.0, 0),
+        };
         let t = Instant::now();
         f.hear(vec![1.0, 0.0], t);
         f.hear(vec![0.0, 0.5], t);
@@ -775,8 +959,14 @@ mod tests {
     fn levels_glide_between_frames_and_sink_when_the_music_stops() {
         let t = Instant::now();
         let ms = |n| t + Duration::from_millis(n);
-        let mut f =
-            Feed { levels: vec![], last: vec![], peaks: vec![], past: VecDeque::new(), at: None };
+        let mut f = Feed {
+            levels: vec![],
+            last: vec![],
+            peaks: vec![],
+            past: VecDeque::new(),
+            at: None,
+            loud: (0.0, 0),
+        };
         assert_eq!(f.loudness(t), 0.0);
         f.hear(vec![0.0], t);
         f.hear(vec![1.0], t);
@@ -802,6 +992,18 @@ mod tests {
         let p = partner(a, a);
         assert!((p.r - a.r).abs() + (p.g - a.g).abs() + (p.b - a.b).abs() > 0.35, "{p:?}");
     }
+    #[test]
+    fn every_song_has_its_own_ruins_and_keeps_them() {
+        let row = |seed| (0..24).map(|i| ruin(seed, i)).collect::<Vec<_>>();
+        assert_eq!(row(7), row(7));
+        assert!(row(7) != row(8));
+        for kind in [Ruin::Whole, Ruin::Cracked, Ruin::Broken, Ruin::Stump] {
+            let n = (0..1000).filter(|i| ruin(7, *i) == kind).count();
+            assert!((60..450).contains(&n), "{kind:?} {n}");
+        }
+        assert!((0..500).all(|i| (0.0..1.0).contains(&roll(3, i, 2))));
+    }
+
     #[test]
     fn a_full_turn_of_the_wheel_is_the_same_colour() {
         let c = Color::from_rgb(0.2, 0.8, 0.5);

@@ -30,6 +30,10 @@ impl Prefs {
     }
 
     pub fn save(&self) {
+        // Tests change settings too, and must not leave them in somebody's own file.
+        if cfg!(test) {
+            return;
+        }
         let p = path();
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
