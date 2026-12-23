@@ -81,7 +81,8 @@ impl Palette {
 
     /// A skin manifest's `modes.<mode>` object over a base palette (missing keys keep the base).
     fn from_mode(obj: &Value, base: Palette) -> Palette {
-        let get = |k: &str, d: Color| obj.get(k).and_then(Value::as_str).and_then(parse_hex).unwrap_or(d);
+        let get =
+            |k: &str, d: Color| obj.get(k).and_then(Value::as_str).and_then(parse_hex).unwrap_or(d);
         Palette {
             paper: get("paper", base.paper),
             paper_lift: get("paperLift", base.paper_lift),
@@ -179,9 +180,6 @@ impl Theme {
     pub fn ink_faint(&self) -> Color {
         alpha(self.p.ink_dim, 0.68)
     }
-    pub fn ink_on_bone_dim(&self) -> Color {
-        alpha(self.p.ink_on_bone, 0.62)
-    }
     pub fn line(&self) -> Color {
         alpha(self.p.ink, 0.26)
     }
@@ -238,10 +236,6 @@ impl Theme {
             },
         }
     }
-    pub fn accent_deep(&self, accent: Color) -> Color {
-        let (h, s, _) = to_hsl(accent);
-        from_hsl(h, s, if self.paper_dark() { 0.44 } else { 0.5 })
-    }
     pub fn accent_soft(accent: Color) -> Color {
         alpha(accent, 0.16)
     }
@@ -255,12 +249,6 @@ impl Theme {
     }
 
     // Style's 4 px grid and metrics.
-    pub fn sp(&self, n: f32) -> f32 {
-        (n * 4.0 * self.ui_scale).round()
-    }
-    pub fn px(&self, n: f32) -> f32 {
-        (n * self.ui_scale).round()
-    }
     pub fn radius(&self) -> f32 {
         (self.shape.radius * self.ui_scale).round()
     }
@@ -303,9 +291,7 @@ pub fn provider_color(p: &str) -> Color {
 // --- resolving the theme from disk -------------------------------------------------------------
 
 pub fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config"))
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"))
 }
 pub fn data_home() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
@@ -313,9 +299,7 @@ pub fn data_home() -> PathBuf {
         .unwrap_or_else(|| home().join(".local/share"))
 }
 pub fn cache_home() -> PathBuf {
-    std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".cache"))
+    std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache"))
 }
 pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
@@ -389,7 +373,10 @@ pub fn scan_skins() -> (Vec<SkinFile>, String) {
             }
             let id = m.get("id").and_then(Value::as_str).unwrap_or(&folder).to_string();
             if id != folder {
-                bad = format!("{}: id \"{id}\" does not match its folder \"{folder}\"", file.display());
+                bad = format!(
+                    "{}: id \"{id}\" does not match its folder \"{folder}\"",
+                    file.display()
+                );
                 continue;
             }
             if out.iter().any(|s| s.id == id) {
@@ -438,7 +425,10 @@ fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
     m["generated"] = "matugen".into();
     match at {
         Some(i) => skins[i].manifest = m,
-        None => skins.insert(0, SkinFile { id: "matugen".into(), name: "Matugen".into(), source: "user", manifest: m }),
+        None => skins.insert(
+            0,
+            SkinFile { id: "matugen".into(), name: "Matugen".into(), source: "user", manifest: m },
+        ),
     }
     skins
 }
@@ -450,7 +440,10 @@ pub fn luma(c: Color) -> f32 {
 impl SkinFile {
     /// Its own colours, as a card shows them: the wallpaper's for the generated skin.
     pub fn palette(&self) -> Palette {
-        manifest_palette(&self.manifest, self.manifest.get("default").and_then(Value::as_str).unwrap_or("dark"))
+        manifest_palette(
+            &self.manifest,
+            self.manifest.get("default").and_then(Value::as_str).unwrap_or("dark"),
+        )
     }
     pub fn has_mode(&self, mode: &str) -> bool {
         self.manifest.get("modes").and_then(|m| m.get(mode)).is_some()
@@ -470,7 +463,8 @@ pub fn fork(t: &Theme, id: &str) -> Result<PathBuf, String> {
     let from = if t.skin_id == "system" { "matugen" } else { &t.skin_id };
     let skins = list_skins();
     let base = skins.iter().find(|s| s.id == from).or(skins.iter().find(|s| s.id == "paper"));
-    let mut m = base.map(|s| s.manifest.clone()).filter(Value::is_object).unwrap_or(serde_json::json!({}));
+    let mut m =
+        base.map(|s| s.manifest.clone()).filter(Value::is_object).unwrap_or(serde_json::json!({}));
     let mode = if t.paper_dark() { "dark" } else { "light" };
     let o = m.as_object_mut().expect("an object");
     o.remove("generated");
@@ -487,17 +481,20 @@ pub fn fork(t: &Theme, id: &str) -> Result<PathBuf, String> {
     modes[mode] = mode_json(&t.p);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("skin.json");
-    std::fs::write(&file, serde_json::to_string_pretty(&m).unwrap_or_default() + "\n").map_err(|e| e.to_string())?;
+    std::fs::write(&file, serde_json::to_string_pretty(&m).unwrap_or_default() + "\n")
+        .map_err(|e| e.to_string())?;
     Ok(file)
 }
 
 /// The palette Dusky wrote for the current wallpaper.
 fn live_palette() -> Option<Palette> {
-    if let Some(p) = read_json(&cache_home().join("dusky/colors.json")).and_then(|d| Palette::from_dusky(&d)) {
+    if let Some(p) =
+        read_json(&cache_home().join("dusky/colors.json")).and_then(|d| Palette::from_dusky(&d))
+    {
         return Some(p);
     }
-    if let Some(p) =
-        read_json(&config_home().join("matugen/generated/dusky.json")).and_then(|d| Palette::from_dusky(&d))
+    if let Some(p) = read_json(&config_home().join("matugen/generated/dusky.json"))
+        .and_then(|d| Palette::from_dusky(&d))
     {
         return Some(p);
     }
@@ -522,14 +519,18 @@ pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
 
 /// Resolve the theme for `skin` ("system" or an id) and `mode` ("system" | "light" | "dark").
 pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
-    let skin = std::env::var("DUSKYTUNES_SKIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
-        if skin.is_empty() {
-            "system".into()
-        } else {
-            skin.to_string()
-        }
-    });
-    let mode = std::env::var("DUSKYTUNES_SKIN_MODE").ok().filter(|s| !s.is_empty()).unwrap_or(mode.to_string());
+    let skin =
+        std::env::var("DUSKYTUNES_SKIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
+            if skin.is_empty() {
+                "system".into()
+            } else {
+                skin.to_string()
+            }
+        });
+    let mode = std::env::var("DUSKYTUNES_SKIN_MODE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(mode.to_string());
     let skins = list_skins();
     let follow_system = skin == "system";
     let manifest = if follow_system {
@@ -540,16 +541,24 @@ pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
     .map(|s| s.manifest.clone())
     .unwrap_or(Value::Null);
 
-    let pick = |section: &str, key: &str| manifest.get(section).and_then(|s| s.get(key)).and_then(Value::as_f64);
+    let pick = |section: &str, key: &str| {
+        manifest.get(section).and_then(|s| s.get(key)).and_then(Value::as_f64)
+    };
     let shape = Shape {
         radius: pick("shape", "radius").unwrap_or(8.0) as f32,
         radius_card: pick("shape", "radiusCard").unwrap_or(12.0) as f32,
     };
-    let wash = manifest.get("wash").and_then(Value::as_f64).map(|w| w.clamp(0.0, 2.0) as f32).unwrap_or(1.0);
+    let wash = manifest
+        .get("wash")
+        .and_then(Value::as_f64)
+        .map(|w| w.clamp(0.0, 2.0) as f32)
+        .unwrap_or(1.0);
     let accent_policy = match manifest.get("accent").and_then(Value::as_str).unwrap_or("artwork") {
         "provider" => AccentPolicy::Provider,
         "sun" => AccentPolicy::Sun,
-        s if s.starts_with('#') => parse_hex(s).map(AccentPolicy::Fixed).unwrap_or(AccentPolicy::Artwork),
+        s if s.starts_with('#') => {
+            parse_hex(s).map(AccentPolicy::Fixed).unwrap_or(AccentPolicy::Artwork)
+        }
         _ => AccentPolicy::Artwork,
     };
     let skin_decor = manifest.get("decor").and_then(Value::as_str).unwrap_or("rich");
@@ -583,7 +592,10 @@ pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
         wash,
         decor_rich: decor == "rich",
         wallpaper_theme: follow_system || skin == "matugen",
-        ui_scale: std::env::var("DUSKYTUNES_UI_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0),
+        ui_scale: std::env::var("DUSKYTUNES_UI_SCALE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1.0),
     }
 }
 
@@ -697,10 +709,18 @@ mod tests {
         let made = with_live(Vec::new(), Some(p));
         assert_eq!((made[0].id.as_str(), made[0].palette()), ("matugen", p));
         // A template file from another wallpaper keeps its shape but not its colours.
-        let old = SkinFile { id: "matugen".into(), name: "Matugen".into(), source: "user", manifest: serde_json::json!({
-            "shape": { "radius": 3 }, "modes": { "dark": { "sun": "#ff0000" }, "light": { "sun": "#00ff00" } } }) };
+        let old = SkinFile {
+            id: "matugen".into(),
+            name: "Matugen".into(),
+            source: "user",
+            manifest: serde_json::json!({
+            "shape": { "radius": 3 }, "modes": { "dark": { "sun": "#ff0000" }, "light": { "sun": "#00ff00" } } }),
+        };
         let s = &with_live(vec![old], Some(p))[0];
-        assert_eq!((s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palette()), (Some(3), false, p));
+        assert_eq!(
+            (s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palette()),
+            (Some(3), false, p)
+        );
     }
 
     #[test]
@@ -708,13 +728,10 @@ mod tests {
         let c = hex("#6dd2ff");
         let (h, s, l) = to_hsl(c);
         let back = from_hsl(h, s, l);
-        assert!((back.r - c.r).abs() < 1e-4 && (back.g - c.g).abs() < 1e-4 && (back.b - c.b).abs() < 1e-4);
-    }
-
-    #[test]
-    fn grid_scales() {
-        let t = Theme { ui_scale: 1.25, ..Theme::default() };
-        assert_eq!(t.sp(2.0), 10.0);
-        assert_eq!(t.px(13.0), 16.0);
+        assert!(
+            (back.r - c.r).abs() < 1e-4
+                && (back.g - c.g).abs() < 1e-4
+                && (back.b - c.b).abs() < 1e-4
+        );
     }
 }

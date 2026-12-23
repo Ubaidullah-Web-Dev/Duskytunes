@@ -6,8 +6,6 @@ use iced::Subscription;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-pub const BANDS: usize = 40;
-
 /// Yields whenever a file the theme depends on appears, changes or goes away. Four `stat`s a
 /// second; the app itself only wakes on a change.
 pub fn theme_changes() -> Subscription<()> {
@@ -32,56 +30,24 @@ pub fn theme_changes() -> Subscription<()> {
     })
 }
 
-/// Spectrum.qml's cava configuration: 40 bands at 30 fps off the PipeWire monitor.
-fn cava_config() -> String {
-    format!(
-        "[general]\nframerate = 30\nbars = {BANDS}\n\n[input]\nmethod = pipewire\nsource = auto\n\n[output]\n\
-         method = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 100\nchannels = mono\n\
-         mono_option = average\n\n[smoothing]\nnoise_reduction = 45\n"
-    )
-}
-
-/// One ascii frame, `"12;40;..."`, to levels in 0..=1.
-pub fn parse_bars(line: &str) -> Option<Vec<f32>> {
-    let v: Vec<f32> = line
-        .split(|c: char| c == ';' || c.is_whitespace())
-        .filter(|s| !s.is_empty())
-        .take(BANDS)
-        .map(|s| s.parse::<f32>().map(|n| (n / 100.0).clamp(0.0, 1.0)).unwrap_or(0.0))
-        .collect();
-    (v.len() == BANDS).then_some(v)
-}
-
-/// Live levels. Subscribe only while a visualiser is on screen and music plays: dropping the
-/// subscription kills cava.
+/// Live levels, thirty times a second. Subscribe only while a visualiser is on screen and music
+/// plays: dropping the subscription ends the recording.
 pub fn spectrum() -> Subscription<Vec<f32>> {
+    const FPS: usize = 30;
     Subscription::run(|| {
-        iced::stream::channel(2, async |mut out: Sender<Vec<f32>>| {
-            let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
-            let cfg = std::path::Path::new(&dir).join("duskytunes-ui-cava.conf");
-            if std::fs::write(&cfg, cava_config()).is_err() {
-                return;
-            }
-            loop {
-                let child = tokio::process::Command::new("cava")
-                    .arg("-p")
-                    .arg(&cfg)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn();
-                let Ok(mut child) = child else { return }; // cava is optional
-                if let Some(stdout) = child.stdout.take() {
-                    let mut lines = BufReader::new(stdout).lines();
-                    while let Ok(Some(l)) = lines.next_line().await {
-                        if let Some(v) = parse_bars(&l) {
-                            let _ = out.send(v).await;
-                        }
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(1200)).await;
-            }
+        iced::stream::channel(2, async |out: Sender<Vec<f32>>| {
+            let mut bars = crate::spectrum::Spectrum::new(RATE, FPS as f32);
+            let mut still = false;
+            let frame = |audio: Vec<(f32, f32)>| {
+                let mono: Vec<f32> = audio.iter().map(|(l, r)| (l + r) * 0.5).collect();
+                let v = bars.feed(&mono);
+                // Nothing to redraw while it stays silent.
+                let empty = v.iter().all(|x| *x == 0.0);
+                let same = empty && still;
+                still = empty;
+                (!same).then_some(v)
+            };
+            listen("duskytunes-spectrum", RATE / FPS, out, frame).await;
         })
     })
 }
@@ -113,57 +79,72 @@ pub fn analyse(audio: &[(f32, f32)], scale: &mut f32) -> Scope {
     }
     let k = *scale;
     let mono = |i: usize| (audio[i].0 + audio[i].1) * 0.5;
-    let start = (12..n.saturating_sub(1000).clamp(12, 650)).find(|j| mono(*j) <= 0.0 && mono(*j + 1) > 0.0).unwrap_or(0);
+    let start = (12..n.saturating_sub(1000).clamp(12, 650))
+        .find(|j| mono(*j) <= 0.0 && mono(*j + 1) > 0.0)
+        .unwrap_or(0);
     let window = (n - start).min(1000);
     let fit = |v: f32| (v * k).clamp(-1.0, 1.0);
     Scope {
         wave: (0..TRACE).map(|i| fit(mono(start + i * (window - 1) / (TRACE - 1)))).collect(),
-        xy: (0..DOTS).map(|i| audio[i * (n - 1) / (DOTS - 1)]).map(|(l, r)| (fit(l), fit(r))).collect(),
+        xy: (0..DOTS)
+            .map(|i| audio[i * (n - 1) / (DOTS - 1)])
+            .map(|(l, r)| (fit(l), fit(r)))
+            .collect(),
         rms,
     }
 }
 
-/// The default output's own sound, as PipeWire plays it. Nothing is written anywhere.
+/// The default output's own sound, as PipeWire plays it, `frames` at a time. Nothing is written
+/// anywhere. Returns only when there is no pw-record.
+async fn listen<T>(
+    name: &str,
+    frames: usize,
+    mut out: Sender<T>,
+    mut turn: impl FnMut(Vec<(f32, f32)>) -> Option<T>,
+) {
+    use tokio::io::AsyncReadExt;
+    // Older pw-record has no --raw; there "-" is raw already.
+    let mut raw = true;
+    loop {
+        let mut cmd = tokio::process::Command::new("pw-record");
+        cmd.args(["-P", &format!("{{ stream.capture.sink = true, node.name = {name} }}")]);
+        cmd.args(["--latency", "33ms", "--format", "f32", "--rate", "48000", "--channels", "2"]);
+        if raw {
+            cmd.arg("--raw");
+        }
+        cmd.arg("-")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let Ok(mut child) = cmd.kill_on_drop(true).spawn() else { return };
+        let mut got = false;
+        if let Some(mut stdout) = child.stdout.take() {
+            let mut buf = vec![0u8; frames * 8];
+            while stdout.read_exact(&mut buf).await.is_ok() {
+                got = true;
+                let f = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                let audio = buf.chunks_exact(8).map(|c| (f(&c[..4]), f(&c[4..]))).collect();
+                if let Some(v) = turn(audio) {
+                    let _ = out.send(v).await;
+                }
+            }
+        }
+        if !got {
+            raw = !raw;
+        }
+        tokio::time::sleep(Duration::from_millis(1400)).await;
+    }
+}
+
 pub fn scope() -> Subscription<Result<Scope, String>> {
     Subscription::run(|| {
         iced::stream::channel(2, async |mut out: Sender<Result<Scope, String>>| {
-            use tokio::io::AsyncReadExt;
             let mut scale = 1.0;
-            // Older pw-record has no --raw; there "-" is raw already.
-            let mut raw = true;
-            loop {
-                let mut cmd = tokio::process::Command::new("pw-record");
-                cmd.args(["-P", "{ stream.capture.sink = true, node.name = duskytunes-scope }"]);
-                cmd.args(["--latency", "40ms", "--format", "f32", "--rate", "48000", "--channels", "2"]);
-                if raw {
-                    cmd.arg("--raw");
-                }
-                let child = cmd
-                    .arg("-")
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn();
-                let Ok(mut child) = child else {
-                    let _ = out.send(Err("PW-RECORD (PIPEWIRE) IS NOT INSTALLED".into())).await;
-                    return;
-                };
-                let mut got = false;
-                if let Some(mut stdout) = child.stdout.take() {
-                    let mut buf = vec![0u8; FRAMES * 8];
-                    while stdout.read_exact(&mut buf).await.is_ok() {
-                        got = true;
-                        let f = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                        let audio: Vec<_> = buf.chunks_exact(8).map(|c| (f(&c[..4]), f(&c[4..]))).collect();
-                        let _ = out.send(Ok(analyse(&audio, &mut scale))).await;
-                    }
-                }
-                if !got {
-                    raw = !raw;
-                }
-                tokio::time::sleep(Duration::from_millis(1400)).await;
-            }
+            listen("duskytunes-scope", FRAMES, out.clone(), |audio| {
+                Some(Ok(analyse(&audio, &mut scale)))
+            })
+            .await;
+            let _ = out.send(Err("PW-RECORD (PIPEWIRE) IS NOT INSTALLED".into())).await;
         })
     })
 }
@@ -205,20 +186,14 @@ mod tests {
         let same = super::analyse(&tone(|l, _| l), &mut k);
         assert_eq!((same.wave.len(), same.xy.len()), (super::TRACE, super::DOTS));
         assert!(same.xy.iter().all(|(l, r)| l == r) && same.wave.iter().all(|v| v.abs() <= 1.0));
-        assert!(same.wave[0].abs() < 0.05 && same.wave[3] > same.wave[0], "starts on a rising crossing");
+        assert!(
+            same.wave[0].abs() < 0.05 && same.wave[3] > same.wave[0],
+            "starts on a rising crossing"
+        );
         assert!(k > 1.0, "quiet sound is scaled up");
         let flipped = super::analyse(&tone(|l, _| -l), &mut k);
         assert!(flipped.xy.iter().all(|(l, r)| *l == -*r));
         assert_eq!(super::analyse(&[(0.0, 0.0); 1920], &mut k), super::Scope::default());
         assert_eq!(super::analyse(&[], &mut k), super::Scope::default());
-    }
-    #[test]
-    fn cava_frames_parse() {
-        let line = (0..40).map(|i| (i * 3).to_string()).collect::<Vec<_>>().join(";") + ";";
-        let v = super::parse_bars(&line).unwrap();
-        assert_eq!(v.len(), 40);
-        assert_eq!(v[1], 0.03);
-        assert_eq!(v[39], 1.0, "clamped");
-        assert!(super::parse_bars("1;2;3").is_none());
     }
 }

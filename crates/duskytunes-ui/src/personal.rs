@@ -8,7 +8,10 @@ const MAX_PICKS: usize = 18;
 const MAX_KEPT: usize = 100;
 
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Any stored value, made whole: a broken or older one loses only what cannot be read.
@@ -26,7 +29,9 @@ pub fn hydrate(raw: &Value) -> Value {
     }
     // `manual: false` marks tiles an old version added by itself.
     if let Some(p) = v.get_mut("picks").and_then(Value::as_array_mut) {
-        p.retain(|t| t.get("id").is_some_and(Value::is_string) && t.get("manual") != Some(&json!(false)));
+        p.retain(|t| {
+            t.get("id").is_some_and(Value::is_string) && t.get("manual") != Some(&json!(false))
+        });
     }
     if !v.get("home").is_some_and(Value::is_object) {
         v.insert("home".into(), json!({ "order": [], "hidden": [], "seen": [] }));
@@ -48,7 +53,10 @@ fn num(v: &Value, k: &str) -> f64 {
 /// artist could never enter a full list.
 fn cap(m: &mut Map<String, Value>, by: &str, new: &str) {
     if m.len() > MAX_KEPT {
-        let mut all: Vec<(String, f64)> = m.iter().map(|(k, v)| (k.clone(), if k == new { f64::MAX } else { num(v, by) })).collect();
+        let mut all: Vec<(String, f64)> = m
+            .iter()
+            .map(|(k, v)| (k.clone(), if k == new { f64::MAX } else { num(v, by) }))
+            .collect();
         all.sort_by(|a, b| b.1.total_cmp(&a.1));
         all[MAX_KEPT..].iter().for_each(|(k, _)| drop(m.remove(k)));
     }
@@ -90,7 +98,10 @@ pub fn note_play(p: &mut Value, n: &Value, now: u64) {
     let key = if artist_id.is_empty() { artists } else { artist_id };
     if let Some(a) = map(p, "artists") {
         let count = a.get(key).map_or(0.0, |v| num(v, "count")) as u64 + 1;
-        a.insert(key.into(), json!({ "name": first_artist(artists), "count": count, "lastPlayedAt": now }));
+        a.insert(
+            key.into(),
+            json!({ "name": first_artist(artists), "count": count, "lastPlayedAt": now }),
+        );
         cap(a, "count", key);
     }
 }
@@ -98,13 +109,20 @@ pub fn note_play(p: &mut Value, n: &Value, now: u64) {
 /// The YouTube artists played most.
 pub fn top_artists(p: &Value, most: usize) -> Vec<String> {
     let all = p.get("artists").and_then(Value::as_object);
-    let mut v: Vec<(&String, f64)> = all.into_iter().flatten().filter(|(k, _)| k.starts_with("UC")).map(|(k, a)| (k, num(a, "count"))).collect();
+    let mut v: Vec<(&String, f64)> = all
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| k.starts_with("UC"))
+        .map(|(k, a)| (k, num(a, "count")))
+        .collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1));
     v.into_iter().take(most).map(|(k, _)| k.clone()).collect()
 }
 
 pub fn touch_pick(p: &mut Value, id: &str, now: u64) -> bool {
-    let Some(t) = picks(p).and_then(|v| v.iter_mut().find(|t| text(t, "id") == id)) else { return false };
+    let Some(t) = picks(p).and_then(|v| v.iter_mut().find(|t| text(t, "id") == id)) else {
+        return false;
+    };
     t["lastUsedAt"] = json!(now);
     true
 }
@@ -119,7 +137,8 @@ pub fn add_pick(p: &mut Value, item: &Value, now: u64) -> bool {
     if let Some(v) = picks(p) {
         v.push(t);
         while v.len() > MAX_PICKS {
-            let old = (0..v.len()).min_by(|a, b| num(&v[*a], "lastUsedAt").total_cmp(&num(&v[*b], "lastUsedAt")));
+            let old = (0..v.len())
+                .min_by(|a, b| num(&v[*a], "lastUsedAt").total_cmp(&num(&v[*b], "lastUsedAt")));
             v.remove(old.unwrap_or(0));
         }
     }
@@ -143,7 +162,11 @@ pub fn forget(p: &mut Value, spotify: bool) {
         r.retain(|id, v| {
             let theirs = id.starts_with("spotify:");
             let own_list = text(v, "kind") == "playlist" && text(v, "subtitle").starts_with("Your");
-            if spotify { !theirs } else { theirs || !(id == "LM" || id == "VLLM" || own_list) }
+            if spotify {
+                !theirs
+            } else {
+                theirs || !(id == "LM" || id == "VLLM" || own_list)
+            }
         });
     }
 }
@@ -155,9 +178,16 @@ mod tests {
     fn plays_are_counted_and_capped() {
         let mut p = hydrate(&Value::Null);
         for i in 0..120u64 {
-            note_play(&mut p, &json!({ "videoId": format!("v{i}"), "title": "t", "artists": format!("A{i} feat. B") }), i);
+            note_play(
+                &mut p,
+                &json!({ "videoId": format!("v{i}"), "title": "t", "artists": format!("A{i} feat. B") }),
+                i,
+            );
         }
-        assert_eq!((p["recent"].as_object().unwrap().len(), p["artists"].as_object().unwrap().len()), (100, 100));
+        assert_eq!(
+            (p["recent"].as_object().unwrap().len(), p["artists"].as_object().unwrap().len()),
+            (100, 100)
+        );
         assert!(p["recent"].get("v0").is_none() && p["recent"]["v119"]["at"] == 119);
         note_play(&mut p, &json!({ "videoId": "v119", "artists": "Z, Y", "artistId": "UC1" }), 500);
         note_play(&mut p, &json!({ "videoId": "v118", "artists": "Z, Y", "artistId": "UC1" }), 501);
@@ -165,21 +195,25 @@ mod tests {
     }
     #[test]
     fn shortcuts_drop_the_stalest_and_remember_removals() {
-        let mut p = hydrate(&json!({ "picks": [{ "id": "auto", "manual": false }, 3], "other": 1 }));
+        let mut p =
+            hydrate(&json!({ "picks": [{ "id": "auto", "manual": false }, 3], "other": 1 }));
         assert_eq!((p["picks"].as_array().unwrap().len(), &p["other"]), (0, &json!(1)));
         for i in 0..19u64 {
             assert!(add_pick(&mut p, &json!({ "id": format!("p{i}") }), 10 + i));
         }
         assert!(!add_pick(&mut p, &json!({ "id": "p5" }), 99));
-        let ids: Vec<_> = p["picks"].as_array().unwrap().iter().map(|t| text(t, "id").to_string()).collect();
+        let ids: Vec<_> =
+            p["picks"].as_array().unwrap().iter().map(|t| text(t, "id").to_string()).collect();
         assert_eq!((ids.len(), ids.contains(&"p0".to_string())), (18, false));
         remove_pick(&mut p, "p5");
         assert_eq!(p["dismissedSeeds"], json!(["p5"]));
     }
     #[test]
     fn signing_out_forgets_only_that_account() {
-        let mut p = hydrate(&json!({ "recent": { "LM": {}, "song": { "kind": "song" }, "spotify:x": { "subtitle": "Your list", "kind": "playlist" },
-            "PL": { "kind": "playlist", "subtitle": "Your playlist" }, "PUB": { "kind": "playlist", "subtitle": "Chart" } } }));
+        let mut p = hydrate(
+            &json!({ "recent": { "LM": {}, "song": { "kind": "song" }, "spotify:x": { "subtitle": "Your list", "kind": "playlist" },
+            "PL": { "kind": "playlist", "subtitle": "Your playlist" }, "PUB": { "kind": "playlist", "subtitle": "Chart" } } }),
+        );
         forget(&mut p, false);
         assert_eq!(p["recent"].as_object().unwrap().keys().collect::<Vec<_>>().len(), 3);
         forget(&mut p, true);
@@ -187,7 +221,14 @@ mod tests {
     }
     #[test]
     fn lead_artists() {
-        for (s, a) in [("Flume", "Flume"), ("Flume, Kai", "Flume"), ("A & B", "A"), ("Dr. Dre ft. Snoop", "Dr. Dre"), ("Left Feat. X", "Left"), ("", "")] {
+        for (s, a) in [
+            ("Flume", "Flume"),
+            ("Flume, Kai", "Flume"),
+            ("A & B", "A"),
+            ("Dr. Dre ft. Snoop", "Dr. Dre"),
+            ("Left Feat. X", "Left"),
+            ("", ""),
+        ] {
             assert_eq!(first_artist(s), a);
         }
     }

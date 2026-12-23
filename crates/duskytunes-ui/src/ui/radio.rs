@@ -32,11 +32,17 @@ pub struct Radio {
 
 /// "DE · MP3 · 128 kbps".
 fn detail(s: &Value) -> String {
-    let place = if text(s, "countryCode").is_empty() { text(s, "country") } else { text(s, "countryCode") };
-    let rate = s.get("bitrate").and_then(Value::as_u64).filter(|b| *b > 0).map(|b| format!("{b} kbps"));
+    let place =
+        if text(s, "countryCode").is_empty() { text(s, "country") } else { text(s, "countryCode") };
+    let rate =
+        s.get("bitrate").and_then(Value::as_u64).filter(|b| *b > 0).map(|b| format!("{b} kbps"));
     let parts = [place.to_string(), text(s, "codec").to_string(), rate.unwrap_or_default()];
     let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
-    if parts.is_empty() { "Live stream".into() } else { parts.join(" \u{b7} ") }
+    if parts.is_empty() {
+        "Live stream".into()
+    } else {
+        parts.join(" \u{b7} ")
+    }
 }
 
 fn tags(s: &Value) -> Vec<&str> {
@@ -46,7 +52,11 @@ fn tags(s: &Value) -> Vec<&str> {
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let r = &app.radio;
-    let what = if r.query.is_empty() { "Top stations".into() } else { format!("Results for \u{201c}{}\u{201d}", r.query) };
+    let what = if r.query.is_empty() {
+        "Top stations".into()
+    } else {
+        format!("Results for \u{201c}{}\u{201d}", r.query)
+    };
     let head = hero(
         app,
         Hero {
@@ -62,7 +72,15 @@ pub fn view(app: &App) -> El<'_> {
     let bar = container(
         row![
             icon("search", fs::MD).color(l.ink_muted()),
-            field(l, "stations", "Search stations by name\u{2026}", &r.input, fs::MD, Message::RadioInput, Message::RadioSearch)
+            field(
+                l,
+                "stations",
+                "Search stations by name\u{2026}",
+                &r.input,
+                fs::MD,
+                Message::RadioInput,
+                Message::RadioSearch
+            )
         ]
         .spacing(8)
         .align_y(Center),
@@ -72,13 +90,25 @@ pub fn view(app: &App) -> El<'_> {
     .height(40)
     .align_y(Center)
     .style(plate(l.p.paper_lift, l.line(), l.radius()));
-    let search = row![bar, pill(l, Some("search"), "Search", true, (!r.loading).then_some(Message::RadioSearch))].spacing(8);
+    let search = row![
+        typed(l, bar),
+        pill(l, Some("search"), "Search", true, (!r.loading).then_some(Message::RadioSearch))
+    ]
+    .spacing(8);
     let mut col = column![head, search, hline(l.line())].spacing(16);
     if r.loading || r.stations.is_empty() {
         let (over, title, body) = match (r.loading, r.error.is_empty()) {
-            (true, _) => ("TUNING", "Finding live stations.", "Trying available Radio Browser mirrors without blocking the player."),
+            (true, _) => (
+                "TUNING",
+                "Finding live stations.",
+                "Trying available Radio Browser mirrors without blocking the player.",
+            ),
             (_, false) => ("SIGNAL LOST", "Radio directory unavailable.", r.error.as_str()),
-            _ => ("NO MATCH", "No stations found.", "Try a shorter station name or return to the popular directory."),
+            _ => (
+                "NO MATCH",
+                "No stations found.",
+                "Try a shorter station name or return to the popular directory.",
+            ),
         };
         let mut c = column![
             eyebrow(over, l.ink_faint()),
@@ -101,7 +131,9 @@ pub fn view(app: &App) -> El<'_> {
     let shown = tracks::window(rows.len(), CELL, app.route().media.scroll, app.size.height);
     let mut grid = column![space().height(shown.start as f32 * CELL)];
     for chunk in &rows[shown.clone()] {
-        grid = grid.push(row(chunk.iter().map(|s| container(station(app, s)).padding(6).width(cell).height(CELL).into())));
+        grid = grid.push(row(chunk
+            .iter()
+            .map(|s| container(station(app, s)).padding(6).width(cell).height(CELL).into())));
     }
     grid = grid.push(space().height((rows.len() - shown.end) as f32 * CELL));
     let foot: El = if r.has_more {
@@ -121,7 +153,9 @@ pub fn view(app: &App) -> El<'_> {
 
 fn station<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let l = &app.look;
-    let live = container(eyebrow("LIVE", l.p.sun)).padding([2, 4]).style(plate_bare(alpha(l.p.paper, 0.82), 4.0));
+    let live = container(eyebrow("LIVE", l.p.sun))
+        .padding([2, 4])
+        .style(plate_bare(alpha(l.p.paper, 0.82), 4.0));
     let art = stack![
         artwork(app, text(s, "favicon"), 96.0, l.radius(), "radio"),
         container(live).width(96).height(96).padding(4).align_y(iced::Bottom)
@@ -130,10 +164,14 @@ fn station<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let name = container(para(text(s, "name")).size(fs::MD).line_height(lh).color(l.p.ink))
         .clip(true)
         .max_height((fs::MD * lh * 2.0).ceil());
-    let mut col = column![art, name, label(detail(s)).font(theme::MONO).size(fs::MICRO).color(l.ink_muted()).fill()]
-        .spacing(8)
-        .width(Fill)
-        .height(Fill);
+    let mut col = column![
+        art,
+        name,
+        label(detail(s)).font(theme::MONO).size(fs::MICRO).color(l.ink_muted()).fill()
+    ]
+    .spacing(8)
+    .width(Fill)
+    .height(Fill);
     let tags = tags(s);
     if !tags.is_empty() {
         let chips = tags.into_iter().map(|t| {
@@ -147,7 +185,8 @@ fn station<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     }
     let id = text(s, "stationUuid");
     let name = if app.radio.tuning == id { "Tuning\u{2026}" } else { "Play" };
-    let play = app.radio.tuning.is_empty().then(|| Message::RadioPlay(id.into(), text(s, "name").into()));
+    let play =
+        app.radio.tuning.is_empty().then(|| Message::RadioPlay(id.into(), text(s, "name").into()));
     let mut buttons = row![tight_pill(l, Some("play"), name, true, play)].spacing(8);
     if !text(s, "homepage").is_empty() {
         let open = Message::Call("open_external", json!({ "url": text(s, "homepage") }));
@@ -168,7 +207,12 @@ mod tests {
     use super::*;
     #[test]
     fn a_station_says_what_it_knows() {
-        assert_eq!(detail(&json!({ "countryCode": "DE", "country": "Germany", "codec": "MP3", "bitrate": 128 })), "DE \u{b7} MP3 \u{b7} 128 kbps");
+        assert_eq!(
+            detail(
+                &json!({ "countryCode": "DE", "country": "Germany", "codec": "MP3", "bitrate": 128 })
+            ),
+            "DE \u{b7} MP3 \u{b7} 128 kbps"
+        );
         assert_eq!(detail(&json!({ "country": "Italy", "bitrate": 0 })), "Italy");
         assert_eq!(detail(&json!({})), "Live stream");
         assert_eq!(tags(&json!({ "tags": "jazz, ,rock,pop,dnb" })), ["jazz", "rock", "pop"]);

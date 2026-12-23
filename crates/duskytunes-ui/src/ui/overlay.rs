@@ -31,7 +31,13 @@ pub fn view(app: &App) -> El<'_> {
     }
     if app.together.open {
         let sheet = container(opaque(super::together::view(app))).center(Fill);
-        return stack![catcher(alpha(app.look.scrim(), 0.6), Message::Together(super::together::T::Close)), sheet].width(Fill).height(Fill).into();
+        return stack![
+            catcher(alpha(app.look.scrim(), 0.6), Message::Together(super::together::T::Close)),
+            sheet
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into();
     }
     match &app.dialog {
         Some(d) => dialog(app, d),
@@ -41,14 +47,22 @@ pub fn view(app: &App) -> El<'_> {
 
 /// A full-window catcher behind the floating thing.
 fn catcher<'a>(tint: Color, msg: Message) -> El<'a> {
-    opaque(mouse_area(container(space()).width(Fill).height(Fill).style(bg(tint))).on_press(msg.clone()).on_right_press(msg))
+    opaque(
+        mouse_area(container(space()).width(Fill).height(Fill).style(bg(tint)))
+            .on_press(msg.clone())
+            .on_right_press(msg),
+    )
 }
 
 /// A full-window dialog: the window's blurred picture, a scrim that closes it, and `front`.
 pub fn modal<'a>(app: &'a App, scrim: f32, close: Message, front: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let behind: El = match &app.backdrop {
-        Some(h) => iced::widget::image(h.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into(),
+        Some(h) => iced::widget::image(h.clone())
+            .width(Fill)
+            .height(Fill)
+            .content_fit(iced::ContentFit::Fill)
+            .into(),
         None => space().into(),
     };
     // Without the picture the page would show through sharply: cover it more.
@@ -69,18 +83,28 @@ fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size) -> El<'a> {
     let l = &app.look;
     let rows = m.items.iter().enumerate().map(|(i, it)| {
         let (ink, tint) = if it.danger { (l.p.alert, l.p.alert) } else { (l.p.ink, l.p.ink_dim) };
-        let content = row![icon(it.icon, fs::MD).color(tint), label(it.label.as_str()).size(fs::MD).color(ink).fill()]
-            .spacing(8)
-            .align_y(Center);
+        let content = row![
+            icon(it.icon, fs::MD).color(tint),
+            label(it.label.as_str()).size(fs::MD).color(ink).fill()
+        ]
+        .spacing(8)
+        .align_y(Center);
         row_btn(l, container(content).padding([0, 8]), 32.0, None, None, Message::MenuPick(i))
     });
     let h = m.items.len() as f32 * 32.0 + 8.0;
     let (x, y) = place(m.at.x, m.at.y, h, win);
-    let panel = container(column(rows)).padding(4).width(MENU_W).style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
-    stack![catcher(Color::TRANSPARENT, Message::CloseOverlay), container(opaque(panel)).padding(pad(y, 0.0, 0.0, x))]
-        .width(Fill)
-        .height(Fill)
-        .into()
+    let panel = container(column(rows)).padding(4).width(MENU_W).style(plate(
+        l.p.paper_lift,
+        l.line_strong(),
+        l.radius(),
+    ));
+    stack![
+        catcher(Color::TRANSPARENT, Message::CloseOverlay),
+        container(opaque(panel)).padding(pad(y, 0.0, 0.0, x))
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
@@ -96,11 +120,22 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         .spacing(8)
     };
     let name_box = |value: &'a str| {
-        container(field(l, "dialog", "Playlist name", value, fs::MD, Message::DialogText, Message::DialogSubmit))
+        typed(
+            l,
+            container(field(
+                l,
+                "dialog",
+                "Playlist name",
+                value,
+                fs::MD,
+                Message::DialogText,
+                Message::DialogSubmit,
+            ))
             .padding([0, 8])
             .height(40)
             .align_y(Center)
-            .style(plate(l.p.paper, l.line(), l.radius()))
+            .style(plate(l.p.paper, l.line(), l.radius())),
+        )
     };
     let body: El = match d {
         Dialog::Keys => keys(app),
@@ -109,22 +144,38 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
             let mut col = column![title("Edit playlist"), name_box(name)].spacing(12);
             if !device {
                 let (t, accent) = (l.t.clone(), l.accent);
-                let desc = iced::widget::text_editor(&app.desc).placeholder("Description").on_action(Message::EditDesc).height(96).padding([8, 8]);
-                let desc = desc.size(fs::MD).font(crate::theme::UI).style(move |_, _| iced::widget::text_editor::Style {
-                    background: t.p.paper_lift.into(),
-                    border: border(t.line(), 1.0, t.radius()),
-                    placeholder: t.ink_faint(),
-                    value: t.p.ink,
-                    selection: alpha(accent, 0.35),
+                let desc = iced::widget::text_editor(&app.desc)
+                    .placeholder("Description")
+                    .on_action(Message::EditDesc)
+                    .height(96)
+                    .padding([8, 8]);
+                let desc = desc.size(fs::MD).font(crate::theme::UI).style(move |_, _| {
+                    iced::widget::text_editor::Style {
+                        background: t.p.paper_lift.into(),
+                        border: border(t.line(), 1.0, t.radius()),
+                        placeholder: t.ink_faint(),
+                        value: t.p.ink,
+                        selection: alpha(accent, 0.35),
+                    }
                 });
-                let who = label(if *public { "Public" } else { "Private" }).size(fs::MD).color(l.p.ink_dim);
-                col = col.push(desc).push(row![toggle(l, *public, Message::EditPublic(!public)), who].spacing(12).align_y(Center));
+                let who = label(if *public { "Public" } else { "Private" })
+                    .size(fs::MD)
+                    .color(l.p.ink_dim);
+                col = col.push(desc).push(
+                    row![toggle(l, *public, Message::EditPublic(!public)), who]
+                        .spacing(12)
+                        .align_y(Center),
+                );
             }
             col.push(actions("Save", !name.trim().is_empty())).into()
         }
-        Dialog::NewPlaylist { name, .. } => {
-            column![title("New playlist"), name_box(name), actions("Create", !name.trim().is_empty())].spacing(12).into()
-        }
+        Dialog::NewPlaylist { name, .. } => column![
+            title("New playlist"),
+            name_box(name),
+            actions("Create", !name.trim().is_empty())
+        ]
+        .spacing(12)
+        .into(),
         Dialog::DeletePlaylist { .. } => column![
             title("Delete this playlist?"),
             small("This removes it from your account. It can't be undone."),
@@ -133,12 +184,23 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         .spacing(12)
         .into(),
         Dialog::AddTo { songs } => {
-            let head = row![title("Add to playlist"), ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))].align_y(Center);
-            let new = Message::OpenDialog(Dialog::NewPlaylist { name: String::new(), songs: songs.clone() });
-            let targets: Vec<_> = app.playlists.iter().filter(|p| can_add_to(text(p, "id"))).collect();
-            let mut col = column![head, wide_btn(l, Some("add"), "New playlist", false, new)].spacing(12);
+            let head = row![
+                title("Add to playlist"),
+                ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
+            ]
+            .align_y(Center);
+            let new = Message::OpenDialog(Dialog::NewPlaylist {
+                name: String::new(),
+                songs: songs.clone(),
+            });
+            let targets: Vec<_> =
+                app.playlists.iter().filter(|p| can_add_to(text(p, "id"))).collect();
+            let mut col =
+                column![head, wide_btn(l, Some("add"), "New playlist", false, new)].spacing(12);
             if targets.is_empty() {
-                col = col.push(small("No playlists yet. Create one above and these songs will be added immediately."));
+                col = col.push(small(
+                    "No playlists yet. Create one above and these songs will be added immediately.",
+                ));
             } else {
                 let h = (targets.len() as f32 * 44.0).min(320.0);
                 let rows = targets.into_iter().map(|p| {
@@ -148,9 +210,18 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
                     ]
                     .spacing(8)
                     .align_y(Center);
-                    row_btn(l, container(r).padding([0, 8]), 44.0, None, None, Message::AddTo(p.clone()))
+                    row_btn(
+                        l,
+                        container(r).padding([0, 8]),
+                        44.0,
+                        None,
+                        None,
+                        Message::AddTo(p.clone()),
+                    )
                 });
-                col = col.push(container(super::frame::vscroll(l, "dialog-list", column(rows))).height(h));
+                col = col.push(
+                    container(super::frame::vscroll(l, "dialog-list", column(rows))).height(h),
+                );
             }
             col.into()
         }
@@ -161,11 +232,15 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         Dialog::EditPlaylist { .. } => 400.0,
         _ => 360.0,
     };
-    let sheet = container(body).padding(24).width(wide).style(plate(l.p.paper, l.line(), l.radius()));
-    stack![catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay), container(opaque(sheet)).center(Fill)]
-        .width(Fill)
-        .height(Fill)
-        .into()
+    let sheet =
+        container(body).padding(24).width(wide).style(plate(l.p.paper, l.line(), l.radius()));
+    stack![
+        catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay),
+        container(opaque(sheet)).center(Fill)
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 /// The playing track's menu inside the mini player.
@@ -175,19 +250,37 @@ pub fn menu_only(app: &App, win: iced::Size) -> El<'_> {
 
 fn keys(app: &App) -> El<'_> {
     let l = &app.look;
-    let group = |(name, rows): &(&'static str, &'static [(&'static str, &'static str)])| -> El<'static> {
-        let mut c = column![eyebrow(name, l.ink_faint())].spacing(9).width(Fill);
-        for (k, what) in rows.iter() {
-            let caps = container(label(*k).font(crate::theme::MONO).size(fs::XS).color(l.p.ink))
-                .padding([3, 7])
-                .style(plate(l.p.paper_lift, l.line(), 5.0));
-            c = c.push(row![container(caps).width(112), para(*what).size(fs::SM).color(l.ink_muted()).width(Fill)].spacing(8).align_y(Center));
-        }
-        c.into()
-    };
+    let group =
+        |(name, rows): &(&'static str, &'static [(&'static str, &'static str)])| -> El<'static> {
+            let mut c = column![eyebrow(name, l.ink_faint())].spacing(9).width(Fill);
+            for (k, what) in rows.iter() {
+                let caps =
+                    container(label(*k).font(crate::theme::MONO).size(fs::XS).color(l.p.ink))
+                        .padding([3, 7])
+                        .style(plate(l.p.paper_lift, l.line(), 5.0));
+                c = c.push(
+                    row![
+                        container(caps).width(112),
+                        para(*what).size(fs::SM).color(l.ink_muted()).width(Fill)
+                    ]
+                    .spacing(8)
+                    .align_y(Center),
+                );
+            }
+            c.into()
+        };
     let s = crate::keys::SHEET;
-    let head = row![label("Keyboard").size(fs::LG).color(l.p.ink).fill(), ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))].align_y(Center);
-    column![head, row![group(&s[0]), column![group(&s[1]), group(&s[2])].spacing(20).width(Fill)].spacing(28)].spacing(16).into()
+    let head = row![
+        label("Keyboard").size(fs::LG).color(l.p.ink).fill(),
+        ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
+    ]
+    .align_y(Center);
+    column![
+        head,
+        row![group(&s[0]), column![group(&s[1]), group(&s[2])].spacing(20).width(Fill)].spacing(28)
+    ]
+    .spacing(16)
+    .into()
 }
 
 /// Smart playlists and Liked Music fill themselves.

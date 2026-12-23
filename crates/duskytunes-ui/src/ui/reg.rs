@@ -14,7 +14,14 @@ struct Marks(f32);
 impl canvas::Program<Message> for Marks {
     /// Painted once per size.
     type State = canvas::Cache;
-    fn draw(&self, cache: &Self::State, r: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        cache: &Self::State,
+        r: &Renderer,
+        _: &iced::Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         vec![cache.draw(r, b.size(), |f: &mut Frame| {
             const CELL: f32 = 46.0;
             const INSET: f32 = 18.0;

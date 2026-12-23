@@ -18,7 +18,10 @@ pub struct Wheel<'a, M, T, R> {
     factor: f32,
 }
 
-pub fn wheel<'a, M, T, R>(factor: f32, content: impl Into<Element<'a, M, T, R>>) -> Wheel<'a, M, T, R> {
+pub fn wheel<'a, M, T, R>(
+    factor: f32,
+    content: impl Into<Element<'a, M, T, R>>,
+) -> Wheel<'a, M, T, R> {
     Wheel { content: content.into(), factor }
 }
 
@@ -38,7 +41,9 @@ impl Glide {
     }
     /// How far to move this frame.
     fn step(&mut self, now: Instant) -> Vector {
-        let dt = self.last.map_or(0.016, |l| now.saturating_duration_since(l).as_secs_f32().clamp(0.001, 0.1));
+        let dt = self
+            .last
+            .map_or(0.016, |l| now.saturating_duration_since(l).as_secs_f32().clamp(0.001, 0.1));
         self.last = Some(now);
         let mut by = self.left * (1.0 - (-dt / EASE).exp());
         if (self.left.x - by.x).abs() + (self.left.y - by.y).abs() < 1.0 {
@@ -107,22 +112,62 @@ impl<M, T, R: renderer::Renderer> Widget<M, T, R> for Wheel<'_, M, T, R> {
                 }
                 let moved = wheel_event(by);
                 let child = &mut tree.children[0];
-                self.content.as_widget_mut().update(child, &moved, layout, cursor, r, clipboard, shell, viewport);
+                self.content
+                    .as_widget_mut()
+                    .update(child, &moved, layout, cursor, r, clipboard, shell, viewport);
             }
             _ => {}
         }
         let scaled = send.map(wheel_event);
         let event = scaled.as_ref().unwrap_or(event);
-        self.content.as_widget_mut().update(&mut tree.children[0], event, layout, cursor, r, clipboard, shell, viewport);
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            r,
+            clipboard,
+            shell,
+            viewport,
+        );
     }
-    fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle, r: &R) -> mouse::Interaction {
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        r: &R,
+    ) -> mouse::Interaction {
         self.content.as_widget().mouse_interaction(&tree.children[0], layout, cursor, viewport, r)
     }
-    fn draw(&self, tree: &Tree, r: &mut R, theme: &T, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut R,
+        theme: &T,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
         self.content.as_widget().draw(&tree.children[0], r, theme, style, layout, cursor, viewport);
     }
-    fn overlay<'b>(&'b mut self, tree: &'b mut Tree, layout: Layout<'b>, r: &R, viewport: &Rectangle, translation: Vector) -> Option<overlay::Element<'b, M, T, R>> {
-        self.content.as_widget_mut().overlay(&mut tree.children[0], layout, r, viewport, translation)
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        r: &R,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, T, R>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            r,
+            viewport,
+            translation,
+        )
     }
 }
 
@@ -130,7 +175,9 @@ fn wheel_event(by: Vector) -> Event {
     Event::Mouse(mouse::Event::WheelScrolled { delta: ScrollDelta::Pixels { x: by.x, y: by.y } })
 }
 
-impl<'a, M: 'a, T: 'a, R: renderer::Renderer + 'a> From<Wheel<'a, M, T, R>> for Element<'a, M, T, R> {
+impl<'a, M: 'a, T: 'a, R: renderer::Renderer + 'a> From<Wheel<'a, M, T, R>>
+    for Element<'a, M, T, R>
+{
     fn from(w: Wheel<'a, M, T, R>) -> Self {
         Element::new(w)
     }

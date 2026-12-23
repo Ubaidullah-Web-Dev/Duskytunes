@@ -25,7 +25,11 @@ pub fn provider_of(id: &str) -> &'static str {
 }
 /// A playlist's page id: YouTube's own lists open under "VL".
 pub fn playlist_browse_id(id: &str) -> String {
-    if id.is_empty() || id.starts_with("VL") || id.starts_with(LOCAL_PLAYLIST) || provider_of(id) != "youtube" {
+    if id.is_empty()
+        || id.starts_with("VL")
+        || id.starts_with(LOCAL_PLAYLIST)
+        || provider_of(id) != "youtube"
+    {
         return id.into();
     }
     format!("VL{id}")

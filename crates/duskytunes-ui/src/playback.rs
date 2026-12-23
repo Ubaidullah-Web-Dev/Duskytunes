@@ -134,12 +134,17 @@ impl Playback {
             self.duration = pb.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
             if self.duration <= 0.0 {
                 // Restored but not loaded yet: the track still knows how long it is.
-                let text = self.now.as_ref().and_then(|n| n.get("duration")).and_then(Value::as_str);
+                let text =
+                    self.now.as_ref().and_then(|n| n.get("duration")).and_then(Value::as_str);
                 self.duration = text.and_then(duration_to_seconds).unwrap_or(0.0);
             }
-            self.position = clamp_position(self.duration, pb.get("position").and_then(Value::as_f64).unwrap_or(0.0));
+            self.position = clamp_position(
+                self.duration,
+                pb.get("position").and_then(Value::as_f64).unwrap_or(0.0),
+            );
             self.paused = pb.get("paused").and_then(Value::as_bool).unwrap_or(false);
-            self.stop_after_current = pb.get("stopAfterCurrent").and_then(Value::as_bool).unwrap_or(false);
+            self.stop_after_current =
+                pb.get("stopAfterCurrent").and_then(Value::as_bool).unwrap_or(false);
             self.rating = self
                 .now
                 .as_ref()
@@ -179,7 +184,8 @@ impl Playback {
         let toast = |m: String, k: ToastKind| Some(Effect { toast: Some((m, k)), open_url: None });
         match name {
             "now-playing" => {
-                let changed = self.now.as_ref().map(|n| str_of(n, "videoId")) != Some(str_of(data, "videoId"));
+                let changed = self.now.as_ref().map(|n| str_of(n, "videoId"))
+                    != Some(str_of(data, "videoId"));
                 self.now = Some(data.clone());
                 if changed {
                     self.duration = data
@@ -190,11 +196,13 @@ impl Playback {
                     self.position = 0.0;
                 }
                 self.last_error = None;
-                self.rating = data.get("rating").and_then(Value::as_str).unwrap_or("indifferent").to_string();
+                self.rating =
+                    data.get("rating").and_then(Value::as_str).unwrap_or("indifferent").to_string();
                 None
             }
             "rating" => {
-                if self.now.as_ref().map(|n| str_of(n, "videoId")) == Some(str_of(data, "videoId")) {
+                if self.now.as_ref().map(|n| str_of(n, "videoId")) == Some(str_of(data, "videoId"))
+                {
                     self.rating = str_of(data, "rating");
                 }
                 None
@@ -226,7 +234,8 @@ impl Playback {
                 None
             }
             "duration" => {
-                self.duration = data.get("duration").and_then(Value::as_f64).unwrap_or(self.duration);
+                self.duration =
+                    data.get("duration").and_then(Value::as_f64).unwrap_or(self.duration);
                 None
             }
             "playback-state" => {
@@ -275,7 +284,10 @@ impl Playback {
                     }
                     "expired" => {
                         self.soundcloud = json!({ "signedIn": false, "name": null, "error": "" });
-                        toast("No SoundCloud sign-in was completed in the browser".into(), ToastKind::Info)
+                        toast(
+                            "No SoundCloud sign-in was completed in the browser".into(),
+                            ToastKind::Info,
+                        )
                     }
                     "restore_failed" | "error" => {
                         let why = data
@@ -309,7 +321,10 @@ impl Playback {
                 self.lt = data.clone();
                 None
             }
-            "lt-notice" => toast(data.as_str().map(str::to_string).unwrap_or_else(|| data.to_string()), ToastKind::Info),
+            "lt-notice" => toast(
+                data.as_str().map(str::to_string).unwrap_or_else(|| data.to_string()),
+                ToastKind::Info,
+            ),
             _ => None,
         }
     }
@@ -322,7 +337,10 @@ impl Playback {
                 self.spotify["flow"] = json!("browser");
                 self.spotify["error"] = json!("");
                 Some(Effect {
-                    toast: Some(("Opening Spotify sign-in in your browser".into(), ToastKind::Info)),
+                    toast: Some((
+                        "Opening Spotify sign-in in your browser".into(),
+                        ToastKind::Info,
+                    )),
                     open_url: data.get("url").and_then(Value::as_str).map(str::to_string),
                 })
             }
@@ -331,7 +349,10 @@ impl Playback {
                 let named = name.as_str().map(|n| format!(" as {n}")).unwrap_or_default();
                 self.spotify = json!({ "signedIn": true, "stored": true, "name": name, "premium": premium,
                     "flow": "", "error": "" });
-                Some(Effect { toast: Some((format!("Signed in to Spotify{named}"), ToastKind::Success)), open_url: None })
+                Some(Effect {
+                    toast: Some((format!("Signed in to Spotify{named}"), ToastKind::Success)),
+                    open_url: None,
+                })
             }
             "restored" => {
                 let keep = self.spotify.get("name").cloned().unwrap_or(Value::Null);
@@ -340,18 +361,26 @@ impl Playback {
                 None
             }
             "restore_failed" => {
-                let why = data.get("message").and_then(Value::as_str).unwrap_or("Spotify sign-in no longer works");
+                let why = data
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Spotify sign-in no longer works");
                 self.spotify["signedIn"] = json!(false);
                 self.spotify["stored"] = json!(true);
                 self.spotify["error"] = json!(why);
                 None
             }
             "signed_out" => {
-                self.spotify = json!({ "signedIn": false, "stored": false, "name": null, "premium": null });
+                self.spotify =
+                    json!({ "signedIn": false, "stored": false, "name": null, "premium": null });
                 None
             }
             "error" => {
-                let m = data.get("message").and_then(Value::as_str).unwrap_or("Spotify sign-in failed").to_string();
+                let m = data
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Spotify sign-in failed")
+                    .to_string();
                 self.spotify["flow"] = json!("");
                 self.spotify["error"] = json!(m);
                 Some(Effect { toast: Some((m, ToastKind::Error)), open_url: None })
@@ -367,11 +396,15 @@ impl Playback {
         let name = data.get("name").cloned().unwrap_or(Value::Null);
         match st.as_str() {
             "signed_in" => {
-                let quality = data.get("quality").filter(|q| !q.is_null()).cloned().unwrap_or(keep_quality);
+                let quality =
+                    data.get("quality").filter(|q| !q.is_null()).cloned().unwrap_or(keep_quality);
                 let named = name.as_str().map(|n| format!(" as {n}")).unwrap_or_default();
                 self.tidal = json!({ "signedIn": true, "name": name, "quality": quality, "hasCredentials": true,
                     "code": "", "url": "", "error": "" });
-                Some(Effect { toast: Some((format!("Signed in to TIDAL{named}"), ToastKind::Success)), open_url: None })
+                Some(Effect {
+                    toast: Some((format!("Signed in to TIDAL{named}"), ToastKind::Success)),
+                    open_url: None,
+                })
             }
             "signed_out" => {
                 self.tidal = json!({ "signedIn": false, "name": null, "quality": null, "hasCredentials": has_creds,
@@ -386,7 +419,10 @@ impl Playback {
                 let c = if code.is_empty() { "the code".to_string() } else { code };
                 let u = if url.is_empty() { "link.tidal.com".to_string() } else { url.clone() };
                 Some(Effect {
-                    toast: Some((format!("Enter {c} at {u} to finish signing in"), ToastKind::Info)),
+                    toast: Some((
+                        format!("Enter {c} at {u} to finish signing in"),
+                        ToastKind::Info,
+                    )),
                     open_url: Some(url).filter(|u| !u.is_empty()),
                 })
             }
@@ -394,7 +430,10 @@ impl Playback {
                 self.tidal = json!({ "signedIn": false, "name": null, "quality": null, "hasCredentials": true,
                     "code": "", "url": "", "error": "" });
                 Some(Effect {
-                    toast: Some(("The TIDAL code expired before it was approved".into(), ToastKind::Info)),
+                    toast: Some((
+                        "The TIDAL code expired before it was approved".into(),
+                        ToastKind::Info,
+                    )),
                     open_url: None,
                 })
             }
@@ -402,7 +441,8 @@ impl Playback {
                 let m = str_of(data, "message");
                 self.tidal = json!({ "signedIn": false, "name": null, "quality": null, "hasCredentials": has_creds,
                     "code": "", "url": "", "error": m });
-                (!m.is_empty()).then(|| Effect { toast: Some((m, ToastKind::Error)), open_url: None })
+                (!m.is_empty())
+                    .then(|| Effect { toast: Some((m, ToastKind::Error)), open_url: None })
             }
         }
     }
@@ -413,7 +453,12 @@ pub struct Track<'a>(pub &'a Value);
 
 impl Track<'_> {
     fn s(&self, a: &str, b: &str) -> String {
-        self.0.get(a).or_else(|| self.0.get(b)).and_then(Value::as_str).unwrap_or_default().to_string()
+        self.0
+            .get(a)
+            .or_else(|| self.0.get(b))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
     }
     pub fn id(&self) -> String {
         self.s("videoId", "video_id")
@@ -431,7 +476,11 @@ impl Track<'_> {
             .get("artist_runs")
             .or_else(|| self.0.get("artistRuns"))
             .and_then(Value::as_array)
-            .map(|runs| runs.iter().filter_map(|r| r.get("text").and_then(Value::as_str)).collect::<String>())
+            .map(|runs| {
+                runs.iter()
+                    .filter_map(|r| r.get("text").and_then(Value::as_str))
+                    .collect::<String>()
+            })
             .unwrap_or_default()
     }
     pub fn thumbnail(&self) -> String {
@@ -489,9 +538,15 @@ mod tests {
     #[test]
     fn queue_index_patches_the_current_row() {
         let mut p = Playback::default();
-        p.apply_event("queue-changed", &json!({"items":[{"video_id":"a"},{"video_id":"b"}],"currentIndex":0}));
-        p.apply_event("queue-index", &json!({"currentIndex":1,"current":{"video_id":"b","duration":"2:00"},
-            "shuffle":true,"repeat":"all","sourceName":"Mix"}));
+        p.apply_event(
+            "queue-changed",
+            &json!({"items":[{"video_id":"a"},{"video_id":"b"}],"currentIndex":0}),
+        );
+        p.apply_event(
+            "queue-index",
+            &json!({"currentIndex":1,"current":{"video_id":"b","duration":"2:00"},
+            "shuffle":true,"repeat":"all","sourceName":"Mix"}),
+        );
         assert_eq!(p.current_index, 1);
         assert_eq!(p.queue_items[1]["duration"], "2:00");
         assert!(p.shuffle);
@@ -501,7 +556,9 @@ mod tests {
     #[test]
     fn errors_toast_and_auth_flows_update_state() {
         let mut p = Playback::default();
-        let e = p.apply_event("playback-error", &json!({"message":"Couldn't start audio output"})).unwrap();
+        let e = p
+            .apply_event("playback-error", &json!({"message":"Couldn't start audio output"}))
+            .unwrap();
         assert_eq!(e.toast.unwrap().1, ToastKind::Error);
         assert_eq!(p.last_error.as_deref(), Some("Couldn't start audio output"));
         let e = p.apply_event("spotify-auth", &json!({"state":"url","url":"https://x"})).unwrap();

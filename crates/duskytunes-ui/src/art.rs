@@ -8,7 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Semaphore;
 
-const BUCKETS: [u32; 16] = [64, 96, 120, 128, 160, 226, 256, 300, 320, 384, 512, 544, 640, 800, 1024, 1200];
+const BUCKETS: [u32; 16] =
+    [64, 96, 120, 128, 160, 226, 256, 300, 320, 384, 512, 544, 640, 800, 1024, 1200];
 
 /// lib/style.js bucket().
 pub fn bucket(px: f32) -> u32 {
@@ -243,7 +244,10 @@ mod tests {
             thumb("https://yt3.googleusercontent.com/abc=w120-h120-l90-rj", 168.0),
             "https://yt3.googleusercontent.com/abc=w226-h226-l90-rj"
         );
-        assert_eq!(thumb("https://lh3.googleusercontent.com/x=s88-c", 300.0), "https://lh3.googleusercontent.com/x=s300-c");
+        assert_eq!(
+            thumb("https://lh3.googleusercontent.com/x=s88-c", 300.0),
+            "https://lh3.googleusercontent.com/x=s300-c"
+        );
         assert_eq!(thumb("/home/a/cover.jpg", 64.0), "file:///home/a/cover.jpg");
         assert_eq!(thumb("https://i.scdn.co/image/abc", 64.0), "https://i.scdn.co/image/abc");
     }

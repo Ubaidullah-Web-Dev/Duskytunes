@@ -38,7 +38,9 @@ impl Spec {
 
 pub async fn compose(spec: Spec) -> (Spec, Handle) {
     let s2 = spec.clone();
-    let handle = tokio::task::spawn_blocking(move || render(&s2)).await.unwrap_or_else(|_| Handle::from_rgba(1, 1, vec![0, 0, 0, 0]));
+    let handle = tokio::task::spawn_blocking(move || render(&s2))
+        .await
+        .unwrap_or_else(|_| Handle::from_rgba(1, 1, vec![0, 0, 0, 0]));
     (spec, handle)
 }
 
@@ -80,7 +82,8 @@ fn render(s: &Spec) -> Handle {
                 }
                 // Fade towards the paper away from the focus point.
                 let d = ((xf - fx).hypot(yf - fy) / fade_r).min(1.0);
-                let fade_a = if d < 0.55 { d / 0.55 * 0.55 } else { 0.55 + (d - 0.55) / 0.45 * 0.40 };
+                let fade_a =
+                    if d < 0.55 { d / 0.55 * 0.55 } else { 0.55 + (d - 0.55) / 0.45 * 0.40 };
                 for i in 0..3 {
                     rgb[i] = rgb[i] * (1.0 - fade_a) + [p.r, p.g, p.b][i] * fade_a;
                 }

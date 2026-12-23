@@ -57,11 +57,16 @@ impl App {
                 p.loading = p.query.trim().chars().count() >= 2;
                 let n = p.seq;
                 if p.loading {
-                    return Task::perform(async { tokio::time::sleep(Duration::from_millis(250)).await }, move |_| Message::Pins(P::Look(n)));
+                    return Task::perform(
+                        async { tokio::time::sleep(Duration::from_millis(250)).await },
+                        move |_| Message::Pins(P::Look(n)),
+                    );
                 }
             }
             P::Look(n) if n == self.pins.seq => match links::playlist(&self.pins.query) {
-                Some(Ok(id)) => self.request("get_playlist", json!({ "id": id }), Pending::PinLink(n, id)),
+                Some(Ok(id)) => {
+                    self.request("get_playlist", json!({ "id": id }), Pending::PinLink(n, id))
+                }
                 Some(Err(e)) => {
                     self.pins.loading = false;
                     self.pins.note = e.into();
@@ -84,7 +89,10 @@ impl App {
                 }) else {
                     return self.say("Shortcuts are not loaded yet", ToastKind::Error);
                 };
-                return self.say(format!("{} {title}", if was { "Unpinned" } else { "Pinned" }), ToastKind::Success);
+                return self.say(
+                    format!("{} {title}", if was { "Unpinned" } else { "Pinned" }),
+                    ToastKind::Success,
+                );
             }
         }
         Task::none()
@@ -119,10 +127,15 @@ fn candidates(app: &App) -> Vec<Value> {
     let is_link = links::playlist(&q).is_some();
     let recent = super::home::recents_of(&app.personal, None, SHOWN);
     let mine = recent.into_iter().chain(app.playlists.iter().cloned());
-    let mine = mine.filter(|i| !is_link && ["title", "subtitle"].iter().any(|k| text(i, k).to_lowercase().contains(&q)));
+    let mine = mine.filter(|i| {
+        !is_link && ["title", "subtitle"].iter().any(|k| text(i, k).to_lowercase().contains(&q))
+    });
     let mut seen = HashSet::new();
     mine.chain(app.pins.remote.iter().cloned())
-        .filter(|i| matches!(text(i, "kind"), "song" | "album" | "playlist" | "artist") && !text(i, "title").is_empty())
+        .filter(|i| {
+            matches!(text(i, "kind"), "song" | "album" | "playlist" | "artist")
+                && !text(i, "title").is_empty()
+        })
         .filter(|i| seen.insert(text(i, "id").to_string()))
         .take(SHOWN)
         .collect()
@@ -131,14 +144,30 @@ fn candidates(app: &App) -> Vec<Value> {
 pub fn dialog(app: &App) -> El<'_> {
     let l = &app.look;
     let p = &app.pins;
-    let head = row![label("Add a shortcut").size(fs::LG).color(l.p.ink).fill(), ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))].align_y(Center);
+    let head = row![
+        label("Add a shortcut").size(fs::LG).color(l.p.ink).fill(),
+        ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
+    ]
+    .align_y(Center);
     let bar = row![
         icon("search", fs::MD).color(l.ink_muted()),
-        field(l, "dialog", "Search, or paste a playlist link\u{2026}", &p.query, fs::MD, |s| Message::Pins(P::Type(s)), Message::Noop)
+        field(
+            l,
+            "dialog",
+            "Search, or paste a playlist link\u{2026}",
+            &p.query,
+            fs::MD,
+            |s| Message::Pins(P::Type(s)),
+            Message::Noop
+        )
     ];
-    let bar = container(bar.spacing(8).align_y(Center)).padding([0, 12]).height(40).align_y(Center).style(plate(l.p.paper_lift, l.line(), l.radius()));
+    let bar = container(bar.spacing(8).align_y(Center))
+        .padding([0, 12])
+        .height(40)
+        .align_y(Center)
+        .style(plate(l.p.paper_lift, l.line(), l.radius()));
     let found = candidates(app);
-    let mut col = column![head, bar].spacing(12);
+    let mut col = column![head, typed(l, bar)].spacing(12);
     let note = if !p.note.is_empty() {
         p.note.as_str()
     } else if p.loading {
@@ -149,19 +178,48 @@ pub fn dialog(app: &App) -> El<'_> {
         ""
     };
     if !note.is_empty() {
-        col = col.push(para(note).size(fs::SM).color(if p.note.is_empty() { l.ink_muted() } else { l.p.alert }));
+        col = col.push(para(note).size(fs::SM).color(if p.note.is_empty() {
+            l.ink_muted()
+        } else {
+            l.p.alert
+        }));
     }
     let rows = found.into_iter().map(|it| {
         let (on, round) = (app.is_pick(text(&it, "id")), text(&it, "kind") == "artist");
-        let words = column![label(text(&it, "title")).size(fs::MD).color(l.p.ink).fill(), label(what(&it)).size(fs::SM).color(l.ink_muted()).fill()].spacing(1);
+        let words = column![
+            label(text(&it, "title")).size(fs::MD).color(l.p.ink).fill(),
+            label(what(&it)).size(fs::SM).color(l.ink_muted()).fill()
+        ]
+        .spacing(1);
         let r = row![
-            artwork(app, text(&it, "thumbnail"), 40.0, if round { 20.0 } else { l.radius() }, if round { "user" } else { "music" }),
+            artwork(
+                app,
+                text(&it, "thumbnail"),
+                40.0,
+                if round { 20.0 } else { l.radius() },
+                if round { "user" } else { "music" }
+            ),
             words.width(Fill),
-            icon(if on { "check-circle" } else { "add" }, fs::MD).color(if on { l.accent } else { l.ink_muted() })
+            icon(if on { "check-circle" } else { "add" }, fs::MD).color(if on {
+                l.accent
+            } else {
+                l.ink_muted()
+            })
         ];
-        row_btn(l, container(r.spacing(12).align_y(Center)).padding([0, 8]), 52.0, None, None, Message::Pins(P::Toggle(it)))
+        row_btn(
+            l,
+            container(r.spacing(12).align_y(Center)).padding([0, 8]),
+            52.0,
+            None,
+            None,
+            Message::Pins(P::Toggle(it)),
+        )
     });
-    col.push(container(super::frame::vscroll(l, "dialog-list", column(rows))).height((app.size.height - 260.0).clamp(120.0, 416.0))).into()
+    col.push(
+        container(super::frame::vscroll(l, "dialog-list", column(rows)))
+            .height((app.size.height - 260.0).clamp(120.0, 416.0)),
+    )
+    .into()
 }
 
 pub fn what(it: &Value) -> String {
@@ -191,20 +249,70 @@ pub fn grid(app: &App) -> Option<El<'_>> {
     for it in mine {
         let round = text(it, "kind") == "artist";
         let r = row![
-            artwork(app, text(it, "thumbnail"), 44.0, if round { 22.0 } else { l.radius() }, if round { "user" } else { "music" }),
-            column![label(text(it, "title")).size(fs::MD).color(l.p.ink).fill(), label(what(it)).size(fs::XS).color(l.ink_muted()).fill()].spacing(1).width(Fill)
+            artwork(
+                app,
+                text(it, "thumbnail"),
+                44.0,
+                if round { 22.0 } else { l.radius() },
+                if round { "user" } else { "music" }
+            ),
+            column![
+                label(text(it, "title")).size(fs::MD).color(l.p.ink).fill(),
+                label(what(it)).size(fs::XS).color(l.ink_muted()).fill()
+            ]
+            .spacing(1)
+            .width(Fill)
         ];
-        let base = row_btn(l, container(r.spacing(10).align_y(Center)).padding([0, 6]), 56.0, Some(l.tint5()), Some(l.line_soft()), Message::OpenCard(it.clone()));
+        let base = row_btn(
+            l,
+            container(r.spacing(10).align_y(Center)).padding([0, 6]),
+            56.0,
+            Some(l.tint5()),
+            Some(l.line_soft()),
+            Message::OpenCard(it.clone()),
+        );
         let mut acts = row![].spacing(2).align_y(Center);
         if !round {
-            acts = acts.push(ib("play").size(fs::SM).dia(28.0).primary().on(l, Some(Message::PlayCard(it.clone()))));
+            acts = acts.push(
+                ib("play")
+                    .size(fs::SM)
+                    .dia(28.0)
+                    .primary()
+                    .on(l, Some(Message::PlayCard(it.clone()))),
+            );
         }
-        acts = acts.push(ib("close").size(fs::SM).dia(28.0).tip("Remove shortcut").on(l, Some(Message::Pins(P::Toggle(it.clone())))));
+        acts = acts.push(
+            ib("close")
+                .size(fs::SM)
+                .dia(28.0)
+                .tip("Remove shortcut")
+                .on(l, Some(Message::Pins(P::Toggle(it.clone())))),
+        );
         let acts = container(acts).padding(3).style(plate_bare(l.p.paper_lift, l.radius()));
-        tiles.push(hover(base, container(acts).padding([0, 6]).width(Fill).height(56).align_x(iced::Right).align_y(Center)));
+        tiles.push(hover(
+            base,
+            container(acts)
+                .padding([0, 6])
+                .width(Fill)
+                .height(56)
+                .align_x(iced::Right)
+                .align_y(Center),
+        ));
     }
-    let more = row![icon("add", fs::MD).color(l.ink_muted()), label("Add shortcut").size(fs::MD).color(l.ink_muted())].spacing(8).align_y(Center);
-    tiles.push(row_btn(l, container(more).center_x(Fill), 56.0, None, Some(l.line()), Message::Pins(P::Open)));
+    let more = row![
+        icon("add", fs::MD).color(l.ink_muted()),
+        label("Add shortcut").size(fs::MD).color(l.ink_muted())
+    ]
+    .spacing(8)
+    .align_y(Center);
+    tiles.push(row_btn(
+        l,
+        container(more).center_x(Fill),
+        56.0,
+        None,
+        Some(l.line()),
+        Message::Pins(P::Open),
+    ));
     let mut col = column![].spacing(12);
     let mut tiles = tiles.into_iter().peekable();
     while tiles.peek().is_some() {
@@ -222,9 +330,15 @@ mod tests {
     use super::*;
     #[test]
     fn cards_say_what_they_are_once() {
-        assert_eq!(what(&json!({ "kind": "playlist", "subtitle": "Playlist \u{b7} YouTube" })), "Playlist \u{b7} YouTube");
+        assert_eq!(
+            what(&json!({ "kind": "playlist", "subtitle": "Playlist \u{b7} YouTube" })),
+            "Playlist \u{b7} YouTube"
+        );
         assert_eq!(what(&json!({ "kind": "song", "subtitle": "Sia" })), "Song \u{b7} Sia");
         assert_eq!(what(&json!({ "kind": "artist" })), "Artist");
-        assert_eq!(as_card("VLx", &json!({ "title": "T", "thumbnail": "a", "cover": null }))["thumbnail"], "a");
+        assert_eq!(
+            as_card("VLx", &json!({ "title": "T", "thumbnail": "a", "cover": null }))["thumbnail"],
+            "a"
+        );
     }
 }

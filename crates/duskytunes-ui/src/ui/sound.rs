@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 const BANDS: [f64; 20] = [
-    32.0, 45.0, 64.0, 90.0, 125.0, 180.0, 250.0, 350.0, 500.0, 700.0, 1000.0, 1400.0, 2000.0, 2800.0, 4000.0, 5600.0, 8000.0,
-    11000.0, 15000.0, 19000.0,
+    32.0, 45.0, 64.0, 90.0, 125.0, 180.0, 250.0, 350.0, 500.0, 700.0, 1000.0, 1400.0, 2000.0,
+    2800.0, 4000.0, 5600.0, 8000.0, 11000.0, 15000.0, 19000.0,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -28,7 +28,10 @@ pub struct Eq {
 }
 impl Default for Eq {
     fn default() -> Self {
-        Eq { enabled: false, bands: BANDS.map(|frequency| Band { frequency, gain: 0.0, q: 1.0 }).to_vec() }
+        Eq {
+            enabled: false,
+            bands: BANDS.map(|frequency| Band { frequency, gain: 0.0, q: 1.0 }).to_vec(),
+        }
     }
 }
 /// What `set_audio_fx` takes.
@@ -118,7 +121,11 @@ fn short_hz(hz: f64) -> String {
     }
 }
 fn signed(v: f64, s: String) -> String {
-    if v > 0.0 { format!("+{s}") } else { s }
+    if v > 0.0 {
+        format!("+{s}")
+    } else {
+        s
+    }
 }
 
 pub struct Sound {
@@ -206,21 +213,39 @@ impl App {
 
 /// FxRow: a name, a slider and its value.
 #[allow(clippy::too_many_arguments)]
-fn fx_row<'a>(l: &Look, name: &str, wide: bool, value: String, from: f64, to: f64, v: f64, msg: impl Fn(f64) -> Snd + 'a) -> El<'a> {
+fn fx_row<'a>(
+    l: &Look,
+    name: &str,
+    wide: bool,
+    value: String,
+    from: f64,
+    to: f64,
+    v: f64,
+    msg: impl Fn(f64) -> Snd + 'a,
+) -> El<'a> {
     let mut head = container(label(name).size(fs::MD).color(l.p.ink));
     if wide {
         head = head.width(64);
     }
-    let bar = track(l, to - from, v - from, 12.0, move |x| Message::Sound(msg(x + from)), Message::Noop);
+    let bar =
+        track(l, to - from, v - from, 12.0, move |x| Message::Sound(msg(x + from)), Message::Noop);
     let value = label(value).font(theme::MONO).size(fs::XS).color(l.ink_muted());
-    row![head, bar, container(value).width(56).align_x(iced::Right)].spacing(12).align_y(Center).into()
+    row![head, bar, container(value).width(56).align_x(iced::Right)]
+        .spacing(12)
+        .align_y(Center)
+        .into()
 }
 
 pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     let l = &app.look;
     let head = row![
         label("Sound").font(theme::DISPLAY).size(fs::XL).color(l.p.ink),
-        chip(l, if s.eq_open { "EFFECTS" } else { "20-BAND EQ" }, s.eq_open, Message::Sound(Snd::ShowEq(!s.eq_open))),
+        chip(
+            l,
+            if s.eq_open { "EFFECTS" } else { "20-BAND EQ" },
+            s.eq_open,
+            Message::Sound(Snd::ShowEq(!s.eq_open))
+        ),
         ib("close").size(fs::MD).on(l, Some(Message::Sound(Snd::Close)))
     ]
     .spacing(12)
@@ -230,28 +255,60 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     } else {
         (effects(l, s), 480.0)
     };
-    let card = container(column![head, body].spacing(20)).padding(24).width(width).style(plate(l.p.paper, l.line(), l.t.shape.radius_card));
-    super::overlay::modal(app, 0.5, Message::Sound(Snd::Close), container(opaque(card)).center(Fill))
+    let card = container(column![head, body].spacing(20)).padding(24).width(width).style(plate(
+        l.p.paper,
+        l.line(),
+        l.t.shape.radius_card,
+    ));
+    super::overlay::modal(
+        app,
+        0.5,
+        Message::Sound(Snd::Close),
+        container(opaque(card)).center(Fill),
+    )
 }
 
 fn effects<'a>(l: &Look, s: &Sound) -> El<'a> {
     let fx = &s.fx;
     let pct = |v: f64| format!("{:.0}%", v * 100.0);
-    let r = |name: &str, value: String, from: f64, to: f64, v: f64, k: Knob| fx_row(l, name, true, value, from, to, v, move |x| Snd::Turn(k, x));
+    let r = |name: &str, value: String, from: f64, to: f64, v: f64, k: Knob| {
+        fx_row(l, name, true, value, from, to, v, move |x| Snd::Turn(k, x))
+    };
     let rows = column![
         r("Tempo", format!("{:.2}\u{d7}", fx.speed), 0.25, 2.0, fx.speed, Knob::Tempo),
-        r("Pitch", format!("{} st", signed(fx.semitones as f64, fx.semitones.to_string())), -12.0, 12.0, fx.semitones as f64, Knob::Pitch),
+        r(
+            "Pitch",
+            format!("{} st", signed(fx.semitones as f64, fx.semitones.to_string())),
+            -12.0,
+            12.0,
+            fx.semitones as f64,
+            Knob::Pitch
+        ),
         r("Reverb", pct(fx.reverb), 0.0, 1.0, fx.reverb, Knob::Reverb),
-        r("Bass", format!("{} dB", signed(fx.bass, format!("{:.0}", fx.bass))), -6.0, 12.0, fx.bass, Knob::Bass),
+        r(
+            "Bass",
+            format!("{} dB", signed(fx.bass, format!("{:.0}", fx.bass))),
+            -6.0,
+            12.0,
+            fx.bass,
+            Knob::Bass
+        ),
         r("Width", pct(fx.width), 0.0, 1.0, fx.width, Knob::Width),
     ]
     .spacing(16);
     let now = fx.knobs();
-    let chips = PRESETS.iter().enumerate().map(|(i, (name, p))| chip(l, name, now == *p, Message::Sound(Snd::Preset(i))));
+    let chips = PRESETS
+        .iter()
+        .enumerate()
+        .map(|(i, (name, p))| chip(l, name, now == *p, Message::Sound(Snd::Preset(i))));
     column![
         rows,
         hline(l.line()),
-        column![eyebrow("PRESETS", l.ink_faint()), row(chips).spacing(8).wrap().vertical_spacing(8)].spacing(12)
+        column![
+            eyebrow("PRESETS", l.ink_faint()),
+            row(chips).spacing(8).wrap().vertical_spacing(8)
+        ]
+        .spacing(12)
     ]
     .spacing(20)
     .into()
@@ -263,26 +320,56 @@ fn equaliser<'a>(app: &App, s: &Sound) -> El<'a> {
     let b = eq.bands[s.band];
     let switches = row![
         space::horizontal(),
-        chip(l, if eq.enabled { "ON" } else { "BYPASS" }, eq.enabled, Message::Sound(Snd::EqOn(!eq.enabled))),
+        chip(
+            l,
+            if eq.enabled { "ON" } else { "BYPASS" },
+            eq.enabled,
+            Message::Sound(Snd::EqOn(!eq.enabled))
+        ),
         chip(l, "FLAT", false, Message::Sound(Snd::EqFlat))
     ]
     .spacing(12);
-    let pic = Pic { eq: eq.clone(), band: s.band, p: l.p, accent: l.accent, muted: l.ink_muted(), faint: l.ink_faint(), line: l.line_strong(), radius: l.radius() };
+    let pic = Pic {
+        eq: eq.clone(),
+        band: s.band,
+        p: l.p,
+        accent: l.accent,
+        muted: l.ink_muted(),
+        faint: l.ink_faint(),
+        line: l.line_strong(),
+        radius: l.radius(),
+    };
     let graph = container(Canvas::new(Graph(pic.clone())).width(Fill).height(Fill))
         .padding(12)
         .width(Fill)
         .height((app.size.height * 0.13).clamp(96.0, 152.0))
         .style(plate_bare(l.p.paper_lift, l.radius()));
-    let faders = Canvas::new(Faders(pic)).width(Fill).height((app.size.height * 0.19).clamp(136.0, 188.0));
+    let faders =
+        Canvas::new(Faders(pic)).width(Fill).height((app.size.height * 0.19).clamp(136.0, 188.0));
     let words = column![
-        label(format!("BAND {} / 20", s.band + 1)).font(theme::MONO).size(fs::MICRO).color(l.ink_muted()),
-        label(format!("{} dB", signed(b.gain, format!("{:.1}", b.gain)))).font(theme::DISPLAY).size(fs::LG).color(l.p.ink)
+        label(format!("BAND {} / 20", s.band + 1))
+            .font(theme::MONO)
+            .size(fs::MICRO)
+            .color(l.ink_muted()),
+        label(format!("{} dB", signed(b.gain, format!("{:.1}", b.gain))))
+            .font(theme::DISPLAY)
+            .size(fs::LG)
+            .color(l.p.ink)
     ]
     .spacing(4)
     .width(108);
     let tune = row![
         words,
-        fx_row(l, "Frequency", false, format!("{:.0} Hz", b.frequency), 0.0, 1.0, place(b.frequency), Snd::Frequency),
+        fx_row(
+            l,
+            "Frequency",
+            false,
+            format!("{:.0} Hz", b.frequency),
+            0.0,
+            1.0,
+            place(b.frequency),
+            Snd::Frequency
+        ),
         fx_row(l, "Q", false, format!("{:.1}", b.q), 0.3, 10.0, b.q, Snd::Q)
     ]
     .spacing(16)
@@ -305,12 +392,21 @@ struct Pic {
 struct Graph(Pic);
 impl canvas::Program<Message> for Graph {
     type State = ();
-    fn draw(&self, _: &(), renderer: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        _: &iced::Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, b.size());
         let (w, h) = (b.width, b.height);
         let on = self.0.eq.enabled;
         let y = |db: f64| h / 2.0 - db as f32 * h / 42.0;
-        let line = |f: &mut Frame, a: Point, z: Point, c: Color| f.stroke(&Path::line(a, z), Stroke::default().with_color(c).with_width(1.0));
+        let line = |f: &mut Frame, a: Point, z: Point, c: Color| {
+            f.stroke(&Path::line(a, z), Stroke::default().with_color(c).with_width(1.0))
+        };
         for db in [-12.0, -6.0, 0.0, 6.0, 12.0] {
             let c = alpha(self.0.muted, if db == 0.0 { 0.38 } else { 0.16 });
             line(&mut f, Point::new(0.0, y(db)), Point::new(w, y(db)), c);
@@ -328,10 +424,20 @@ impl canvas::Program<Message> for Graph {
                 p.line_to(Point::new(w * t as f32, y(db_at(bands, hz_at(t)))));
             });
         });
-        f.stroke(&curve, Stroke::default().with_color(alpha(self.0.accent, if on { 0.95 } else { 0.28 })).with_width(2.0));
+        f.stroke(
+            &curve,
+            Stroke::default()
+                .with_color(alpha(self.0.accent, if on { 0.95 } else { 0.28 }))
+                .with_width(2.0),
+        );
         let hz = bands[self.0.band].frequency;
         let x = (w * place(hz) as f32).clamp(0.0, w);
-        line(&mut f, Point::new(x, 0.0), Point::new(x, h), alpha(self.0.muted, if on { 0.8 } else { 0.3 }));
+        line(
+            &mut f,
+            Point::new(x, 0.0),
+            Point::new(x, h),
+            alpha(self.0.muted, if on { 0.8 } else { 0.3 }),
+        );
         f.fill(&Path::circle(Point::new(x, y(db_at(bands, hz.max(20.0)))), 4.4), self.0.accent);
         vec![f.into_geometry()]
     }
@@ -353,7 +459,13 @@ impl Faders {
 impl canvas::Program<Message> for Faders {
     /// The band being dragged: sliding sideways does not hand it over.
     type State = Option<usize>;
-    fn update(&self, held: &mut Option<usize>, ev: &canvas::Event, b: Rectangle, cursor: mouse::Cursor) -> Option<Action<Message>> {
+    fn update(
+        &self,
+        held: &mut Option<usize>,
+        ev: &canvas::Event,
+        b: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
         let canvas::Event::Mouse(ev) = ev else { return None };
         match ev {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
@@ -371,15 +483,37 @@ impl canvas::Program<Message> for Faders {
         let (i, v) = Self::gain(Point::new(p.x - b.x, p.y - b.y), b.size(), *held);
         Some(Action::publish(Message::Sound(Snd::Gain(i, v))).and_capture())
     }
-    fn mouse_interaction(&self, held: &Option<usize>, b: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
-        if held.is_some() || cursor.is_over(b) { mouse::Interaction::ResizingVertically } else { mouse::Interaction::None }
+    fn mouse_interaction(
+        &self,
+        held: &Option<usize>,
+        b: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if held.is_some() || cursor.is_over(b) {
+            mouse::Interaction::ResizingVertically
+        } else {
+            mouse::Interaction::None
+        }
     }
-    fn draw(&self, _: &Option<usize>, renderer: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _: &Option<usize>,
+        renderer: &Renderer,
+        _: &iced::Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, b.size());
         let pic = &self.0;
         let slot = b.width / 20.0;
         let th = b.height - TOP - FOOT;
-        let write = |f: &mut Frame, s: String, x: f32, y: f32, color: Color, font: Font, from: alignment::Vertical| {
+        let write = |f: &mut Frame,
+                     s: String,
+                     x: f32,
+                     y: f32,
+                     color: Color,
+                     font: Font,
+                     from: alignment::Vertical| {
             f.fill_text(Text {
                 content: s,
                 position: Point::new(x, y),
@@ -396,24 +530,53 @@ impl canvas::Program<Message> for Faders {
             let x = i as f32 * slot;
             let mid = x + slot / 2.0;
             if on {
-                let r = Path::rounded_rectangle(Point::new(x + 1.0, 1.0), Size::new(slot - 2.0, b.height - 2.0), pic.radius.into());
+                let r = Path::rounded_rectangle(
+                    Point::new(x + 1.0, 1.0),
+                    Size::new(slot - 2.0, b.height - 2.0),
+                    pic.radius.into(),
+                );
                 f.fill(&r, pic.p.paper_lift);
             }
             if on || band.gain.abs() > 0.05 {
                 let c = if on { pic.p.ink } else { pic.faint };
-                write(&mut f, signed(band.gain, format!("{:.1}", band.gain)), mid, 4.0, c, theme::MONO, alignment::Vertical::Top);
+                write(
+                    &mut f,
+                    signed(band.gain, format!("{:.1}", band.gain)),
+                    mid,
+                    4.0,
+                    c,
+                    theme::MONO,
+                    alignment::Vertical::Top,
+                );
             }
             f.fill_rectangle(Point::new(mid - 1.0, TOP), Size::new(2.0, th), pic.line);
             let y = TOP + (12.0 - band.gain as f32) / 24.0 * th;
             let zero = TOP + th / 2.0;
             let c = alpha(pic.accent, if pic.eq.enabled { 1.0 } else { 0.35 });
-            f.fill_rectangle(Point::new(mid - 1.5, y.min(zero)), Size::new(3.0, (y - zero).abs().max(0.5)), c);
+            f.fill_rectangle(
+                Point::new(mid - 1.5, y.min(zero)),
+                Size::new(3.0, (y - zero).abs().max(0.5)),
+                c,
+            );
             let (kw, kh) = ((slot - 8.0).max(12.0), 5.2);
             let ky = (y - kh / 2.0).clamp(TOP, TOP + th - kh);
-            let knob = Path::rounded_rectangle(Point::new(mid - kw / 2.0, ky), Size::new(kw, kh), (kh / 2.0).into());
+            let knob = Path::rounded_rectangle(
+                Point::new(mid - kw / 2.0, ky),
+                Size::new(kw, kh),
+                (kh / 2.0).into(),
+            );
             f.fill(&knob, if on { pic.accent } else { pic.muted });
-            let (c, font) = if on { (pic.p.ink, theme::MONO_BOLD) } else { (pic.muted, theme::MONO) };
-            write(&mut f, short_hz(band.frequency), mid, b.height - 4.0, c, font, alignment::Vertical::Bottom);
+            let (c, font) =
+                if on { (pic.p.ink, theme::MONO_BOLD) } else { (pic.muted, theme::MONO) };
+            write(
+                &mut f,
+                short_hz(band.frequency),
+                mid,
+                b.height - 4.0,
+                c,
+                font,
+                alignment::Vertical::Bottom,
+            );
         }
         vec![f.into_geometry()]
     }
@@ -440,13 +603,18 @@ mod tests {
         for hz in [20.0, 440.0, 20000.0] {
             assert!((hz_at(place(hz)) - hz).abs() < 0.01);
         }
-        assert_eq!((short_hz(1000.0), short_hz(5600.0), short_hz(45.0)), ("1k".into(), "5.6k".into(), "45".into()));
+        assert_eq!(
+            (short_hz(1000.0), short_hz(5600.0), short_hz(45.0)),
+            ("1k".into(), "5.6k".into(), "45".into())
+        );
     }
     #[test]
     fn the_curve_peaks_at_a_raised_band() {
         let mut eq = Eq::default();
         eq.bands[10].gain = 6.0;
-        assert!((db_at(&eq.bands, 1000.0) - 6.0).abs() < 1e-9 && db_at(&eq.bands, 60.0).abs() < 0.01);
+        assert!(
+            (db_at(&eq.bands, 1000.0) - 6.0).abs() < 1e-9 && db_at(&eq.bands, 60.0).abs() < 0.01
+        );
     }
     #[test]
     fn a_press_picks_the_band_and_a_drag_keeps_it() {

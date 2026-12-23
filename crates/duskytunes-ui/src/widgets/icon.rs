@@ -18,10 +18,6 @@ fn handles() -> &'static HashMap<&'static str, Handle> {
     H.get_or_init(|| ICONS.iter().map(|(n, b)| (*n, Handle::from_memory(*b))).collect())
 }
 
-pub fn exists(name: &str) -> bool {
-    handles().contains_key(name)
-}
-
 pub struct Icon {
     handle: Option<Handle>,
     size: f32,
@@ -44,7 +40,12 @@ impl<Message, Theme, R: svg::Renderer> Widget<Message, Theme, R> for Icon {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fixed(self.size), Length::Fixed(self.size))
     }
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &R, _limits: &layout::Limits) -> layout::Node {
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &R,
+        _limits: &layout::Limits,
+    ) -> layout::Node {
         layout::Node::new(Size::new(self.size, self.size))
     }
     fn draw(
@@ -71,7 +72,9 @@ impl<Message, Theme, R: svg::Renderer> Widget<Message, Theme, R> for Icon {
     }
 }
 
-impl<'a, Message: 'a, Theme: 'a, R: svg::Renderer + 'a> From<Icon> for Element<'a, Message, Theme, R> {
+impl<'a, Message: 'a, Theme: 'a, R: svg::Renderer + 'a> From<Icon>
+    for Element<'a, Message, Theme, R>
+{
     fn from(i: Icon) -> Self {
         Element::new(i)
     }
@@ -81,11 +84,43 @@ impl<'a, Message: 'a, Theme: 'a, R: svg::Renderer + 'a> From<Icon> for Element<'
 mod tests {
     #[test]
     fn every_icon_the_ui_names_exists() {
-        for n in ["play", "pause", "next", "previous", "shuffle", "repeat", "repeat-one", "queue", "mic",
-            "volume", "volume-mute", "heart", "download", "search", "home", "radio", "library", "settings",
-            "spotify", "soundcloud", "tidal", "youtube-music", "sidebar", "panel", "sound", "expand",
-            "account", "group", "discord", "dashboard", "minimize", "infinity", "close", "add"] {
-            assert!(super::exists(n), "missing icon {n}");
+        for n in [
+            "play",
+            "pause",
+            "next",
+            "previous",
+            "shuffle",
+            "repeat",
+            "repeat-one",
+            "queue",
+            "mic",
+            "volume",
+            "volume-mute",
+            "heart",
+            "download",
+            "search",
+            "home",
+            "radio",
+            "library",
+            "settings",
+            "spotify",
+            "soundcloud",
+            "tidal",
+            "youtube-music",
+            "sidebar",
+            "panel",
+            "sound",
+            "expand",
+            "account",
+            "group",
+            "discord",
+            "dashboard",
+            "minimize",
+            "infinity",
+            "close",
+            "add",
+        ] {
+            assert!(super::handles().contains_key(n), "missing icon {n}");
         }
     }
 }

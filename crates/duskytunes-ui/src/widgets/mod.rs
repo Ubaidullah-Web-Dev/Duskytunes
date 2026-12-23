@@ -7,3 +7,5 @@ pub mod press;
 pub use press::press;
 pub mod wheel;
 pub use wheel::wheel;
+pub mod ring;
+pub use ring::ring;

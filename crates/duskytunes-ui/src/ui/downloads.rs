@@ -47,7 +47,13 @@ impl Downloads {
     /// Newest first.
     fn history(&self) -> Vec<&Value> {
         let mut out: Vec<&Value> = self.jobs.iter().filter(|j| !waiting(j)).collect();
-        let when = |j: &Value| if at(j, "finishedAt") > 0 { at(j, "finishedAt") } else { at(j, "createdAt") };
+        let when = |j: &Value| {
+            if at(j, "finishedAt") > 0 {
+                at(j, "finishedAt")
+            } else {
+                at(j, "createdAt")
+            }
+        };
         out.sort_by_key(|j| std::cmp::Reverse(when(j)));
         out
     }
@@ -68,14 +74,23 @@ fn percent(j: &Value) -> f32 {
 
 /// Why a track can or cannot be saved, and whether it can.
 pub fn reason(id: &str) -> (bool, &'static str) {
-    let tail = |p: &str, ok: fn(char) -> bool| id.strip_prefix(p).is_some_and(|t| !t.is_empty() && t.chars().all(ok));
+    let tail = |p: &str, ok: fn(char) -> bool| {
+        id.strip_prefix(p).is_some_and(|t| !t.is_empty() && t.chars().all(ok))
+    };
     match ids::provider_of(id) {
         "" => (false, "Nothing is playing."),
         "local" => (false, "This track is already a local file."),
         "radio" => (false, "Live radio can\u{2019}t be downloaded."),
-        "spotify" if tail("spotify:track:", |c| c.is_ascii_alphanumeric()) => (true, "Saves a matching YouTube audio track."),
-        "soundcloud" if tail("sc:track:", |c| c.is_ascii_digit()) => (true, "Save this SoundCloud track."),
-        "youtube" if id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) => {
+        "spotify" if tail("spotify:track:", |c| c.is_ascii_alphanumeric()) => {
+            (true, "Saves a matching YouTube audio track.")
+        }
+        "soundcloud" if tail("sc:track:", |c| c.is_ascii_digit()) => {
+            (true, "Save this SoundCloud track.")
+        }
+        "youtube"
+            if id.len() == 11
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) =>
+        {
             (true, "Save this track.")
         }
         _ => (false, "This track can\u{2019}t be downloaded."),
@@ -104,7 +119,11 @@ fn group<'a>(list: &[&'a Value]) -> Vec<Entry<'a>> {
         });
         match found {
             Some(jobs) => jobs.push(j),
-            None => out.push(Entry::Group { label: name, kind: text(j, "collectionKind"), jobs: vec![j] }),
+            None => out.push(Entry::Group {
+                label: name,
+                kind: text(j, "collectionKind"),
+                jobs: vec![j],
+            }),
         }
     }
     out
@@ -124,7 +143,10 @@ pub fn batch_summary(res: &Value) -> (String, bool) {
     if n("skipped") > 0 {
         parts.push(format!("{} unavailable", n("skipped")));
     }
-    (if parts.is_empty() { "Nothing new to download".into() } else { parts.join(" \u{b7} ") }, added > 0)
+    (
+        if parts.is_empty() { "Nothing new to download".into() } else { parts.join(" \u{b7} ") },
+        added > 0,
+    )
 }
 
 pub fn view(app: &App) -> El<'_> {
@@ -146,19 +168,48 @@ pub fn view(app: &App) -> El<'_> {
     .padding(pad(8.0, 0.0, 0.0, 0.0));
     let on = app.connected();
     let buttons = row![
-        maybe_btn(l, Some("folder"), "Open folder", on.then(|| Message::Call("open_download_folder", json!({})))),
-        maybe_btn(l, Some("trash"), "Clear history", (on && !history.is_empty()).then_some(Message::ClearDownloads)),
+        maybe_btn(
+            l,
+            Some("folder"),
+            "Open folder",
+            on.then(|| Message::Call("open_download_folder", json!({})))
+        ),
+        maybe_btn(
+            l,
+            Some("trash"),
+            "Clear history",
+            (on && !history.is_empty()).then_some(Message::ClearDownloads)
+        ),
         space::horizontal(),
-        btn(l, Some("settings"), "Settings", false, Message::Nav(Page::Settings, json!({ "section": "downloads" })))
+        btn(
+            l,
+            Some("settings"),
+            "Settings",
+            false,
+            Message::Nav(Page::Settings, json!({ "section": "downloads" }))
+        )
     ]
     .spacing(8);
-    let mut col = column![head, buttons, hline(l.line())].spacing(16).padding(pad(0.0, 0.0, 80.0, 0.0));
+    let mut col =
+        column![head, buttons, hline(l.line())].spacing(16).padding(pad(0.0, 0.0, 80.0, 0.0));
     if !on {
         let words = "Disconnected from Duskytunes. This list will update when it reconnects.";
-        let r = row![icon("alert", fs::MD).color(l.p.alert), note(words, l.p.ink_dim)].spacing(8).align_y(Center);
-        col = col.push(container(r).padding([8, 12]).width(Fill).style(plate(l.tint5(), l.line(), l.radius())));
+        let r = row![icon("alert", fs::MD).color(l.p.alert), note(words, l.p.ink_dim)]
+            .spacing(8)
+            .align_y(Center);
+        col = col.push(container(r).padding([8, 12]).width(Fill).style(plate(
+            l.tint5(),
+            l.line(),
+            l.radius(),
+        )));
     } else if !d.error.is_empty() {
-        col = col.push(note(&d.error, l.p.alert)).push(btn(l, None, "Try again", false, Message::Reload));
+        col = col.push(note(&d.error, l.p.alert)).push(btn(
+            l,
+            None,
+            "Try again",
+            false,
+            Message::Reload,
+        ));
     } else if !d.loaded {
         col = col.push(note("Loading downloads\u{2026}", l.ink_muted()));
     }
@@ -176,7 +227,8 @@ pub fn view(app: &App) -> El<'_> {
         }
         return vscroll(l, "page", col).into();
     }
-    let titled = |name: &str, n: usize| if n > 0 { format!("{name} \u{b7} {n}") } else { name.to_string() };
+    let titled =
+        |name: &str, n: usize| if n > 0 { format!("{name} \u{b7} {n}") } else { name.to_string() };
     let mut a = column![heading(l, None, &titled("Queue", queue.len()), "\u{5f85}")].spacing(8);
     if queue.is_empty() {
         a = a.push(note("Nothing downloading right now.", l.ink_muted()));
@@ -209,7 +261,9 @@ fn entry<'a>(app: &'a App, e: Entry<'a>) -> El<'a> {
 /// A thin progress line, 240 px at most.
 fn bar<'a>(l: &Look, pct: f32) -> El<'a> {
     let pct = pct.round() as u16;
-    let part = |p: u16, c: Color| container(space()).width(iced::FillPortion(p)).height(4).style(plate_bare(c, 2.0));
+    let part = |p: u16, c: Color| {
+        container(space()).width(iced::FillPortion(p)).height(4).style(plate_bare(c, 2.0))
+    };
     let mut r = row![].width(Fill);
     if pct > 0 {
         r = r.push(part(pct, l.accent));
@@ -237,7 +291,10 @@ fn job<'a>(app: &'a App, j: &'a Value) -> El<'a> {
     let state: El = match st {
         "downloading" => row![
             bar(l, percent(j)),
-            label(format!("{}%", percent(j).round())).font(theme::MONO).size(fs::SM).color(l.ink_muted())
+            label(format!("{}%", percent(j).round()))
+                .font(theme::MONO)
+                .size(fs::SM)
+                .color(l.ink_muted())
         ]
         .spacing(8)
         .align_y(Center)
@@ -249,12 +306,17 @@ fn job<'a>(app: &'a App, j: &'a Value) -> El<'a> {
         }
         "failed" => {
             let e = text(j, "error");
-            para(if e.is_empty() { "Download failed" } else { e }).size(fs::SM).color(l.p.alert).into()
+            para(if e.is_empty() { "Download failed" } else { e })
+                .size(fs::SM)
+                .color(l.p.alert)
+                .into()
         }
         _ => small("Cancelled", l.ink_muted()).into(),
     };
-    let mut words = column![label(title).size(fs::MD).color(l.p.ink).fill(), by, state].spacing(2).width(Fill);
-    let warnings = j.get("warnings").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut words =
+        column![label(title).size(fs::MD).color(l.p.ink).fill(), by, state].spacing(2).width(Fill);
+    let warnings =
+        j.get("warnings").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     if st == "completed" && !warnings.is_empty() {
         let w: Vec<&str> = warnings.iter().filter_map(Value::as_str).collect();
         words = words.push(para(w.join(" \u{b7} ")).size(fs::SM).color(l.ink_faint()));
@@ -265,7 +327,9 @@ fn job<'a>(app: &'a App, j: &'a Value) -> El<'a> {
         "completed" => tool(l, "folder", Message::Call("open_download", id)),
         _ => tool(l, "loading", Message::Call("retry_download", id)),
     };
-    let r = row![artwork(app, text(j, "thumbnail"), 44.0, l.radius(), "music"), words, act].spacing(12).align_y(Center);
+    let r = row![artwork(app, text(j, "thumbnail"), 44.0, l.radius(), "music"), words, act]
+        .spacing(12)
+        .align_y(Center);
     hovered_row(l, container(r).padding(8).width(Fill))
 }
 
@@ -275,12 +339,14 @@ fn collection<'a>(app: &'a App, name: &'a str, kind: &str, jobs: Vec<&'a Value>)
     let (done, moving, queued) = (count("completed"), count("downloading"), count("queued"));
     let (failed, cancelled) = (count("failed"), count("cancelled"));
     let active = moving + queued > 0;
-    let sum: f32 = jobs.iter().map(|j| match status(j) {
-        "downloading" => percent(j),
-        "queued" => 0.0,
-        _ => 100.0,
-    })
-    .sum();
+    let sum: f32 = jobs
+        .iter()
+        .map(|j| match status(j) {
+            "downloading" => percent(j),
+            "queued" => 0.0,
+            _ => 100.0,
+        })
+        .sum();
     let pct = sum / jobs.len().max(1) as f32;
     let mut parts = Vec::new();
     if moving > 0 {
@@ -293,7 +359,8 @@ fn collection<'a>(app: &'a App, name: &'a str, kind: &str, jobs: Vec<&'a Value>)
             parts.push(format!("{n} {word}"));
         }
     }
-    let cover = jobs.iter().map(|j| text(j, "thumbnail")).find(|t| !t.is_empty()).unwrap_or_default();
+    let cover =
+        jobs.iter().map(|j| text(j, "thumbnail")).find(|t| !t.is_empty()).unwrap_or_default();
     let mut words = column![
         eyebrow(if kind == "album" { "Album" } else { "Playlist" }, l.ink_faint()),
         label(name).size(fs::MD).color(l.p.ink).fill()
@@ -301,24 +368,37 @@ fn collection<'a>(app: &'a App, name: &'a str, kind: &str, jobs: Vec<&'a Value>)
     .spacing(2)
     .width(Fill);
     if active {
-        let p = label(format!("{}%", pct.round())).font(theme::MONO).size(fs::SM).color(l.ink_muted());
+        let p =
+            label(format!("{}%", pct.round())).font(theme::MONO).size(fs::SM).color(l.ink_muted());
         words = words.push(row![bar(l, pct), p].spacing(8).align_y(Center));
     }
     let tone = if failed + cancelled > 0 { l.p.alert } else { l.ink_muted() };
     words = words.push(label(parts.join(" \u{b7} ")).size(fs::SM).color(tone).fill());
-    let mut head = row![artwork(app, cover, 44.0, l.radius(), "music"), words].spacing(12).align_y(Center);
+    let mut head =
+        row![artwork(app, cover, 44.0, l.radius(), "music"), words].spacing(12).align_y(Center);
     if let Some(j) = jobs.iter().find(|j| status(j) == "completed") {
-        head = head.push(tool(l, "folder", Message::Call("open_download", json!({ "id": text(j, "id") }))));
+        head = head.push(tool(
+            l,
+            "folder",
+            Message::Call("open_download", json!({ "id": text(j, "id") })),
+        ));
     }
     if active {
         let ids = jobs.iter().filter(|j| waiting(j)).map(|j| text(j, "id").to_string()).collect();
         head = head.push(tool(l, "close", Message::CancelDownloads(ids)));
     }
     let open = app.downloads.open.contains(name);
-    head = head.push(tool(l, if open { "chevron-down" } else { "chevron-right" }, Message::ToggleCollection(name.into())));
+    head = head.push(tool(
+        l,
+        if open { "chevron-down" } else { "chevron-right" },
+        Message::ToggleCollection(name.into()),
+    ));
     let mut col = column![head].spacing(4);
     if open {
-        col = col.push(container(column(jobs.into_iter().map(|j| job(app, j)))).padding(pad(0.0, 0.0, 0.0, 16.0)));
+        col = col.push(
+            container(column(jobs.into_iter().map(|j| job(app, j))))
+                .padding(pad(0.0, 0.0, 0.0, 16.0)),
+        );
     }
     hovered_row(l, container(col).padding(8).width(Fill))
 }
@@ -355,10 +435,18 @@ struct Ring {
 }
 impl canvas::Program<Message> for Ring {
     type State = ();
-    fn draw(&self, _: &(), r: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _: &(),
+        r: &Renderer,
+        _: &iced::Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let mut f = Frame::new(r, b.size());
         let rad = b.width * 0.36;
-        let line = |c| Stroke::default().with_color(c).with_width(2.0).with_line_cap(LineCap::Round);
+        let line =
+            |c| Stroke::default().with_color(c).with_width(2.0).with_line_cap(LineCap::Round);
         f.stroke(&Path::circle(f.center(), rad), line(self.off));
         if self.part > 0.0 {
             let start = -std::f32::consts::FRAC_PI_2;
@@ -379,8 +467,12 @@ mod tests {
     use super::*;
     #[test]
     fn what_can_be_saved() {
-        assert!(reason("YaEG2aWJnZ8").0 && reason("sc:track:12").0 && reason("spotify:track:4aB").0);
-        for id in ["", "LOCAL:/a.flac", "DUSKYTUNES_RADIO:x", "sc:track:", "spotify:album:4aB", "short"] {
+        assert!(
+            reason("YaEG2aWJnZ8").0 && reason("sc:track:12").0 && reason("spotify:track:4aB").0
+        );
+        for id in
+            ["", "LOCAL:/a.flac", "DUSKYTUNES_RADIO:x", "sc:track:", "spotify:album:4aB", "short"]
+        {
             assert!(!reason(id).0, "{id}");
         }
     }
@@ -399,11 +491,17 @@ mod tests {
             { "id": "q", "status": "queued", "createdAt": 1 }, { "id": "d", "status": "downloading", "createdAt": 2 },
             { "id": "old", "status": "completed", "finishedAt": 5 }, { "id": "new", "status": "failed", "finishedAt": 9 }] }));
         let ids = |v: Vec<&Value>| v.iter().map(|j| text(j, "id").to_string()).collect::<Vec<_>>();
-        assert_eq!((ids(d.queue()), ids(d.history()), d.busy()), (vec!["d".into(), "q".into()], vec!["new".into(), "old".into()], 2));
+        assert_eq!(
+            (ids(d.queue()), ids(d.history()), d.busy()),
+            (vec!["d".into(), "q".into()], vec!["new".into(), "old".into()], 2)
+        );
     }
     #[test]
     fn a_batch_says_what_happened() {
-        assert_eq!(batch_summary(&json!({ "added": 1, "alreadyDownloaded": 2 })), ("1 track added \u{b7} 2 already saved".into(), true));
+        assert_eq!(
+            batch_summary(&json!({ "added": 1, "alreadyDownloaded": 2 })),
+            ("1 track added \u{b7} 2 already saved".into(), true)
+        );
         assert_eq!(batch_summary(&json!({})), ("Nothing new to download".into(), false));
     }
 }

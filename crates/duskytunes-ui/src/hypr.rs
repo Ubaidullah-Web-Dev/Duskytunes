@@ -10,7 +10,8 @@ pub const MINI: &str = "duskytunes-mini";
 async fn ask(cmd: &str) -> Option<String> {
     let sig = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
     let run = std::env::var("XDG_RUNTIME_DIR").ok()?;
-    let mut s = tokio::net::UnixStream::connect(format!("{run}/hypr/{sig}/.socket.sock")).await.ok()?;
+    let mut s =
+        tokio::net::UnixStream::connect(format!("{run}/hypr/{sig}/.socket.sock")).await.ok()?;
     s.write_all(cmd.as_bytes()).await.ok()?;
     let mut out = String::new();
     tokio::time::timeout(Duration::from_secs(1), s.read_to_string(&mut out)).await.ok()?.ok()?;
@@ -42,7 +43,11 @@ fn find(clients: &Value, monitors: &Value) -> Option<(Rect, Rect)> {
     let ((x, y), (w, h)) = (pair("at")?, pair("size")?);
     let scale = num(m, "scale").max(0.1);
     let turned = num(m, "transform") as i64 % 2 == 1;
-    let (mw, mh) = if turned { (num(m, "height"), num(m, "width")) } else { (num(m, "width"), num(m, "height")) };
+    let (mw, mh) = if turned {
+        (num(m, "height"), num(m, "width"))
+    } else {
+        (num(m, "width"), num(m, "height"))
+    };
     Some(((x, y, w, h), (num(m, "x"), num(m, "y"), mw / scale, mh / scale)))
 }
 
@@ -64,14 +69,37 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
-        act(&format!("hl.dsp.window.float({{ action = 'enable', window = '{w}' }})"), &format!("setfloating {w}")).await;
-        let (x, y) = corner((win.0, win.1, size.width as f64, size.height as f64), mon, right as f64, bottom as f64);
-        act(&format!("hl.dsp.window.move({{ x = {x}, y = {y}, window = '{w}' }})"), &format!("movewindowpixel exact {x} {y},{w}")).await;
+        act(
+            &format!("hl.dsp.window.float({{ action = 'enable', window = '{w}' }})"),
+            &format!("setfloating {w}"),
+        )
+        .await;
+        let (x, y) = corner(
+            (win.0, win.1, size.width as f64, size.height as f64),
+            mon,
+            right as f64,
+            bottom as f64,
+        );
+        act(
+            &format!("hl.dsp.window.move({{ x = {x}, y = {y}, window = '{w}' }})"),
+            &format!("movewindowpixel exact {x} {y},{w}"),
+        )
+        .await;
         // `pin` toggles: only on a window that is not pinned yet.
-        act(&format!("hl.dsp.window.pin({{ action = 'enable', window = '{w}' }})"), &format!("pin {w}")).await;
+        act(
+            &format!("hl.dsp.window.pin({{ action = 'enable', window = '{w}' }})"),
+            &format!("pin {w}"),
+        )
+        .await;
         // The card draws its own round corners and border.
         for (prop, v) in [("rounding", "16"), ("border_size", "0")] {
-            act(&format!("hl.dsp.window.set_prop({{ prop = '{prop}', value = '{v}', window = '{w}' }})"), &format!("setprop {w} {prop} {v}")).await;
+            act(
+                &format!(
+                    "hl.dsp.window.set_prop({{ prop = '{prop}', value = '{v}', window = '{w}' }})"
+                ),
+                &format!("setprop {w} {prop} {v}"),
+            )
+            .await;
         }
         return;
     }

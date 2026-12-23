@@ -15,7 +15,8 @@ use std::time::Duration;
 
 const REPO: &str = "https://github.com/Ubaidullah-Web-Dev/Duskytunes";
 const LATEST: &str = "https://api.github.com/repos/Ubaidullah-Web-Dev/Duskytunes/releases/latest";
-const INSTALLER: &str = "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh";
+const INSTALLER: &str =
+    "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_NAME: &str = "Duskytunes";
 
@@ -169,7 +170,11 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 /// "My Skin!" -> "my-skin".
 fn kebab(s: &str) -> String {
     let words = s.to_lowercase();
-    words.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
+    words
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// Add or remove a name in a comma-separated list.
@@ -213,7 +218,11 @@ fn detach(cmd: &str, args: &[&str]) {
 /// The end of a long path says more than its start.
 pub fn shorten(s: &str, most: usize) -> String {
     let n = s.chars().count();
-    if n <= most { s.into() } else { format!("\u{2026}{}", s.chars().skip(n + 1 - most).collect::<String>()) }
+    if n <= most {
+        s.into()
+    } else {
+        format!("\u{2026}{}", s.chars().skip(n + 1 - most).collect::<String>())
+    }
 }
 
 /// zenity's answer, or nothing when it was cancelled.
@@ -222,9 +231,19 @@ async fn pick(what: Pick) -> Option<String> {
         Pick::MusicFolder => &["--directory", "--title=Choose a music folder"],
         Pick::DownloadFolder => &["--directory", "--title=Choose a download folder"],
         Pick::Import => &["--title=Import a playlist file"],
-        Pick::Export => &["--save", "--confirm-overwrite", "--title=Export the queue", "--filename=duskytunes-queue.json"],
+        Pick::Export => &[
+            "--save",
+            "--confirm-overwrite",
+            "--title=Export the queue",
+            "--filename=duskytunes-queue.json",
+        ],
     };
-    let out = tokio::process::Command::new("zenity").arg("--file-selection").args(args).output().await.ok()?;
+    let out = tokio::process::Command::new("zenity")
+        .arg("--file-selection")
+        .args(args)
+        .output()
+        .await
+        .ok()?;
     let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !path.is_empty()).then_some(path)
 }
@@ -248,7 +267,9 @@ async fn latest_release() -> Result<Value, String> {
 }
 
 fn strings(v: &Value) -> Vec<String> {
-    v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 impl App {
@@ -321,7 +342,11 @@ impl App {
             Set::SavePrefs => self.prefs.save(),
             Set::Autostart(on) => {
                 let before = self.setting("autostart").to_string();
-                self.put("autostart", if on { "true" } else { "false" }, Pending::Set(Got::Autostart(before)));
+                self.put(
+                    "autostart",
+                    if on { "true" } else { "false" },
+                    Pending::Set(Got::Autostart(before)),
+                );
             }
             Set::Quality(q) => self.put("quality", q, Pending::Set(Got::Quality)),
             Set::Discord(on) => {
@@ -339,10 +364,17 @@ impl App {
                     n => n.to_string(),
                 };
                 if name.chars().count() < 2 {
-                    return self.say("Discord presence title must be between 2 and 128 characters", ToastKind::Error);
+                    return self.say(
+                        "Discord presence title must be between 2 and 128 characters",
+                        ToastKind::Error,
+                    );
                 }
                 s.discord_name = name.clone();
-                self.put("discord_presence_name", &name, Pending::Set(Got::DiscordName(name.clone())));
+                self.put(
+                    "discord_presence_name",
+                    &name,
+                    Pending::Set(Got::DiscordName(name.clone())),
+                );
             }
             Set::Fork => {
                 s.fork = if s.fork.is_some() { None } else { Some(String::new()) };
@@ -363,7 +395,9 @@ impl App {
                         self.prefs.save();
                         self.retheme();
                         detach("xdg-open", &[&file.to_string_lossy()]);
-                        let done = format!("Created skin \u{201c}{id}\u{201d} \u{2014} opening it to edit");
+                        let done = format!(
+                            "Created skin \u{201c}{id}\u{201d} \u{2014} opening it to edit"
+                        );
                         return self.say(done, ToastKind::Success);
                     }
                     Err(e) => return self.say(e, ToastKind::Error),
@@ -388,10 +422,16 @@ impl App {
                 let next = toggled(self.setting("disabled_stream_clients"), &name);
                 self.put("disabled_stream_clients", &next, Pending::Report);
             }
-            Set::UseAccount(key) => self.ask("switch_account", json!({ "selectionKey": key }), Got::Switched),
-            Set::Browse(what) => return Task::perform(pick(what), move |p| Message::Set(Set::Picked(what, p))),
+            Set::UseAccount(key) => {
+                self.ask("switch_account", json!({ "selectionKey": key }), Got::Switched)
+            }
+            Set::Browse(what) => {
+                return Task::perform(pick(what), move |p| Message::Set(Set::Picked(what, p)))
+            }
             Set::Picked(_, None) => {}
-            Set::Picked(Pick::MusicFolder, Some(p)) => self.ask("add_local_folder", json!({ "path": p }), Got::Folders),
+            Set::Picked(Pick::MusicFolder, Some(p)) => {
+                self.ask("add_local_folder", json!({ "path": p }), Got::Folders)
+            }
             Set::Picked(Pick::DownloadFolder, Some(p)) => s.form["path"] = json!(p),
             Set::Picked(Pick::Import, Some(p)) => {
                 s.importing = true;
@@ -402,12 +442,18 @@ impl App {
                     return Task::none();
                 }
                 s.exporting = true;
-                let title = if self.pb.source_name.is_empty() { "Duskytunes Queue" } else { &self.pb.source_name };
+                let title = if self.pb.source_name.is_empty() {
+                    "Duskytunes Queue"
+                } else {
+                    &self.pb.source_name
+                };
                 let p = json!({ "title": title, "items": self.pb.queue_items, "path": p });
                 self.ask("export_playlist_file", p, Got::Exported);
             }
             Set::Rescan => self.ask("get_local_library", json!({}), Got::Folders),
-            Set::RemoveFolder(p) => self.ask("remove_local_folder", json!({ "path": p }), Got::Folders),
+            Set::RemoveFolder(p) => {
+                self.ask("remove_local_folder", json!({ "path": p }), Got::Folders)
+            }
             Set::Form(k, v) => s.form[k] = v,
             Set::FormSave => {
                 if s.form_busy || s.form == s.form_saved {
@@ -441,7 +487,11 @@ impl App {
                 s.update = Update::Installing;
                 s.update_error.clear();
                 s.ticks = 0;
-                s.target = s.update_info.as_ref().map(|i| text(i, "latestVersion").to_string()).unwrap_or_default();
+                s.target = s
+                    .update_info
+                    .as_ref()
+                    .map(|i| text(i, "latestVersion").to_string())
+                    .unwrap_or_default();
                 detach("sh", &["-c", "curl -fsSL \"$1\" | bash", "duskytunes-update", INSTALLER]);
                 return self.say("Opening the Duskytunes installer\u{2026}", ToastKind::Info);
             }
@@ -480,7 +530,10 @@ impl App {
             Set::LogCopy => {
                 let lines: Vec<String> = entries(&s.log).iter().map(log_line).collect();
                 let done = format!("{} log lines copied", lines.len());
-                return Task::batch([iced::clipboard::write(lines.join("\n")), self.say(done, ToastKind::Success)]);
+                return Task::batch([
+                    iced::clipboard::write(lines.join("\n")),
+                    self.say(done, ToastKind::Success),
+                ]);
             }
         }
         Task::none()
@@ -577,7 +630,11 @@ impl App {
                     return self.say("That playlist file has no tracks.", ToastKind::Error);
                 }
                 let title = text(&v, "title").to_string();
-                self.request("create_playlist", json!({ "title": title }), Pending::Created(title, songs));
+                self.request(
+                    "create_playlist",
+                    json!({ "title": title }),
+                    Pending::Created(title, songs),
+                );
                 return Task::none();
             }
             Got::Exported => {
@@ -611,13 +668,24 @@ fn entries(log: &Value) -> &[Value] {
 }
 fn log_line(e: &Value) -> String {
     let at = crate::clock::stamp(e.get("ts").and_then(Value::as_f64).unwrap_or(0.0));
-    format!("{at} [{}] {} {}: {}", text(e, "level"), text(e, "source"), text(e, "target"), text(e, "message"))
+    format!(
+        "{at} [{}] {} {}: {}",
+        text(e, "level"),
+        text(e, "source"),
+        text(e, "target"),
+        text(e, "message")
+    )
 }
 
 // --- the page ----------------------------------------------------------------------------------
 
 fn prose<'a>(s: impl Into<String>, size: f32, c: Color) -> El<'a> {
-    para(s.into()).size(size).line_height(theme::natural_line(theme::UI)).color(c).width(Fill).into()
+    para(s.into())
+        .size(size)
+        .line_height(theme::natural_line(theme::UI))
+        .color(c)
+        .width(Fill)
+        .into()
 }
 fn small<'a>(l: &Look, s: impl Into<String>) -> El<'a> {
     prose(s, fs::SM, l.ink_muted())
@@ -647,13 +715,21 @@ fn wrapped<'a>(items: Vec<El<'a>>, gap: f32) -> El<'a> {
     row(items).spacing(gap).wrap().vertical_spacing(gap).into()
 }
 fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
-    container(f).padding([0, 8]).height(36).align_y(Center).style(plate(l.p.paper_lift, l.line(), l.radius()))
+    container(f).padding([0, 8]).height(36).align_y(Center).style(plate(
+        l.p.paper_lift,
+        l.line(),
+        l.radius(),
+    ))
 }
 fn link<'a>(l: &Look, name: &str, url: &str) -> El<'a> {
     btn(l, Some("link"), name, false, Message::Call("open_external", json!({ "url": url })))
 }
 fn tf(on: bool) -> String {
-    if on { "true".into() } else { "false".into() }
+    if on {
+        "true".into()
+    } else {
+        "false".into()
+    }
 }
 
 pub fn view(app: &App) -> El<'_> {
@@ -661,11 +737,18 @@ pub fn view(app: &App) -> El<'_> {
     let s = &app.settings;
     let mut rail = column![
         column![
-            row![label("力").font(KANA).size(fs::MD).color(l.p.ink_dim), label("// SETTINGS").size(fs::MD).tracking(1.0).color(l.p.ink_dim)]
-                .spacing(5)
-                .align_y(Center),
             row![
-                label("DUSKYTUNES //").font(theme::MONO).size(fs::XS).tracking(1.0).color(l.ink_faint()),
+                label("力").font(KANA).size(fs::MD).color(l.p.ink_dim),
+                label("// SETTINGS").size(fs::MD).tracking(1.0).color(l.p.ink_dim)
+            ]
+            .spacing(5)
+            .align_y(Center),
+            row![
+                label("DUSKYTUNES //")
+                    .font(theme::MONO)
+                    .size(fs::XS)
+                    .tracking(1.0)
+                    .color(l.ink_faint()),
                 label("設定").font(KANA).size(fs::XS).color(l.ink_faint())
             ]
             .spacing(7)
@@ -706,9 +789,12 @@ fn rail_item<'a>(l: &Look, name: &str, jp: &str, on: bool, msg: Message) -> El<'
     let c = if on { l.p.ink_on_bone } else { l.p.ink_dim };
     let faint = theme::alpha(c, if on { 0.8 } else { 0.4 });
     let name = if on { format!("// {name}") } else { name.to_string() };
-    let r = row![label(name).size(fs::MD).color(c).fill(), label(jp).font(KANA).size(fs::SM).color(faint)]
-        .spacing(8)
-        .align_y(Center);
+    let r = row![
+        label(name).size(fs::MD).color(c).fill(),
+        label(jp).font(KANA).size(fs::SM).color(faint)
+    ]
+    .spacing(8)
+    .align_y(Center);
     button(container(r).height(Fill).align_y(Center))
         .padding([0, 10])
         .width(Fill)
@@ -729,21 +815,39 @@ fn rail_item<'a>(l: &Look, name: &str, jp: &str, on: bool, msg: Message) -> El<'
 }
 
 /// SkinCard.qml.
-fn skin_card<'a>(l: &Look, name: &str, author: &str, p: &Palette, badge: &str, on: bool, msg: Message) -> El<'a> {
+fn skin_card<'a>(
+    l: &Look,
+    name: &str,
+    author: &str,
+    p: &Palette,
+    badge: &str,
+    on: bool,
+    msg: Message,
+) -> El<'a> {
     let t = l.t.clone();
-    let strip = row([p.paper, p.paper_lift, p.ink, p.sun, p.bone].map(|c| container(space()).width(Fill).height(36).style(bg(c)).into()));
+    let strip = row([p.paper, p.paper_lift, p.ink, p.sun, p.bone]
+        .map(|c| container(space()).width(Fill).height(36).style(bg(c)).into()));
     let mut head = row![label(name).size(fs::MD).color(l.p.ink).fill()].spacing(8).align_y(Center);
     if on {
         head = head.push(icon("check-circle", fs::MD).color(l.p.sun));
     }
-    let mut by = row![label(author).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint()).fill()]
-        .spacing(8)
-        .align_y(Center);
+    let mut by = row![label(author)
+        .font(theme::MONO)
+        .size(fs::MICRO)
+        .tracking(1.4)
+        .color(l.ink_faint())
+        .fill()]
+    .spacing(8)
+    .align_y(Center);
     if !badge.is_empty() {
         let hot = badge == "GENERATED";
         let word = eyebrow(badge, if hot { l.accent } else { l.ink_faint() });
         let line = if hot { l.accent } else { l.line() };
-        by = by.push(container(word).padding([0, 6]).center_y(16).style(plate(Color::TRANSPARENT, line, 8.0)));
+        by = by.push(container(word).padding([0, 6]).center_y(16).style(plate(
+            Color::TRANSPARENT,
+            line,
+            8.0,
+        )));
     }
     button(column![strip, head, container(by).height(16).align_y(Center)].spacing(8))
         .padding(12)
@@ -754,7 +858,17 @@ fn skin_card<'a>(l: &Look, name: &str, author: &str, p: &Palette, badge: &str, o
             button::Style {
                 background: (on || hovered).then(|| t.tint5().into()),
                 text_color: t.p.ink,
-                border: border(if on { t.p.sun } else if hovered { t.line_strong() } else { t.line() }, 1.0, t.radius()),
+                border: border(
+                    if on {
+                        t.p.sun
+                    } else if hovered {
+                        t.line_strong()
+                    } else {
+                        t.line()
+                    },
+                    1.0,
+                    t.radius(),
+                ),
                 shadow: Shadow::default(),
                 snap: true,
             }
@@ -762,8 +876,15 @@ fn skin_card<'a>(l: &Look, name: &str, author: &str, p: &Palette, badge: &str, o
         .into()
 }
 
-fn chips<'a>(l: &Look, all: &[(&'static str, &str)], now: &str, msg: impl Fn(&'static str) -> Set) -> El<'a> {
-    row(all.iter().map(|(k, name)| chip(l, name, now == *k, Message::Set(msg(k))))).spacing(8).into()
+fn chips<'a>(
+    l: &Look,
+    all: &[(&'static str, &str)],
+    now: &str,
+    msg: impl Fn(&'static str) -> Set,
+) -> El<'a> {
+    row(all.iter().map(|(k, name)| chip(l, name, now == *k, Message::Set(msg(k)))))
+        .spacing(8)
+        .into()
 }
 
 fn general(app: &App) -> El<'_> {
@@ -774,15 +895,34 @@ fn general(app: &App) -> El<'_> {
     let not_off = |k: &str| app.setting(k) != "false";
 
     let choose = |id: &str| Message::Set(Set::Pref("skin", json!(id)));
-    let mut cards = vec![skin_card(l, "System", "Follow the Dusky desktop", &l.p, "", skin == "system", choose("system"))];
+    let mut cards = vec![skin_card(
+        l,
+        "System",
+        "Follow the Dusky desktop",
+        &l.p,
+        "",
+        skin == "system",
+        choose("system"),
+    )];
     for f in &s.skins {
         let author = match text(&f.manifest, "author") {
             "" => "unknown",
             a => a,
         };
-        let made = f.manifest.get("generated").is_some_and(|g| !matches!(g, Value::Null | Value::Bool(false)));
+        let made = f
+            .manifest
+            .get("generated")
+            .is_some_and(|g| !matches!(g, Value::Null | Value::Bool(false)));
         let badge = if made { "GENERATED".to_string() } else { f.source.to_uppercase() };
-        cards.push(skin_card(l, &f.name, author, &f.palette(), &badge, skin == f.id, choose(&f.id)));
+        cards.push(skin_card(
+            l,
+            &f.name,
+            author,
+            &f.palette(),
+            &badge,
+            skin == f.id,
+            choose(&f.id),
+        ));
     }
     let mut look = column![
         title(l, "Skin"),
@@ -793,12 +933,22 @@ fn general(app: &App) -> El<'_> {
     let mode = app.prefs.theme_mode();
     let current = s.skins.iter().find(|f| f.id == skin);
     if skin != "system" && current.is_none() {
-        look = look.push(below(4.0, prose(format!("Skin \u{201c}{skin}\u{201d} is not installed; showing Paper."), fs::SM, l.p.alert)));
+        look = look.push(below(
+            4.0,
+            prose(
+                format!("Skin \u{201c}{skin}\u{201d} is not installed; showing Paper."),
+                fs::SM,
+                l.p.alert,
+            ),
+        ));
     } else if !s.skin_error.is_empty() {
         look = look.push(below(4.0, prose(s.skin_error.clone(), fs::SM, l.p.alert)));
     } else if mode != "system" && current.is_some_and(|f| !f.has_mode(&mode)) {
         let other = if mode == "dark" { "light" } else { "dark" };
-        look = look.push(below(4.0, faint(l, format!("This skin has no {mode} mode; showing its {other}."))));
+        look = look.push(below(
+            4.0,
+            faint(l, format!("This skin has no {mode} mode; showing its {other}.")),
+        ));
     }
     look = look.push(below(
         8.0,
@@ -813,8 +963,20 @@ fn general(app: &App) -> El<'_> {
         ),
     ));
     if let Some(name) = &s.fork {
-        let f = field(l, "fork", "my-skin-name", name, fs::MD, |n| Message::Set(Set::ForkName(n)), Message::Set(Set::ForkCreate));
-        let r = row![boxed(l, f).max_width(320), btn(l, None, "Create", true, Message::Set(Set::ForkCreate))].spacing(8);
+        let f = field(
+            l,
+            "fork",
+            "my-skin-name",
+            name,
+            fs::MD,
+            |n| Message::Set(Set::ForkName(n)),
+            Message::Set(Set::ForkCreate),
+        );
+        let r = row![
+            typed(l, boxed(l, f).max_width(320)),
+            btn(l, None, "Create", true, Message::Set(Set::ForkCreate))
+        ]
+        .spacing(8);
         look = look.push(below(4.0, r));
     }
     let modes = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
@@ -825,15 +987,35 @@ fn general(app: &App) -> El<'_> {
         "Sign in to register completed plays in your YouTube Music history."
     };
     let scale = if app.setting("ui_scale").is_empty() { "110" } else { app.setting("ui_scale") };
-    let scales = ["80", "90", "100", "110", "120", "130", "140"]
-        .map(|n| chip(l, &format!("{n}%"), scale == n, Message::Set(Set::Put("ui_scale", n.into()))));
+    let scales = ["80", "90", "100", "110", "120", "130", "140"].map(|n| {
+        chip(l, &format!("{n}%"), scale == n, Message::Set(Set::Put("ui_scale", n.into())))
+    });
 
     let factor = app.prefs.scroll_factor();
     let round = |v: f64| json!((v * 10.0).round() / 10.0);
     let mono = |t: &str| label(t).font(theme::MONO).size(fs::XS).color(l.ink_muted());
-    let speed = track(l, 4.5, factor as f64 - 0.5, 12.0, move |v| Message::Set(Set::Drag("scrollFactor", round(v + 0.5))), Message::Set(Set::SavePrefs));
-    let presets = [("Gentle (1.0x)", 1.0), ("Standard (1.8x)", 1.8), ("Fast (2.5x)", 2.5), ("Turbo (4.0x)", 4.0)]
-        .map(|(n, v)| chip(l, n, (factor - v as f32).abs() < 0.15, Message::Set(Set::Pref("scrollFactor", json!(v)))));
+    let speed = track(
+        l,
+        4.5,
+        factor as f64 - 0.5,
+        12.0,
+        move |v| Message::Set(Set::Drag("scrollFactor", round(v + 0.5))),
+        Message::Set(Set::SavePrefs),
+    );
+    let presets = [
+        ("Gentle (1.0x)", 1.0),
+        ("Standard (1.8x)", 1.8),
+        ("Fast (2.5x)", 2.5),
+        ("Turbo (4.0x)", 4.0),
+    ]
+    .map(|(n, v)| {
+        chip(
+            l,
+            n,
+            (factor - v as f32).abs() < 0.15,
+            Message::Set(Set::Pref("scrollFactor", json!(v))),
+        )
+    });
     let scroll = column![
         row![
             column![title(l, "Scroll factor"), small(l, "Adjust scroll speed multiplier for mouse wheel and trackpad across all surfaces.")].spacing(1),
@@ -865,7 +1047,15 @@ fn general(app: &App) -> El<'_> {
     ]
     .spacing(16)
     .align_y(Center);
-    let name = field(l, "discord-name", DEFAULT_NAME, &s.discord_name, fs::MD, |n| Message::Set(Set::DiscordName(n)), Message::Set(Set::DiscordSave));
+    let name = field(
+        l,
+        "discord-name",
+        DEFAULT_NAME,
+        &s.discord_name,
+        fs::MD,
+        |n| Message::Set(Set::DiscordName(n)),
+        Message::Set(Set::DiscordSave),
+    );
     let shown = if s.discord_name.trim().is_empty() { DEFAULT_NAME } else { s.discord_name.trim() };
     let presence = column![
         title(l, "Discord presence title"),
@@ -873,9 +1063,21 @@ fn general(app: &App) -> El<'_> {
         below(
             4.0,
             row![
-                boxed(l, name).width(280),
-                pill(l, None, "Save", false, (!s.discord_name.trim().is_empty()).then_some(Message::Set(Set::DiscordSave))),
-                pill(l, None, "Reset", false, (s.discord_name != DEFAULT_NAME).then_some(Message::Set(Set::DiscordReset)))
+                typed(l, boxed(l, name).width(280)),
+                pill(
+                    l,
+                    None,
+                    "Save",
+                    false,
+                    (!s.discord_name.trim().is_empty()).then_some(Message::Set(Set::DiscordSave))
+                ),
+                pill(
+                    l,
+                    None,
+                    "Reset",
+                    false,
+                    (s.discord_name != DEFAULT_NAME).then_some(Message::Set(Set::DiscordReset))
+                )
             ]
             .spacing(8)
             .align_y(Center)
@@ -992,7 +1194,15 @@ fn downloads(app: &App) -> El<'_> {
         return col.push(small(l, "Loading download preferences\u{2026}")).into();
     }
     let form = |k: &'static str, v: Value| Message::Set(Set::Form(k, v));
-    let path = field(l, "folder", "~/Music/Duskytunes", text(&s.form, "path"), fs::MD, move |p| form("path", json!(p)), Message::Set(Set::FormSave));
+    let path = field(
+        l,
+        "folder",
+        "~/Music/Duskytunes",
+        text(&s.form, "path"),
+        fs::MD,
+        move |p| form("path", json!(p)),
+        Message::Set(Set::FormSave),
+    );
     let format = text(&s.form, "format");
     let about = match format {
         "mp3" => "MP3 for broad compatibility. Conversion targets 320 kbps but cannot improve the source quality.",
@@ -1002,7 +1212,8 @@ fn downloads(app: &App) -> El<'_> {
     };
     let formats = [("original", "Original"), ("mp3", "MP3"), ("opus", "Opus"), ("flac", "FLAC")];
     let workers = s.form.get("workers").and_then(Value::as_u64).unwrap_or(1);
-    let count = (1..=4u64).map(|n| chip(l, &n.to_string(), workers == n, form("workers", json!(n))));
+    let count =
+        (1..=4u64).map(|n| chip(l, &n.to_string(), workers == n, form("workers", json!(n))));
     let is = |k: &str| s.form.get(k).and_then(Value::as_bool).unwrap_or(false);
     let dirty = s.form != s.form_saved;
     let can_save = (dirty && !s.form_busy && online).then_some(Message::Set(Set::FormSave));
@@ -1010,7 +1221,7 @@ fn downloads(app: &App) -> El<'_> {
         column![
             title(l, "Download folder"),
             small(l, "An absolute path, or ~/ for your home folder. Missing folders are created when needed."),
-            row![boxed(l, path).width(Fill), btn(l, None, "Browse\u{2026}", false, Message::Set(Set::Browse(Pick::DownloadFolder)))].spacing(8)
+            row![typed(l, boxed(l, path).width(Fill)), btn(l, None, "Browse\u{2026}", false, Message::Set(Set::Browse(Pick::DownloadFolder)))].spacing(8)
         ]
         .spacing(6),
     )
@@ -1043,14 +1254,22 @@ fn downloads(app: &App) -> El<'_> {
 fn data(app: &App) -> El<'_> {
     let l = &app.look;
     let s = &app.settings;
-    let proxy = field(l, "proxy", "http://host:port (blank = none)", &s.proxy, fs::MD, |p| Message::Set(Set::Proxy(p)), Message::Set(Set::ProxySave));
+    let proxy = field(
+        l,
+        "proxy",
+        "http://host:port (blank = none)",
+        &s.proxy,
+        fs::MD,
+        |p| Message::Set(Set::Proxy(p)),
+        Message::Set(Set::ProxySave),
+    );
     let clear = if s.clearing { "Clearing\u{2026}" } else { "Force clear caches" };
     column![
         heading(l, None, "Network", "経路"),
         column![
             title(l, "Proxy"),
             small(l, "HTTP or HTTPS proxy for all YouTube traffic. Takes effect on restart."),
-            below(4.0, row![boxed(l, proxy).max_width(480), pill(l, None, "Save", false, Some(Message::Set(Set::ProxySave)))].spacing(8).align_y(Center))
+            below(4.0, row![typed(l, boxed(l, proxy).max_width(480)), pill(l, None, "Save", false, Some(Message::Set(Set::ProxySave)))].spacing(8).align_y(Center))
         ]
         .spacing(4),
         below(12.0, heading(l, None, "Storage", "保存")),
@@ -1091,7 +1310,9 @@ fn account(app: &App) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;
     let is = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
-    let glyph = |name: &'static str, lit: bool| icon(name, fs::HERO).color(if lit { theme::provider_color(name) } else { l.ink_muted() });
+    let glyph = |name: &'static str, lit: bool| {
+        icon(name, fs::HERO).color(if lit { theme::provider_color(name) } else { l.ink_muted() })
+    };
     let named = |v: &Value, guest: &str| match (is(v), text(v, "name")) {
         (true, "") => "Signed in".to_string(),
         (true, n) => n.to_string(),
@@ -1176,7 +1397,11 @@ fn account(app: &App) -> El<'_> {
     .spacing(12);
     let ids = &app.settings.identities;
     if ids.is_empty() {
-        let words = if yt { "This account has a single channel." } else { "Sign in to see the channels on this account." };
+        let words = if yt {
+            "This account has a single channel."
+        } else {
+            "Sign in to see the channels on this account."
+        };
         return col.push(faint(l, words)).into();
     }
     col = col
@@ -1187,10 +1412,16 @@ fn account(app: &App) -> El<'_> {
         let name = format!("{}{}", text(id, "name"), if on { "  \u{b7}  CURRENT" } else { "" });
         let mut words = column![title(l, name)].width(Fill);
         if !text(id, "handle").is_empty() {
-            words = words.push(label(text(id, "handle")).font(theme::MONO).size(fs::XS).color(l.ink_muted()));
+            words = words.push(
+                label(text(id, "handle")).font(theme::MONO).size(fs::XS).color(l.ink_muted()),
+            );
         }
         let go = (!on).then(|| Message::Set(Set::UseAccount(text(id, "selectionKey").into())));
-        let r = row![artwork(app, text(id, "thumbnail"), 32.0, 16.0, "account"), words, pill(l, None, "Use", false, go)];
+        let r = row![
+            artwork(app, text(id, "thumbnail"), 32.0, 16.0, "account"),
+            words,
+            pill(l, None, "Use", false, go)
+        ];
         col = col.push(r.spacing(8).align_y(Center));
     }
     col.into()
@@ -1201,12 +1432,24 @@ fn local(app: &App) -> El<'_> {
     let folders = &app.settings.folders;
     let mut col = column![
         heading(l, None, "Watched folders", "音源"),
-        small(l, "Folders Duskytunes watches for files on disk. The daemon rescans them on demand."),
-        below(4.0, row![
-            pill(l, Some("add"), "Add folder", true, Some(Message::Set(Set::Browse(Pick::MusicFolder)))),
-            pill(l, Some("on-repeat"), "Rescan", false, Some(Message::Set(Set::Rescan)))
-        ]
-        .spacing(8)),
+        small(
+            l,
+            "Folders Duskytunes watches for files on disk. The daemon rescans them on demand."
+        ),
+        below(
+            4.0,
+            row![
+                pill(
+                    l,
+                    Some("add"),
+                    "Add folder",
+                    true,
+                    Some(Message::Set(Set::Browse(Pick::MusicFolder)))
+                ),
+                pill(l, Some("on-repeat"), "Rescan", false, Some(Message::Set(Set::Rescan)))
+            ]
+            .spacing(8)
+        ),
     ]
     .spacing(12);
     if folders.is_empty() {
@@ -1216,12 +1459,22 @@ fn local(app: &App) -> El<'_> {
         let r = row![
             icon("music", fs::SM).color(l.ink_muted()),
             label(f.as_str()).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill(),
-            ib("close").size(fs::SM).dia(28.0).on(l, Some(Message::Set(Set::RemoveFolder(f.clone()))))
+            ib("close")
+                .size(fs::SM)
+                .dia(28.0)
+                .tip("Stop watching this folder")
+                .on(l, Some(Message::Set(Set::RemoveFolder(f.clone()))))
         ]
         .spacing(8)
         .align_y(Center);
-        col = col.push(container(r).padding(pad(0.0, 4.0, 0.0, 10.0)).height(36).align_y(Center).width(Fill)
-            .style(plate(l.p.paper_lift, l.line(), l.radius())));
+        col = col.push(
+            container(r)
+                .padding(pad(0.0, 4.0, 0.0, 10.0))
+                .height(36)
+                .align_y(Center)
+                .width(Fill)
+                .style(plate(l.p.paper_lift, l.line(), l.radius())),
+        );
     }
     col.into()
 }
@@ -1231,8 +1484,10 @@ fn playlists(app: &App) -> El<'_> {
     let s = &app.settings;
     let import = if s.importing { "Importing\u{2026}" } else { "Import from file" };
     let export = if s.exporting { "Exporting\u{2026}" } else { "Export to file" };
-    let can_import = (!s.importing && app.signed_in()).then_some(Message::Set(Set::Browse(Pick::Import)));
-    let can_export = (!s.exporting && !app.pb.queue_items.is_empty()).then_some(Message::Set(Set::Browse(Pick::Export)));
+    let can_import =
+        (!s.importing && app.signed_in()).then_some(Message::Set(Set::Browse(Pick::Import)));
+    let can_export = (!s.exporting && !app.pb.queue_items.is_empty())
+        .then_some(Message::Set(Set::Browse(Pick::Export)));
     column![
         heading(l, None, "Import a playlist", "転送"),
         column![
@@ -1266,22 +1521,62 @@ fn diagnostics(app: &App) -> El<'_> {
         p => format!("File: {p} ({})", fmt_bytes(n("fileBytes"))),
     };
     let head = row![
-        column![title(l, counts), label(file).font(theme::MONO).size(fs::XS).color(l.ink_faint()).fill()].spacing(1).width(Fill),
-        pill(l, Some("folder"), "Open folder", false, Some(Message::Call("open_logs_folder", json!({})))),
-        pill(l, Some("link"), "Copy all", false, (!all.is_empty()).then_some(Message::Set(Set::LogCopy))),
-        pill(l, Some("loading"), if s.log_loading { "Refreshing\u{2026}" } else { "Refresh" }, false,
-            (!s.log_loading).then_some(Message::Set(Set::LogRefresh)))
+        column![
+            title(l, counts),
+            label(file).font(theme::MONO).size(fs::XS).color(l.ink_faint()).fill()
+        ]
+        .spacing(1)
+        .width(Fill),
+        pill(
+            l,
+            Some("folder"),
+            "Open folder",
+            false,
+            Some(Message::Call("open_logs_folder", json!({})))
+        ),
+        pill(
+            l,
+            Some("link"),
+            "Copy all",
+            false,
+            (!all.is_empty()).then_some(Message::Set(Set::LogCopy))
+        ),
+        pill(
+            l,
+            Some("loading"),
+            if s.log_loading { "Refreshing\u{2026}" } else { "Refresh" },
+            false,
+            (!s.log_loading).then_some(Message::Set(Set::LogRefresh))
+        )
     ]
     .spacing(8)
     .align_y(Center);
     let level = if s.log_level.is_empty() { "warn" } else { s.log_level };
     let source = if s.log_source.is_empty() { "all" } else { s.log_source };
-    let query = field(l, "log-search", "Search messages\u{2026}", &s.log_query, fs::SM, |q| Message::Set(Set::LogQuery(q)), Message::Set(Set::LogRefresh));
+    let query = field(
+        l,
+        "log-search",
+        "Search messages\u{2026}",
+        &s.log_query,
+        fs::SM,
+        |q| Message::Set(Set::LogQuery(q)),
+        Message::Set(Set::LogRefresh),
+    );
     let filters = wrapped(
         vec![
-            chips(l, &[("all", "Everything"), ("warn", "Warnings +"), ("error", "Errors")], level, Set::LogLevel),
-            chips(l, &[("all", "Both"), ("daemon", "Daemon"), ("client", "App")], source, Set::LogSource),
-            boxed(l, query).width(240).into(),
+            chips(
+                l,
+                &[("all", "Everything"), ("warn", "Warnings +"), ("error", "Errors")],
+                level,
+                Set::LogLevel,
+            ),
+            chips(
+                l,
+                &[("all", "Both"), ("daemon", "Daemon"), ("client", "App")],
+                source,
+                Set::LogSource,
+            ),
+            typed(l, boxed(l, query).width(240)),
         ],
         12.0,
     );
@@ -1303,11 +1598,20 @@ fn diagnostics(app: &App) -> El<'_> {
     let mono = |t: String, c: Color| label(t).font(theme::MONO).size(fs::XS).color(c);
     let rows = all.iter().take(200).map(|e| {
         let c = if text(e, "level") == "error" { l.p.alert } else { l.p.sun };
-        let dot = container(container(space()).width(8).height(8).style(plate_bare(c, 4.0))).padding(pad(4.0, 0.0, 0.0, 0.0));
+        let dot = container(container(space()).width(8).height(8).style(plate_bare(c, 4.0)))
+            .padding(pad(4.0, 0.0, 0.0, 0.0));
         let at = crate::clock::stamp(e.get("ts").and_then(Value::as_f64).unwrap_or(0.0));
         let from = format!("{} {}", text(e, "source"), text(e, "target"));
-        let message = para(text(e, "message")).font(theme::MONO).size(fs::XS).color(l.p.ink).width(Fill);
-        row![dot, mono(at, l.ink_faint()), container(mono(from, l.p.ink_dim)).max_width(184), message].spacing(8).into()
+        let message =
+            para(text(e, "message")).font(theme::MONO).size(fs::XS).color(l.p.ink).width(Fill);
+        row![
+            dot,
+            mono(at, l.ink_faint()),
+            container(mono(from, l.p.ink_dim)).max_width(184),
+            message
+        ]
+        .spacing(8)
+        .into()
     });
     col = col.push(column(rows).spacing(4));
     if all.len() > 200 {
@@ -1321,8 +1625,12 @@ fn update_message(s: &Settings) -> String {
     let info = s.update_info.as_ref();
     match (s.update, info) {
         (Update::Checking, _) => "Checking for a new version\u{2026}".into(),
-        (Update::Installing, _) => "The installer opened in a terminal window: enter your password there.".into(),
-        (Update::Installed, _) => format!("Duskytunes {} installed. Restart to start using it.", s.target),
+        (Update::Installing, _) => {
+            "The installer opened in a terminal window: enter your password there.".into()
+        }
+        (Update::Installed, _) => {
+            format!("Duskytunes {} installed. Restart to start using it.", s.target)
+        }
         (Update::Failed, _) => format!("Update failed: {}", s.update_error),
         (_, None) => String::new(),
         (_, Some(i)) => {
@@ -1333,7 +1641,9 @@ fn update_message(s: &Settings) -> String {
             } else if is("available") && is("restartPending") {
                 format!("Duskytunes {latest} is already installed. Restart Duskytunes to start using it.")
             } else if is("available") {
-                format!("Version {latest} is available. {}", text(i, "unsupportedReason")).trim_end().into()
+                format!("Version {latest} is available. {}", text(i, "unsupportedReason"))
+                    .trim_end()
+                    .into()
             } else {
                 "You're on the latest version.".into()
             }
@@ -1355,8 +1665,12 @@ fn about(app: &App) -> El<'_> {
     let info = s.update_info.as_ref();
     let is = |k: &str| info.and_then(|i| i.get(k)).and_then(Value::as_bool).unwrap_or(false);
     let idle = !matches!(s.update, Update::Checking | Update::Installing | Update::Installed);
-    let checking = if s.update == Update::Checking { "Checking\u{2026}" } else { "Check for new version" };
-    let releases = info.map(|i| text(i, "releaseUrl")).filter(|u| !u.is_empty()).map_or(format!("{REPO}/releases"), str::to_string);
+    let checking =
+        if s.update == Update::Checking { "Checking\u{2026}" } else { "Check for new version" };
+    let releases = info
+        .map(|i| text(i, "releaseUrl"))
+        .filter(|u| !u.is_empty())
+        .map_or(format!("{REPO}/releases"), str::to_string);
     let mut buttons = vec![
         maybe_btn(l, Some("repeat"), checking, idle.then_some(Message::Set(Set::CheckUpdate))),
         link(l, "View changelog", &releases),
@@ -1365,8 +1679,17 @@ fn about(app: &App) -> El<'_> {
         buttons.push(btn(l, Some("repeat"), "Restart now", true, Message::Set(Set::Restart)));
     } else if is("available") && is("canInstall") {
         let latest = info.map(|i| text(i, "latestVersion")).unwrap_or_default();
-        let word = if s.update == Update::Installing { "Installing\u{2026}".into() } else { format!("Update to {latest}") };
-        buttons.push(maybe_primary(l, Some("download"), &word, idle.then_some(Message::Set(Set::Install))));
+        let word = if s.update == Update::Installing {
+            "Installing\u{2026}".into()
+        } else {
+            format!("Update to {latest}")
+        };
+        buttons.push(maybe_primary(
+            l,
+            Some("download"),
+            &word,
+            idle.then_some(Message::Set(Set::Install)),
+        ));
     }
     let mut col = column![
         heading(l, None, "About", "力"),
@@ -1391,7 +1714,11 @@ fn about(app: &App) -> El<'_> {
         let word = if s.notes { "Hide release notes" } else { "Show release notes" };
         col = col.push(below(4.0, btn(l, None, word, false, Message::Set(Set::Notes))));
         if s.notes {
-            col = col.push(container(small(l, notes)).padding(8).width(Fill).style(plate(Color::TRANSPARENT, l.line(), l.radius())));
+            col = col.push(container(small(l, notes)).padding(8).width(Fill).style(plate(
+                Color::TRANSPARENT,
+                l.line(),
+                l.radius(),
+            )));
         }
     }
     col.push(below(12.0, heading(l, None, "Made by", "人")))
@@ -1408,8 +1735,14 @@ mod tests {
     use super::*;
     #[test]
     fn versions_compare_as_numbers() {
-        assert!(is_newer("2.10.0", "2.9.9") && is_newer("v2.1", "2.0.9") && is_newer("2.1.0", "dev"));
-        assert!(!is_newer("2.1.0", "2.1.0") && !is_newer("nightly", "2.1.0") && !is_newer("2.1.0.1", "2.0.0"));
+        assert!(
+            is_newer("2.10.0", "2.9.9") && is_newer("v2.1", "2.0.9") && is_newer("2.1.0", "dev")
+        );
+        assert!(
+            !is_newer("2.1.0", "2.1.0")
+                && !is_newer("nightly", "2.1.0")
+                && !is_newer("2.1.0.1", "2.0.0")
+        );
     }
     #[test]
     fn names_and_lists() {
@@ -1426,7 +1759,9 @@ mod tests {
         a.settings.form = json!({ "path": "/m", "format": "mp3", "workers": 2 });
         a.settings.identities = vec![json!({ "name": "N", "handle": "@n" })];
         a.settings.log = json!({ "entries": [{ "ts": 1, "level": "error", "message": "m" }] });
-        a.settings.update_info = Some(json!({ "available": true, "canInstall": true, "latestVersion": "9.0.0", "notes": "n" }));
+        a.settings.update_info = Some(
+            json!({ "available": true, "canInstall": true, "latestVersion": "9.0.0", "notes": "n" }),
+        );
         for (k, ..) in SECTIONS {
             a.settings.section = k;
             let _ = view(&a);

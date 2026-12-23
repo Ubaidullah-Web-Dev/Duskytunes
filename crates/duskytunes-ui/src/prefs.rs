@@ -34,7 +34,8 @@ impl Prefs {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let body = serde_json::to_string_pretty(&Value::Object(self.raw.clone())).unwrap_or_default();
+        let body =
+            serde_json::to_string_pretty(&Value::Object(self.raw.clone())).unwrap_or_default();
         // Write-then-rename so a crash never leaves a half-written file behind.
         let tmp = p.with_extension("json.tmp");
         if std::fs::write(&tmp, body + "\n").is_ok() {

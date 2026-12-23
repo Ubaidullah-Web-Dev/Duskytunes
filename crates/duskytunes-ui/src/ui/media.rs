@@ -92,9 +92,16 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     }
     let lh = theme::natural_line(theme::DISPLAY) * 1.05;
     words = words.push(
-        container(para(h.title).font(theme::DISPLAY).size(fs::TITLE).line_height(lh).color(l.p.ink).width(Fill))
-            .max_height((fs::TITLE * lh * 2.0).ceil())
-            .clip(true),
+        container(
+            para(h.title)
+                .font(theme::DISPLAY)
+                .size(fs::TITLE)
+                .line_height(lh)
+                .color(l.p.ink)
+                .width(Fill),
+        )
+        .max_height((fs::TITLE * lh * 2.0).ceil())
+        .clip(true),
     );
     if !h.meta.is_empty() {
         words = words.push(label(h.meta).size(fs::SM).color(l.ink_muted()).fill());
@@ -102,10 +109,23 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     let (name, go) = h.primary.unwrap_or(("Play", Message::PlayFrom(None, Some(false))));
     let mut buttons = row![btn(l, Some("play"), name, true, go)].spacing(8);
     if let Some(saved) = h.saved {
-        buttons = buttons.push(ib("heart").size(fs::MD).dia(36.0).outlined().active(saved).on(l, Some(Message::ToggleSaved)));
+        buttons = buttons.push(
+            ib("heart")
+                .size(fs::MD)
+                .dia(36.0)
+                .outlined()
+                .active(saved)
+                .on(l, Some(Message::ToggleSaved)),
+        );
     }
     if h.more {
-        buttons = buttons.push(ib("more").size(fs::MD).dia(36.0).outlined().on(l, Some(Message::OpenMenu(MenuFor::Page))));
+        buttons = buttons.push(
+            ib("more")
+                .size(fs::MD)
+                .dia(36.0)
+                .outlined()
+                .on(l, Some(Message::OpenMenu(MenuFor::Page))),
+        );
     }
     words = words.push(container(buttons).padding(pad(8.0, 0.0, 0.0, 0.0)));
     let radius = if h.round { art / 2.0 } else { l.radius() };
@@ -116,10 +136,18 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
 
 pub fn filter<'a>(app: &'a App, hint: &'a str) -> El<'a> {
     let l = &app.look;
-    container(
+    let b = container(
         row![
             icon("search", fs::SM).color(l.ink_muted()),
-            field(l, "filter", hint, &app.route().media.query, fs::SM, Message::MediaQuery, Message::Noop)
+            field(
+                l,
+                "filter",
+                hint,
+                &app.route().media.query,
+                fs::SM,
+                Message::MediaQuery,
+                Message::Noop
+            )
         ]
         .spacing(8)
         .align_y(Center),
@@ -128,8 +156,8 @@ pub fn filter<'a>(app: &'a App, hint: &'a str) -> El<'a> {
     .width(208)
     .height(size::CTL_H)
     .align_y(Center)
-    .style(plate(l.p.paper_lift, l.line(), l.radius()))
-    .into()
+    .style(plate(l.p.paper_lift, l.line(), l.radius()));
+    typed(l, b)
 }
 
 /// Two lines of a description, and MORE.
@@ -142,7 +170,11 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
     let open = app.route().media.expanded;
     let lh = theme::natural_line(theme::UI);
     let body = para(s).size(fs::SM).line_height(lh).color(l.p.ink_dim).width(Fill);
-    let body = container(body).clip(true).max_height(if open { f32::INFINITY } else { (fs::SM * lh * 2.0).ceil() });
+    let body = container(body).clip(true).max_height(if open {
+        f32::INFINITY
+    } else {
+        (fs::SM * lh * 2.0).ceil()
+    });
     let more = mouse_area(eyebrow(if open { "LESS" } else { "MORE" }, l.ink_muted()))
         .on_press(Message::MediaExpand)
         .interaction(iced::mouse::Interaction::Pointer);
@@ -150,7 +182,14 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
 }
 
 /// Header, controls, the track table and what follows it: a playlist or an album.
-pub fn collection<'a>(app: &'a App, d: &'a Value, head: El<'a>, controls: El<'a>, o: Opts, tail: Option<El<'a>>) -> El<'a> {
+pub fn collection<'a>(
+    app: &'a App,
+    d: &'a Value,
+    head: El<'a>,
+    controls: El<'a>,
+    o: Opts,
+    tail: Option<El<'a>>,
+) -> El<'a> {
     let l = &app.look;
     let m = &app.route().media;
     let items = arr(d, "items");
@@ -174,7 +213,9 @@ pub fn collection<'a>(app: &'a App, d: &'a Value, head: El<'a>, controls: El<'a>
     } else {
         String::new()
     };
-    let foot = tail.unwrap_or_else(|| container(eyebrow(&note, l.ink_faint())).center_x(Fill).center_y(96).into());
+    let foot = tail.unwrap_or_else(|| {
+        container(eyebrow(&note, l.ink_faint())).center_x(Fill).center_y(96).into()
+    });
     scroll(app, column![container(top).padding(pad(0.0, 0.0, 12.0, 0.0)), table, foot])
 }
 
@@ -209,14 +250,18 @@ pub fn playlist(app: &App) -> El<'_> {
             ..Hero::default()
         },
     );
-    let mut controls = row![btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true)))].spacing(12);
+    let mut controls =
+        row![btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true)))]
+            .spacing(12);
     if d.get("sortMenu").is_some_and(|s| !s.is_null()) {
         let now = app.route().media.sort.as_str();
         let name = crate::app::SORTS.iter().find(|s| s.0 == now).map_or("Default", |s| s.1);
-        controls = controls.push(btn(l, Some("sort"), name, false, Message::OpenMenu(MenuFor::Sort)));
+        controls =
+            controls.push(btn(l, Some("sort"), name, false, Message::OpenMenu(MenuFor::Sort)));
     }
     let controls = controls.push(space::horizontal()).push(filter(app, "Filter")).align_y(Center);
-    let o = Opts { source: text(d, "title").into(), removable: app.owns_playlist(), ..Opts::default() };
+    let o =
+        Opts { source: text(d, "title").into(), removable: app.owns_playlist(), ..Opts::default() };
     collection(app, d, head, controls.into(), o, None)
 }
 
@@ -232,7 +277,11 @@ pub fn album(app: &App) -> El<'_> {
         "" if n > 0 => count.as_str(),
         s => s,
     };
-    let meta = [text(d, "artist"), second].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  \u{b7}  ");
+    let meta = [text(d, "artist"), second]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("  \u{b7}  ");
     let local = ids::is_local(text(&app.route().params, "id"));
     let saved = d.get("inLibrary").and_then(Value::as_bool).unwrap_or(false);
     let head = hero(
@@ -253,8 +302,11 @@ pub fn album(app: &App) -> El<'_> {
         filter(app, "Search this album")
     ]
     .align_y(Center);
-    let shelves = column(arr(d, "sections").iter().map(|s| shelf(app, s))).spacing(36).padding(pad(24.0, 0.0, 80.0, 0.0));
-    let o = Opts { thumbs: false, album: false, source: text(d, "title").into(), ..Opts::default() };
+    let shelves = column(arr(d, "sections").iter().map(|s| shelf(app, s)))
+        .spacing(36)
+        .padding(pad(24.0, 0.0, 80.0, 0.0));
+    let o =
+        Opts { thumbs: false, album: false, source: text(d, "title").into(), ..Opts::default() };
     collection(app, d, head, controls.into(), o, Some(shelves.into()))
 }
 
@@ -266,13 +318,20 @@ pub fn artist(app: &App) -> El<'_> {
     let l = &app.look;
     let sc = text(d, "kind") == "soundcloud";
     let count = |k: &str, unit: &str| {
-        d.get(k).and_then(Value::as_u64).filter(|n| *n > 0).map(|n| format!("{} {unit}", fmt_count(n)))
+        d.get(k)
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+            .map(|n| format!("{} {unit}", fmt_count(n)))
     };
     let meta: Vec<String> = if sc {
-        [Some(text(d, "city").to_string()), count("followers", "followers"), count("trackCount", "tracks")]
-            .into_iter()
-            .flatten()
-            .collect()
+        [
+            Some(text(d, "city").to_string()),
+            count("followers", "followers"),
+            count("trackCount", "tracks"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     } else {
         vec![text(d, "subscribers").into(), text(d, "monthlyListeners").into()]
     };
@@ -280,9 +339,19 @@ pub fn artist(app: &App) -> El<'_> {
     let name = text(d, "name");
     let head = hero(
         app,
-        Hero { eyebrow: "Artist", title: name, meta, art: text(d, "thumbnail"), round: true, glyph: "user", ..Hero::default() },
+        Hero {
+            eyebrow: "Artist",
+            title: name,
+            meta,
+            art: text(d, "thumbnail"),
+            round: true,
+            glyph: "user",
+            ..Hero::default()
+        },
     );
-    let mut controls = row![btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true)))].spacing(12);
+    let mut controls =
+        row![btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true)))]
+            .spacing(12);
     if !sc {
         let subscribed = d.get("subscribed").and_then(Value::as_bool).unwrap_or(false);
         let sub = match (app.signed_in(), subscribed) {
@@ -292,8 +361,20 @@ pub fn artist(app: &App) -> El<'_> {
         };
         let id = text(&app.route().params, "id").to_string();
         controls = controls
-            .push(btn(l, Some("radio"), "Radio", false, Message::StartRadio("artist", id, name.into())))
-            .push(btn(l, Some(if subscribed { "check-circle" } else { "add" }), sub, false, Message::ToggleSub));
+            .push(btn(
+                l,
+                Some("radio"),
+                "Radio",
+                false,
+                Message::StartRadio("artist", id, name.into()),
+            ))
+            .push(btn(
+                l,
+                Some(if subscribed { "check-circle" } else { "add" }),
+                sub,
+                false,
+                Message::ToggleSub,
+            ));
     }
     let mut col = column![head, controls].spacing(16);
     if let Some(x) = description(app, d) {
@@ -302,10 +383,17 @@ pub fn artist(app: &App) -> El<'_> {
     let songs = arr(d, if sc { "tracks" } else { "topSongs" });
     if !songs.is_empty() {
         let all = text(d, "topSongsId");
-        let more = (!all.is_empty()).then(|| Message::Nav(Page::Playlist, json!({ "id": all, "title": "Top songs" })));
+        let more = (!all.is_empty())
+            .then(|| Message::Nav(Page::Playlist, json!({ "id": all, "title": "Top songs" })));
         let rows: Vec<&Value> = songs.iter().take(if sc { usize::MAX } else { 5 }).collect();
-        let o = Opts { source: name.into(), scroll: sc.then_some(app.route().media.scroll), album: !sc, ..Opts::default() };
-        col = col.push(container(section_head(l, "Popular", "", more)).padding(pad(8.0, 0.0, 0.0, 0.0)));
+        let o = Opts {
+            source: name.into(),
+            scroll: sc.then_some(app.route().media.scroll),
+            album: !sc,
+            ..Opts::default()
+        };
+        col = col
+            .push(container(section_head(l, "Popular", "", more)).padding(pad(8.0, 0.0, 0.0, 0.0)));
         col = col.push(tracks::table(app, &rows, o, |i| Message::PlayFrom(Some(i), None)));
     }
     let mut shelves = column![].spacing(36).padding(pad(24.0, 0.0, 80.0, 0.0));
@@ -348,7 +436,12 @@ pub fn grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     let shown = tracks::window(rows.len(), h, app.route().media.scroll, app.size.height);
     let mut col = column![space().height(shown.start as f32 * h)];
     for r in &rows[shown.clone()] {
-        col = col.push(container(row(r.iter().map(|i| container(card(app, i, cell - 16.0)).center_x(cell).into()))).height(h));
+        col = col.push(
+            container(row(r
+                .iter()
+                .map(|i| container(card(app, i, cell - 16.0)).center_x(cell).into())))
+            .height(h),
+        );
     }
     col.push(space().height((rows.len() - shown.end) as f32 * h + 80.0)).into()
 }
@@ -383,22 +476,34 @@ pub fn library(app: &App) -> El<'_> {
     let data = app.route().media.data.as_ref();
     let grid_items: &[Value] = match tab {
         "playlists" => &app.playlists,
-        "albums" | "artists" => data.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
+        "albums" | "artists" => {
+            data.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+        }
         _ => &[],
     };
     let is_grid = matches!(tab, "playlists" | "albums" | "artists");
-    let mut names = column![label("Library").font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink)].spacing(4);
+    let mut names =
+        column![label("Library").font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink)].spacing(4);
     if is_grid {
         let unit = tab.trim_end_matches('s');
         let n = grid_items.len();
         let meta = format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
         names = names.push(label(meta).size(fs::SM).color(l.ink_muted()));
     }
-    let new = Message::OpenDialog(crate::app::Dialog::NewPlaylist { name: String::new(), songs: Vec::new() });
+    let new = Message::OpenDialog(crate::app::Dialog::NewPlaylist {
+        name: String::new(),
+        songs: Vec::new(),
+    });
     let head = row![
         names,
         space::horizontal(),
-        btn(l, Some("add"), "Import", false, Message::Set(super::settings::Set::Browse(super::settings::Pick::Import))),
+        btn(
+            l,
+            Some("add"),
+            "Import",
+            false,
+            Message::Set(super::settings::Set::Browse(super::settings::Pick::Import))
+        ),
         btn(l, Some("playlist"), "New playlist", true, new)
     ]
     .spacing(16)
@@ -421,7 +526,11 @@ pub fn library(app: &App) -> El<'_> {
                 .spacing(12)
                 .align_y(Center);
                 if n == 0 {
-                    centred(app, "No liked songs yet. Tap the heart on a track to keep it here.", false)
+                    centred(
+                        app,
+                        "No liked songs yet. Tap the heart on a track to keep it here.",
+                        false,
+                    )
                 } else {
                     let o = Opts { source: app.library_songs().1.into(), ..Opts::default() };
                     collection(app, d, space().into(), controls.into(), o, None)
@@ -430,10 +539,14 @@ pub fn library(app: &App) -> El<'_> {
         },
         "local" => super::library::local(app),
         "insights" => super::library::insights(app),
-        _ if tab != "playlists" && app.route().media.loading => centred(app, "Loading\u{2026}", false),
-        _ if grid_items.is_empty() => {
-            centred(app, if app.signed_in() { "Nothing saved yet." } else { "Sign in to see your library." }, false)
+        _ if tab != "playlists" && app.route().media.loading => {
+            centred(app, "Loading\u{2026}", false)
         }
+        _ if grid_items.is_empty() => centred(
+            app,
+            if app.signed_in() { "Nothing saved yet." } else { "Sign in to see your library." },
+            false,
+        ),
         _ => scroll(app, container(grid(app, grid_items)).padding(pad(16.0, 0.0, 0.0, 0.0))),
     };
     column![top, body].into()

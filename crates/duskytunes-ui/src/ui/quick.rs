@@ -54,12 +54,19 @@ fn tidy(q: &str) -> String {
 
 /// lib/search.js previewMix: the top results, then songs, artists, albums and playlists in turn.
 fn preview_mix(res: &Value, limit: usize) -> Vec<Value> {
-    let group = |k: &str| res.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let group =
+        |k: &str| res.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let groups = ["songs", "artists", "albums", "playlists"].map(group);
     let longest = groups.iter().map(|g| g.len()).max().unwrap_or(0);
     let turns = (0..longest).flat_map(|i| groups.iter().filter_map(move |g| g.get(i)));
     let mut seen = HashSet::new();
-    group("top").iter().chain(turns).filter(|i| seen.insert((text(i, "kind"), text(i, "id")))).take(limit).cloned().collect()
+    group("top")
+        .iter()
+        .chain(turns)
+        .filter(|i| seen.insert((text(i, "kind"), text(i, "id"))))
+        .take(limit)
+        .cloned()
+        .collect()
 }
 
 impl App {
@@ -109,7 +116,8 @@ impl App {
     }
     /// The palette ends with "All results for …".
     fn quick_rows(&self) -> usize {
-        let all = self.quick.place == Some(Place::Palette) && tidy(&self.quick.query).chars().count() >= 2;
+        let all = self.quick.place == Some(Place::Palette)
+            && tidy(&self.quick.query).chars().count() >= 2;
         self.quick.items.len() + usize::from(all)
     }
 
@@ -135,7 +143,8 @@ impl App {
                     self.quick.active = (self.quick.active as i32 + d).rem_euclid(n) as usize;
                 }
                 if self.quick.place == Some(Place::Palette) {
-                    let y = ((self.quick.active as f32 + 1.0) * PALETTE_ROW - PALETTE_LIST_H).max(0.0);
+                    let y =
+                        ((self.quick.active as f32 + 1.0) * PALETTE_ROW - PALETTE_LIST_H).max(0.0);
                     let to = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
                     return iced::widget::operation::scroll_to("palette", to);
                 }
@@ -159,12 +168,18 @@ impl App {
             Q::Enter => {
                 let ready = !self.quick.loading && self.quick.active < self.quick_rows();
                 match self.quick.place {
-                    Some(Place::Palette) if !ready => return self.quick(Q::Pick(self.quick.items.len())),
+                    Some(Place::Palette) if !ready => {
+                        return self.quick(Q::Pick(self.quick.items.len()))
+                    }
                     Some(_) if ready => return self.quick(Q::Pick(self.quick.active)),
                     _ => {}
                 }
                 self.quick_close();
-                let m = if self.page() == Page::Home { Message::HeroSubmit } else { Message::SearchSubmit };
+                let m = if self.page() == Page::Home {
+                    Message::HeroSubmit
+                } else {
+                    Message::SearchSubmit
+                };
                 return self.update(m);
             }
             Q::Close => self.quick_close(),
@@ -187,7 +202,11 @@ fn result<'a>(app: &'a App, i: usize, h: f32, art: f32, side: f32) -> El<'a> {
     let sub = if text(it, "subtitle").is_empty() { kind } else { text(it, "subtitle") };
     let r = row![
         artwork(app, text(it, "thumbnail"), art, radius, glyph),
-        column![label(text(it, "title")).size(fs::MD).color(l.p.ink).fill(), label(sub).size(fs::SM).color(l.ink_muted()).fill()].width(Fill),
+        column![
+            label(text(it, "title")).size(fs::MD).color(l.p.ink).fill(),
+            label(sub).size(fs::SM).color(l.ink_muted()).fill()
+        ]
+        .width(Fill),
         eyebrow(&kind.to_uppercase(), l.ink_faint())
     ]
     .spacing(8)
@@ -197,7 +216,9 @@ fn result<'a>(app: &'a App, i: usize, h: f32, art: f32, side: f32) -> El<'a> {
 
 fn choice<'a>(l: &Look, content: impl Into<El<'a>>, h: f32, on: bool, i: usize) -> El<'a> {
     let base = on.then(|| l.tint10());
-    mouse_area(row_btn(l, content, h, base, None, Message::Quick(Q::Pick(i)))).on_move(move |_| Message::Quick(Q::Hover(i))).into()
+    mouse_area(row_btn(l, content, h, base, None, Message::Quick(Q::Pick(i))))
+        .on_move(move |_| Message::Quick(Q::Hover(i)))
+        .into()
 }
 
 pub fn palette(app: &App) -> El<'_> {
@@ -206,12 +227,22 @@ pub fn palette(app: &App) -> El<'_> {
     let typed = tidy(&q.query);
     let input = row![
         icon("search", fs::LG).color(l.ink_muted()),
-        field(l, "palette-search", "Search everything\u{2026}", &q.query, fs::LG, |s| Message::Quick(Q::Type(s)), Message::Quick(Q::Enter))
+        field(
+            l,
+            "palette-search",
+            "Search everything\u{2026}",
+            &q.query,
+            fs::LG,
+            |s| Message::Quick(Q::Type(s)),
+            Message::Quick(Q::Enter)
+        )
     ]
     .spacing(8)
     .align_y(Center);
     let mut col = column![container(input).padding(12), hline(l.line())];
-    let note = |s: &str| -> El<'_> { container(label(s).size(fs::SM).color(l.ink_muted())).padding(12).into() };
+    let note = |s: &str| -> El<'_> {
+        container(label(s).size(fs::SM).color(l.ink_muted())).padding(12).into()
+    };
     if typed.chars().count() < 2 {
         col = col.push(note("Type to search."));
     } else {
@@ -225,14 +256,21 @@ pub fn palette(app: &App) -> El<'_> {
         let i = q.items.len();
         let all = row![
             icon("search", fs::MD).color(l.ink_muted()),
-            label(format!("All results for \u{201c}{typed}\u{201d}")).size(fs::MD).color(l.p.ink).fill(),
+            label(format!("All results for \u{201c}{typed}\u{201d}"))
+                .size(fs::MD)
+                .color(l.p.ink)
+                .fill(),
             icon("arrow-right", fs::SM).color(l.ink_muted())
         ]
         .spacing(8)
         .align_y(Center);
         col = col.push(choice(l, container(all).padding([0, 12]), PALETTE_ROW, q.active == i, i));
     }
-    let card = container(col).width(640).clip(true).style(plate(l.p.paper_lift, l.line_strong(), l.t.shape.radius_card));
+    let card = container(col).width(640).clip(true).style(plate(
+        l.p.paper_lift,
+        l.line_strong(),
+        l.t.shape.radius_card,
+    ));
     let card = container(opaque(card)).padding(pad(80.0, 0.0, 0.0, 0.0)).center_x(Fill);
     super::overlay::modal(app, 0.45, Message::Quick(Q::Close), card)
 }
@@ -244,7 +282,8 @@ pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> 
     if q.place != Some(place) || (q.items.is_empty() && !q.loading) {
         return rest.into();
     }
-    let mut col = column![container(eyebrow("SUGGESTIONS", l.ink_faint())).padding(pad(12.0, 0.0, 6.0, 8.0))];
+    let mut col =
+        column![container(eyebrow("SUGGESTIONS", l.ink_faint())).padding(pad(12.0, 0.0, 6.0, 8.0))];
     let mut h = 40.0;
     for i in 0..q.items.len() {
         let (row_h, art) = if i == 0 { (56.0, 44.0) } else { (48.0, 36.0) };
@@ -271,46 +310,83 @@ pub fn account_menu(app: &App, right: f32) -> El<'_> {
     };
     let head = |glyph: El<'static>, name: String, sub: String| -> El<'_> {
         container(
-            row![glyph, column![label(name).size(fs::MD).color(l.p.ink).fill(), label(sub).size(fs::SM).color(l.ink_muted()).fill()].width(Fill)]
-                .spacing(8)
-                .align_y(Center),
+            row![
+                glyph,
+                column![
+                    label(name).size(fs::MD).color(l.p.ink).fill(),
+                    label(sub).size(fs::SM).color(l.ink_muted()).fill()
+                ]
+                .width(Fill)
+            ]
+            .spacing(8)
+            .align_y(Center),
         )
         .padding(4)
         .into()
     };
-    let act = |on: bool, glyph: &'static str, name: &str, calls: (&'static str, &'static str)| -> El<'_> {
+    let act = |on: bool,
+               glyph: &'static str,
+               name: &str,
+               calls: (&'static str, &'static str)|
+     -> El<'_> {
         let c = if on { l.p.alert } else { l.p.ink };
-        let r = row![icon(if on { "close" } else { glyph }, fs::MD).color(c), label(if on { "Sign out" } else { name }).size(fs::MD).color(c).fill()]
-            .spacing(8)
-            .align_y(Center);
+        let r = row![
+            icon(if on { "close" } else { glyph }, fs::MD).color(c),
+            label(if on { "Sign out" } else { name }).size(fs::MD).color(c).fill()
+        ]
+        .spacing(8)
+        .align_y(Center);
         let msg = Message::AccountPick(if on { calls.1 } else { calls.0 });
         row_btn(l, container(r).padding([0, 8]), 36.0, None, None, msg)
     };
     let brand = |name: &'static str, lit: bool| -> El<'static> {
-        icon(name, fs::LG).color(if lit { theme::provider_color(name) } else { l.ink_muted() }).into()
+        icon(name, fs::LG)
+            .color(if lit { theme::provider_color(name) } else { l.ink_muted() })
+            .into()
     };
     let (yt, sp, td) = (is(&pb.auth), is(&pb.spotify), is(&pb.tidal));
     let avatar = text(&pb.auth, "avatar");
-    let face: El = if yt && !avatar.is_empty() { artwork(app, avatar, 32.0, 16.0, "account") } else { icon("youtube-music", fs::LG).color(l.ink_muted()).into() };
+    let face: El = if yt && !avatar.is_empty() {
+        artwork(app, avatar, 32.0, 16.0, "account")
+    } else {
+        icon("youtube-music", fs::LG).color(l.ink_muted()).into()
+    };
     let yt_sub = if yt { "YouTube Music" } else { "Sign in to sync your library" };
     let me = container(
-        row![face, column![label(who(&pb.auth)).size(fs::MD).color(l.p.ink).fill(), label(yt_sub).size(fs::SM).color(l.ink_muted()).fill()].width(Fill)]
-            .spacing(8)
-            .align_y(Center),
+        row![
+            face,
+            column![
+                label(who(&pb.auth)).size(fs::MD).color(l.p.ink).fill(),
+                label(yt_sub).size(fs::SM).color(l.ink_muted()).fill()
+            ]
+            .width(Fill)
+        ]
+        .spacing(8)
+        .align_y(Center),
     )
     .padding(4);
     let mut col = column![
         me,
         act(yt, "account", "Sign in with Google", ("sign_in", "sign_out")),
         hline(l.line()),
-        head(brand("spotify", sp), who(&pb.spotify), if sp { "Spotify" } else { "Premium required" }.into()),
+        head(
+            brand("spotify", sp),
+            who(&pb.spotify),
+            if sp { "Spotify" } else { "Premium required" }.into()
+        ),
         act(sp, "spotify", "Sign in to Spotify", ("spotify_sign_in", "spotify_sign_out")),
         hline(l.line()),
     ]
     .spacing(4);
     let code = text(&pb.tidal, "code");
     if td || !code.is_empty() {
-        let or = |k: &str, d: &str| if text(&pb.tidal, k).is_empty() { d.to_string() } else { text(&pb.tidal, k).to_string() };
+        let or = |k: &str, d: &str| {
+            if text(&pb.tidal, k).is_empty() {
+                d.to_string()
+            } else {
+                text(&pb.tidal, k).to_string()
+            }
+        };
         let sub = if code.is_empty() {
             format!("TIDAL \u{b7} {}", or("quality", "LOSSLESS"))
         } else {
@@ -319,17 +395,26 @@ pub fn account_menu(app: &App, right: f32) -> El<'_> {
         col = col.push(head(brand("tidal", td), who(&pb.tidal), sub));
     }
     col = col.push(act(td, "tidal", "Sign in to TIDAL", ("tidal_sign_in", "tidal_sign_out")));
-    let menu = container(col).padding(4).width(224).style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
+    let menu = container(col).padding(4).width(224).style(plate(
+        l.p.paper_lift,
+        l.line_strong(),
+        l.radius(),
+    ));
     let x = (right - 224.0).min(app.size.width - 232.0).max(8.0);
     let t = l.t.clone();
-    let away = button(space()).width(Fill).height(Fill).on_press(Message::CloseOverlay).style(move |_, _| button::Style {
-        background: None,
-        text_color: t.p.ink,
-        border: border(Color::TRANSPARENT, 0.0, 0.0),
-        shadow: Shadow::default(),
-        snap: true,
-    });
-    stack![away, container(opaque(menu)).padding(pad(theme::size::TITLE_BAR_H, 0.0, 0.0, x))].width(Fill).height(Fill).into()
+    let away = button(space()).width(Fill).height(Fill).on_press(Message::CloseOverlay).style(
+        move |_, _| button::Style {
+            background: None,
+            text_color: t.p.ink,
+            border: border(Color::TRANSPARENT, 0.0, 0.0),
+            shadow: Shadow::default(),
+            snap: true,
+        },
+    );
+    stack![away, container(opaque(menu)).padding(pad(theme::size::TITLE_BAR_H, 0.0, 0.0, x))]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 #[cfg(test)]
@@ -340,7 +425,12 @@ mod tests {
         let c = |kind: &str, id: &str| json!({ "kind": kind, "id": id });
         let res = json!({ "top": [c("song", "a")], "songs": [c("song", "a"), c("song", "b"), c("song", "c")],
             "artists": [c("artist", "a")], "albums": [] });
-        let ids = |n| preview_mix(&res, n).iter().map(|i| format!("{}:{}", text(i, "kind"), text(i, "id"))).collect::<Vec<_>>();
+        let ids = |n| {
+            preview_mix(&res, n)
+                .iter()
+                .map(|i| format!("{}:{}", text(i, "kind"), text(i, "id")))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids(12), ["song:a", "artist:a", "song:b", "song:c"]);
         assert_eq!(ids(2).len(), 2);
         assert!(preview_mix(&json!({}), 12).is_empty());

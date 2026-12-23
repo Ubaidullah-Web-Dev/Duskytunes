@@ -68,7 +68,14 @@ pub fn table<'a>(app: &'a App, songs: &[&Value], o: Opts, on: impl Fn(usize) -> 
     column![head, rows.push(space().height((n - shown.end) as f32 * size::ROW_H))].into()
 }
 
-fn track_row<'a>(app: &'a App, song: &Value, index: usize, wide: bool, o: &Opts, play: Message) -> El<'a> {
+fn track_row<'a>(
+    app: &'a App,
+    song: &Value,
+    index: usize,
+    wide: bool,
+    o: &Opts,
+    play: Message,
+) -> El<'a> {
     let l = &app.look;
     let t = Track(song);
     let id = t.id();
@@ -79,7 +86,9 @@ fn track_row<'a>(app: &'a App, song: &Value, index: usize, wide: bool, o: &Opts,
         label((index + 1).to_string()).font(theme::MONO).size(fs::SM).color(l.ink_muted()).into()
     };
     let mut title =
-        row![label(t.title()).size(fs::MD).color(if on { l.accent } else { l.p.ink }).fill()].spacing(6).align_y(Center);
+        row![label(t.title()).size(fs::MD).color(if on { l.accent } else { l.p.ink }).fill()]
+            .spacing(6)
+            .align_y(Center);
     if t.explicit() {
         title = title.push(explicit(l));
     }
@@ -92,13 +101,28 @@ fn track_row<'a>(app: &'a App, song: &Value, index: usize, wide: bool, o: &Opts,
     if o.thumbs {
         r = r.push(artwork(app, &t.thumbnail(), 40.0, l.radius(), "music"));
     }
-    r = r.push(container(title).width(iced::FillPortion(3))).push(cell(t.artists()).width(iced::FillPortion(2)));
+    r = r
+        .push(container(title).width(iced::FillPortion(3)))
+        .push(cell(t.artists()).width(iced::FillPortion(2)));
     if wide {
         r = r.push(cell(t.album()).width(192));
     }
     r = r
-        .push(label(text(song, "play_count")).size(fs::SM).color(l.ink_faint()).width(88).align_right())
-        .push(label(t.duration()).font(theme::MONO).size(fs::XS).color(l.ink_faint()).width(56).align_right())
+        .push(
+            label(text(song, "play_count"))
+                .size(fs::SM)
+                .color(l.ink_faint())
+                .width(88)
+                .align_right(),
+        )
+        .push(
+            label(t.duration())
+                .font(theme::MONO)
+                .size(fs::XS)
+                .color(l.ink_faint())
+                .width(56)
+                .align_right(),
+        )
         .push(space().width(76));
 
     let liked = app.ratings.get(&id).map(String::as_str).unwrap_or(text(song, "rating")) == "like";
@@ -107,7 +131,11 @@ fn track_row<'a>(app: &'a App, song: &Value, index: usize, wide: bool, o: &Opts,
         if !can_rate {
             return space().into();
         }
-        ib("heart").size(fs::MD).dia(36.0).active(liked).on(l, Some(Message::Rate(id.clone(), !liked)))
+        ib("heart")
+            .size(fs::MD)
+            .dia(36.0)
+            .active(liked)
+            .on(l, Some(Message::Rate(id.clone(), !liked)))
     };
     let h = size::ROW_H - 1.0;
     let tail = |more: El<'a>| {
@@ -122,12 +150,26 @@ fn track_row<'a>(app: &'a App, song: &Value, index: usize, wide: bool, o: &Opts,
         source: o.source.clone(),
         remove: o.removable.then_some(index),
     });
-    let base = row_btn(l, container(r).padding([0, 8]), h, on.then(|| Theme::accent_soft(l.accent)), None, play);
+    let base = row_btn(
+        l,
+        container(r).padding([0, 8]),
+        h,
+        on.then(|| Theme::accent_soft(l.accent)),
+        None,
+        play,
+    );
     let base = if liked { over(base, tail(space().into())) } else { base };
     let hint: El = if on { space().into() } else { icon("play", fs::MD).color(l.p.ink).into() };
     let more = ib("more").size(fs::MD).dia(36.0).on(l, Some(menu.clone()));
-    let top = stack![container(container(hint).center_x(40)).padding([0, 8]).width(Fill).center_y(h), tail(more)];
-    let line: El = if on { space().height(1).into() } else { container(hline(l.line_soft())).padding([0, 8]).into() };
+    let top = stack![
+        container(container(hint).center_x(40)).padding([0, 8]).width(Fill).center_y(h),
+        tail(more)
+    ];
+    let line: El = if on {
+        space().height(1).into()
+    } else {
+        container(hline(l.line_soft())).padding([0, 8]).into()
+    };
     mouse_area(column![hover(base, top), line]).on_right_press(menu).into()
 }
 
@@ -143,7 +185,10 @@ mod tests {
         for y in (0..260_000).step_by(777) {
             let r = window(5000, 52.0, y as f32, 900.0);
             let first_visible = ((y as f32 - 400.0) / 52.0).max(0.0) as usize;
-            assert!(r.start <= first_visible && (r.end == 5000 || r.end as f32 * 52.0 >= y as f32 + 500.0));
+            assert!(
+                r.start <= first_visible
+                    && (r.end == 5000 || r.end as f32 * 52.0 >= y as f32 + 500.0)
+            );
         }
         assert_eq!(window(0, 52.0, 9e5, 900.0), 0..0);
     }

@@ -85,8 +85,12 @@ impl App {
                 };
             }
             T::Copy => {
-                let code = make_invite(text(&self.pb.lt, "serverUrl"), text(&self.pb.lt, "roomCode"));
-                return Task::batch([iced::clipboard::write(code), self.say("Invite copied, send it to a friend", ToastKind::Success)]);
+                let code =
+                    make_invite(text(&self.pb.lt, "serverUrl"), text(&self.pb.lt, "roomCode"));
+                return Task::batch([
+                    iced::clipboard::write(code),
+                    self.say("Invite copied, send it to a friend", ToastKind::Success),
+                ]);
             }
         }
         Task::none()
@@ -109,7 +113,8 @@ impl App {
             }
             (u.to_string(), ("lt_create_room", json!({ "username": name })))
         } else {
-            let (server, code) = parse_invite(&t.invite).ok_or("Paste the invite code your friend sent")?;
+            let (server, code) =
+                parse_invite(&t.invite).ok_or("Paste the invite code your friend sent")?;
             let server = if server.is_empty() { known.clone() } else { server };
             if server.is_empty() {
                 return Err("Paste the full invite from the host, it carries the server address");
@@ -141,7 +146,12 @@ pub fn view(app: &App) -> El<'_> {
     let head = container(
         row![
             column![
-                row![label("力").size(fs::SM).color(l.ink_muted()), mono("SESSION / SYNC \u{b7} LT-01".into(), l.ink_muted())].spacing(8).align_y(Center),
+                row![
+                    label("力").size(fs::SM).color(l.ink_muted()),
+                    mono("SESSION / SYNC \u{b7} LT-01".into(), l.ink_muted())
+                ]
+                .spacing(8)
+                .align_y(Center),
                 label("Listen Together").font(theme::DISPLAY).size(fs::LG).color(l.p.ink),
             ]
             .spacing(1)
@@ -156,7 +166,11 @@ pub fn view(app: &App) -> El<'_> {
 
     let mut col = column![].spacing(12).width(Fill);
     if lt.get("requesting").and_then(Value::as_bool).unwrap_or(false) && !in_room(lt) {
-        let what = if status == "connecting" { "Connecting to the sync transport." } else { "Waiting for host approval." };
+        let what = if status == "connecting" {
+            "Connecting to the sync transport."
+        } else {
+            "Waiting for host approval."
+        };
         col = col
             .push(mono("// SESSION / HANDSHAKE".into(), l.ink_faint()))
             .push(label(what).size(fs::MD).color(l.p.ink))
@@ -164,51 +178,112 @@ pub fn view(app: &App) -> El<'_> {
             .push(pill(l, None, "Cancel request", false, send("lt_leave", json!({}))));
     } else if !in_room(lt) {
         type On = fn(String) -> Message;
-        let entry = |id: &'static str, name: &'static str, what: &'static str, hint: &'static str, value: &str, on: On| -> El<'_> {
-            let b = container(field(l, id, hint, value, fs::MD, on, Message::Together(T::Go)))
-                .padding([0, 12])
-                .height(36)
-                .align_y(Center)
-                .style(plate(l.p.paper, l.line(), l.radius()));
-            column![mono(name.into(), l.ink_muted()), para(what).size(fs::SM).color(l.ink_faint()), b].spacing(5).into()
+        let entry = |id: &'static str,
+                     name: &'static str,
+                     what: &'static str,
+                     hint: &'static str,
+                     value: &str,
+                     on: On|
+         -> El<'_> {
+            let b = typed(
+                l,
+                container(field(l, id, hint, value, fs::MD, on, Message::Together(T::Go)))
+                    .padding([0, 12])
+                    .height(36)
+                    .align_y(Center)
+                    .style(plate(l.p.paper, l.line(), l.radius())),
+            );
+            column![
+                mono(name.into(), l.ink_muted()),
+                para(what).size(fs::SM).color(l.ink_faint()),
+                b
+            ]
+            .spacing(5)
+            .into()
         };
         col = col.push(
-            row![chip(l, "01 JOIN", !t.host, Message::Together(T::Host(false))), chip(l, "02 HOST", t.host, Message::Together(T::Host(true)))].spacing(8),
+            row![
+                chip(l, "01 JOIN", !t.host, Message::Together(T::Host(false))),
+                chip(l, "02 HOST", t.host, Message::Together(T::Host(true)))
+            ]
+            .spacing(8),
         );
-        let who = |s| entry("lt-name", "NAME", s, "Your name", &t.name, |s| Message::Together(T::Name(s)));
-        let go = |idle: &str, busy: &str| pill(l, Some("group"), if t.busy { busy } else { idle }, true, (!t.busy).then_some(Message::Together(T::Go)));
+        let who = |s| {
+            entry("lt-name", "NAME", s, "Your name", &t.name, |s| Message::Together(T::Name(s)))
+        };
+        let go = |idle: &str, busy: &str| {
+            pill(
+                l,
+                Some("group"),
+                if t.busy { busy } else { idle },
+                true,
+                (!t.busy).then_some(Message::Together(T::Go)),
+            )
+        };
         col = if t.host {
-            col.push(entry("lt-first", "SYNC SERVER", "Your self-hosted WebSocket endpoint. It is remembered on this machine.", "wss://relay.example.org/ws", &t.server, |s| {
-                Message::Together(T::Server(s))
-            }))
+            col.push(entry(
+                "lt-first",
+                "SYNC SERVER",
+                "Your self-hosted WebSocket endpoint. It is remembered on this machine.",
+                "wss://relay.example.org/ws",
+                &t.server,
+                |s| Message::Together(T::Server(s)),
+            ))
             .push(who("The host identity other listeners will see."))
             .push(go("Start session", "Starting\u{2026}"))
         } else {
-            col.push(entry("lt-first", "INVITE", "Paste the code your friend sent. It already carries the server address.", "DUSKY~\u{2026}", &t.invite, |s| {
-                Message::Together(T::Invite(s))
-            }))
+            col.push(entry(
+                "lt-first",
+                "INVITE",
+                "Paste the code your friend sent. It already carries the server address.",
+                "DUSKY~\u{2026}",
+                &t.invite,
+                |s| Message::Together(T::Invite(s)),
+            ))
             .push(who("Shown to the other listeners in this room."))
             .push(go("Join session", "Connecting\u{2026}"))
         };
     } else {
-        let now = format!("{} \u{b7} {}", if host { "HOST" } else { "GUEST" }, status.to_uppercase());
+        let now =
+            format!("{} \u{b7} {}", if host { "HOST" } else { "GUEST" }, status.to_uppercase());
         let code = make_invite(text(lt, "serverUrl"), text(lt, "roomCode"));
-        let code = container(row![label(code).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill()].align_y(Center))
-            .padding([0, 12])
-            .height(36)
-            .align_y(Center)
-            .width(Fill)
-            .style(plate(l.p.paper, l.line(), l.radius()));
+        let code = container(
+            row![label(code).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill()]
+                .align_y(Center),
+        )
+        .padding([0, 12])
+        .height(36)
+        .align_y(Center)
+        .width(Fill)
+        .style(plate(l.p.paper, l.line(), l.radius()));
         col = col
-            .push(row![mono("// LIVE SESSION".into(), l.ink_faint()), space::horizontal(), mono(now, l.ink_muted())])
-            .push(row![code, pill(l, Some("link"), "Copy invite", false, Some(Message::Together(T::Copy)))].spacing(8).align_y(Center));
+            .push(row![
+                mono("// LIVE SESSION".into(), l.ink_faint()),
+                space::horizontal(),
+                mono(now, l.ink_muted())
+            ])
+            .push(
+                row![
+                    code,
+                    pill(l, Some("link"), "Copy invite", false, Some(Message::Together(T::Copy)))
+                ]
+                .spacing(8)
+                .align_y(Center),
+            );
         if let Some(n) = lt.get("currentTrack").filter(|n| !n.is_null()) {
             let words = column![
                 mono("NOW PLAYING".into(), l.ink_faint()),
                 label(text(n, "title")).size(fs::MD).color(l.p.ink).fill(),
                 label(text(n, "artist")).size(fs::SM).color(l.ink_muted()).fill()
             ];
-            col = col.push(row![artwork(app, text(n, "thumbnail"), 48.0, l.radius(), "music"), words.width(Fill)].spacing(8).align_y(Center));
+            col = col.push(
+                row![
+                    artwork(app, text(n, "thumbnail"), 48.0, l.radius(), "music"),
+                    words.width(Fill)
+                ]
+                .spacing(8)
+                .align_y(Center),
+            );
         }
         let small = |name| ib(name).size(fs::MD).dia(28.0);
         let title = |s: &str, n: usize| mono(format!("// {s} \u{b7} {n}"), l.ink_faint());
@@ -221,7 +296,9 @@ pub fn view(app: &App) -> El<'_> {
                     row![
                         label("?").font(theme::MONO).size(fs::MD).color(l.p.sun),
                         label(text(j, "username")).size(fs::MD).color(l.p.ink).fill(),
-                        small("check-circle").tip("Let them in").on(l, send("lt_approve_join", id.clone())),
+                        small("check-circle")
+                            .tip("Let them in")
+                            .on(l, send("lt_approve_join", id.clone())),
                         small("close").tip("Refuse").on(l, send("lt_reject_join", id)),
                     ]
                     .spacing(8)
@@ -238,7 +315,11 @@ pub fn view(app: &App) -> El<'_> {
             let id = json!({ "userId": text(u, "user_id") });
             let name = format!("{}{}", text(u, "username"), if me { " \u{b7} YOU" } else { "" });
             let mut r = row![
-                label(if here { "\u{25cf}" } else { "\u{25cb}" }).size(fs::SM).color(if here { l.p.sun } else { l.ink_faint() }),
+                label(if here { "\u{25cf}" } else { "\u{25cb}" }).size(fs::SM).color(if here {
+                    l.p.sun
+                } else {
+                    l.ink_faint()
+                }),
                 label(name).size(fs::MD).color(if here { l.p.ink } else { l.ink_faint() }).fill(),
                 mono(if yes("is_host") { "HOST" } else { "LISTENER" }.into(), l.ink_faint())
             ]
@@ -247,8 +328,16 @@ pub fn view(app: &App) -> El<'_> {
             .align_y(Center);
             if host && !me {
                 r = r
-                    .push(ib("account").size(fs::SM).dia(28.0).tip("Make host").on(l, send("lt_transfer_host", id.clone())))
-                    .push(ib("close").size(fs::SM).dia(28.0).tip("Remove").on(l, send("lt_kick", id)));
+                    .push(
+                        ib("account")
+                            .size(fs::SM)
+                            .dia(28.0)
+                            .tip("Make host")
+                            .on(l, send("lt_transfer_host", id.clone())),
+                    )
+                    .push(
+                        ib("close").size(fs::SM).dia(28.0).tip("Remove").on(l, send("lt_kick", id)),
+                    );
             }
             col = col.push(r);
         }
@@ -256,13 +345,19 @@ pub fn view(app: &App) -> El<'_> {
         if host && !asks.is_empty() {
             col = col.push(title("SUGGESTIONS", asks.len()));
             for s in asks {
-                let (n, id) = (s.get("track").unwrap_or(&Value::Null), json!({ "id": s.get("id") }));
+                let (n, id) =
+                    (s.get("track").unwrap_or(&Value::Null), json!({ "id": s.get("id") }));
                 let by = format!("{} \u{b7} from {}", text(n, "artist"), text(s, "from_username"));
-                let words = column![label(text(n, "title")).size(fs::MD).color(l.p.ink).fill(), label(by).size(fs::SM).color(l.ink_muted()).fill()];
+                let words = column![
+                    label(text(n, "title")).size(fs::MD).color(l.p.ink).fill(),
+                    label(by).size(fs::SM).color(l.ink_muted()).fill()
+                ];
                 col = col.push(
                     row![
                         words.width(Fill),
-                        small("check-circle").tip("Play it").on(l, send("lt_approve_suggestion", id.clone())),
+                        small("check-circle")
+                            .tip("Play it")
+                            .on(l, send("lt_approve_suggestion", id.clone())),
                         small("close").tip("No thanks").on(l, send("lt_reject_suggestion", id)),
                     ]
                     .spacing(8)
@@ -270,14 +365,29 @@ pub fn view(app: &App) -> El<'_> {
                 );
             }
         }
-        let mut end = row![mono(format!("SYNC \u{b7} {}", status.to_uppercase()), l.ink_faint()), space::horizontal()].spacing(8).align_y(Center);
+        let mut end = row![
+            mono(format!("SYNC \u{b7} {}", status.to_uppercase()), l.ink_faint()),
+            space::horizontal()
+        ]
+        .spacing(8)
+        .align_y(Center);
         if !host {
-            end = end.push(pill(l, Some("on-repeat"), "Re-sync", false, send("lt_request_sync", json!({}))));
+            end = end.push(pill(
+                l,
+                Some("on-repeat"),
+                "Re-sync",
+                false,
+                send("lt_request_sync", json!({})),
+            ));
         }
         col = col.push(end.push(pill(l, None, "Leave", false, send("lt_leave", json!({})))));
     }
     let w = 680f32.min(app.size.width - 48.0);
-    let body = container(super::frame::vscroll(l, "together", container(col).padding(16)).height(iced::Length::Shrink)).max_height((app.size.height - 160.0).max(160.0));
+    let body = container(
+        super::frame::vscroll(l, "together", container(col).padding(16))
+            .height(iced::Length::Shrink),
+    )
+    .max_height((app.size.height - 160.0).max(160.0));
     let sheet = column![head, hline(l.line()), body].width(w);
     container(sheet).style(plate(l.p.paper_lift, l.line_strong(), l.radius())).into()
 }
@@ -291,7 +401,10 @@ mod tests {
         assert_eq!(parse_invite(&format!(" {s} ")), Some(("wss://a.b/ws".into(), "ABC123".into())));
         assert_eq!(parse_invite(&s.replace("DUSKY~", "RYO~")).unwrap().1, "ABC123");
         assert_eq!(parse_invite("xy9"), Some(("".into(), "XY9".into())));
-        assert_eq!((parse_invite(""), parse_invite("DUSKY~%%"), parse_invite("DUSKY~YQ==")), (None, None, None));
+        assert_eq!(
+            (parse_invite(""), parse_invite("DUSKY~%%"), parse_invite("DUSKY~YQ==")),
+            (None, None, None)
+        );
         assert!(is_ws("WSS://x") && !is_ws("https://x"));
     }
 }

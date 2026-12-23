@@ -7,10 +7,10 @@
 //! ("NOW PLAYING", "DISCOVER"), so the cost is a handful of paragraphs.
 
 use iced::advanced::layout::{self, Layout};
+use iced::advanced::mouse;
 use iced::advanced::renderer;
 use iced::advanced::text::{self, paragraph::Plain, Paragraph};
 use iced::advanced::widget::{tree, Tree, Widget};
-use iced::advanced::mouse;
 use iced::alignment::Vertical;
 use iced::{Color, Element, Font, Length, Pixels, Point, Rectangle, Size};
 
@@ -93,7 +93,13 @@ struct State<P: Paragraph> {
 
 impl<P: Paragraph> Default for State<P> {
     fn default() -> Self {
-        Self { parts: Vec::new(), xs: Vec::new(), width: 0.0, key: (String::new(), 0, 0, 0), font: None }
+        Self {
+            parts: Vec::new(),
+            xs: Vec::new(),
+            width: 0.0,
+            key: (String::new(), 0, 0, 0),
+            font: None,
+        }
     }
 }
 
@@ -129,11 +135,16 @@ where
         let st = tree.state.downcast_mut::<State<R::Paragraph>>();
         // A fixed width bounds the text too, not only the space around it.
         let max_w = limits.width(self.width).max().width;
-        let key = (self.content.clone(), self.size.to_bits(), max_w.to_bits(), self.spacing.to_bits());
+        let key =
+            (self.content.clone(), self.size.to_bits(), max_w.to_bits(), self.spacing.to_bits());
         if st.key != key || st.font != Some(self.font) || st.parts.is_empty() {
             st.key = key;
             st.font = Some(self.font);
-            let one = |s: &str| Plain::<R::Paragraph>::new(spec(s, self.size, self.font, self.line_height).to_owned_text());
+            let one = |s: &str| {
+                Plain::<R::Paragraph>::new(
+                    spec(s, self.size, self.font, self.line_height).to_owned_text(),
+                )
+            };
             if self.spacing <= 0.0 {
                 let mut p = one(&self.content);
                 if p.min_width() > max_w + 0.5 {

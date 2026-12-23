@@ -47,7 +47,12 @@ pub struct Lyrics {
 
 impl Lyrics {
     pub fn lines(&self) -> &[Value] {
-        self.data.as_ref().and_then(|d| d.get("lines")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+        self.data
+            .as_ref()
+            .and_then(|d| d.get("lines"))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
     }
     fn flag(&self, k: &str) -> bool {
         self.data.as_ref().and_then(|d| d.get(k)).and_then(Value::as_bool).unwrap_or(false)
@@ -80,7 +85,13 @@ pub fn time_ms(line: &Value) -> Option<f64> {
 
 /// The last timed line that has started.
 pub fn active_line(lines: &[Value], pos_ms: f64) -> Option<usize> {
-    lines.iter().enumerate().filter_map(|(i, l)| Some((i, time_ms(l)?))).take_while(|(_, t)| *t <= pos_ms).last().map(|(i, _)| i)
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| Some((i, time_ms(l)?)))
+        .take_while(|(_, t)| *t <= pos_ms)
+        .last()
+        .map(|(i, _)| i)
 }
 
 /// Finds where the active line is, and the offset that centres it.
@@ -105,7 +116,14 @@ impl Operation<f32> for Centre {
             self.first = Some(bounds);
         }
     }
-    fn scrollable(&mut self, id: Option<&Id>, bounds: Rectangle, content: Rectangle, _: Vector, _: &mut dyn Scrollable) {
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _: Vector,
+        _: &mut dyn Scrollable,
+    ) {
         if id == Some(&Id::new(SCROLL)) {
             self.view = Some(bounds);
             self.content = content.height;
@@ -161,8 +179,14 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
     if instrumental || ly.lines().is_empty() {
         let (title, sub) = match (now.is_some(), instrumental) {
             (false, _) => ("Nothing is playing.", String::new()),
-            (_, true) => ("Instrumental track.", "There are no vocal lines to follow for this recording.".into()),
-            _ => ("No lyrics found for this track.", format!("{} \u{b7} {}", get("title"), get("artists"))),
+            (_, true) => (
+                "Instrumental track.",
+                "There are no vocal lines to follow for this recording.".into(),
+            ),
+            _ => (
+                "No lyrics found for this track.",
+                format!("{} \u{b7} {}", get("title"), get("artists")),
+            ),
         };
         let mut c = column![
             icon("mic", fs::XL).color(l.ink_faint()),
@@ -209,10 +233,14 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
             (true, false) | (false, true) => fs::XL,
             _ => fs::LG,
         };
-        let big = |s: String, c: Color| para(s).font(theme::DISPLAY).size(size).line_height(1.48).color(c);
+        let big = |s: String, c: Color| {
+            para(s).font(theme::DISPLAY).size(size).line_height(1.48).color(c)
+        };
         let ws = words(line);
         let sung: El = if on && !ws.is_empty() {
-            let at = ws.iter().rposition(|w| w.get("start_ms").and_then(Value::as_f64).unwrap_or(0.0) <= pos);
+            let at = ws
+                .iter()
+                .rposition(|w| w.get("start_ms").and_then(Value::as_f64).unwrap_or(0.0) <= pos);
             row(ws.iter().enumerate().map(|(k, w)| {
                 let c = match at {
                     Some(a) if k == a => l.accent,
@@ -226,18 +254,29 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
             .into()
         } else {
             let s = text(line, "text");
-            big(if s.is_empty() { "\u{266a}".into() } else { s.into() }, tone(base)).width(Fill).into()
+            big(if s.is_empty() { "\u{266a}".into() } else { s.into() }, tone(base))
+                .width(Fill)
+                .into()
         };
         let mut c = column![sung].spacing(2).width(Fill);
         if !text(line, "romanized").is_empty() {
-            c = c.push(para(text(line, "romanized")).size(fs::SM).color(tone(alpha(base, 0.72))).width(Fill));
+            c = c.push(
+                para(text(line, "romanized"))
+                    .size(fs::SM)
+                    .color(tone(alpha(base, 0.72)))
+                    .width(Fill),
+            );
         }
         if !text(line, "translation").is_empty() {
-            c = c.push(para(text(line, "translation")).size(fs::SM).color(tone(l.ink_muted())).width(Fill));
+            c = c.push(
+                para(text(line, "translation")).size(fs::SM).color(tone(l.ink_muted())).width(Fill),
+            );
         }
         let gap = if readings { 8.0 } else { 4.0 };
         // A reading column: never wider than 560, in the middle.
-        let mut boxed = container(container(c).max_width(560)).padding(pad(gap, 16.0, gap, 16.0)).center_x(Fill);
+        let mut boxed = container(container(c).max_width(560))
+            .padding(pad(gap, 16.0, gap, 16.0))
+            .center_x(Fill);
         if on {
             boxed = boxed.id(ACTIVE);
         } else if i == 0 {
@@ -254,10 +293,12 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
     let list = vscroll(l, SCROLL, col.push(space().height(view_h * MARGIN)))
         .on_scroll(|v| Message::LyricsScrolled(v.absolute_offset().y));
     let hint: El = if ly.held.is_some() && ly.active.is_some() {
-        let pill = container(label("CURRENT LINE").font(theme::MONO).size(fs::XS).tracking(1.2).color(l.p.ink_dim))
-            .padding([0, 8])
-            .center_y(28)
-            .style(plate(l.p.paper_lift, l.line_strong(), 14.0));
+        let pill = container(
+            label("CURRENT LINE").font(theme::MONO).size(fs::XS).tracking(1.2).color(l.p.ink_dim),
+        )
+        .padding([0, 8])
+        .center_y(28)
+        .style(plate(l.p.paper_lift, l.line_strong(), 14.0));
         container(mouse_area(pill).on_press(Message::LyricsFollow)).center_x(Fill).padding(8).into()
     } else {
         space().into()
@@ -272,16 +313,26 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
         s if s.starts_with("Source:") => s.to_uppercase(),
         s => format!("LYRICS FROM {}", s.to_uppercase()),
     };
-    let mut foot = row![label(credit).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint()).fill()]
-        .spacing(4)
-        .align_y(Center);
+    let mut foot = row![label(credit)
+        .font(theme::MONO)
+        .size(fs::MICRO)
+        .tracking(1.4)
+        .color(l.ink_faint())
+        .fill()]
+    .spacing(4)
+    .align_y(Center);
     if ly.synced() {
         let nudge = |s: &str, d: i64| {
             let t = label(s).font(theme::MONO).size(fs::MICRO).color(l.p.ink_dim);
             row_btn(l, container(t).center_x(Fill), 24.0, None, None, Message::LyricsNudge(d))
         };
         foot = foot
-            .push(label(format!("Timing {}", offset(ly.offset_ms))).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()))
+            .push(
+                label(format!("Timing {}", offset(ly.offset_ms)))
+                    .font(theme::MONO)
+                    .size(fs::MICRO)
+                    .color(l.ink_faint()),
+            )
             .push(container(nudge("\u{2212}0.5", -500)).width(34))
             .push(container(nudge("Reset", 0)).width(40))
             .push(container(nudge("+0.5", 500)).width(34));
@@ -307,7 +358,8 @@ mod tests {
     use serde_json::json;
     #[test]
     fn the_line_being_sung() {
-        let l = [json!({ "time_ms": 1000 }), json!({ "text": "untimed" }), json!({ "time_ms": 3000 })];
+        let l =
+            [json!({ "time_ms": 1000 }), json!({ "text": "untimed" }), json!({ "time_ms": 3000 })];
         assert_eq!(active_line(&l, 500.0), None);
         assert_eq!(active_line(&l, 1000.0), Some(0));
         assert_eq!(active_line(&l, 2999.0), Some(0));

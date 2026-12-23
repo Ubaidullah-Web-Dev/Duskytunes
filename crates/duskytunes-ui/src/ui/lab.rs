@@ -1,9 +1,9 @@
 //! The Audio Lab strip: AudioLabWorkbench.qml and its spectrum.
 
 use super::kit::*;
+use super::viz::{Phase, Shape, Tint, Trace};
 use crate::app::{App, Lab, Message};
 use crate::theme::{self, alpha, fs};
-use super::viz::{Phase, Shape, Tint, Trace};
 use crate::widgets::label;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::{column, container, mouse_area, row, space};
@@ -41,14 +41,28 @@ fn scope(app: &App) -> El<'_> {
     let live = app.playing();
     let data = app.scope.as_ref().ok().filter(|_| live).cloned().unwrap_or_default();
     let quiet = data.rms < 0.0001;
-    let plot = canvas::Canvas::new(Plot { data, dots: app.lab == Lab::Vectorscope, trace: app.viz.trace, phase: app.viz.phase, accent: l.accent, second: super::viz::partner(l.accent, l.p.sun), grid: l.ink_faint() }).width(Fill).height(Fill);
+    let plot = canvas::Canvas::new(Plot {
+        data,
+        dots: app.lab == Lab::Vectorscope,
+        trace: app.viz.trace,
+        phase: app.viz.phase,
+        accent: l.accent,
+        second: super::viz::partner(l.accent, l.p.sun),
+        grid: l.ink_faint(),
+    })
+    .width(Fill)
+    .height(Fill);
     let styles = if app.lab == Lab::Vectorscope {
         picks(l, Phase::ALL, app.viz.phase, Phase::key, Message::LabPhase)
     } else {
         picks(l, Trace::ALL, app.viz.trace, Trace::key, Message::LabTrace)
     };
     let plot = over(plot, container(styles).width(Fill).align_x(iced::Right));
-    let base = container(plot).padding(12).width(Fill).height(Fill).style(plate(l.p.paper_lift, l.line(), l.t.shape.radius_card));
+    let base = container(plot).padding(12).width(Fill).height(Fill).style(plate(
+        l.p.paper_lift,
+        l.line(),
+        l.t.shape.radius_card,
+    ));
     let msg = match &app.scope {
         _ if !live && app.pb.now.is_some() => "PAUSED  \u{b7}  PLAY TO ANALYSE",
         _ if !live => "PLAY A TRACK TO ANALYSE",
@@ -71,7 +85,14 @@ struct Plot {
 
 impl canvas::Program<Message> for Plot {
     type State = ();
-    fn draw(&self, _: &(), renderer: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        _: &iced::Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, b.size());
         const IN: f32 = 8.0;
         let (w, h) = (b.width - 2.0 * IN, b.height - 2.0 * IN);
@@ -106,20 +127,34 @@ impl canvas::Program<Message> for Plot {
                     p.move_to(at(&self.data.xy[0]));
                     self.data.xy[1..].iter().for_each(|v| p.line_to(at(v)));
                 });
-                let glow: &[(f32, f32)] = if self.phase == Phase::Glow { &[(9.0, 0.07), (4.0, 0.16), (1.2, 0.7)] } else { &[(1.0, 0.5)] };
+                let glow: &[(f32, f32)] = if self.phase == Phase::Glow {
+                    &[(9.0, 0.07), (4.0, 0.16), (1.2, 0.7)]
+                } else {
+                    &[(1.0, 0.5)]
+                };
                 for (w, a) in glow {
-                    f.stroke(&line, Stroke::default().with_color(alpha(self.accent, *a)).with_width(*w));
+                    f.stroke(
+                        &line,
+                        Stroke::default().with_color(alpha(self.accent, *a)).with_width(*w),
+                    );
                 }
                 return vec![f.into_geometry()];
             }
             for v in &self.data.xy {
                 let p = at(v);
-                f.fill_rectangle(Point::new(p.x - 1.0, p.y - 1.0), Size::new(2.0, 2.0), alpha(self.accent, 0.48));
+                f.fill_rectangle(
+                    Point::new(p.x - 1.0, p.y - 1.0),
+                    Size::new(2.0, 2.0),
+                    alpha(self.accent, 0.48),
+                );
             }
         } else if self.data.wave.len() > 1 {
             let line = |f: &mut Frame, v: &[f32], mid: f32, tall: f32, c: Color| {
-                let at = |i: usize| Point::new(IN + i as f32 * w / (v.len() - 1) as f32, mid - v[i] * tall);
-                let run = |p: &mut canvas::path::Builder| (1..v.len()).for_each(|i| p.line_to(at(i)));
+                let at = |i: usize| {
+                    Point::new(IN + i as f32 * w / (v.len() - 1) as f32, mid - v[i] * tall)
+                };
+                let run =
+                    |p: &mut canvas::path::Builder| (1..v.len()).for_each(|i| p.line_to(at(i)));
                 if self.trace == Trace::Fill {
                     let body = Path::new(|p| {
                         p.move_to(Point::new(IN, mid));
@@ -137,7 +172,8 @@ impl canvas::Program<Message> for Plot {
                 f.stroke(&trace, Stroke::default().with_color(alpha(c, 0.95)).with_width(1.6));
             };
             if self.trace == Trace::Stereo && self.data.xy.len() > 1 {
-                let side = |k: fn(&(f32, f32)) -> f32| self.data.xy.iter().map(k).collect::<Vec<_>>();
+                let side =
+                    |k: fn(&(f32, f32)) -> f32| self.data.xy.iter().map(k).collect::<Vec<_>>();
                 line(&mut f, &side(|v| v.0), IN + h * 0.27, h * 0.22, self.accent);
                 line(&mut f, &side(|v| v.1), IN + h * 0.73, h * 0.22, self.second);
             } else {
@@ -149,7 +185,13 @@ impl canvas::Program<Message> for Plot {
 }
 
 /// Choices as plain words, a hairline between them.
-fn picks<'a, T: Copy + PartialEq + 'a>(l: &Look, all: &[T], now: T, name: impl Fn(T) -> &'static str, msg: impl Fn(T) -> Message) -> El<'a> {
+fn picks<'a, T: Copy + PartialEq + 'a>(
+    l: &Look,
+    all: &[T],
+    now: T,
+    name: impl Fn(T) -> &'static str,
+    msg: impl Fn(T) -> Message,
+) -> El<'a> {
     let mut r = row![].spacing(12).align_y(Center);
     for (i, v) in all.iter().enumerate() {
         if i > 0 {
@@ -170,7 +212,10 @@ fn spectrum(app: &App) -> El<'_> {
     let v = &app.viz;
     let small = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
     let live = app.playing();
-    let chart = canvas::Canvas::new(v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13)))).width(Fill).height(Fill);
+    let chart =
+        canvas::Canvas::new(v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13))))
+            .width(Fill)
+            .height(Fill);
     let mut inner = column![
         row![
             picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint),
@@ -182,12 +227,22 @@ fn spectrum(app: &App) -> El<'_> {
     ]
     .spacing(8);
     if !matches!(v.shape, Shape::Radial | Shape::Waterfall) {
-        inner = inner.push(row![small("LOW"), space::horizontal(), small("MID"), space::horizontal(), small("HIGH")]);
+        inner = inner.push(row![
+            small("LOW"),
+            space::horizontal(),
+            small("MID"),
+            space::horizontal(),
+            small("HIGH")
+        ]);
     }
     let base = frame(l, inner);
     if live {
         return base;
     }
-    let msg = if app.pb.now.is_some() { "PAUSED  \u{b7}  PLAY TO ANALYSE" } else { "PLAY A TRACK TO SEE THE SPECTRUM" };
+    let msg = if app.pb.now.is_some() {
+        "PAUSED  \u{b7}  PLAY TO ANALYSE"
+    } else {
+        "PLAY A TRACK TO SEE THE SPECTRUM"
+    };
     over(base, note(l, msg))
 }

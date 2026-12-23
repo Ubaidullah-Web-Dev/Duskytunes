@@ -15,6 +15,7 @@ mod prefs;
 mod recommend;
 mod room;
 mod soloist;
+mod spectrum;
 mod theme;
 mod ui;
 mod widgets;
@@ -25,11 +26,24 @@ fn main() -> iced::Result {
     let title = std::env::var("DUSKYTUNES_WINDOW_TITLE").unwrap_or_else(|_| "Duskytunes".into());
     prefer_vulkan();
     let mut app = iced::daemon(App::new, App::update, App::view)
-        .title(move |a: &App, id| if a.is_mini(id) { format!("{title} mini player") } else { title.clone() })
+        .title(
+            move |a: &App, id| {
+                if a.is_mini(id) {
+                    format!("{title} mini player")
+                } else {
+                    title.clone()
+                }
+            },
+        )
         .subscription(App::subscription)
+        .scale_factor(App::scale)
         .style(|a: &App, _| iced::theme::Style {
             // The mini player's corners are round; the main window paints itself whole.
-            background_color: if a.mini.is_some() { iced::Color::TRANSPARENT } else { a.look.p.paper },
+            background_color: if a.mini.is_some() {
+                iced::Color::TRANSPARENT
+            } else {
+                a.look.p.paper
+            },
             text_color: a.look.p.ink,
         })
         .default_font(theme::UI);
@@ -51,7 +65,10 @@ fn prefer_vulkan() {
     // Mesa's Vulkan vsync may time the first frame after a rest up to two seconds late. The
     // compositor paces our redraws already, so hand it each frame at once; mailbox never tears.
     let vulkan = std::env::var("WGPU_BACKEND").is_ok_and(|b| b == "vulkan");
-    if vulkan && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("ICED_PRESENT_MODE").is_none() {
+    if vulkan
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var_os("ICED_PRESENT_MODE").is_none()
+    {
         std::env::set_var("ICED_PRESENT_MODE", "mailbox");
     }
 }

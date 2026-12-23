@@ -68,25 +68,49 @@ impl App {
     }
 
     /// `key` as printed on the cap, `typed` with Shift applied. `held` repeats while held down.
-    pub fn shortcut(&mut self, key: Key<&str>, typed: Key<&str>, mods: Modifiers, held: bool) -> Task<Message> {
+    pub fn shortcut(
+        &mut self,
+        key: Key<&str>,
+        typed: Key<&str>,
+        mods: Modifiers,
+        held: bool,
+    ) -> Task<Message> {
         // The mini player answers to playback keys and to being closed.
         let small = self.mini.is_some();
-        let busy = self.quick_open() || self.menu.is_some() || self.dialog.is_some() || self.account.is_some();
+        let busy = self.quick_open()
+            || self.menu.is_some()
+            || self.dialog.is_some()
+            || self.account.is_some();
         if busy {
             return Task::none();
         }
         if mods.command() || mods.alt() || mods.logo() {
-            let page = |p: Page| (p, if p == Page::Library { json!({ "tab": "songs" }) } else { json!({}) });
+            let page = |p: Page| {
+                (p, if p == Page::Library { json!({ "tab": "songs" }) } else { json!({}) })
+            };
             let go = match key {
-                Key::Named(Named::ArrowLeft) if mods.alt() && !small => return self.update(Message::Back),
+                Key::Named(Named::ArrowLeft) if mods.alt() && !small => {
+                    return self.update(Message::Back)
+                }
                 Key::Character(",") if mods.control() => page(Page::Settings),
                 Key::Character(d @ ("1" | "2" | "3" | "4" | "5" | "6")) if mods.control() => {
-                    let all = [Page::Home, Page::Search, Page::Library, Page::Radio, Page::Downloads, Page::Settings];
+                    let all = [
+                        Page::Home,
+                        Page::Search,
+                        Page::Library,
+                        Page::Radio,
+                        Page::Downloads,
+                        Page::Settings,
+                    ];
                     page(all[d.as_bytes()[0] as usize - b'1' as usize])
                 }
                 _ => return Task::none(),
             };
-            return if small || (self.page() == go.0 && !self.stage) { Task::none() } else { self.update(Message::Nav(go.0, go.1)) };
+            return if small || (self.page() == go.0 && !self.stage) {
+                Task::none()
+            } else {
+                self.update(Message::Nav(go.0, go.1))
+            };
         }
         let far = if mods.shift() { 15.0 } else { 5.0 };
         match key {
@@ -102,7 +126,11 @@ impl App {
         let playing = self.pb.now.is_some();
         let msg = match key {
             Key::Named(Named::Space) | Key::Character("k") if playing => {
-                if self.stage || self.focus { Message::CoverClick } else { call("toggle_pause") }
+                if self.stage || self.focus {
+                    Message::CoverClick
+                } else {
+                    call("toggle_pause")
+                }
             }
             Key::Named(Named::MediaPlayPause) => call("toggle_pause"),
             Key::Character("n") => call("next_track"),
@@ -112,7 +140,9 @@ impl App {
             Key::Character("m") => Message::ToggleMute,
             Key::Character("l") if playing => Message::ToggleLike,
             Key::Character("i") => Message::Mini(crate::ui::mini::M::Toggle),
-            Key::Character(d) if typed == key && d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
+            Key::Character(d)
+                if typed == key && d.len() == 1 && d.as_bytes()[0].is_ascii_digit() =>
+            {
                 return self.jump(self.pb.duration * (d.as_bytes()[0] - b'0') as f64 / 10.0);
             }
             _ if small => return Task::none(),
@@ -124,11 +154,16 @@ impl App {
             Key::Character("y") if !self.focus => Message::Panel(true),
             Key::Character("b") if !self.focus => Message::ToggleSidebar,
             Key::Character("a") if !self.focus => Message::ToggleLab,
-            Key::Character("x") => Message::Sound(if self.sound.is_some() { Snd::Close } else { Snd::Open }),
+            Key::Character("x") => {
+                Message::Sound(if self.sound.is_some() { Snd::Close } else { Snd::Open })
+            }
             Key::Character("v") if mods.shift() => {
                 self.viz.tint = self.viz.tint.next();
                 self.save_viz();
-                return self.say(format!("Colours: {}", self.viz.tint.key().to_lowercase()), ToastKind::Info);
+                return self.say(
+                    format!("Colours: {}", self.viz.tint.key().to_lowercase()),
+                    ToastKind::Info,
+                );
             }
             Key::Character("v") => return self.next_style(),
             Key::Named(Named::F5) => Message::Reload,
@@ -152,7 +187,11 @@ impl App {
             } else {
                 v.shape = v.shape.next();
             }
-            if v.focus { v.shape.key() } else { "OFF" }
+            if v.focus {
+                v.shape.key()
+            } else {
+                "OFF"
+            }
         } else if !lab_on {
             return self.update(Message::ToggleLab);
         } else {
@@ -181,7 +220,10 @@ impl App {
     }
 
     /// Change the stored personal data and hand it back to the daemon.
-    pub fn with_personal<R>(&mut self, change: impl FnOnce(&mut serde_json::Value, u64) -> R) -> Option<R> {
+    pub fn with_personal<R>(
+        &mut self,
+        change: impl FnOnce(&mut serde_json::Value, u64) -> R,
+    ) -> Option<R> {
         // Nothing is written before it was read, or an empty store would replace the real one.
         if !self.personal.is_object() {
             return None;
