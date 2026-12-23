@@ -329,7 +329,7 @@ fn is_video_shelf(title: &str) -> bool {
 }
 
 /// Style.fmtCount: 1234567 -> "1.2M".
-fn fmt_count(n: u64) -> String {
+pub fn fmt_count(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
         1_000..=999_999 => format!("{:.1}K", n as f64 / 1e3).replace(".0K", "K"),

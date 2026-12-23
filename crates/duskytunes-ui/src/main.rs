@@ -50,4 +50,10 @@ fn prefer_vulkan() {
     if installed && std::env::var_os("WGPU_BACKEND").is_none() {
         std::env::set_var("WGPU_BACKEND", "vulkan");
     }
+    // Mesa's Vulkan vsync may time the first frame after a rest up to two seconds late. The
+    // compositor paces our redraws already, so hand it each frame at once; mailbox never tears.
+    let vulkan = std::env::var("WGPU_BACKEND").is_ok_and(|b| b == "vulkan");
+    if vulkan && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("ICED_PRESENT_MODE").is_none() {
+        std::env::set_var("ICED_PRESENT_MODE", "mailbox");
+    }
 }

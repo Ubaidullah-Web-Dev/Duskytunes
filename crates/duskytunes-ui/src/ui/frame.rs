@@ -13,6 +13,10 @@ use serde_json::json;
 pub const KANA: iced::Font = iced::Font::with_name("Noto Sans CJK JP");
 
 pub fn view(app: &App) -> El<'_> {
+    if app.focus {
+        let front = crate::widgets::wheel(app.prefs.scroll_factor(), super::stage::focus(app));
+        return layered(app, front.into());
+    }
     let l = &app.look;
     let nav = if app.sidebar_open { sidebar(app) } else { compact_nav(app) };
     let mut middle = row![nav, page_area(app)];
@@ -24,7 +28,12 @@ pub fn view(app: &App) -> El<'_> {
     if app.pb.now.is_some() {
         frame = frame.push(player_bar(app));
     }
-    let frame = container(frame).width(Fill).height(Fill).style(bg(l.p.paper));
+    layered(app, container(frame).width(Fill).height(Fill).style(bg(l.p.paper)).into())
+}
+
+/// Menus, dialogs and notices over the window's content.
+fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
+    let l = &app.look;
     let toast: El = match &app.toast {
         Some((msg, kind)) => toast(l, msg, *kind),
         None => space().into(),
@@ -49,8 +58,7 @@ fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
 /// The room picture, with the page over it.
 fn page_area(app: &App) -> El<'_> {
     let strip = app.lab_on() && app.page() != Page::Home;
-    let bar = if app.pb.now.is_some() { size::PLAYER_BAR_H } else { 0.0 };
-    let area_h = (app.size.height - size::TITLE_BAR_H - bar).max(0.0);
+    let area_h = super::stage::area_height(app);
     let lab_h = (area_h * 0.3).round().clamp(120.0, 200.0);
 
     let page: El = match app.page() {
@@ -65,7 +73,15 @@ fn page_area(app: &App) -> El<'_> {
         Page::Downloads => super::downloads::view(app),
         Page::Settings => super::settings::view(app),
     };
-    let body = if strip {
+    let body = if app.stage && app.pb.now.is_some() {
+        let side = if app.sidebar_open { size::SIDEBAR_W } else { 56.0 };
+        let (w, taken) = (app.size.width - side, if strip { lab_h + 20.0 } else { 0.0 });
+        let mut c = column![];
+        if strip {
+            c = c.push(container(lab::view(app, lab_h)).padding(pad(8.0, 32.0, 12.0, 32.0)));
+        }
+        c.push(super::stage::now_playing(app, w, area_h - taken))
+    } else if strip {
         let page = container(page).padding(pad(12.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill);
         column![container(lab::view(app, lab_h)).padding(pad(8.0, 32.0, 0.0, 32.0)), page]
     } else {
@@ -135,7 +151,7 @@ fn title_bar(app: &App) -> El<'_> {
         .push(sep())
         .push(ib("panel").active(app.panel_shown()).on(l, Some(Message::TogglePanel)))
         .push(ib("dashboard").active(app.lab_on()).on(l, Some(Message::ToggleLab)))
-        .push(ib("sound").on(l, Some(Message::NotYet("The sound dialog"))))
+        .push(ib("sound").on(l, Some(Message::Sound(super::sound::Snd::Open))))
         .push(ib("minimize").on(l, Some(Message::NotYet("The mini player"))));
     column![
         container(r).padding([0, 8]).width(Fill).height(size::TITLE_BAR_H - 1.0).align_y(Center),
@@ -378,7 +394,7 @@ fn panel(app: &App) -> El<'_> {
         .align_y(Center);
     row![
         vline(l.line(), Fill),
-        container(column![head, hline(l.line()), if app.panel_lyrics { super::lyrics::view(app) } else { queue(app) }])
+        container(column![head, hline(l.line()), if app.panel_lyrics { super::lyrics::view(app, super::lyrics::panel_height(app), false) } else { queue(app) }])
             .width(size::PANEL_W - 1.0)
             .height(Fill)
             .style(bg(alpha(l.p.paper, 0.9)))
@@ -585,10 +601,10 @@ fn player_bar(app: &App) -> El<'_> {
     });
     let right = row![
         container(volume).padding(pad(0.0, 4.0, 0.0, 0.0)),
-        ib("sound").on(l, Some(Message::NotYet("The sound dialog"))),
-        ib("mic").active(app.lyrics_shown()).on(l, Some(Message::Panel(true))),
+        ib("sound").on(l, Some(Message::Sound(super::sound::Snd::Open))),
+        ib("mic").active((app.panel_shown() && app.panel_lyrics)).on(l, Some(Message::Panel(true))),
         ib("queue").active(app.panel_shown() && !app.panel_lyrics).on(l, Some(Message::Panel(false))),
-        ib("expand").on(l, Some(Message::NotYet("Now Playing"))),
+        ib("expand").active(app.stage).on(l, Some(Message::Stage(!app.stage))),
     ]
     .spacing(4)
     .align_y(Center);

@@ -6,6 +6,7 @@ use crate::ui::kit::Look;
 use crate::ui::downloads::{self, Downloads};
 use crate::ui::lyrics::{self, Lyrics};
 use crate::ui::radio::{self, Radio};
+use crate::ui::sound::{Snd, Sound};
 use crate::ui::settings::{Got, Set, Settings, Update};
 use crate::{art, ids, live, prefs::Prefs, room, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
@@ -178,6 +179,7 @@ pub enum Pending {
     Collected,
     Batch,
     Hello,
+    Wave(String),
     Set(Got),
     MediaMore(u64),
     /// Done quietly except for this toast.
@@ -213,6 +215,7 @@ pub enum Message {
     LyricsTick,
     LyricsFrame(std::time::Instant),
     LyricsCentred(f32),
+    LyricsPlaced(f32),
     LyricsScrolled(f32),
     LyricsFollow,
     LyricsSeek(f64),
@@ -266,6 +269,13 @@ pub enum Message {
     CopyLink(String),
 
     Set(Set),
+    Sound(Snd),
+    /// Now Playing over the page.
+    Stage(bool),
+    Focus(bool),
+    /// Play or pause from the big cover, which shows what it did.
+    CoverClick,
+    FlashGone(u64),
 
     RadioInput(String),
     RadioSearch,
@@ -336,6 +346,15 @@ pub struct App {
     pub downloads: Downloads,
     pub settings: Settings,
     pub daemon_version: String,
+    pub stage: bool,
+    pub focus: bool,
+    pub flash: &'static str,
+    flash_id: u64,
+    pub sound: Option<Sound>,
+    /// The blurred window behind the sound dialog.
+    pub backdrop: Option<Handle>,
+    /// SoundCloud waveforms by track; empty for one that has none.
+    pub waves: HashMap<String, Vec<f32>>,
     pub queue_query: String,
     pub playlists: Vec<Value>,
     /// Ratings given in this session, over what the lists came with.
@@ -408,6 +427,13 @@ impl App {
             downloads: Downloads::default(),
             settings: Settings::default(),
             daemon_version: String::new(),
+            stage: false,
+            focus: false,
+            flash: "",
+            flash_id: 0,
+            sound: None,
+            backdrop: None,
+            waves: HashMap::new(),
             queue_query: String::new(),
             playlists: Vec::new(),
             ratings: HashMap::new(),
@@ -448,10 +474,29 @@ impl App {
         self.prefs.audiophile_mode()
     }
     pub fn panel_shown(&self) -> bool {
-        self.panel_open && self.size.width >= 1100.0
+        self.panel_open && self.size.width >= 1100.0 && !self.stage
     }
     pub fn playing(&self) -> bool {
         self.pb.now.is_some() && !self.pb.paused
+    }
+
+    pub fn window(&self) -> Option<window::Id> {
+        self.window
+    }
+    /// A freshly opened lyrics view starts at the line being sung.
+    fn fresh_lyrics(&mut self) {
+        let l = &mut self.lyrics;
+        (l.active, l.held, l.glide, l.scroll, l.expected) = (None, None, None, 0.0, 0.0);
+        l.unplaced = true;
+    }
+    fn sync_wave(&mut self) {
+        let id = self.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
+        if !id.starts_with("sc:") || !self.stage || self.link.is_none() || self.waves.contains_key(id) {
+            return;
+        }
+        let id = id.to_string();
+        self.waves.insert(id.clone(), Vec::new());
+        self.request("get_waveform", json!({ "id": id }), Pending::Wave(id));
     }
 
     pub fn connected(&self) -> bool {
@@ -484,6 +529,10 @@ impl App {
                 iced::widget::operation::scroll_to("page", iced::widget::scrollable::AbsoluteOffset { x: 0.0, y }),
             ]);
         }
+        if self.pb.now.is_none() {
+            (self.stage, self.focus) = (false, false);
+        }
+        self.sync_wave();
         self.look.accent = self.accent();
         let follow = self.sync_lyrics();
         Task::batch([task, follow, self.refresh_room()])
@@ -505,12 +554,22 @@ impl App {
             return Task::none();
         }
         let t = &self.look.t;
+        let dark = t.paper_dark();
+        // Backdrop's strength, focus point, the paper over it and the provider's glow.
+        let (strength, focus, veil, glow_strength) = match (self.focus, self.stage) {
+            (true, _) => (0.3, (0.28, 0.36), if dark { 0.28 } else { 0.5 }, 0.0),
+            (_, true) => (0.24, (0.72, 0.18), 0.0, 0.0),
+            _ => (if dark { 0.22 } else { 0.14 }, (0.82, 0.12), 0.88, 0.17),
+        };
         let spec = room::Spec {
             w: self.size.width as u32,
             h: self.size.height as u32,
             paper: t.p.paper,
             glow: t.room_color(self.look.accent, &self.pb.provider),
-            cover_strength: if t.paper_dark() { 0.22 } else { 0.14 } * t.wash,
+            cover_strength: strength * t.wash,
+            focus,
+            veil,
+            glow_strength,
             cover: self.now_art().map(|a| a.small.clone()),
             paper_dark: t.paper_dark(),
         }
@@ -528,6 +587,28 @@ impl App {
             Message::Daemon(ev) => return self.daemon_event(ev),
             Message::ThemeChanged => self.retheme(),
             Message::Set(m) => return self.set(m),
+            Message::Sound(m) => return self.sound(m),
+            Message::Stage(on) => {
+                self.stage = on && self.pb.now.is_some();
+                self.fresh_lyrics();
+            }
+            Message::Focus(on) => {
+                self.focus = on && self.pb.now.is_some();
+                self.fresh_lyrics();
+            }
+            Message::CoverClick => {
+                self.flash = if self.pb.paused { "play" } else { "pause" };
+                self.flash_id += 1;
+                let id = self.flash_id;
+                self.request("toggle_pause", json!({}), Pending::Report);
+                let wait = async { tokio::time::sleep(Duration::from_millis(240)).await };
+                return Task::perform(wait, move |_| Message::FlashGone(id));
+            }
+            Message::FlashGone(id) => {
+                if id == self.flash_id {
+                    self.flash = "";
+                }
+            }
             Message::Levels(v) => self.levels = v,
             Message::Ctl(line) => return self.ctl(&line),
             Message::Opened(id) => {
@@ -562,6 +643,7 @@ impl App {
 
             Message::Nav(page, params) => self.navigate(page, params),
             Message::Back => {
+                self.stage = false;
                 if self.stack.len() > 1 {
                     self.stack.pop();
                 }
@@ -572,9 +654,7 @@ impl App {
                 let showing = self.panel_shown() && self.panel_lyrics == on_lyrics;
                 self.panel_open = !showing;
                 self.panel_lyrics = on_lyrics;
-                // A freshly opened panel starts at the line being sung.
-                self.lyrics.active = None;
-                self.lyrics.held = None;
+                self.fresh_lyrics();
             }
             Message::LyricsRetry => self.lyrics.id.clear(),
             Message::LyricsTick => {
@@ -591,6 +671,12 @@ impl App {
                     self.lyrics.glide = Some((self.lyrics.scroll, y, std::time::Instant::now()));
                 }
             }
+            Message::LyricsPlaced(y) => {
+                (self.lyrics.scroll, self.lyrics.expected) = (y, y);
+                self.lyrics.placed = Some(std::time::Instant::now());
+                let to = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
+                return iced::widget::operation::scroll_to(lyrics::SCROLL, to);
+            }
             Message::LyricsFrame(now) => {
                 if let Some((y, done)) = self.lyrics.glide_at(now) {
                     self.lyrics.expected = y;
@@ -603,8 +689,9 @@ impl App {
                 }
             }
             Message::LyricsScrolled(y) => {
+                let hand = self.lyrics.by_hand(y);
                 self.lyrics.scroll = y;
-                if self.lyrics.glide.is_none() && (y - self.lyrics.expected).abs() > 2.0 {
+                if hand {
                     self.lyrics.expected = y;
                     self.lyrics.held = Some(std::time::Instant::now());
                 }
@@ -926,6 +1013,8 @@ impl App {
 
     fn navigate(&mut self, page: Page, params: Value) {
         let q = text(&params, "q").to_string();
+        // Whatever page was asked for must not open behind Now Playing.
+        self.stage = false;
         self.next_uid += 1;
         let route = Route { uid: self.next_uid, page, params, media: Media::default() };
         // Changing a tab stays on the page: Back leaves the Library, not the tab.
@@ -1058,7 +1147,7 @@ impl App {
     }
 
     pub fn lyrics_shown(&self) -> bool {
-        self.panel_shown() && self.panel_lyrics
+        self.stage || self.focus || (self.panel_shown() && self.panel_lyrics)
     }
     /// Playback position by the clock since the daemon's last word on it, less the user's offset.
     pub fn lyric_pos_ms(&self) -> f64 {
@@ -1090,11 +1179,16 @@ impl App {
         }
         let id = self.pb.now.as_ref().map(|n| text(n, "videoId").to_string()).unwrap_or_default();
         if id != self.lyrics.id {
-            self.lyrics = Lyrics { loading: !id.is_empty(), id, heard: self.lyrics.heard, ..Lyrics::default() };
+            self.lyrics = Lyrics { loading: !id.is_empty(), id, heard: self.lyrics.heard, unplaced: true, ..Lyrics::default() };
             self.request_lyrics();
             return Task::none();
         }
         let at = lyrics::active_line(self.lyrics.lines(), self.lyric_pos_ms()).filter(|_| self.lyrics.synced());
+        if self.lyrics.unplaced && !self.lyrics.loading && !self.lyrics.lines().is_empty() {
+            self.lyrics.unplaced = false;
+            self.lyrics.active = at;
+            return iced::advanced::widget::operate(lyrics::centre()).map(Message::LyricsPlaced);
+        }
         if at == self.lyrics.active {
             return Task::none();
         }
@@ -1370,6 +1464,7 @@ impl App {
                 self.collecting = None;
                 self.radio.tuning.clear();
                 self.art.retry_failed();
+                self.waves.retain(|_, w| !w.is_empty());
                 self.request("hello", json!({}), Pending::Hello);
                 self.request("subscribe", json!({ "events": ["*"] }), Pending::Snapshot);
                 self.request("get_library", json!({}), Pending::Library);
@@ -1423,6 +1518,11 @@ impl App {
 
     fn reply(&mut self, p: Pending, res: Result<Value, String>) -> Task<Message> {
         match (p, res) {
+            (Pending::Wave(id), res) => {
+                let v = res.unwrap_or_default();
+                let list = v.get("samples").unwrap_or(&v).as_array().cloned().unwrap_or_default();
+                self.waves.insert(id, list.iter().filter_map(Value::as_f64).map(|x| x as f32).collect());
+            }
             (Pending::Set(got), res) => return self.settings_reply(got, res),
             (Pending::Hello, res) => {
                 self.daemon_version = res.ok().map(|v| text(&v, "daemon").to_string()).unwrap_or_default();
@@ -1665,6 +1765,9 @@ impl App {
             Key::Named(Named::Escape) if self.menu.is_some() || self.dialog.is_some() => {
                 self.apply(Message::CloseOverlay)
             }
+            Key::Named(Named::Escape) if self.sound.is_some() => self.apply(Message::Sound(Snd::Close)),
+            Key::Named(Named::Escape) if self.focus => self.apply(Message::Focus(false)),
+            Key::Named(Named::Escape) if self.stage => self.apply(Message::Stage(false)),
             Key::Named(Named::Escape) if !self.search.expanded.is_empty() => {
                 self.search.expanded = "";
                 Task::none()
@@ -1710,6 +1813,21 @@ impl App {
                 let songs = self.pb.queue_items.first().cloned().into_iter().collect();
                 return self.apply(Message::OpenDialog(Dialog::AddTo { songs }));
             }
+            "stage" => return self.apply(Message::Stage(arg == "on")),
+            "focus" => return self.apply(Message::Focus(arg == "on")),
+            "sound" => {
+                return match arg {
+                    "off" => self.apply(Message::Sound(Snd::Close)),
+                    "eq" => self.apply(Message::Sound(Snd::ShowEq(true))),
+                    _ => self.apply(Message::Sound(Snd::Open)),
+                }
+            }
+            // `gain 3 6.5`: what dragging a fader does.
+            "gain" => {
+                let (i, v) = arg.split_once(' ').unwrap_or(("0", "0"));
+                let i = i.parse::<usize>().unwrap_or(0).min(19);
+                return self.apply(Message::Sound(Snd::Gain(i, v.parse().unwrap_or(0.0))));
+            }
             "close" => return self.apply(Message::CloseOverlay),
             "theme" => {
                 self.prefs.set("skin", arg);
@@ -1734,7 +1852,9 @@ impl App {
             keyboard::listen().map(Message::Key),
         ];
         // The analyser runs only while its picture is on screen and there is sound to draw.
-        if self.lab_on() && self.lab == Lab::Spectrum && self.playing() {
+        let lab = self.lab_on() && self.lab == Lab::Spectrum && !self.focus && self.sound.is_none();
+        let wave = self.stage && !self.focus;
+        if (lab || wave) && self.playing() {
             subs.push(live::spectrum().map(Message::Levels));
         }
         if self.settings.update == Update::Installing {
@@ -1786,6 +1906,50 @@ mod tests {
         assert_eq!(window_size(Size::new(1920.0, 1080.0)), DEFAULT_SIZE);
         assert_eq!(window_size(Size::new(1000.0, 700.0)), Size::new(900.0, 620.0));
         assert_eq!(window_size(Size::new(3840.0, 2160.0)), Size::new(1600.0, 1000.0));
+    }
+
+    #[test]
+    fn now_playing_yields_to_pages_and_escape_walks_back() {
+        let (mut a, mut rx) = app();
+        let _ = a.apply(Message::Stage(true));
+        assert!(!a.stage, "nothing plays, nothing opens");
+        a.pb.now = Some(json!({ "videoId": "sc:7", "title": "t" }));
+        a.panel_open = true;
+        let _ = a.update(Message::Stage(true));
+        assert!(a.stage && a.lyrics_shown() && !a.panel_shown());
+        let _ = a.update(Message::Noop);
+        let waves: Vec<_> = sent(&mut rx).into_iter().filter(|m| m["method"] == "get_waveform").collect();
+        assert_eq!((waves.len(), waves[0]["params"]["id"].as_str()), (1, Some("sc:7")), "asked once");
+        let _ = a.apply(Message::Focus(true));
+        let _ = a.apply(Message::Sound(Snd::Shot(None)));
+        let esc = || Message::Key(keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape), modified_key: Key::Named(Named::Escape),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
+            location: keyboard::Location::Standard, modifiers: keyboard::Modifiers::empty(), text: None, repeat: false,
+        });
+        for want in [(false, true, true), (false, false, true), (false, false, false)] {
+            let _ = a.apply(esc());
+            assert_eq!((a.sound.is_some(), a.focus, a.stage), want);
+        }
+        let _ = a.apply(Message::Stage(true));
+        let _ = a.apply(Message::Nav(Page::Radio, json!({})));
+        assert!(!a.stage);
+    }
+
+    #[test]
+    fn sound_changes_wait_for_the_last_one() {
+        let (mut a, mut rx) = app();
+        let _ = a.apply(Message::Sound(Snd::Shot(None)));
+        let _ = a.apply(Message::Sound(Snd::Gain(3, 6.04)));
+        let _ = a.apply(Message::Sound(Snd::Preset(2)));
+        let _ = a.apply(Message::Sound(Snd::Apply(1)));
+        assert!(sent(&mut rx).is_empty(), "an older change must not send");
+        let _ = a.apply(Message::Sound(Snd::Apply(2)));
+        let _ = a.apply(Message::Sound(Snd::Close));
+        let out = sent(&mut rx);
+        assert_eq!(out.len(), 1, "closing does not send it again");
+        assert_eq!((&out[0]["params"]["semitones"], &out[0]["params"]["eq"]["bands"][3]["gain"]), (&json!(2), &json!(6.0)));
+        assert_eq!(a.pb.audio_fx["speed"], 1.25);
     }
 
     #[test]

@@ -1,0 +1,364 @@
+//! NowPlaying.qml and FocusMode.qml: the big cover with its lyrics, in the page or over everything.
+
+use super::frame::KANA;
+use super::kit::*;
+use crate::app::{text, App, Message};
+use crate::playback::{fmt_time, Track};
+use crate::theme::{self, alpha, fs, mix, size};
+use crate::widgets::{icon, label};
+use iced::widget::canvas::{self, gradient::Linear, Action, Frame, Geometry, LineCap, Path, Stroke, Style};
+use iced::widget::{button, column, container, image, mouse_area, row, space, stack, text as para, Canvas};
+use iced::{mouse, Center, Color, Fill, Point, Rectangle, Renderer, Shadow, Size};
+use serde_json::{json, Value};
+
+/// A count from the daemon: a number, or words already.
+fn count(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.as_f64().map(|n| super::media::fmt_count(n.max(0.0).round() as u64)).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+fn source(app: &App, id: &str) -> &'static str {
+    match crate::ids::provider_of(id) {
+        "soundcloud" => "SOUNDCLOUD",
+        "spotify" => "SPOTIFY",
+        "tidal" => "TIDAL",
+        "local" => "LOCAL MUSIC",
+        "radio" => "RADIO",
+        _ if app.pb.provider == "spotify" => "SPOTIFY",
+        _ => "YOUTUBE MUSIC",
+    }
+}
+
+fn stage_pill<'a>(l: &Look, before: Option<&'static str>, name: &str, after: Option<&'static str>, radius: f32, msg: Message) -> El<'a> {
+    let t = l.t.clone();
+    let mut r = row![].spacing(6).align_y(Center);
+    if let Some(i) = before {
+        r = r.push(icon(i, fs::SM).color(l.p.ink_dim));
+    }
+    r = r.push(label(name).size(fs::SM).color(l.p.ink_dim));
+    if let Some(i) = after {
+        r = r.push(icon(i, fs::MD).color(l.p.ink_dim));
+    }
+    button(container(r).height(Fill).align_y(Center))
+        .padding([0, 12])
+        .height(36)
+        .on_press(msg)
+        .style(move |_, st| {
+            let hot = matches!(st, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(if hot { t.tint10() } else { t.p.paper_lift }.into()),
+                text_color: t.p.ink_dim,
+                border: border(if hot { t.line_strong() } else { t.line() }, 1.0, radius),
+                shadow: Shadow::default(),
+                snap: true,
+            }
+        })
+        .into()
+}
+
+fn title_lines<'a>(s: String, size: f32, c: Color, centred: bool) -> El<'a> {
+    let line = size * theme::natural_line(theme::DISPLAY);
+    let t = para(s).font(theme::DISPLAY).size(size).line_height(theme::natural_line(theme::DISPLAY)).color(c).width(Fill);
+    // Two lines at most.
+    container(if centred { t.center() } else { t }).max_height(line * 2.0 + 1.0).clip(true).into()
+}
+
+/// The page while Now Playing is open, `w` by `h`.
+pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
+    let l = &app.look;
+    let Some(now) = &app.pb.now else { return space().into() };
+    let t = Track(now);
+    let id = t.id();
+    let sc = id.starts_with("sc:");
+    let head = row![
+        container(eyebrow(&format!("{}  \u{b7}  NOW PLAYING", source(app, &id)), l.ink_faint())).width(Fill),
+        stage_pill(l, Some("expand"), "Focus", None, l.radius(), Message::Focus(true)),
+        stage_pill(l, None, "Collapse", Some("chevron-down"), 18.0, Message::Stage(false))
+    ]
+    .spacing(16)
+    .align_y(Center);
+
+    let col_w = (w * 0.34).round().min(440.0);
+    let art = (h - 340.0).min(col_w).max(160.0);
+    let cover = artwork(app, &t.thumbnail(), art, l.t.shape.radius_card, "music");
+    let flash: El = if app.flash.is_empty() {
+        space().into()
+    } else {
+        let disc = container(icon(app.flash, fs::XL).color(Color::WHITE)).center(56).style(plate_bare(alpha(Color::BLACK, 0.55), 28.0));
+        container(disc).center(art).into()
+    };
+    let cover = mouse_area(over(cover, flash)).on_press(Message::CoverClick).interaction(mouse::Interaction::Pointer);
+
+    let mut facts = Vec::new();
+    if sc {
+        let plays = count(now.get("plays"));
+        let likes = count(now.get("likes"));
+        facts.extend((!plays.is_empty()).then(|| format!("{plays} PLAYS")));
+        facts.extend((!likes.is_empty()).then(|| format!("{likes} LIKES")));
+        facts.push(text(now, "genre").to_uppercase());
+    } else if let Some(i) = app.pb.queue_items.get(app.pb.current_index) {
+        facts.push(text(i, "album").to_uppercase());
+    }
+    if app.pb.duration > 0.0 {
+        facts.push(fmt_time(app.pb.duration));
+    }
+    facts.retain(|f| !f.is_empty());
+    let words = column![
+        title_lines(t.title(), fs::XL, l.p.ink, false),
+        label(t.artists()).size(fs::SM).color(l.ink_muted()).fill(),
+        label(facts.join("  \u{b7}  ")).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint()).fill()
+    ]
+    .spacing(4)
+    .width(art);
+    let lyrics_h = h - 32.0 - 48.0 - 36.0 - 56.0 - 48.0 - 40.0;
+    let body = row![
+        column![cover, words].spacing(20).width(col_w),
+        container(super::lyrics::view(app, lyrics_h, false)).width(Fill).height(Fill)
+    ]
+    .spacing(48)
+    .height(Fill);
+
+    let foot: El = if sc {
+        let samples = app.waves.get(&id).cloned().unwrap_or_default();
+        let bars = Bars { samples, at: app.pb.shown_position(), of: app.pb.duration, played: l.accent, rest: l.ink_faint(), l: l.clone() };
+        Canvas::new(bars).width(Fill).height(56).into()
+    } else {
+        let live = app.playing();
+        let wave = Wave {
+            levels: if live { app.levels.clone() } else { Vec::new() },
+            from: l.accent,
+            to: l.p.ink,
+            strength: if live { 0.6 } else { 0.25 },
+        };
+        Canvas::new(wave).width(Fill).height(56).into()
+    };
+    container(column![head, body, foot].spacing(24)).padding(pad(32.0, 48.0, 48.0, 48.0)).width(Fill).height(Fill).into()
+}
+
+/// FocusMode.qml: nothing but the music.
+pub fn focus(app: &App) -> El<'_> {
+    let l = &app.look;
+    let Some(now) = &app.pb.now else { return space().into() };
+    let t = Track(now);
+    let (w, h) = (app.size.width, app.size.height);
+    let art = (w * 0.34).round().min((h * 0.48).round()).clamp(160.0, 440.0);
+    let icon_now = match app.flash {
+        "" if app.pb.paused => "play",
+        "" => "pause",
+        f => f,
+    };
+    let veil = container(icon(icon_now, fs::TITLE).color(Color::WHITE)).center(art).style(plate_bare(alpha(Color::BLACK, 0.4), l.t.shape.radius_card));
+    let cover = artwork(app, &t.thumbnail(), art, l.t.shape.radius_card, "music");
+    let cover: El = if app.flash.is_empty() { iced::widget::hover(cover, veil) } else { over(cover, veil) };
+    let cover = mouse_area(cover).on_press(Message::CoverClick).interaction(mouse::Interaction::Pointer);
+    let words = column![
+        title_lines(t.title(), fs::TITLE, l.p.ink, true),
+        label(t.artists()).size(fs::MD).color(l.ink_muted()),
+        eyebrow(source(app, &t.id()), l.ink_faint())
+    ]
+    .spacing(4)
+    .align_x(Center)
+    .width(art.max(260.0));
+    let left = column![space().height((h * 0.05).round().clamp(8.0, 64.0)), cover, words]
+        .spacing(12)
+        .align_x(Center)
+        .width((w * 0.39).round().max(art));
+
+    let brand = row![
+        label("力").font(KANA).size(fs::XS).color(l.ink_muted()),
+        label("DUSKYTUNES").font(theme::MONO).size(fs::XS).tracking(1.4).color(l.ink_muted())
+    ]
+    .spacing(12)
+    .align_y(Center);
+    let head = row![brand, space::horizontal(), ib("close").dia(36.0).outlined().on(l, Some(Message::Focus(false)))].align_y(Center);
+
+    let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::XS).color(l.ink_faint());
+    let pb = &app.pb;
+    let seek = row![
+        time(pb.shown_position()),
+        track(l, pb.duration.max(1.0), pb.shown_position(), 12.0, Message::Seek, Message::SeekDone),
+        time(pb.duration)
+    ]
+    .spacing(12)
+    .align_y(Center);
+    let call = |m: &'static str| Some(Message::Call(m, json!({})));
+    let buttons = row![
+        ib("shuffle").active(pb.shuffle).on(l, call("toggle_shuffle")),
+        ib("previous").dia(40.0).on(l, call("prev_track")),
+        ib(if pb.paused { "play" } else { "pause" }).size(fs::XL).dia(52.0).primary().on(l, Some(Message::CoverClick)),
+        ib("next").dia(40.0).on(l, call("next_track")),
+        ib(if pb.repeat == "one" { "repeat-one" } else { "repeat" }).active(pb.repeat != "off").on(l, Some(Message::CycleRepeat)),
+    ]
+    .spacing(16)
+    .align_y(Center);
+    let lyrics_h = h - 24.0 - 28.0 - 36.0 - 84.0 - 82.0;
+    let body = column![
+        head,
+        hline(l.line()),
+        row![left, container(super::lyrics::view(app, lyrics_h, true)).width(Fill).height(Fill)].spacing(48).height(Fill),
+        hline(l.line()),
+        column![seek, container(buttons).center_x(Fill)].spacing(12)
+    ]
+    .spacing(20);
+    let front = container(body).padding(pad(24.0, 40.0, 28.0, 40.0)).width(Fill).height(Fill);
+    let behind: El = match &app.room {
+        Some(r) => image(r.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into(),
+        None => space().into(),
+    };
+    container(stack![behind, front]).width(Fill).height(Fill).style(bg(l.p.paper)).into()
+}
+
+/// How tall the content area is under the title bar, above the player bar.
+pub fn area_height(app: &App) -> f32 {
+    let bar = if app.pb.now.is_some() { size::PLAYER_BAR_H } else { 0.0 };
+    (app.size.height - size::TITLE_BAR_H - bar).max(0.0)
+}
+
+/// The spectrum as one lit ribbon about a middle line, melting away at both ends.
+struct Wave {
+    levels: Vec<f32>,
+    from: Color,
+    to: Color,
+    strength: f32,
+}
+
+/// The level at 0..1 along the bands, eased from one to the next.
+fn level_at(levels: &[f32], t: f32) -> f32 {
+    if levels.is_empty() {
+        return 0.0;
+    }
+    let p = (t * levels.len() as f32 - 0.5).clamp(0.0, (levels.len() - 1) as f32);
+    let i = p as usize;
+    let k = p - i as f32;
+    let k = k * k * (3.0 - 2.0 * k);
+    let next = levels[(i + 1).min(levels.len() - 1)];
+    levels[i] + (next - levels[i]) * k
+}
+
+impl canvas::Program<Message> for Wave {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &iced::Theme, b: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, b.size());
+        let (w, h) = (b.width, b.height);
+        let mid = h / 2.0;
+        let steps = (w / 5.0).max(2.0) as usize;
+        let half = |i: usize| (level_at(&self.levels, i as f32 / steps as f32).clamp(0.0, 1.0) * h * 0.5).max(1.5);
+        let at = |i: usize, sign: f32| Point::new(w * i as f32 / steps as f32, mid + sign * half(i));
+        let shine = |a: f32| {
+            let c = |t: f32, k: f32| alpha(mix(self.from, self.to, t), a * k * self.strength);
+            Linear::new(Point::new(0.0, mid), Point::new(w, mid))
+                .add_stop(0.0, c(0.0, 0.0))
+                .add_stop(0.035, c(0.035, 1.0))
+                .add_stop(0.5, c(0.5, 1.0))
+                .add_stop(0.965, c(0.965, 1.0))
+                .add_stop(1.0, c(1.0, 0.0))
+        };
+        let area = Path::new(|p| {
+            p.move_to(at(0, -1.0));
+            (1..=steps).for_each(|i| p.line_to(at(i, -1.0)));
+            (0..=steps).rev().for_each(|i| p.line_to(at(i, 1.0)));
+            p.close();
+        });
+        // The glow, widest first.
+        for (width, a) in [(14.0, 0.05), (8.0, 0.09), (4.0, 0.16)] {
+            f.stroke(&area, Stroke { style: Style::Gradient(shine(a).into()), width, line_cap: LineCap::Round, ..Stroke::default() });
+        }
+        f.fill(&area, shine(0.8));
+        vec![f.into_geometry()]
+    }
+}
+
+/// Waveform.qml: SoundCloud's own picture of the track, which is also the seek bar.
+struct Bars {
+    samples: Vec<f32>,
+    at: f64,
+    of: f64,
+    played: Color,
+    rest: Color,
+    l: Look,
+}
+impl Bars {
+    fn seconds(&self, x: f32, w: f32) -> f64 {
+        (x / w.max(1.0)).clamp(0.0, 1.0) as f64 * self.of
+    }
+}
+impl canvas::Program<Message> for Bars {
+    type State = bool;
+    fn update(&self, held: &mut bool, ev: &canvas::Event, b: Rectangle, cursor: mouse::Cursor) -> Option<Action<Message>> {
+        let canvas::Event::Mouse(ev) = ev else { return None };
+        if self.of <= 0.0 {
+            return None;
+        }
+        match ev {
+            mouse::Event::ButtonPressed(mouse::Button::Left) if cursor.is_over(b) => *held = true,
+            mouse::Event::CursorMoved { .. } if *held => {}
+            mouse::Event::CursorMoved { .. } => return Some(Action::request_redraw()),
+            mouse::Event::ButtonReleased(mouse::Button::Left) if *held => {
+                *held = false;
+                return Some(Action::publish(Message::SeekDone).and_capture());
+            }
+            _ => return None,
+        }
+        let x = cursor.position()?.x - b.x;
+        Some(Action::publish(Message::Seek(self.seconds(x, b.width))).and_capture())
+    }
+    fn mouse_interaction(&self, held: &bool, b: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if *held || cursor.is_over(b) { mouse::Interaction::Pointer } else { mouse::Interaction::None }
+    }
+    fn draw(&self, _: &bool, renderer: &Renderer, _: &iced::Theme, b: Rectangle, cursor: mouse::Cursor) -> Vec<Geometry> {
+        const N: usize = 240;
+        let mut f = Frame::new(renderer, b.size());
+        if self.samples.is_empty() {
+            return vec![f.into_geometry()];
+        }
+        let peak = self.samples.iter().copied().fold(1.0, f32::max);
+        let slot = b.width / N as f32;
+        let bar = (slot * 0.66).max(1.0);
+        let base = b.height * 0.7;
+        let done = if self.of > 0.0 { (self.at / self.of).clamp(0.0, 1.0) as f32 * N as f32 } else { 0.0 };
+        for i in 0..N {
+            let a = (self.samples[i * self.samples.len() / N] / peak).max(0.05);
+            let x = i as f32 * slot + (slot - bar) / 2.0;
+            let c = if (i as f32) < done { self.played } else { self.rest };
+            f.fill_rectangle(Point::new(x, base - a * base), Size::new(bar, a * base), c);
+            f.fill_rectangle(Point::new(x, base), Size::new(bar, a * b.height * 0.3), alpha(c, c.a * 0.35));
+        }
+        if let Some(p) = cursor.position_in(b) {
+            f.fill_rectangle(Point::new(p.x, 0.0), Size::new(1.0, b.height), alpha(self.l.p.ink, 0.35));
+            let left = (p.x - 20.0).clamp(0.0, (b.width - 40.0).max(0.0));
+            f.fill(&Path::rounded_rectangle(Point::new(left, 0.0), Size::new(40.0, 18.0), 6.0.into()), self.l.p.bone);
+            f.fill_text(canvas::Text {
+                content: fmt_time(self.seconds(p.x, b.width)),
+                position: Point::new(left + 20.0, 9.0),
+                color: self.l.p.ink_on_bone,
+                size: fs::XS.into(),
+                font: theme::MONO,
+                align_x: iced::widget::text::Alignment::Center,
+                align_y: iced::alignment::Vertical::Center,
+                ..canvas::Text::default()
+            });
+        }
+        vec![f.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_wave_passes_through_every_band() {
+        let l = [0.0, 1.0, 0.5];
+        assert_eq!(level_at(&[], 0.5), 0.0);
+        assert!((level_at(&l, 0.5) - 1.0).abs() < 1e-5 && (level_at(&l, 1.0) - 0.5).abs() < 1e-5);
+        assert!((level_at(&l, 1.0 / 3.0) - 0.5).abs() < 1e-5);
+    }
+    #[test]
+    fn counts() {
+        assert_eq!(count(Some(&json!(1_250_000))), "1.2M");
+        assert_eq!(count(Some(&json!("3K"))), "3K");
+        assert_eq!(count(None), "");
+    }
+}

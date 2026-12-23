@@ -3,6 +3,7 @@
 
 use super::frame::{vscroll, KANA};
 use super::kit::*;
+use super::sound::Snd;
 use crate::app::{text, App, Lab, Message, Page, Pending};
 use crate::playback::ToastKind;
 use crate::theme::{self, fs, Palette, SkinFile};
@@ -908,7 +909,7 @@ fn playback(app: &App) -> El<'_> {
     let mut col = column![
         heading(l, None, "Sound", "音響"),
         item(l, "Sound", "Shape playback with tempo, pitch, reverb, bass and stereo width \u{2014} and one-tap presets like Slowed + Reverb.",
-            btn(l, Some("sound"), "Open", false, Message::NotYet("The sound dialog"))),
+            btn(l, Some("sound"), "Open", false, Message::Sound(Snd::Open))),
         below(12.0, heading(l, None, "Engine", "再生")),
         item(l, "Audio quality", "Preferred stream quality when resolving a track. Changing it clears cached URLs.",
             chips(l, &qualities, quality, Set::Quality)),
@@ -950,7 +951,7 @@ fn audiophile(app: &App) -> El<'_> {
             .push(item(l, "Spectrum analyser", "Real 40-band spectrum, with Bars and Curve views. Available throughout Duskytunes.",
                 pill(l, None, "Show Audio Lab", false, Some(Message::LabMode(Lab::Spectrum)))))
             .push(item(l, "20-band parametric EQ", "Frequency, gain and Q, with the saved curve controlled in Sound. EQ playback is independent of this mode.",
-                pill(l, None, "Open Sound", false, Some(Message::NotYet("The sound dialog")))))
+                pill(l, None, "Open Sound", false, Some(Message::Sound(Snd::Open)))))
             .push(item(l, "Stereo instruments", "Oscilloscope and vectorscope from real stereo samples, available on any page.",
                 pill(l, None, "Show Audio Lab", false, Some(Message::LabMode(Lab::Oscilloscope)))))
             .push(below(12.0, heading(l, None, "On the roadmap", "02")))

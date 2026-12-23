@@ -7,6 +7,8 @@ pub mod lyrics;
 pub mod media;
 pub mod radio;
 pub mod settings;
+pub mod sound;
+pub mod stage;
 pub mod overlay;
 pub mod reg;
 pub mod search;

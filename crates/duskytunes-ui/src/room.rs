@@ -18,6 +18,11 @@ pub struct Spec {
     pub glow: Color,
     /// Backdrop strength × the skin's wash.
     pub cover_strength: f32,
+    /// Where the cover shows clearest, as fractions of the window.
+    pub focus: (f32, f32),
+    /// Paper laid over the cover.
+    pub veil: f32,
+    pub glow_strength: f32,
     pub cover: Option<Arc<(u32, u32, Vec<u8>)>>,
     pub paper_dark: bool,
 }
@@ -51,7 +56,7 @@ fn render(s: &Spec) -> Handle {
         Some(image::imageops::fast_blur(&crop, 64.0 * SCALE))
     });
 
-    let (fx, fy) = (0.82 * w as f32, 0.12 * h as f32);
+    let (fx, fy) = (s.focus.0 * w as f32, s.focus.1 * h as f32);
     let fade_r = w.max(h) as f32 * 0.9;
     let (gx, gy) = (0.82 * w as f32, 0.10 * h as f32);
     let glow_r = w.max(h) as f32 * 0.6;
@@ -84,14 +89,14 @@ fn render(s: &Spec) -> Handle {
                     c[i] = c[i] * (1.0 - a) + rgb[i] * a;
                 }
             }
-            // The paper veil at 0.88.
+            // The paper veil.
             for i in 0..3 {
-                c[i] = c[i] * 0.12 + [p.r, p.g, p.b][i] * 0.88;
+                c[i] = c[i] * (1.0 - s.veil) + [p.r, p.g, p.b][i] * s.veil;
             }
-            // ProviderGlow, strength 0.17: stops 0 -> 1, 0.35 -> 0.4, 1 -> 0.
+            // ProviderGlow, stops 0 -> 1, 0.35 -> 0.4, 1 -> 0.
             let d = ((xf - gx).hypot(yf - gy) / glow_r).min(1.0);
             let k = if d < 0.35 { 1.0 - d / 0.35 * 0.6 } else { 0.4 * (1.0 - (d - 0.35) / 0.65) };
-            let a = 0.17 * k;
+            let a = s.glow_strength * k;
             let g = [s.glow.r, s.glow.g, s.glow.b];
             for i in 0..3 {
                 c[i] = c[i] * (1.0 - a) + g[i] * a;

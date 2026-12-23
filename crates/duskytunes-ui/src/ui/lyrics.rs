@@ -14,9 +14,15 @@ use std::time::{Duration, Instant};
 
 pub const SCROLL: &str = "lyrics";
 const ACTIVE: &str = "lyrics-active";
+const FIRST: &str = "lyrics-first";
+/// Room above the first line and below the last, as a part of the view.
+const MARGIN: f32 = 0.34;
 const GLIDE: Duration = Duration::from_millis(260);
 /// How long scrolling by hand holds the view before it follows again.
 pub const HOLD: Duration = Duration::from_secs(5);
+
+/// How long scroll reports after opening are the list settling, not a hand.
+const SETTLE: Duration = Duration::from_millis(400);
 
 #[derive(Default)]
 pub struct Lyrics {
@@ -33,6 +39,10 @@ pub struct Lyrics {
     pub scroll: f32,
     /// Where our own scrolling put the view: anything else is the user's hand.
     pub expected: f32,
+    /// Just opened: go straight to the right place, without a glide.
+    pub unplaced: bool,
+    /// When that was: the list still reports where it was for a moment.
+    pub placed: Option<Instant>,
 }
 
 impl Lyrics {
@@ -47,6 +57,11 @@ impl Lyrics {
     }
     pub fn worded(&self) -> bool {
         self.synced() && self.lines().iter().any(|l| !words(l).is_empty())
+    }
+    /// Is a view at `y` where the user put it, not us?
+    pub fn by_hand(&self, y: f32) -> bool {
+        let settling = self.unplaced || self.placed.is_some_and(|t| t.elapsed() < SETTLE);
+        !settling && self.glide.is_none() && (y - self.expected).abs() > 2.0
     }
     /// The glide's offset now, and whether it is over.
     pub fn glide_at(&self, now: Instant) -> Option<(f32, bool)> {
@@ -72,10 +87,11 @@ pub fn active_line(lines: &[Value], pos_ms: f64) -> Option<usize> {
 pub struct Centre {
     view: Option<Rectangle>,
     line: Option<Rectangle>,
+    first: Option<Rectangle>,
     content: f32,
 }
 pub fn centre() -> Centre {
-    Centre { view: None, line: None, content: 0.0 }
+    Centre { view: None, line: None, first: None, content: 0.0 }
 }
 impl Operation<f32> for Centre {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<f32>)) {
@@ -85,6 +101,9 @@ impl Operation<f32> for Centre {
         if id == Some(&Id::new(ACTIVE)) {
             self.line = Some(bounds);
         }
+        if id == Some(&Id::new(FIRST)) {
+            self.first = Some(bounds);
+        }
     }
     fn scrollable(&mut self, id: Option<&Id>, bounds: Rectangle, content: Rectangle, _: Vector, _: &mut dyn Scrollable) {
         if id == Some(&Id::new(SCROLL)) {
@@ -93,17 +112,24 @@ impl Operation<f32> for Centre {
         }
     }
     fn finish(&self) -> Outcome<f32> {
-        match (self.view, self.line) {
-            (Some(v), Some(l)) => {
-                let y = l.center_y() - v.y - v.height / 2.0;
-                Outcome::Some(y.clamp(0.0, (self.content - v.height).max(0.0)))
-            }
-            _ => Outcome::None,
-        }
+        let Some(v) = self.view else { return Outcome::None };
+        // Before the singing starts, the first line sits at the top.
+        let y = match (self.line, self.first) {
+            (Some(l), _) => l.center_y() - v.y - v.height / 2.0,
+            (_, Some(f)) => f.y - v.y,
+            _ => return Outcome::None,
+        };
+        Outcome::Some(y.clamp(0.0, (self.content - v.height).max(0.0)))
     }
 }
 
-pub fn view(app: &App) -> El<'_> {
+/// The height LyricsPanel has in the side panel.
+pub fn panel_height(app: &App) -> f32 {
+    app.size.height - theme::size::TITLE_BAR_H - 44.0 - theme::size::PLAYER_BAR_H - 40.0
+}
+
+/// `view_h` is roughly the height the lines get; Focus sings larger and drops the footer.
+pub fn view(app: &App, view_h: f32, focus: bool) -> El<'_> {
     let l = &app.look;
     let ly = &app.lyrics;
     let now = app.pb.now.as_ref();
@@ -142,17 +168,23 @@ pub fn view(app: &App) -> El<'_> {
         return container(c).padding(16).center(Fill).into();
     }
 
-    let view_h = (app.size.height - theme::size::TITLE_BAR_H - 44.0 - theme::size::PLAYER_BAR_H - 40.0).max(100.0);
+    let view_h = view_h.max(100.0);
+    let pitch = if focus { 56.0 } else { 46.0 };
     let pos = app.lyric_pos_ms();
     let readings = ly.lines().iter().any(|x| !text(x, "romanized").is_empty());
-    let mut col = column![space().height(view_h * 0.34)].width(Fill);
+    let mut col = column![space().height(view_h * MARGIN)].width(Fill);
     for (i, line) in ly.lines().iter().enumerate() {
         let on = ly.active == Some(i);
         let past = ly.active.is_some_and(|a| i < a);
         // Lines fade with distance from the one being sung; reading by hand shows them all.
         let fade = match ly.active {
             Some(a) if ly.held.is_none() => {
-                1.0 - ((i.abs_diff(a) as f32 * 46.0 / view_h).min(1.0)).powf(0.45)
+                1.0 - ((i.abs_diff(a) as f32 * pitch / view_h).min(1.0)).powf(0.45)
+            }
+            // Nothing sung yet: they fade with distance from the middle of the view.
+            None if ly.held.is_none() => {
+                let y = view_h * MARGIN + (i as f32 + 0.5) * pitch - ly.scroll;
+                1.0 - ((y - view_h / 2.0).abs() / view_h).min(1.0).powf(0.45)
             }
             _ => 0.85,
         };
@@ -163,7 +195,11 @@ pub fn view(app: &App) -> El<'_> {
             _ => l.ink_muted(),
         };
         let tone = |c: Color| alpha(c, c.a * fade.max(0.06));
-        let size = if on { fs::XL } else { fs::LG };
+        let size = match (on, focus) {
+            (true, true) => fs::TITLE,
+            (true, false) | (false, true) => fs::XL,
+            _ => fs::LG,
+        };
         let big = |s: String, c: Color| para(s).font(theme::DISPLAY).size(size).line_height(1.48).color(c);
         let ws = words(line);
         let sung: El = if on && !ws.is_empty() {
@@ -191,9 +227,12 @@ pub fn view(app: &App) -> El<'_> {
             c = c.push(para(text(line, "translation")).size(fs::SM).color(tone(l.ink_muted())).width(Fill));
         }
         let gap = if readings { 8.0 } else { 4.0 };
-        let mut boxed = container(c).padding(pad(gap, 16.0, gap, 16.0)).width(Fill);
+        // A reading column: never wider than 560, in the middle.
+        let mut boxed = container(container(c).max_width(560)).padding(pad(gap, 16.0, gap, 16.0)).center_x(Fill);
         if on {
             boxed = boxed.id(ACTIVE);
+        } else if i == 0 {
+            boxed = boxed.id(FIRST);
         }
         col = col.push(match time_ms(line).filter(|_| ly.synced()) {
             Some(t) => mouse_area(boxed)
@@ -203,7 +242,7 @@ pub fn view(app: &App) -> El<'_> {
             None => El::from(boxed),
         });
     }
-    let list = vscroll(l, SCROLL, col.push(space().height(view_h * 0.34)))
+    let list = vscroll(l, SCROLL, col.push(space().height(view_h * MARGIN)))
         .on_scroll(|v| Message::LyricsScrolled(v.absolute_offset().y));
     let hint: El = if ly.held.is_some() && ly.active.is_some() {
         let pill = container(label("CURRENT LINE").font(theme::MONO).size(fs::XS).tracking(1.2).color(l.p.ink_dim))
@@ -215,6 +254,9 @@ pub fn view(app: &App) -> El<'_> {
         space().into()
     };
 
+    if focus {
+        return stack![list, hint].width(Fill).height(Fill).into();
+    }
     let source = ly.data.as_ref().map(|d| text(d, "source")).unwrap_or_default();
     let credit = match source {
         "" => String::new(),
@@ -230,7 +272,7 @@ pub fn view(app: &App) -> El<'_> {
             row_btn(l, container(t).center_x(Fill), 24.0, None, None, Message::LyricsNudge(d))
         };
         foot = foot
-            .push(label(offset(ly.offset_ms)).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()))
+            .push(label(format!("Timing {}", offset(ly.offset_ms))).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()))
             .push(container(nudge("\u{2212}0.5", -500)).width(34))
             .push(container(nudge("Reset", 0)).width(40))
             .push(container(nudge("+0.5", 500)).width(34));
@@ -261,6 +303,15 @@ mod tests {
         assert_eq!(active_line(&l, 1000.0), Some(0));
         assert_eq!(active_line(&l, 2999.0), Some(0));
         assert_eq!(active_line(&l, 9e9), Some(2));
+    }
+    #[test]
+    fn opening_the_list_is_not_scrolling_by_hand() {
+        let mut ly = Lyrics { expected: 200.0, unplaced: true, ..Lyrics::default() };
+        assert!(!ly.by_hand(0.0));
+        (ly.unplaced, ly.placed) = (false, Some(Instant::now()));
+        assert!(!ly.by_hand(0.0));
+        ly.placed = Instant::now().checked_sub(SETTLE);
+        assert!(ly.by_hand(0.0) && !ly.by_hand(201.0));
     }
     #[test]
     fn a_glide_ends_where_it_should() {

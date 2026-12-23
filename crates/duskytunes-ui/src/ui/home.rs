@@ -145,7 +145,7 @@ fn hero(app: &App) -> El<'_> {
     )]
     .spacing(8);
     if w >= 588.0 {
-        buttons = buttons.push(btn(l, None, "Focus", false, Message::NotYet("Focus mode")));
+        buttons = buttons.push(btn(l, None, "Focus", false, Message::Focus(true)));
     }
     if w >= 640.0 {
         buttons = buttons.push(ib("queue").dia(36.0).outlined().on(l, Some(Message::Panel(false))));

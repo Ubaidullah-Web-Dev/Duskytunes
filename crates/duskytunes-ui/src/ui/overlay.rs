@@ -20,6 +20,9 @@ pub fn view(app: &App) -> El<'_> {
     if let Some(m) = &app.menu {
         return menu(app, m);
     }
+    if let Some(s) = &app.sound {
+        return super::sound::view(app, s);
+    }
     match &app.dialog {
         Some(d) => dialog(app, d),
         None => space().into(),
