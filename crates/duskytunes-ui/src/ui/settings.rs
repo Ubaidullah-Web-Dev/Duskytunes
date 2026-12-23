@@ -1128,9 +1128,7 @@ fn audiophile(app: &App) -> El<'_> {
             .push(item(l, "20-band parametric EQ", "Frequency, gain and Q, with the saved curve controlled in Sound. EQ playback is independent of this mode.",
                 pill(l, None, "Open Sound", false, Some(Message::Sound(Snd::Open)))))
             .push(item(l, "Stereo instruments", "Oscilloscope and vectorscope from real stereo samples, available on any page.",
-                pill(l, None, "Show Audio Lab", false, Some(Message::LabMode(Lab::Oscilloscope)))))
-            .push(below(12.0, heading(l, None, "On the roadmap")))
-            .push(small(l, "Enhanced lyrics: optional cinematic presentation, retaining existing sync, timing offsets and click-to-seek."));
+                pill(l, None, "Show Audio Lab", false, Some(Message::LabMode(Lab::Oscilloscope)))));
     }
     col.into()
 }

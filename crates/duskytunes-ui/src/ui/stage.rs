@@ -110,7 +110,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
         container(eyebrow(&format!("{}  \u{b7}  Now playing", source(app, &id)), l.ink_faint()))
             .width(Fill),
         stage_pill(l, Some("expand"), "Focus", None, l.radius(), Message::Focus(true)),
-        stage_pill(l, None, "Collapse", Some("chevron-down"), 18.0, Message::Stage(false))
+        stage_pill(l, None, "Collapse", Some("chevron-down"), l.radius(), Message::Stage(false))
     ]
     .spacing(16)
     .align_y(Center);
@@ -128,6 +128,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     };
     let cover = mouse_area(over(cover, flash))
         .on_press(Message::CoverClick)
+        .on_right_press(Message::NowMenu)
         .interaction(mouse::Interaction::Pointer);
 
     let mut facts = Vec::new();
@@ -155,12 +156,9 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     ]
     .spacing(4)
     .width(art);
-    let lyrics_h = h - 32.0 - 48.0 - 36.0 - 56.0 - 48.0 - 40.0;
     let body = row![
         column![cover, words].spacing(20).width(col_w),
-        container(super::lyrics::view(app, lyrics_h, super::lyrics::Sing::Panel))
-            .width(Fill)
-            .height(Fill)
+        container(super::lyrics::view(app, super::verse::Sing::Stage)).width(Fill).height(Fill)
     ]
     .spacing(48)
     .height(Fill);
@@ -210,8 +208,10 @@ pub fn focus(app: &App) -> El<'_> {
     } else {
         over(cover, veil)
     };
-    let cover =
-        mouse_area(cover).on_press(Message::CoverClick).interaction(mouse::Interaction::Pointer);
+    let cover = mouse_area(cover)
+        .on_press(Message::CoverClick)
+        .on_right_press(Message::NowMenu)
+        .interaction(mouse::Interaction::Pointer);
     let words = column![
         title_lines(t.title(), fs::TITLE, art.max(260.0), l.p.ink, true),
         label(t.artists()).size(fs::MD).color(l.ink_muted()),
@@ -262,15 +262,12 @@ pub fn focus(app: &App) -> El<'_> {
     ]
     .spacing(16)
     .align_y(Center);
-    let lyrics_h = h - 24.0 - 28.0 - 36.0 - 84.0 - 82.0;
     let body = column![
         head,
         hline(l.line()),
         row![
             left,
-            container(super::lyrics::view(app, lyrics_h, super::lyrics::Sing::Focus))
-                .width(Fill)
-                .height(Fill)
+            container(super::lyrics::view(app, super::verse::Sing::Focus)).width(Fill).height(Fill)
         ]
         .spacing(48)
         .height(Fill),

@@ -4,6 +4,10 @@
 
 - A new look: cut-stone corners, blackletter titles on dark themes and Roman capitals on light ones, and an engraved Greek statue on Home, all in your Matugen colours.
 - The visualizer fills the top of Home, behind the statue. Three styles are made for it: Helios (a sun whose rays follow the music), Colonnade and Lyre. Press `V` on Home or use the button at the top right to change it.
+- Lyrics move with the song: each word lights up and jumps as it is sung, a small gem hops from word to word, and the lines glide into place. Scroll to read ahead and they return to the song by themselves; click a line to play from there. Where a source gives only the time of each line, the words are timed by estimate.
+- Lyrics in Now Playing and Focus Mode always follow the song, also when opened while it is paused or when the window changes size.
+- Right-click the song in the player bar, on Home or on the Now Playing cover for its menu (Add to playlist, Start radio, Share and more).
+- If the window ever closes on an error, the reason is written to `~/.local/state/duskytunes/ui-crash.log`.
 - Buttons, cards and pages move softly when pointed at or opened. Nothing is redrawn once a movement ends, and Low resource mode turns the movement off.
 - The whole interface is now written in Rust (`duskytunes-ui`) and drawn on the GPU. Quickshell, QML, Python and cava are no longer used or installed, and the installer removes the QML files older versions left behind.
 - Every page, dialog and setting carries over: Home, Search, Library, Radio, albums, artists, playlists, Local, Insights, Downloads, Now Playing, Focus Mode, lyrics, queue, Sound, Audio Lab, Listen Together, Soloist and skins. Matugen and Dusky wallpaper colours still apply the moment they change.

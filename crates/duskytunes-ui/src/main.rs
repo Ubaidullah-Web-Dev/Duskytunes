@@ -26,6 +26,7 @@ use app::App;
 
 fn main() -> iced::Result {
     let title = std::env::var("DUSKYTUNES_WINDOW_TITLE").unwrap_or_else(|_| "Duskytunes".into());
+    note_crashes();
     prefer_vulkan();
     let mut app = iced::daemon(App::new, App::update, App::view)
         .title(
@@ -52,7 +53,40 @@ fn main() -> iced::Result {
     for f in theme::FONT_BYTES {
         app = app.font(f);
     }
-    app.run()
+    let end = app.run();
+    if let Err(e) = &end {
+        note(&format!("the window system ended it: {e}"));
+    }
+    end
+}
+
+/// Where a crash leaves its reason: `~/.local/state/duskytunes/ui-crash.log`.
+fn note(what: &str) {
+    use std::io::Write;
+    let dir = theme::state_home().join("duskytunes");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("ui-crash.log");
+    // Only the latest few matter.
+    let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 64 * 1024);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!fresh)
+        .truncate(fresh)
+        .open(path);
+    if let Ok(mut f) = file {
+        let now = clock::now_ms();
+        let _ = writeln!(f, "[{now}] {} {what}", env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// Started from a menu there is no terminal to read a panic in, so it is kept in a file as well.
+fn note_crashes() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        note(&format!("{info}\n{}", std::backtrace::Backtrace::force_capture()));
+        usual(info);
+    }));
 }
 
 /// wgpu opens every graphics driver it knows before choosing one, and the OpenGL stack (Mesa's

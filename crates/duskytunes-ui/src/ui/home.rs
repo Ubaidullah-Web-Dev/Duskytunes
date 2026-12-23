@@ -304,6 +304,7 @@ fn hero(app: &App) -> El<'_> {
                 ib("music").dia(42.0).tip("Focus Mode \u{b7} F").on(l, Some(Message::Focus(true))),
             );
     }
+    let song = mouse_area(song).on_right_press(Message::NowMenu);
     column![song, acts].spacing(26).width(wide).into()
 }
 

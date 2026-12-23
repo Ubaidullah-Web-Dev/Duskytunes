@@ -83,7 +83,7 @@ impl App {
         match m {
             M::Tab(v) => {
                 w.view = v;
-                self.fresh_lyrics();
+                self.lyrics.held = false;
             }
             M::Press => w.grab = Some(None),
             M::Move(p) => match w.grab {
@@ -307,7 +307,7 @@ fn panel(app: &App, view: View, h: f32) -> El<'_> {
     .padding([0, 5])
     .height(27);
     let body: El = if view == View::Lyrics {
-        super::lyrics::view(app, h - 38.0, super::lyrics::Sing::Mini)
+        super::lyrics::view(app, super::verse::Sing::Mini)
     } else {
         const H: f32 = 52.0;
         let shown = super::tracks::window(pb.queue_items.len(), H, app.queue_scroll, h);

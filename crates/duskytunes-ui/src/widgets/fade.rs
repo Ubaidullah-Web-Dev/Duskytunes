@@ -11,6 +11,11 @@ pub fn set_still(on: bool) {
     STILL.store(on, Ordering::Relaxed);
 }
 
+/// Everything changes at once.
+pub fn still() -> bool {
+    STILL.load(Ordering::Relaxed)
+}
+
 pub const QUICK: Duration = Duration::from_millis(140);
 pub const EASY: Duration = Duration::from_millis(260);
 

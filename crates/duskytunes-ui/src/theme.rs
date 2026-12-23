@@ -335,6 +335,11 @@ pub fn provider_color(p: &str) -> Color {
 
 // --- resolving the theme from disk -------------------------------------------------------------
 
+pub fn state_home() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/state"))
+}
 pub fn config_home() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"))
 }

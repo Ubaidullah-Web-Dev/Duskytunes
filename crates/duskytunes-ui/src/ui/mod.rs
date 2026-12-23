@@ -17,4 +17,5 @@ pub mod sound;
 pub mod stage;
 pub mod together;
 pub mod tracks;
+pub mod verse;
 pub mod viz;

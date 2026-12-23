@@ -494,11 +494,7 @@ fn panel(app: &App) -> El<'_> {
         container(column![
             head,
             if app.panel_lyrics {
-                super::lyrics::view(
-                    app,
-                    super::lyrics::panel_height(app),
-                    super::lyrics::Sing::Panel,
-                )
+                super::lyrics::view(app, super::verse::Sing::Panel)
             } else {
                 queue(app)
             }
@@ -730,14 +726,15 @@ fn player_bar(app: &App) -> El<'_> {
         artists = artists.push(icon(glyph, 14.0).color(l.ink_muted()));
     }
     artists = artists.push(label(t.artists()).size(fs::SM).color(l.ink_muted()).fill());
-    let mut left = row![
+    let song = row![
         artwork(app, &t.thumbnail(), 52.0, l.radius(), "music"),
         // The next song's name comes in as the song does.
         arrive(&id, (0.0, 8.0), Some(l.p.paper), column![title, artists].spacing(3).width(Fill))
     ]
     .spacing(12)
-    .align_y(Center)
-    .width(ZONE);
+    .align_y(Center);
+    let song = mouse_area(song).on_right_press(Message::NowMenu);
+    let mut left = row![song].spacing(12).align_y(Center).width(ZONE);
     if crate::ids::provider_of(&id) == "youtube" {
         left = left.push(
             ib("heart").size(fs::MD).active(pb.rating == "like").on(l, Some(Message::ToggleLike)),

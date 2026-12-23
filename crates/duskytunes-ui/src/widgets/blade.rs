@@ -127,7 +127,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
         }
         if k > 0.0 {
             let tall = h + 9.0 * k;
-            let x = (b.x + w - 1.5).clamp(b.x, b.x + b.width - 3.0);
+            let x = (b.x + w - 1.5).min(b.x + b.width - 3.0).max(b.x);
             let c = Color { a: self.grip.a * k, ..self.grip };
             strip(x, b.y + (b.height - tall) / 2.0, 3.0, tall, 0.0.into(), c);
         }
