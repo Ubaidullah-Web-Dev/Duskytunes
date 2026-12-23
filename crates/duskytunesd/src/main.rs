@@ -10,6 +10,7 @@ mod methods;
 mod server;
 mod sink;
 mod tray;
+mod tray_icon;
 mod web;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::io::AsRawFd;

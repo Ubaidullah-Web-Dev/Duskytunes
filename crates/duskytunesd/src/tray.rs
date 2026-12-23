@@ -15,6 +15,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::sink::SocketSink;
+use crate::tray_icon;
 
 /// The `Handle` isn't `Clone` and lives for the process, so it sits in a `OnceLock` the same way
 /// the Tauri backend keeps it out of managed state — that also lets [`set_playing`] update the
@@ -26,6 +27,8 @@ struct DuskytunesTray {
     quit: UnboundedSender<()>,
     sink: Arc<SocketSink>,
     playing: bool,
+    /// The wallpaper's text colour, on Dusky.
+    tint: Option<tray_icon::Rgb>,
 }
 
 impl DuskytunesTray {
@@ -62,10 +65,18 @@ impl Tray for DuskytunesTray {
         "Duskytunes".into()
     }
 
-    /// The packaged `duskytunes` hicolor icon (installed by the PKGBUILD); the StatusNotifierItem
-    /// resolves it from the theme, so no in-process pixmap is needed without an `AppHandle`.
+    /// The packaged `duskytunes` hicolor icon (installed by the PKGBUILD), unless there is a colour
+    /// to draw the mark in: a name would be preferred to the picture.
     fn icon_name(&self) -> String {
-        "duskytunes".into()
+        if self.tint.is_some() {
+            String::new()
+        } else {
+            "duskytunes".into()
+        }
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.tint.map(tray_icon::draw).unwrap_or_default()
     }
 
     /// The entire reason this backend exists: the desktop dispatches a left-click here.
@@ -123,15 +134,38 @@ pub fn show(sink: &Arc<SocketSink>) {
 /// Register the tray. Registration with the StatusNotifierWatcher is async and can fail (no
 /// watcher on the bus); that costs the tray, not the daemon, so it is logged, not propagated.
 pub fn spawn(state: Arc<AppState>, quit: UnboundedSender<()>, sink: Arc<SocketSink>) {
-    let tray = DuskytunesTray { state, quit, sink, playing: false };
+    let tint = tray_icon::colour();
+    let tray = DuskytunesTray { state, quit, sink, playing: false, tint };
     tokio::spawn(async move {
         match tray.spawn().await {
             Ok(handle) => {
                 let _ = HANDLE.set(handle);
+                tokio::spawn(follow_palette());
             }
             Err(e) => tracing::error!("tray: StatusNotifierItem registration failed: {e}"),
         }
     });
+}
+
+/// Draw the mark anew when the wallpaper's palette was written.
+async fn follow_palette() {
+    let mut seen = tray_icon::written();
+    loop {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let now = tray_icon::written();
+        if now == seen {
+            continue;
+        }
+        let tint = tray_icon::colour();
+        // Half-written files read as none: look again before giving up the colour.
+        if tint.is_none() && now.iter().any(Option::is_some) {
+            continue;
+        }
+        seen = now;
+        if let Some(handle) = HANDLE.get() {
+            handle.update(|t| t.tint = tint).await;
+        }
+    }
 }
 
 /// Flip the Play/Pause label to match playback, driven from the event pump's `Playing` arm.

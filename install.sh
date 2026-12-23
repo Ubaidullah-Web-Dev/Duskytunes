@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Duskytunes — The Modern Desktop Music Player for Dusky & Arch Linux
+#  Duskytunes: music player for Dusky and Arch Linux
 #  Maintained by Ubaid (https://github.com/Ubaidullah-Web-Dev/Duskytunes)
 #
 #  Usage:
@@ -317,6 +317,7 @@ rm -f "$HOME/.local/share/applications/ryotunes.desktop"
 for s in 32x32 64x64 128x128 256x256 512x512; do
   sudo install -Dm644 "$SRC_ROOT/packaging/icons/$s.png" "/usr/share/icons/hicolor/$s/apps/duskytunes.png"
 done
+sudo install -Dm644 "$SRC_ROOT/packaging/icons/duskytunes.svg" "/usr/share/icons/hicolor/scalable/apps/duskytunes.svg"
 
 sudo gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 sudo update-desktop-database -q /usr/share/applications 2>/dev/null || true
