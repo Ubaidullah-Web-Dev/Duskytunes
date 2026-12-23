@@ -225,11 +225,11 @@ fn spectrum(app: &App) -> El<'_> {
     .spacing(8);
     if !v.shape.free() {
         inner = inner.push(row![
-            small("LOW"),
+            small("Low"),
             space::horizontal(),
             small("Mid"),
             space::horizontal(),
-            small("HIGH")
+            small("High")
         ]);
     }
     let base = frame(l, inner);
