@@ -1,4 +1,4 @@
--- Duskytunes — Dusky-native main-window policy.
+-- Duskytunes Dusky-native main-window policy.
 --
 -- Dusky Settings, Duskywalls and Duskyvm are ordinary toplevel windows; Dusky floats and sizes them
 -- with an `hl.window_rule` before map. Duskytunes follows that same compositor-owned pattern.

@@ -1,120 +1,153 @@
 <div align="center">
 
-# 🎵 Duskytunes
+<img src="packaging/icons/256x256.png" alt="Duskytunes icon" width="112">
 
-**A native desktop music instrument for Dusky OS & Arch Linux with native audio playback, live dynamic theming, and an interface shaped for Wayland & Hyprland.**
+# Duskytunes
 
-<br />
+A music player for Dusky and Arch Linux.<br>
+YouTube Music, Spotify, SoundCloud, TIDAL, internet radio and your own files in one window.
 
-[![CI](https://github.com/Ubaidullah-Web-Dev/Duskytunes/actions/workflows/ci.yml/badge.svg)](https://github.com/Ubaidullah-Web-Dev/Duskytunes/actions/workflows/ci.yml)
-[![Release](https://github.com/Ubaidullah-Web-Dev/Duskytunes/actions/workflows/release.yml/badge.svg)](https://github.com/Ubaidullah-Web-Dev/Duskytunes/actions/workflows/release.yml)
-[![Latest Release](https://img.shields.io/github/v/release/Ubaidullah-Web-Dev/Duskytunes?style=flat-square&color=blue)](https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases)
-<a href="https://github.com/Ubaidullah-Web-Dev/Duskytunes"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square"></a>
-<img alt="Linux x86_64" src="https://img.shields.io/badge/platform-Arch%20%7C%20Dusky%20Linux-8996a8?style=flat-square&logo=arch-linux&logoColor=white">
-<img alt="Rust" src="https://img.shields.io/badge/core-Rust-2d3136?style=flat-square&logo=rust&logoColor=white">
-<img alt="Rust / iced" src="https://img.shields.io/badge/UI-Rust%20%2F%20iced-2d3136?style=flat-square">
-<img alt="libmpv" src="https://img.shields.io/badge/audio-libmpv-2d3136?style=flat-square">
+[![Release](https://img.shields.io/github/v/release/Ubaidullah-Web-Dev/Duskytunes?style=flat-square&label=release&color=8fa8d6)](https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/latest)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-8fa8d6?style=flat-square)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Arch%20Linux%20x86__64-8fa8d6?style=flat-square)
 
-<br /><br />
+[Install](#install) · [Features](#features) · [Keyboard](#keyboard) · [Update](#update) · [Changelog](CHANGELOG.md)
 
-### 🚀 One-Line Installation
+<br>
 
-Run this single command in your terminal to automatically install Duskytunes and all its dependencies:
-
-```bash
-curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash
-```
+<img src="docs/assets/home.webp" alt="Home: the song that is playing, an engraved Greek head in front of a striped sun, recent songs and the queue" width="100%">
 
 </div>
 
-<br />
+## Screenshots
 
----
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/lyrics.webp" alt="Now Playing with the album cover and synced lyrics"></td>
+    <td width="50%"><img src="docs/assets/visualizer.webp" alt="Full-screen visualizer with a statue holding a lyre"></td>
+  </tr>
+  <tr>
+    <td align="center">Lyrics, word by word</td>
+    <td align="center">Full-screen visualizer</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/light.webp" alt="Home in the light theme"></td>
+    <td width="50%"><img src="docs/assets/colonnade.webp" alt="Home with the Colonnade visualizer, a row of ruined columns"></td>
+  </tr>
+  <tr>
+    <td align="center">Light theme</td>
+    <td align="center">Colonnade, one of twelve visualizer styles</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/equalizer.webp" alt="The equalizer: a curve over the live spectrum, with presets below"></td>
+    <td width="50%"><img src="docs/assets/search.webp" alt="Search results for an artist in the quick search window"></td>
+  </tr>
+  <tr>
+    <td align="center">Equalizer</td>
+    <td align="center">Quick search with Ctrl K</td>
+  </tr>
+</table>
 
-## ⚡ What is Duskytunes?
+<div align="center">
 
-**Duskytunes** is a Linux-first desktop music application shaped specifically for **Dusky + Hyprland**.
+<img src="docs/assets/mini-player.webp" alt="The mini player three times: album cover, lyrics and queue" width="100%">
 
-The interface is a native **Rust** window drawn on the GPU with [iced](https://iced.rs), connected to a dedicated background Rust daemon (`duskytunesd`). Audio playback, queue management, and provider integrations run natively in **libmpv** and Rust independently of the visible client window.
+The mini player with the cover, the lyrics and the queue
 
-- **Native playback**: Audio playback stays in native `libmpv`, outside web engine overhead. Supports MPRIS, hardware media keys, system tray, and gapless playback.
-- **Dynamic Theming**: Automatically consumes live wallpaper and palette roles. Changes in wallpaper or theme retint the main player and mini-player instantly.
-- **Multi-Provider Support**: Seamlessly browse and play music from YouTube Music, Spotify, and SoundCloud.
-- **One-Click Downloads**: Download music in original format, MP3, Opus, or FLAC with automatically embedded cover art and synced `.lrc` lyrics.
-- **Synced Lyrics**: Word by word, in the panel or full screen, with click-to-seek and lyric cards to share.
-- **Equalizer**: Draw the curve over the live sound, pick a ready-made one, or bring your own from AutoEq, Equalizer APO or ArchiveTune.
-- **Light on memory**: No browser engine in the background; it starts only when a sign-in needs it.
-- **Mini-Player**: Compact floating player you can drag anywhere and resize.
-- **Visualizer**: Twelve spectrum styles, an oscilloscope and a vectorscope, computed in Rust from the sound PipeWire is playing.
-- **Keyboard control**: `Space` plays and pauses; press `?` for the rest.
+</div>
 
----
+The colours in these pictures come from the album covers. By default they follow your wallpaper through Matugen.
 
-## 📦 Installation & Usage
+## Install
 
-### 1. Automatic One-Line Install (Recommended)
+You need an Arch-based distribution on x86_64 and a Wayland session. Duskytunes is made for Dusky with Hyprland.
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash
 ```
 
-The installer handles everything automatically:
-- Installs necessary system packages (`webkit2gtk-4.1`, `libappindicator`, `mpv`, `yt-dlp`, `ffmpeg`, etc.)
-- Installs the application binaries and desktop launchers
-- Enables and starts the background daemon socket via systemd
+The installer adds the packages Duskytunes depends on, sets up the Matugen skin and starts the background service. It asks for your password when it installs system files.
 
-### 2. Manual Installation from Source
+To install the pacman package instead, download it from the [latest release](https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/latest) and run:
+
+```bash
+sudo pacman -U ./duskytunes-*-x86_64.pkg.tar.zst
+```
+
+Then open Duskytunes from your launcher, or run `duskytunes`.
+
+## Features
+
+**Sources.** Browse and play YouTube Music, Spotify, SoundCloud and TIDAL, search internet radio stations, and scan folders of local music. With a free Spotify account, your Spotify library plays from the matching songs on YouTube Music.
+
+**Lyrics.** Each word lights up as it is sung. Click a line to jump there, scroll to read ahead, or turn a line into a card you can save and share. Japanese, Chinese and Korean lyrics can be shown with a Latin reading.
+
+**Sound.** Shape the equalizer by dragging its curve over the live spectrum. There are thirteen presets, and you can import profiles from AutoEq, Equalizer APO, GraphicEQ and ArchiveTune. Crossfade, stereo width, headphone blend and a sleep timer are built in.
+
+**Appearance.** The whole interface takes its colours from your wallpaper, or from the album cover if you prefer. Choose from eleven engraved statues and twelve visualizer styles, in a dark or a light theme.
+
+**Downloads.** Save songs in their original format or as MP3, Opus or FLAC, with cover art and synced lyrics.
+
+**Desktop.** Media keys, a tray icon, Discord status, Last.fm scrobbling and Listen Together. Music keeps playing when you close the window.
+
+**Memory.** The program that plays the music is separate from the window, and no browser engine stays running. One starts only when a sign-in or YouTube needs it, then closes by itself.
+
+## Keyboard
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play or pause |
+| `N` `P` | Next or previous song |
+| `Left` `Right` | Back or forward 5 seconds |
+| `Up` `Down` | Volume |
+| `Ctrl K` | Search |
+| `E` | Now Playing |
+| `T` | Full-screen visualizer |
+| `V` | Next visualizer style |
+| `G` | Next statue |
+| `I` | Mini player |
+| `X` | Equalizer |
+| `?` | All shortcuts |
+
+## Update
+
+Open **Settings**, then **About**, and choose **Check for new version**. If there is one, **Update** opens the installer in a terminal. You can also run the install command again at any time.
+
+Your library, playlists and settings are kept.
+
+## Command line
+
+`duskytunes-cli` talks to the background service, which makes it useful in scripts:
+
+```bash
+duskytunes-cli show                            # open the window
+duskytunes-cli search '{"query":"daft punk"}'  # search, answered as JSON
+duskytunes-cli events                          # print playback events as they happen
+```
+
+## Build from source
+
+You need a current stable Rust toolchain and the packages listed in [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD).
 
 ```bash
 git clone https://github.com/Ubaidullah-Web-Dev/Duskytunes.git
 cd Duskytunes
-./install.sh
+./scripts/build-binaries.sh
+./scripts/try.sh target/release
 ```
 
-Or build an official pacman package from the repository:
+`try.sh` runs your build without installing it. Press `Ctrl C` to return to the installed version.
 
-```bash
-cd packaging/arch
-makepkg -si
-```
+Duskytunes is written in Rust. The window uses [iced](https://iced.rs) and playback uses [mpv](https://mpv.io). The source lives in `crates/`: `duskytunes-ui` is the window, `duskytunesd` the background service and `core` the part that handles accounts, the library and playback.
 
----
+## Credits
 
-## 🎧 Launching Duskytunes
+Duskytunes is maintained by [Ubaid](https://github.com/Ubaidullah-Web-Dev).
 
-- **Application Menu**: Search for **Duskytunes** in Rofi, Wofi, or your Dusky application launcher.
-- **Terminal**: Run `duskytunes`
-- **Mini Player**: Launch from within the app bar or via `duskytunes-cli show`
+It is based on [Ryotunes](https://github.com/Ryoku-dev/ryotunes) and [LiMusic](https://github.com/SimoHypers/limusic), both under the GPL. Official audio for music videos, SponsorBlock, headphone blend and the equalizer profile format follow ideas from [ArchiveTune](https://github.com/rukamori/ArchiveTune). The sources of the statues are listed in [`crates/duskytunes-ui/assets/stone/README.md`](crates/duskytunes-ui/assets/stone/README.md).
 
----
+## License
 
-## 🔄 Updating Duskytunes
+[GPL-3.0-or-later](LICENSE). The bundled fonts are under the SIL Open Font License, and the Japanese dictionary keeps its own license. Details are in [UPSTREAM.md](UPSTREAM.md).
 
-- **In-App Updater**: Open **Settings** (gear icon) → **About** → **Check for new version**, then click **Update**.
-- **Or re-run the installer**:
-  ```bash
-  curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash
-  ```
-
----
-
-## 🛠️ CLI Controls
-
-Duskytunes provides `duskytunes-cli` for scriptable IPC controls with the background daemon:
-
-```bash
-duskytunes-cli hello                           # Check daemon status & protocol
-duskytunes-cli show                            # Raise or open the native UI
-duskytunes-cli search '{"query":"daft punk"}'  # Search music provider
-duskytunes-cli events                          # Stream real-time playback events
-```
-
----
-
-## 👤 Author & Credits
-
-- **Maintained & Packaged by**: [Ubaid](https://github.com/Ubaidullah-Web-Dev)
-- **GitHub**: [https://github.com/Ubaidullah-Web-Dev/Duskytunes](https://github.com/Ubaidullah-Web-Dev/Duskytunes)
-- Playing music videos as official audio, SponsorBlock, headphone blend and the profile format follow ideas from [ArchiveTune](https://github.com/rukamori/ArchiveTune) (GPL-3.0); the code here is our own.
-- Based on the Duskytunes and LiMusic open-source foundations under the GNU General Public License v3.0 or later.
-- The Japanese lyrics-romanization dictionary (mecab-ipadic 2.7.0, compiled for vibrato) is package data, not part of the binary, and keeps NAIST's own permissive license. It is installed as `/usr/share/licenses/duskytunes/IPADIC-COPYING` and `IPADIC-NOTICE`. See **[UPSTREAM.md](UPSTREAM.md)**.
+Duskytunes is an independent project and is not affiliated with YouTube, Spotify, SoundCloud, TIDAL or Discord.
