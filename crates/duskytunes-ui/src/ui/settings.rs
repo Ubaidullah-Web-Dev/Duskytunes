@@ -210,6 +210,12 @@ fn detach(cmd: &str, args: &[&str]) {
     }
 }
 
+/// The end of a long path says more than its start.
+pub fn shorten(s: &str, most: usize) -> String {
+    let n = s.chars().count();
+    if n <= most { s.into() } else { format!("\u{2026}{}", s.chars().skip(n + 1 - most).collect::<String>()) }
+}
+
 /// zenity's answer, or nothing when it was cancelled.
 async fn pick(what: Pick) -> Option<String> {
     let args: &[&str] = match what {
@@ -559,6 +565,9 @@ impl App {
             }
             Got::Folders => {
                 s.folders = v.get("folders").map(strings).unwrap_or_default();
+                if self.page() == crate::app::Page::Library && self.library_tab() == "local" {
+                    self.route_mut().media.data = Some(super::library::as_collection(v));
+                }
                 return Task::none();
             }
             Got::Transfer => {

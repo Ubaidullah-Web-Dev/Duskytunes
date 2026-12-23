@@ -23,6 +23,13 @@ pub fn provider_of(id: &str) -> &'static str {
         _ => "youtube",
     }
 }
+/// A playlist's page id: YouTube's own lists open under "VL".
+pub fn playlist_browse_id(id: &str) -> String {
+    if id.is_empty() || id.starts_with("VL") || id.starts_with(LOCAL_PLAYLIST) || provider_of(id) != "youtube" {
+        return id.into();
+    }
+    format!("VL{id}")
+}
 /// The source icon's name, "" for none.
 pub fn source_glyph(id: &str) -> &'static str {
     match provider_of(id) {

@@ -155,8 +155,8 @@ fn title_bar(app: &App) -> El<'_> {
     r = r
         .push(account)
         .push(sep())
-        .push(ib("group").on(l, Some(Message::NotYet("Listen Together"))))
-        .push(ib("discord").active(discord).on(
+        .push(ib("group").active(super::together::in_room(&app.pb.lt)).tip("Listen Together").on(l, Some(Message::Together(super::together::T::Open))))
+        .push(ib("discord").active(discord).tip("Discord status").on(
             l,
             Some(Message::Call(
                 "set_setting",
@@ -164,10 +164,10 @@ fn title_bar(app: &App) -> El<'_> {
             )),
         ))
         .push(sep())
-        .push(ib("panel").active(app.panel_shown()).on(l, Some(Message::TogglePanel)))
-        .push(ib("dashboard").active(app.lab_on()).on(l, Some(Message::ToggleLab)))
-        .push(ib("sound").on(l, Some(Message::Sound(super::sound::Snd::Open))))
-        .push(ib("minimize").on(l, Some(Message::Mini(super::mini::M::Toggle))));
+        .push(ib("panel").active(app.panel_shown()).tip("Side panel").on(l, Some(Message::TogglePanel)))
+        .push(ib("dashboard").active(app.lab_on()).tip("Audio Lab").on(l, Some(Message::ToggleLab)))
+        .push(ib("sound").tip("Sound").on(l, Some(Message::Sound(super::sound::Snd::Open))))
+        .push(ib("minimize").tip("Mini player").on(l, Some(Message::Mini(super::mini::M::Toggle))));
     column![
         container(r).padding([0, 8]).width(Fill).height(size::TITLE_BAR_H - 1.0).align_y(Center),
         hline(l.line())

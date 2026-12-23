@@ -64,7 +64,9 @@ impl<Message, Theme, R: svg::Renderer> Widget<Message, Theme, R> for Icon {
                 rotation: Radians(0.0),
                 opacity: 1.0,
             };
-            renderer.draw_svg(svg, layout.bounds(), *viewport);
+            // On half a pixel a thin straight stroke can fall between two rows and vanish.
+            let b = layout.bounds();
+            renderer.draw_svg(svg, Rectangle { x: b.x.round(), y: b.y.round(), ..b }, *viewport);
         }
     }
 }

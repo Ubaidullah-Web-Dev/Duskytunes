@@ -66,10 +66,11 @@ pub struct IconBtn {
     pub color: Option<Color>,
     /// A primary button's own fill (a card's play button wears the accent).
     pub fill: Option<Color>,
+    pub tip: &'static str,
 }
 
 pub fn ib(icon: &'static str) -> IconBtn {
-    IconBtn { icon, size: fs::LG, diameter: 32.0, active: false, primary: false, outlined: false, color: None, fill: None }
+    IconBtn { icon, size: fs::LG, diameter: 32.0, active: false, primary: false, outlined: false, color: None, fill: None, tip: "" }
 }
 
 impl IconBtn {
@@ -93,12 +94,18 @@ impl IconBtn {
         self.outlined = true;
         self
     }
+    /// Shown after the pointer rests on it.
+    pub fn tip(mut self, s: &'static str) -> Self {
+        self.tip = s;
+        self
+    }
     /// `None` disables the button.
     pub fn on<'a>(self, l: &Look, msg: Option<Message>) -> El<'a> {
         let (t, accent) = (l.t.clone(), l.accent);
         let (active, primary, outlined, fixed) = (self.active, self.primary, self.outlined, self.color);
         let bone = self.fill.unwrap_or(l.p.bone);
-        button(center(icon(self.icon, self.size)))
+        let tip = self.tip;
+        let b = button(center(icon(self.icon, self.size)))
             .padding(0)
             .width(self.diameter)
             .height(self.diameter)
@@ -139,9 +146,19 @@ impl IconBtn {
                     shadow: Shadow::default(),
                     snap: true,
                 }
-            })
-            .into()
+            });
+        if tip.is_empty() {
+            return b.into();
+        }
+        tipped(l, b, tip)
     }
+}
+
+/// A few words under the thing the pointer rests on.
+pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: &'a str) -> El<'a> {
+    use iced::widget::tooltip;
+    let words = container(label(tip).size(fs::XS).color(l.p.ink)).padding([4, 8]).style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
+    tooltip(what, words, tooltip::Position::Bottom).gap(6).delay(std::time::Duration::from_millis(450)).into()
 }
 
 /// Btn.qml: a 36 px text button, bone-filled when primary.

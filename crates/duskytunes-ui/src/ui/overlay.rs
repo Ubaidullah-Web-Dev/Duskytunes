@@ -29,6 +29,10 @@ pub fn view(app: &App) -> El<'_> {
     if let Some(s) = &app.sound {
         return super::sound::view(app, s);
     }
+    if app.together.open {
+        let sheet = container(opaque(super::together::view(app))).center(Fill);
+        return stack![catcher(alpha(app.look.scrim(), 0.6), Message::Together(super::together::T::Close)), sheet].width(Fill).height(Fill).into();
+    }
     match &app.dialog {
         Some(d) => dialog(app, d),
         None => space().into(),
@@ -100,6 +104,24 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
     };
     let body: El = match d {
         Dialog::Keys => keys(app),
+        Dialog::Shortcuts => super::shortcuts::dialog(app),
+        Dialog::EditPlaylist { name, public, device, .. } => {
+            let mut col = column![title("Edit playlist"), name_box(name)].spacing(12);
+            if !device {
+                let (t, accent) = (l.t.clone(), l.accent);
+                let desc = iced::widget::text_editor(&app.desc).placeholder("Description").on_action(Message::EditDesc).height(96).padding([8, 8]);
+                let desc = desc.size(fs::MD).font(crate::theme::UI).style(move |_, _| iced::widget::text_editor::Style {
+                    background: t.p.paper_lift.into(),
+                    border: border(t.line(), 1.0, t.radius()),
+                    placeholder: t.ink_faint(),
+                    value: t.p.ink,
+                    selection: alpha(accent, 0.35),
+                });
+                let who = label(if *public { "Public" } else { "Private" }).size(fs::MD).color(l.p.ink_dim);
+                col = col.push(desc).push(row![toggle(l, *public, Message::EditPublic(!public)), who].spacing(12).align_y(Center));
+            }
+            col.push(actions("Save", !name.trim().is_empty())).into()
+        }
         Dialog::NewPlaylist { name, .. } => {
             column![title("New playlist"), name_box(name), actions("Create", !name.trim().is_empty())].spacing(12).into()
         }
@@ -133,7 +155,12 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
             col.into()
         }
     };
-    let wide = if matches!(d, Dialog::Keys) { 720.0f32.min(app.size.width - 48.0) } else { 360.0 };
+    let wide = match d {
+        Dialog::Keys => 720.0f32.min(app.size.width - 48.0),
+        Dialog::Shortcuts => 480.0,
+        Dialog::EditPlaylist { .. } => 400.0,
+        _ => 360.0,
+    };
     let sheet = container(body).padding(24).width(wide).style(plate(l.p.paper, l.line(), l.radius()));
     stack![catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay), container(opaque(sheet)).center(Fill)]
         .width(Fill)

@@ -5,13 +5,17 @@ use crate::playback::{Playback, ToastKind};
 use crate::ui::kit::Look;
 use crate::ui::downloads::{self, Downloads};
 use crate::ui::lyrics::{self, Lyrics};
+use crate::ui::shortcuts::{self, Pins, P};
+use crate::ui::together::{Together, T};
 use crate::ui::mini::{self, Mini, M};
 use crate::ui::quick::{Place, Quick, Q};
 use crate::ui::radio::{self, Radio};
 use crate::ui::sound::{Snd, Sound};
 use crate::ui::settings::{Got, Set, Settings, Update};
 use crate::ui::viz::{Phase, Shape, Tint, Trace, Viz};
-use crate::{art, hypr, ids, live, personal, prefs::Prefs, room, theme, ui};
+use crate::soloist::{self, Soloist};
+use crate::{art, hypr, ids, live, personal, prefs::Prefs, recommend, room, theme, ui};
+use iced::widget::text_editor;
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
 use iced::{window, Element, Point, Size, Subscription, Task};
@@ -115,6 +119,11 @@ pub enum Dialog {
     AddTo { songs: Vec<Value> },
     /// What each key does.
     Keys,
+    /// A playlist's name and whether it is public; its description is `App::desc`. A playlist kept
+    /// on this device has only a name.
+    EditPlaylist { id: String, name: String, public: bool, device: bool },
+    /// Add tiles to Home.
+    Shortcuts,
 }
 
 /// Songs on their way into a playlist, one request at a time.
@@ -188,6 +197,21 @@ pub enum Pending {
     Say(&'static str),
     Created(String, Vec<Value>),
     Added,
+    /// The Listen Together sheet waits; the next request goes out when this one worked.
+    Room(Option<(&'static str, Value)>),
+    PinSearch(u64),
+    PinLink(u64, String),
+    Familiar(String),
+    /// The open playlist's title and cover again, without touching its tracks.
+    Meta(u64),
+    Edited(u64),
+    Cover(u64),
+    Deleted(String),
+    SoloNow,
+    SoloQueue,
+    /// The built-in player's own state, after Soloist.
+    OwnPlayback,
+    OwnQueue,
     /// An album or playlist fetched in order to be played.
     PlayMedia(Value),
 }
@@ -243,8 +267,19 @@ pub enum Message {
     /// A daemon method whose only visible answer is an error.
     Call(&'static str, Value),
     SetProvider(&'static str),
-    /// Something the QML client has and this one does not yet.
-    NotYet(&'static str),
+    Together(T),
+    Pins(P),
+    /// One of the familiar artists.
+    Familiar(usize),
+    LocalView(&'static str),
+    Period(&'static str),
+    EditOpen,
+    EditPublic(bool),
+    EditDesc(text_editor::Action),
+    PickCover,
+    LibraryAgain(u64),
+    SoloTick,
+    SoloPoll,
 
     OpenCard(Value),
     PlayCard(Value),
@@ -338,6 +373,24 @@ pub struct Home {
     pub more_error: bool,
     pub error: String,
     pub query: String,
+    pub picked: Vec<Value>,
+    pub why: String,
+    /// "Listen again" and the forgotten favourites, taken out of the shelves for their own look.
+    pub again: Option<Value>,
+    pub forgotten: Option<Value>,
+    /// The artists played most, as their pages describe them.
+    pub familiar: Vec<Value>,
+    familiar_ids: Vec<String>,
+    pub familiar_at: usize,
+}
+
+/// Playlists made or deleted here, until YouTube's own list shows it.
+#[derive(Default)]
+struct Edits {
+    created: Vec<Value>,
+    deleted: HashSet<String>,
+    seq: u64,
+    tries: u32,
 }
 
 #[derive(Default)]
@@ -407,6 +460,15 @@ pub struct App {
     last_play: String,
     hidden: u64,
     placed: bool,
+    pub together: Together,
+    pub pins: Pins,
+    pub soloist: Soloist,
+    /// Why the last request could not even be made.
+    refused: Option<&'static str>,
+    pub desc: text_editor::Content,
+    pub local_view: &'static str,
+    pub period: &'static str,
+    edits: Edits,
     pub toast: Option<(String, ToastKind)>,
     pub room: Option<Handle>,
     toast_id: u64,
@@ -466,6 +528,16 @@ fn list(v: &Value, k: &str) -> Vec<Value> {
 
 fn token(v: &Value) -> Option<String> {
     v.get("continuation").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+impl Edits {
+    /// The account's playlists with what was just made or deleted here; what it caught up with is let go.
+    fn over(&mut self, list: Vec<Value>) -> Vec<Value> {
+        let seen: HashSet<&str> = list.iter().map(|p| text(p, "id")).collect();
+        self.created.retain(|c| !seen.contains(text(c, "id")));
+        self.deleted.retain(|d| seen.contains(d.as_str()));
+        self.created.iter().cloned().chain(list.iter().filter(|p| !self.deleted.contains(text(p, "id"))).cloned()).collect()
+    }
 }
 
 impl App {
@@ -529,6 +601,14 @@ impl App {
             last_play: String::new(),
             hidden: 0,
             placed: false,
+            together: Together::default(),
+            pins: Pins::default(),
+            soloist: Soloist::default(),
+            refused: None,
+            desc: text_editor::Content::new(),
+            local_view: "songs",
+            period: "week",
+            edits: Edits::default(),
             toast: None,
             room: None,
             toast_id: 0,
@@ -580,6 +660,19 @@ impl App {
     }
 
     pub fn request(&mut self, method: &str, params: Value, then: Pending) {
+        if self.soloist.on {
+            match soloist::route(&mut self.pb, method, &params) {
+                Some(Ok(p)) => return self.send("soloist_control", p, then),
+                Some(Err(e)) => {
+                    self.refused = Some(e);
+                    return;
+                }
+                None => {}
+            }
+        }
+        self.send(method, params, then);
+    }
+    fn send(&mut self, method: &str, params: Value, then: Pending) {
         self.next_id += 1;
         let sent = self.link.as_ref().is_some_and(|l| l.send(self.next_id, method, params));
         if sent {
@@ -611,6 +704,10 @@ impl App {
         self.sync_wave();
         self.look.accent = self.accent();
         let follow = self.sync_lyrics();
+        self.sync_soloist();
+        if let Some(e) = self.refused.take() {
+            task = Task::batch([task, self.say(e, ToastKind::Error)]);
+        }
         Task::batch([task, follow, self.refresh_room()])
     }
 
@@ -657,7 +754,7 @@ impl App {
         Task::perform(room::compose(spec), |(s, h)| Message::RoomReady(s, h))
     }
 
-    fn apply(&mut self, msg: Message) -> Task<Message> {
+    pub fn apply(&mut self, msg: Message) -> Task<Message> {
         match msg {
             Message::Noop => {}
             Message::Daemon(ev) => return self.daemon_event(ev),
@@ -909,12 +1006,49 @@ impl App {
             Message::SetProvider(p) => {
                 self.request("set_provider", json!({ "provider": p }), Pending::Report);
             }
-            Message::NotYet(what) => {
-                return self.say(format!("{what} is not in the Rust interface yet"), ToastKind::Info)
+            Message::Together(m) => return self.together(m),
+            Message::Pins(m) => return self.pins(m),
+            Message::Familiar(i) => self.home.familiar_at = i,
+            Message::LocalView(k) => self.local_view = k,
+            Message::Period(k) => {
+                self.period = k;
+                self.load_page();
             }
+            Message::EditOpen => {
+                let id = text(&self.route().params, "id").to_string();
+                let Some(d) = self.open_data() else { return Task::none() };
+                let (name, public) = (text(d, "title").to_string(), text(d, "privacy") == "PUBLIC");
+                let desc = text_editor::Content::with_text(text(d, "description"));
+                self.desc = desc;
+                let device = id.starts_with(ids::LOCAL_PLAYLIST);
+                return self.apply(Message::OpenDialog(Dialog::EditPlaylist { id, name, public, device }));
+            }
+            Message::EditPublic(on) => {
+                if let Some(Dialog::EditPlaylist { public, .. }) = &mut self.dialog {
+                    *public = on;
+                }
+            }
+            Message::EditDesc(a) => self.desc.perform(a),
+            Message::PickCover => {
+                let (id, uid) = (text(&self.route().params, "id").to_string(), self.route().uid);
+                self.request("set_playlist_cover", json!({ "playlistId": id, "pick": true }), Pending::Cover(uid));
+            }
+            Message::LibraryAgain(n) if n == self.edits.seq => {
+                self.request("get_library", json!({}), Pending::Library);
+                self.edits.tries += 1;
+                if self.edits.tries < 6 {
+                    return self.library_later();
+                }
+            }
+            Message::LibraryAgain(_) => {}
+            Message::SoloTick => self.pb.position = crate::playback::clamp_position(self.pb.duration, self.pb.position + 0.25),
+            Message::SoloPoll => self.ask_soloist(),
 
             Message::OpenCard(item) => match Page::parse(text(&item, "kind")) {
                 Some(page) => {
+                    if self.is_pick(text(&item, "id")) {
+                        self.with_personal(|p, now| personal::touch_pick(p, text(&item, "id"), now));
+                    }
                     let params = json!({ "id": text(&item, "id"), "title": text(&item, "title") });
                     self.navigate(page, params);
                 }
@@ -1163,14 +1297,14 @@ impl App {
                 }
             }
             Message::OpenDialog(d) => {
-                let types = matches!(d, Dialog::NewPlaylist { .. });
+                let types = matches!(d, Dialog::NewPlaylist { .. } | Dialog::EditPlaylist { .. } | Dialog::Shortcuts);
                 self.dialog = Some(d);
                 if types {
                     return iced::widget::operation::focus("dialog");
                 }
             }
             Message::DialogText(t) => {
-                if let Some(Dialog::NewPlaylist { name, .. }) = &mut self.dialog {
+                if let Some(Dialog::NewPlaylist { name, .. } | Dialog::EditPlaylist { name, .. }) = &mut self.dialog {
                     *name = t;
                 }
             }
@@ -1180,12 +1314,21 @@ impl App {
                     self.request("create_playlist", json!({ "title": title }), Pending::Created(title, songs));
                 }
                 Some(Dialog::DeletePlaylist { id }) => {
-                    self.request("delete_playlist", json!({ "playlistId": id }), Pending::Say("Playlist deleted"));
+                    self.request("delete_playlist", json!({ "playlistId": id }), Pending::Deleted(id));
                     return self.apply(Message::Back);
+                }
+                Some(Dialog::EditPlaylist { id, name, public, device }) if !name.trim().is_empty() => {
+                    let mut p = json!({ "playlistId": id, "name": name.trim(), "description": null, "public": null });
+                    if !device {
+                        p["description"] = json!(self.desc.text().trim_end());
+                        p["public"] = json!(public);
+                    }
+                    self.request("edit_playlist_details", p, Pending::Edited(self.route().uid));
                 }
                 other => self.dialog = other,
             },
             Message::CloseOverlay => {
+                self.together.open = false;
                 self.account = None;
                 self.menu = None;
                 self.dialog = None;
@@ -1381,6 +1524,8 @@ impl App {
                 "songs" => ("get_playlist", json!({ "id": self.library_songs().0 })),
                 "albums" => ("get_library_albums", json!({})),
                 "artists" => ("get_library_artists", json!({})),
+                "local" => ("get_local_library", json!({})),
+                "insights" => ("listening_stats", json!({ "period": self.period })),
                 _ => return,
             },
             _ => return,
@@ -1524,6 +1669,7 @@ impl App {
                 (if songs.is_empty() { list(d, "tracks") } else { songs }, text(d, "name"), None)
             }
             Page::Album => (list(d, "items"), text(d, "title"), Some(text(d, "playlistId").to_string())),
+            Page::Library if self.library_tab() == "local" => (list(d, "items"), "Local music", None),
             Page::Library => (list(d, "items"), self.library_songs().1, None),
             _ => (list(d, "items"), text(d, "title"), Some(id.clone()).filter(|i| !ids::is_smart_playlist(i))),
         };
@@ -1567,7 +1713,9 @@ impl App {
                 if text(&it, "kind") != "artist" {
                     add("play", "Play", Message::PlayCard(it.clone()));
                 }
-                add("arrow-right", "Open", Message::OpenCard(it));
+                let pinned = self.is_pick(text(&it, "id"));
+                add("arrow-right", "Open", Message::OpenCard(it.clone()));
+                add("pin", if pinned { "Remove from shortcuts" } else { "Add to shortcuts" }, Message::Pins(P::Toggle(it)));
             }
             MenuFor::Track { song, source, remove } => {
                 let id = text(&song, "video_id").to_string();
@@ -1634,6 +1782,16 @@ impl App {
                     let dots = if self.collecting.is_some() { "\u{2026}" } else { "" };
                     add("download", &format!("{word} {label}{dots}"), Message::DownloadOpen(label));
                 }
+                if matches!(self.page(), Page::Playlist | Page::Album | Page::Artist) {
+                    let kind = if self.page() == Page::Artist { "artist" } else { label };
+                    let mut card = shortcuts::as_card(&id, d);
+                    card["kind"] = json!(kind);
+                    if kind == "artist" {
+                        card["title"] = json!(text(d, "name"));
+                    }
+                    let name = if self.is_pick(&id) { "Remove from shortcuts" } else { "Add to shortcuts" };
+                    add("pin", name, Message::Pins(P::Toggle(card)));
+                }
                 match self.page() {
                     Page::Playlist => {
                         if !id.starts_with("DUSKYTUNES_") {
@@ -1645,6 +1803,10 @@ impl App {
                             add("link", "Share", Message::CopyLink(url));
                         }
                         if self.owns_playlist() {
+                            add("edit", "Edit details", Message::EditOpen);
+                            if !id.starts_with(ids::LOCAL_PLAYLIST) {
+                                add("music", "Change cover", Message::PickCover);
+                            }
                             out.push(MenuItem {
                                 icon: "close",
                                 label: "Delete playlist".into(),
@@ -1681,6 +1843,96 @@ impl App {
             }
         }
         out
+    }
+
+    /// Take "Listen again" and the forgotten favourites out of the shelves.
+    fn arrange_home(&mut self, first: bool) {
+        let h = &mut self.home;
+        if first {
+            (h.again, h.forgotten) = (None, None);
+            self.pick_for_you();
+        }
+        let h = &mut self.home;
+        let songs = |s: &Value| list(s, "items").iter().any(|i| text(i, "kind") == "song");
+        h.sections.retain(|s| {
+            let t = text(s, "title").to_lowercase();
+            let slot = if t.contains("forgotten") && songs(s) {
+                &mut h.forgotten
+            } else if t.contains("listen again") && songs(s) {
+                &mut h.again
+            } else {
+                return true;
+            };
+            let free = slot.is_none();
+            if free {
+                *slot = Some(s.clone());
+            }
+            !free
+        });
+    }
+    fn pick_for_you(&mut self) {
+        let h = &mut self.home;
+        let all: Vec<Value> = h.again.iter().chain(&h.forgotten).chain(&h.sections).cloned().collect();
+        (h.picked, h.why) = recommend::build(&all, &self.personal, &self.pb.provider, crate::clock::now_ms());
+    }
+    /// The six artists played most, once at least three are known.
+    fn find_familiar(&mut self) {
+        let ids = personal::top_artists(&self.personal, 6);
+        if ids.len() < 3 || !self.home.familiar_ids.is_empty() {
+            return;
+        }
+        self.home.familiar_ids = ids.clone();
+        for id in ids {
+            self.request("get_artist", json!({ "id": id }), Pending::Familiar(id));
+        }
+    }
+    fn load_meta(&mut self) {
+        let (id, uid) = (text(&self.route().params, "id").to_string(), self.route().uid);
+        self.request("get_playlist", json!({ "id": id }), Pending::Meta(uid));
+    }
+    /// YouTube lists a new playlist some seconds late: show it now and ask again until it does.
+    fn library_soon(&mut self) -> Task<Message> {
+        self.edits.seq += 1;
+        self.edits.tries = 0;
+        self.request("get_library", json!({}), Pending::Library);
+        self.library_later()
+    }
+    fn library_later(&self) -> Task<Message> {
+        let n = self.edits.seq;
+        if self.edits.created.is_empty() && self.edits.deleted.is_empty() {
+            return Task::none();
+        }
+        Task::perform(async { tokio::time::sleep(Duration::from_secs(3)).await }, move |_| Message::LibraryAgain(n))
+    }
+    fn ask_soloist(&mut self) {
+        if self.soloist.on && !self.soloist.loading {
+            self.soloist.loading = true;
+            self.send("soloist_now", json!({}), Pending::SoloNow);
+            self.send("soloist_queue", json!({ "limit": 20 }), Pending::SoloQueue);
+        }
+    }
+    /// Only one player sounds: the one left behind is paused.
+    fn sync_soloist(&mut self) {
+        let on = self.pb.provider == "spotify" && self.prefs.soloist_bridge();
+        if on == self.soloist.on || self.link.is_none() {
+            return;
+        }
+        let sounding = self.pb.now.is_some() && !self.pb.paused;
+        self.soloist = Soloist { on, ..Soloist::default() };
+        if on {
+            if sounding {
+                self.send("toggle_pause", json!({}), Pending::Quiet);
+            }
+            self.pb.now = None;
+            self.pb.set_queue(&json!({}));
+            self.ask_soloist();
+        } else {
+            if sounding {
+                self.send("soloist_control", json!({ "action": "pause", "args": {} }), Pending::Quiet);
+            }
+            self.send("get_playback", json!({}), Pending::OwnPlayback);
+            self.send("get_queue", json!({}), Pending::OwnQueue);
+        }
     }
 
     fn start_adding(&mut self, id: String, title: String, songs: Vec<Value>) {
@@ -1785,16 +2037,37 @@ impl App {
                     "position" | "playback-state" => self.lyrics.heard = Some(std::time::Instant::now()),
                     "lyrics-changed" => self.request_lyrics(),
                     "downloads-changed" => self.downloads.apply(&data),
-                    "library-changed" => self.request("get_library", json!({}), Pending::Library),
+                    "library-changed" => {
+                        self.request("get_library", json!({}), Pending::Library);
+                        if self.page() == Page::Playlist && !text(&data, "id").is_empty() && text(&self.route().params, "id") == text(&data, "id") {
+                            self.load_meta();
+                        }
+                    }
+                    "soloist-event" if self.soloist.on => {
+                        if soloist::event(&mut self.pb, &data) {
+                            self.ask_soloist();
+                        }
+                        return Task::none();
+                    }
+                    n if self.soloist.on && soloist::OURS.contains(&n) => return Task::none(),
                     // Our own saves come back too; only somebody else's change is news.
                     "personal-changed" if self.personal_saves == 0 => self.request("get_personal", json!({}), Pending::Personal),
                     "now-playing" => self.note_play(&data),
                     _ => {}
                 }
                 let before = self.pb.provider.clone();
+                let on = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
+                let were = (on(&self.pb.auth), on(&self.pb.spotify));
                 let effect = self.pb.apply_event(&name, &data);
+                for (was, is, spotify) in [(were.0, on(&self.pb.auth), false), (were.1, on(&self.pb.spotify), true)] {
+                    if was && !is {
+                        self.with_personal(|p, _| personal::forget(p, spotify));
+                    }
+                }
                 if self.pb.provider != before {
-                    self.load_home(self.home.selected.clone());
+                    // Moods belong to the catalogue they came from.
+                    self.home.chips.clear();
+                    self.load_home(String::new());
                     if !self.search.searched.is_empty() {
                         self.search.query = self.search.searched.clone();
                         self.search.res = None;
@@ -1834,7 +2107,7 @@ impl App {
             (Pending::Quiet, _) | (Pending::Report, Ok(_)) => {}
             (Pending::Report | Pending::Played(_), Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
-                self.pb.load_snapshot(&v, false);
+                self.pb.load_snapshot(&v, self.soloist.on);
                 if let Some(d) = v.get("downloads") {
                     self.downloads.apply(d);
                 }
@@ -1852,6 +2125,7 @@ impl App {
                         }
                         self.home.sections = list(&v, "sections");
                         self.home.continuation = token(&v);
+                        self.arrange_home(true);
                     }
                     Err(e) => self.home.error = e,
                 }
@@ -1863,6 +2137,7 @@ impl App {
                         let more = list(&v, "sections");
                         self.home.continuation = if more.is_empty() { None } else { token(&v) };
                         self.home.sections.extend(more);
+                        self.arrange_home(false);
                     }
                     Err(_) => {
                         self.home.more_error = true;
@@ -1905,12 +2180,103 @@ impl App {
                 }
             }
             (Pending::Library, Ok(v)) => {
-                self.playlists = v
-                    .as_array()
-                    .map(|a| a.iter().filter(|i| text(i, "kind") == "playlist").cloned().collect())
-                    .unwrap_or_default();
+                let all = v.as_array().map(Vec::as_slice).unwrap_or_default();
+                self.playlists = self.edits.over(all.iter().filter(|i| text(i, "kind") == "playlist").cloned().collect());
             }
-            (Pending::Personal, Ok(v)) => self.personal = personal::hydrate(v.get("personal").unwrap_or(&Value::Null)),
+            (Pending::Personal, Ok(v)) => {
+                self.personal = personal::hydrate(v.get("personal").unwrap_or(&Value::Null));
+                self.pick_for_you();
+                self.find_familiar();
+            }
+            (Pending::Room(None), res) => {
+                self.together.busy = false;
+                if let Err(e) = res {
+                    return self.say(e, ToastKind::Error);
+                }
+            }
+            (Pending::Room(Some((method, params))), res) => match res {
+                Ok(_) => self.request(method, params, Pending::Room(None)),
+                Err(e) => {
+                    self.together.busy = false;
+                    return self.say(e, ToastKind::Error);
+                }
+            },
+            (Pending::PinSearch(n), res) => self.pins_found(n, res.map(|v| shortcuts::pinnable(&v))),
+            (Pending::PinLink(n, id), res) => self.pins_found(n, res.map(|v| vec![shortcuts::as_card(&id, &v)])),
+            (Pending::Familiar(id), res) => {
+                if let Ok(mut a) = res {
+                    a["channelId"] = json!(id);
+                    let ids = &self.home.familiar_ids;
+                    if ids.contains(&id) {
+                        self.home.familiar.push(a);
+                        self.home.familiar.sort_by_key(|a| ids.iter().position(|i| i == text(a, "channelId")));
+                    }
+                }
+            }
+            (Pending::Edited(uid), Ok(_)) => {
+                if uid == self.route().uid {
+                    self.load_meta();
+                }
+                self.request("get_library", json!({}), Pending::Library);
+                return self.say("Playlist saved", ToastKind::Success);
+            }
+            (Pending::Cover(uid), Ok(v)) => {
+                if !v.is_null() && v != json!(false) && uid == self.route().uid {
+                    self.load_meta();
+                }
+            }
+            (Pending::Edited(_) | Pending::Cover(_), Err(e)) => return self.say(e, ToastKind::Error),
+            (Pending::Meta(uid), res) => {
+                let open = self.stack.iter_mut().find(|r| r.uid == uid).and_then(|r| r.media.data.as_mut());
+                if let (Some(d), Ok(v)) = (open, res) {
+                    for k in ["title", "subtitle", "description", "privacy", "thumbnail", "cover"] {
+                        d[k] = v.get(k).cloned().unwrap_or(Value::Null);
+                    }
+                }
+            }
+            (Pending::Deleted(id), Ok(_)) => {
+                self.edits.created.retain(|c| text(c, "id") != id);
+                self.playlists.retain(|p| text(p, "id") != id);
+                self.edits.deleted.insert(id);
+                return Task::batch([self.library_soon(), self.say("Playlist deleted", ToastKind::Success)]);
+            }
+            (Pending::Deleted(_), Err(e)) => return self.say(e, ToastKind::Error),
+            (Pending::SoloNow, res) => {
+                self.soloist.loading = false;
+                if !self.soloist.on {
+                    return Task::none();
+                }
+                match res {
+                    Ok(v) => {
+                        self.soloist.error.clear();
+                        soloist::track(&mut self.pb, v.get("now").unwrap_or(&Value::Null));
+                        if let Some(o) = v.pointer("/source/options") {
+                            soloist::options(&mut self.pb, o);
+                        }
+                    }
+                    Err(e) if e != self.soloist.error => {
+                        self.soloist.error = e.clone();
+                        return self.say(e, ToastKind::Error);
+                    }
+                    Err(_) => {}
+                }
+            }
+            (Pending::SoloQueue, res) => {
+                if let (true, Ok(v)) = (self.soloist.on, res) {
+                    soloist::queue(&mut self.pb, &v);
+                }
+            }
+            (Pending::OwnPlayback, res) => {
+                if let (false, Ok(v)) = (self.soloist.on, res) {
+                    self.pb.now = None;
+                    self.pb.load_snapshot(&json!({ "playback": v }), false);
+                }
+            }
+            (Pending::OwnQueue, res) => {
+                if let (false, Ok(v)) = (self.soloist.on, res) {
+                    self.pb.set_queue(&v);
+                }
+            }
             (Pending::PersonalSaved, _) => self.personal_saves = self.personal_saves.saturating_sub(1),
             (Pending::Played(item), Ok(_)) => self.played(item),
             (Pending::Library | Pending::Personal, Err(_)) => {}
@@ -1931,7 +2297,8 @@ impl App {
                         } else if r.media.sort.is_empty() {
                             r.media.sort = "default".into();
                         }
-                        r.media.data = Some(v);
+                        let device = r.page == Page::Library && text(&r.params, "tab") == "local";
+                        r.media.data = Some(if device { ui::library::as_collection(v) } else { v });
                     }
                     Err(e) => r.media.error = e,
                 }
@@ -2007,11 +2374,16 @@ impl App {
                 }
             }
             (Pending::Created(title, songs), Ok(id)) => {
-                self.request("get_library", json!({}), Pending::Library);
+                let id = id.as_str().unwrap_or_default().to_string();
+                let card = json!({ "kind": "playlist", "id": ids::playlist_browse_id(&id), "title": title });
+                self.edits.deleted.remove(text(&card, "id"));
+                self.edits.created.insert(0, card);
+                let later = self.library_soon();
                 if songs.is_empty() {
-                    return self.say(format!("Created {title}"), ToastKind::Success);
+                    return Task::batch([later, self.say(format!("Created {title}"), ToastKind::Success)]);
                 }
-                self.start_adding(id.as_str().unwrap_or_default().into(), title, songs);
+                self.start_adding(id, title, songs);
+                return later;
             }
             (Pending::Created(..), Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Added, Err(e)) => {
@@ -2071,6 +2443,7 @@ impl App {
             Key::Named(Named::Escape) if self.menu.is_some() || self.dialog.is_some() || self.account.is_some() => {
                 self.apply(Message::CloseOverlay)
             }
+            Key::Named(Named::Escape) if self.together.open => self.together(T::Close),
             Key::Named(Named::Escape) if self.sound.is_some() => self.apply(Message::Sound(Snd::Close)),
             Key::Named(Named::Escape) if self.focus => self.apply(Message::Focus(false)),
             Key::Named(Named::Escape) if self.stage => self.apply(Message::Stage(false)),
@@ -2170,6 +2543,14 @@ impl App {
             }
             "tint" => self.viz.tint = Tint::parse(arg),
             "keys" => return self.apply(Message::OpenDialog(Dialog::Keys)),
+            "together" => return self.together(if arg.is_empty() { T::Open } else { T::Host(arg == "host") }),
+            // Show a room without a sync server.
+            "lt" => self.pb.lt = serde_json::from_str(arg).unwrap_or_default(),
+            "pins" => return self.pins(P::Open),
+            "pin" => return self.pins(P::Type(arg.into())),
+            "edit" => return self.apply(Message::EditOpen),
+            "menu-page" => return self.apply(Message::OpenMenu(MenuFor::Page)),
+            "local" => self.local_view = ["songs", "albums", "artists"].into_iter().find(|k| *k == arg).unwrap_or("songs"),
             "close" => return self.apply(Message::CloseOverlay),
             "theme" => {
                 self.prefs.set("skin", arg);
@@ -2225,6 +2606,12 @@ impl App {
         }
         if (lab || wave) && self.playing() {
             subs.push(live::spectrum().map(Message::Levels));
+        }
+        if self.soloist.on && self.link.is_some() {
+            subs.push(iced::time::every(Duration::from_secs(8)).map(|_| Message::SoloPoll));
+            if self.playing() {
+                subs.push(iced::time::every(Duration::from_millis(250)).map(|_| Message::SoloTick));
+            }
         }
         if self.settings.update == Update::Installing {
             subs.push(iced::time::every(Duration::from_secs(2)).map(|_| Message::Set(Set::InstallTick)));
@@ -2575,6 +2962,73 @@ mod tests {
         let _ = a.apply(Message::RadioMore);
         let _ = a.reply(Pending::Stations(now, true), Ok(page(radio::PAGE - 1, 3)));
         assert_eq!((a.radio.stations.len(), a.radio.has_more), (radio::PAGE + 2, false));
+    }
+
+    #[test]
+    fn home_sets_aside_songs_to_hear_again() {
+        let (mut a, _rx) = app();
+        let r = a.home.request;
+        let shelf = |t: &str, k: &str| json!({ "title": t, "items": [{ "kind": k, "id": format!("{t}1"), "title": t, "thumbnail": "x" }] });
+        let v = json!({ "chips": [], "sections": [shelf("Listen again", "song"), shelf("Forgotten favourites", "song"), shelf("Mixes", "playlist"), shelf("Listen again", "album")] });
+        let _ = a.reply(Pending::Home(r), Ok(v));
+        assert_eq!((a.home.sections.len(), a.home.again.is_some(), a.home.forgotten.is_some(), a.home.picked.len()), (2, true, true, 3));
+    }
+
+    #[test]
+    fn familiar_artists_come_in_order_of_plays() {
+        let (mut a, mut rx) = app();
+        let artists = json!({ "UC1": { "count": 1 }, "UC2": { "count": 9 }, "UC3": { "count": 5 }, "Name": { "count": 50 } });
+        let _ = a.reply(Pending::Personal, Ok(json!({ "personal": { "artists": artists } })));
+        assert_eq!(sent(&mut rx).iter().map(|m| m["params"]["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["UC2", "UC3", "UC1"]);
+        for id in ["UC1", "UC2"] {
+            let _ = a.reply(Pending::Familiar(id.into()), Ok(json!({ "name": id })));
+        }
+        assert_eq!(a.home.familiar.iter().map(|f| text(f, "name")).collect::<Vec<_>>(), ["UC2", "UC1"]);
+    }
+
+    #[test]
+    fn a_new_playlist_shows_before_youtube_lists_it() {
+        let (mut a, _rx) = app();
+        let _ = a.reply(Pending::Created("Mix".into(), vec![]), Ok(json!("PLnew")));
+        let old = json!([{ "kind": "playlist", "id": "VLold", "title": "Old" }]);
+        let _ = a.reply(Pending::Library, Ok(old.clone()));
+        assert_eq!(a.playlists.iter().map(|p| text(p, "id")).collect::<Vec<_>>(), ["VLPLnew", "VLold"]);
+        let _ = a.reply(Pending::Deleted("VLold".into()), Ok(Value::Null));
+        let _ = a.reply(Pending::Library, Ok(old));
+        assert_eq!(a.playlists.len(), 1, "a deleted one stays away while the list is stale");
+        let _ = a.reply(Pending::Library, Ok(json!([{ "kind": "playlist", "id": "VLPLnew", "title": "Mix" }])));
+        assert!(a.playlists.len() == 1 && a.edits.created.is_empty() && a.edits.deleted.is_empty());
+    }
+
+    #[test]
+    fn signing_out_drops_that_accounts_recents() {
+        let (mut a, _rx) = app();
+        a.personal = personal::hydrate(&json!({ "recent": { "LM": { "id": "LM" }, "s": { "id": "s", "kind": "song" } } }));
+        a.pb.auth = json!({ "signedIn": true });
+        let _ = a.daemon_event(daemon::Event::Push("auth-changed".into(), json!({ "signedIn": false })));
+        assert_eq!(a.personal["recent"].as_object().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn soloist_takes_over_spotify_and_gives_back() {
+        let (mut a, mut rx) = app();
+        a.prefs.set("soloistBridge", true);
+        a.pb.now = Some(json!({ "videoId": "yt" }));
+        a.pb.paused = false;
+        a.pb.provider = "spotify".into();
+        a.sync_soloist();
+        let methods = |rx: &mut _| sent(rx).iter().map(|m| m["method"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(methods(&mut rx), ["toggle_pause", "soloist_now", "soloist_queue"]);
+        let _ = a.reply(Pending::SoloNow, Ok(json!({ "now": { "videoId": "spotify:track:a", "durationMs": 9000 } })));
+        let _ = a.daemon_event(daemon::Event::Push("now-playing".into(), json!({ "videoId": "yt" })));
+        assert_eq!(text(a.pb.now.as_ref().unwrap(), "videoId"), "spotify:track:a", "the built-in player's news is ignored");
+        let _ = a.apply(Message::Call("next_track", json!({})));
+        assert_eq!(sent(&mut rx)[0]["params"]["action"], "skip_next");
+        let _ = a.apply(Message::Call("clear_queued", json!({})));
+        assert!(a.refused.is_some() && sent(&mut rx).is_empty());
+        a.pb.provider = "youtube".into();
+        a.sync_soloist();
+        assert_eq!(methods(&mut rx), ["soloist_control", "get_playback", "get_queue"]);
     }
 
     #[test]

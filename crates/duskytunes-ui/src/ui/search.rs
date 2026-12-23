@@ -15,6 +15,9 @@ use serde_json::Value;
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let s = &app.search;
+    if super::library::gated(app) {
+        return super::library::spotify_gate(app);
+    }
     if !s.expanded.is_empty() {
         return expanded(app);
     }

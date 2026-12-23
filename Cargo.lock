@@ -1933,6 +1933,7 @@ name = "duskytunes-ui"
 version = "2.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "duskytunes-protocol",
  "futures",
  "iced",

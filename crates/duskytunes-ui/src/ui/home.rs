@@ -9,6 +9,7 @@ use crate::theme::{self, alpha, fs, size};
 use crate::widgets::{icon, label};
 use iced::widget::{column, container, hover, image, mouse_area, row, space, stack};
 use iced::{gradient, Center, Color, Fill, Radians};
+use iced::widget::text as para;
 use serde_json::{json, Value};
 
 pub fn greeting(hour: u32) -> &'static str {
@@ -76,26 +77,55 @@ pub fn view(app: &App) -> El<'_> {
         col = col.push(hero(app));
     }
     if h.selected.is_empty() {
+        if let Some(tiles) = super::shortcuts::grid(app) {
+            col = col.push(tiles);
+        }
         let recents = recents(&app.personal, &app.pb.provider);
         if !recents.is_empty() {
             col = col.push(recent_grid(app, &recents));
         }
     }
-    if !h.chips.is_empty() {
-        let mut chips = row![chip(l, "All", h.selected.is_empty(), Message::HomeChip(String::new()))].spacing(8);
+    if !h.chips.is_empty() || h.selected.is_empty() {
+        let mut chips = row![].spacing(8);
+        if !h.chips.is_empty() {
+            chips = chips.push(chip(l, "All", h.selected.is_empty(), Message::HomeChip(String::new())));
+        }
         for c in &h.chips {
             let p = text(c, "params");
             chips = chips.push(chip(l, text(c, "title"), h.selected == p, Message::HomeChip(p.into())));
+        }
+        if h.selected.is_empty() {
+            chips = chips.push(chip(l, "+ Shortcut", false, Message::Pins(super::shortcuts::P::Open)));
         }
         col = col.push(hscroll(l, chips));
     }
     let status = |s: &str, c: Color| label(s).size(fs::MD).color(c);
     if h.loading {
-        col = col.push(status("Loading\u{2026}", l.ink_muted()));
+        col = col.push(waiting(app));
     } else if !h.error.is_empty() {
-        col = col.push(status(&h.error, l.p.alert));
+        let again = btn(l, None, "Try again", false, Message::HomeChip(h.selected.clone()));
+        col = col.push(row![status(&h.error, l.p.alert), again].spacing(16).align_y(Center));
+    } else if h.sections.is_empty() && h.again.is_none() && h.forgotten.is_none() {
+        col = col.push(empty(app));
     }
     let mut shelves = column![].spacing(28).width(Fill);
+    if h.selected.is_empty() {
+        if !h.picked.is_empty() {
+            let why = para(h.why.as_str()).size(fs::SM).color(l.ink_muted()).width(Fill);
+            shelves = shelves.push(
+                column![section_head(l, "Picked for you", "薦", None), cards(app, &h.picked, size::CARD_W, 16.0), why].spacing(16),
+            );
+        }
+        if h.familiar.len() >= 3 {
+            shelves = shelves.push(familiar(app));
+        }
+    }
+    if let Some(s) = &h.again {
+        shelves = shelves.push(song_grid(app, s, "on-repeat", "再", 10));
+    }
+    if let Some(s) = &h.forgotten {
+        shelves = shelves.push(song_grid(app, s, "jump-back", "忘", 15));
+    }
     for s in &h.sections {
         shelves = shelves.push(shelf(app, s));
     }
@@ -174,16 +204,140 @@ fn hero(app: &App) -> El<'_> {
     stack![under, veil, front].width(Fill).height(h).into()
 }
 
+/// Grey shapes where the shelves will be. They do not move: a waiting page costs nothing.
+fn waiting(app: &App) -> El<'_> {
+    let l = &app.look;
+    let block = |w: f32, h: f32| container(space()).width(w).height(h).style(plate_bare(l.tint5(), l.radius()));
+    let n = (page_width(app) / (size::CARD_W + 16.0)).ceil() as usize;
+    let shelf = || {
+        let card = |_| -> El<'_> { column![block(size::CARD_W, size::CARD_W), block(120.0, 12.0), block(80.0, 10.0)].spacing(8).into() };
+        column![block(180.0, 20.0), container(row((0..n).map(card)).spacing(16)).width(Fill).clip(true)].spacing(16)
+    };
+    column![shelf(), shelf(), shelf()].spacing(28).into()
+}
+
+fn empty(app: &App) -> El<'_> {
+    let l = &app.look;
+    if super::library::gated(app) {
+        return container(super::library::spotify_gate(app)).height(260).into();
+    }
+    let on = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
+    let (words, name, go) = if app.pb.provider == "tidal" && !on(&app.pb.tidal) {
+        ("Sign in to TIDAL and home fills up with your playlists, albums and tracks.", "Sign in to TIDAL", Message::Call("tidal_sign_in", json!({})))
+    } else if app.signed_in() || app.pb.provider != "youtube" {
+        ("Your home feed came back empty this time.", "Try again", Message::HomeChip(app.home.selected.clone()))
+    } else {
+        let go = Message::Call("sign_in", json!({}));
+        ("Sign in and home fills up with mixes and playlists built from what you listen to.", "Sign in with Google", go)
+    };
+    let col = column![icon("music", fs::HERO).color(l.ink_faint()), para(words).size(fs::MD).color(l.ink_muted()).align_x(Center), chip(l, name, true, go)];
+    container(col.spacing(12).max_width(360).align_x(Center)).padding(pad(48.0, 0.0, 0.0, 0.0)).center_x(Fill).into()
+}
+
+/// A shelf of songs as two columns of rows, filled downwards; a click plays the whole shelf from there.
+fn song_grid<'a>(app: &'a App, s: &'a Value, glyph: &'static str, mark: &'static str, most: usize) -> El<'a> {
+    let l = &app.look;
+    let all = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let songs: Vec<&Value> = all.iter().filter(|i| text(i, "kind") == "song").take(most).collect();
+    let items: Vec<Value> = songs.iter().map(|i| crate::ids::as_song(i)).collect();
+    let playing = app.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
+    let cell = |i: usize| -> El<'a> {
+        let it = songs[i];
+        let on = text(it, "id") == playing;
+        let r = row![
+            artwork(app, text(it, "thumbnail"), 40.0, l.radius(), "music"),
+            column![
+                label(text(it, "title")).size(fs::MD).color(if on { l.accent } else { l.p.ink }).fill(),
+                label(text(it, "subtitle")).size(fs::SM).color(l.ink_muted()).fill()
+            ]
+            .spacing(1)
+            .width(Fill),
+            label(text(it, "duration")).font(theme::MONO).size(fs::XS).color(l.ink_faint())
+        ];
+        let play = Message::Call("play_playlist", json!({ "items": items, "start": i, "sourceName": text(s, "title") }));
+        let base = row_btn(l, container(r.spacing(12).align_y(Center)).padding([0, 8]), size::ROW_H, None, None, play);
+        mouse_area(base).on_right_press(Message::OpenMenu(crate::app::MenuFor::Card(it.clone()))).into()
+    };
+    let cols = if page_width(app) >= 600.0 { 2 } else { 1 };
+    let per = songs.len().div_ceil(cols);
+    let mut grid = row![].spacing(32);
+    for c in 0..cols {
+        grid = grid.push(column((c * per..((c + 1) * per).min(songs.len())).map(cell)).width(Fill));
+    }
+    let title = format!("// {}", text(s, "title"));
+    column![row![icon(glyph, fs::MD).color(l.ink_muted()), container(section_head(l, &title, mark, see_all(s))).width(Fill)].spacing(8).align_y(Center), grid]
+        .spacing(16)
+        .into()
+}
+
+fn familiar(app: &App) -> El<'_> {
+    let l = &app.look;
+    let all = &app.home.familiar;
+    let at = app.home.familiar_at.min(all.len() - 1);
+    let a = &all[at];
+    let meta = |a: &Value| [text(a, "monthlyListeners"), text(a, "subscribers")].into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_string();
+    let count = |i: usize| label(format!("{:02}", i + 1)).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint()).width(20);
+    let list = column(all.iter().enumerate().map(|(i, a)| {
+        let on = i == at;
+        let what = meta(a);
+        let r = row![
+            count(i),
+            artwork(app, text(a, "thumbnail"), 36.0, 18.0, "user"),
+            column![
+                label(text(a, "name")).size(fs::MD).color(l.p.ink).fill(),
+                label(if what.is_empty() { "Artist".into() } else { what }).size(fs::SM).color(l.ink_muted()).fill()
+            ]
+            .spacing(2)
+            .width(Fill),
+            label(if on { "//" } else { "聴" }).size(fs::SM).color(if on { l.p.ink } else { l.ink_faint() })
+        ];
+        let back = on.then_some(l.p.paper_lift);
+        let line = on.then(|| l.line());
+        row_btn(l, container(r.spacing(10).align_y(Center)).padding([0, 8]), 48.0, back, line, Message::Familiar(i))
+    }))
+    .spacing(4);
+    let h = all.len() as f32 * 52.0 + 20.0;
+    let h = h.max(260.0);
+    let open = Message::Nav(crate::app::Page::Artist, json!({ "id": text(a, "channelId"), "title": text(a, "name") }));
+    let name = mouse_area(label(text(a, "name")).font(theme::DISPLAY).size(fs::HERO).color(l.p.ink).fill())
+        .on_press(open)
+        .interaction(iced::mouse::Interaction::Pointer);
+    let what = meta(a).to_uppercase();
+    let what = if what.is_empty() { "SELECTED ARTIST".into() } else { format!("SELECTED ARTIST \u{b7} {what}") };
+    let songs = a.get("topSongs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut side = column![label(what).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint()).fill(), name, space::vertical()].spacing(4).width(Fill).height(Fill);
+    for (i, s) in songs.iter().take(4).enumerate() {
+        let r = row![count(i), label(text(s, "title")).size(fs::MD).color(l.p.ink).fill(), label(text(s, "duration")).font(theme::MONO).size(fs::XS).color(l.ink_faint())];
+        let play = Message::Call("play_playlist", json!({ "items": songs, "start": i, "sourceName": text(a, "name") }));
+        side = side.push(row_btn(l, container(r.spacing(12).align_y(Center)).padding([0, 8]), 36.0, None, None, play));
+    }
+    let w = page_width(app);
+    let mut panel = row![container(list).padding(12).width(if w >= 900.0 { iced::Length::Fixed(380.0) } else { Fill })];
+    if w >= 900.0 {
+        // Its inner corners are square: the picture runs edge to edge between two lines.
+        let photo = container(artwork(app, text(a, "thumbnail"), h, 0.0, "user")).width(h.min(w * 0.26)).height(h).clip(true);
+        panel = panel.push(vline(l.line(), h)).push(photo);
+    }
+    if w >= 620.0 {
+        panel = panel.push(vline(l.line(), h)).push(container(side).padding(16).width(Fill).height(h));
+    }
+    let panel = container(panel).width(Fill).height(h).style(plate(l.p.paper, l.line(), l.radius()));
+    column![heading(l, Some("group"), "// Familiar artists", "馴"), panel].spacing(16).into()
+}
+
 /// Personal.recent(100) for this provider, newest first, six of them.
 pub fn recents(personal: &Value, provider: &str) -> Vec<Value> {
+    recents_of(personal, Some(provider), 6)
+}
+pub fn recents_of(personal: &Value, provider: Option<&str>, most: usize) -> Vec<Value> {
     let mut v: Vec<Value> = personal
         .get("recent")
         .and_then(Value::as_object)
         .map(|o| o.values().cloned().collect())
         .unwrap_or_default();
     v.sort_by_key(|r| std::cmp::Reverse(r.get("at").and_then(Value::as_f64).unwrap_or(0.0) as i64));
-    v.retain(|r| crate::ids::provider_of(text(r, "id")) == provider);
-    v.truncate(6);
+    v.retain(|r| provider.is_none_or(|p| crate::ids::provider_of(text(r, "id")) == p));
+    v.truncate(most);
     v
 }
 
@@ -223,6 +377,7 @@ fn recent_grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
         .spacing(12)
         .align_y(Center);
         let base = row_btn(l, container(content).padding([0, 8]), 56.0, None, None, Message::OpenCard(it.clone()));
+        let base: El = mouse_area(base).on_right_press(Message::OpenMenu(crate::app::MenuFor::Card(it.clone()))).into();
         if round {
             return base;
         }
@@ -244,17 +399,16 @@ fn recent_grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     column![heading(l, Some("jump-back"), "Recently played", "戻"), grid].spacing(16).into()
 }
 
+fn see_all(s: &Value) -> Option<Message> {
+    let more = text(s, "moreBrowseId");
+    let p = json!({ "id": more, "title": text(s, "title"), "params": s.get("moreParams") });
+    (!more.is_empty()).then(|| Message::Nav(crate::app::Page::List, p))
+}
+
 pub fn shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let l = &app.look;
     let items = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let more = text(s, "moreBrowseId");
-    let see_all = (!more.is_empty()).then(|| {
-        Message::Nav(
-            crate::app::Page::List,
-            json!({ "id": more, "title": text(s, "title"), "params": s.get("moreParams") }),
-        )
-    });
-    column![section_head(l, text(s, "title"), "章", see_all), cards(app, items, size::CARD_W, 16.0)].spacing(16).into()
+    column![section_head(l, text(s, "title"), "章", see_all(s)), cards(app, items, size::CARD_W, 16.0)].spacing(16).into()
 }
 
 /// A heading with the "SEE ALL" link.
@@ -292,8 +446,17 @@ pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
             t
         }
     };
+    let mut art = artwork(app, text(it, "thumbnail"), w, radius, if round { "user" } else { "music" });
+    let source = crate::ids::source_glyph(text(it, "id"));
+    if !source.is_empty() {
+        let c = theme::provider_color(crate::ids::provider_of(text(it, "id")));
+        let mark = container(icon(source, 16.0).color(c)).center(24).style(plate(Color { a: 0.6, ..Color::BLACK }, Color { a: 0.14, ..Color::WHITE }, 12.0));
+        // On a round picture it sits on the rim.
+        let at = if round { (w * 0.146 - 12.0).max(0.0) } else { 8.0 };
+        art = over(art, container(mark).padding(at));
+    }
     let mut col = column![
-        artwork(app, text(it, "thumbnail"), w, radius, if round { "user" } else { "music" }),
+        art,
         line(text(it, "title"), fs::MD, l.p.ink)
     ]
     .spacing(8)

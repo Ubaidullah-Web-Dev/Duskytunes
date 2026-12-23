@@ -25,7 +25,7 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-fn scroll<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
+pub fn scroll<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     vscroll(&app.look, "page", content)
         .on_scroll(|v| {
             let y = v.absolute_offset().y;
@@ -34,7 +34,7 @@ fn scroll<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
         .into()
 }
 
-fn centred<'a>(app: &App, s: &str, retry: bool) -> El<'a> {
+pub fn centred<'a>(app: &App, s: &str, retry: bool) -> El<'a> {
     let l = &app.look;
     let mut c = column![label(s).size(fs::MD).color(l.ink_muted())].spacing(8).align_x(Center);
     if retry {
@@ -44,7 +44,7 @@ fn centred<'a>(app: &App, s: &str, retry: bool) -> El<'a> {
 }
 
 /// The page's data, or what to show instead of it.
-fn loaded<'a>(app: &'a App, what: &str) -> Result<&'a Value, El<'a>> {
+pub fn loaded<'a>(app: &'a App, what: &str) -> Result<&'a Value, El<'a>> {
     let m = &app.route().media;
     match &m.data {
         _ if m.loading => Err(centred(app, &format!("Loading {what}\u{2026}"), false)),
@@ -114,7 +114,7 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
         .into()
 }
 
-fn filter<'a>(app: &'a App, hint: &'a str) -> El<'a> {
+pub fn filter<'a>(app: &'a App, hint: &'a str) -> El<'a> {
     let l = &app.look;
     container(
         row![
@@ -150,7 +150,7 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
 }
 
 /// Header, controls, the track table and what follows it: a playlist or an album.
-fn collection<'a>(app: &'a App, d: &'a Value, head: El<'a>, controls: El<'a>, o: Opts, tail: Option<El<'a>>) -> El<'a> {
+pub fn collection<'a>(app: &'a App, d: &'a Value, head: El<'a>, controls: El<'a>, o: Opts, tail: Option<El<'a>>) -> El<'a> {
     let l = &app.look;
     let m = &app.route().media;
     let items = arr(d, "items");
@@ -338,7 +338,7 @@ pub fn fmt_count(n: u64) -> String {
 }
 
 /// CardGrid.qml: as many columns as fit, each card as wide as its column allows.
-fn grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
+pub fn grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     let w = page_width(app);
     let cols = ((w / (size::CARD_W + 16.0)).floor() as usize).max(2);
     let cell = (w / cols as f32).floor();
@@ -376,6 +376,9 @@ pub fn list(app: &App) -> El<'_> {
 
 pub fn library(app: &App) -> El<'_> {
     let l = &app.look;
+    if super::library::gated(app) {
+        return super::library::spotify_gate(app);
+    }
     let tab = app.library_tab();
     let data = app.route().media.data.as_ref();
     let grid_items: &[Value] = match tab {
@@ -395,7 +398,7 @@ pub fn library(app: &App) -> El<'_> {
     let head = row![
         names,
         space::horizontal(),
-        btn(l, Some("add"), "Import", false, Message::NotYet("Importing a playlist")),
+        btn(l, Some("add"), "Import", false, Message::Set(super::settings::Set::Browse(super::settings::Pick::Import))),
         btn(l, Some("playlist"), "New playlist", true, new)
     ]
     .spacing(16)
@@ -425,7 +428,8 @@ pub fn library(app: &App) -> El<'_> {
                 }
             }
         },
-        "local" | "insights" => centred(app, "This tab has not been moved to the Rust interface yet.", false),
+        "local" => super::library::local(app),
+        "insights" => super::library::insights(app),
         _ if tab != "playlists" && app.route().media.loading => centred(app, "Loading\u{2026}", false),
         _ if grid_items.is_empty() => {
             centred(app, if app.signed_in() { "Nothing saved yet." } else { "Sign in to see your library." }, false)

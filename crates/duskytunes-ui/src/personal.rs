@@ -95,6 +95,14 @@ pub fn note_play(p: &mut Value, n: &Value, now: u64) {
     }
 }
 
+/// The YouTube artists played most.
+pub fn top_artists(p: &Value, most: usize) -> Vec<String> {
+    let all = p.get("artists").and_then(Value::as_object);
+    let mut v: Vec<(&String, f64)> = all.into_iter().flatten().filter(|(k, _)| k.starts_with("UC")).map(|(k, a)| (k, num(a, "count"))).collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1));
+    v.into_iter().take(most).map(|(k, _)| k.clone()).collect()
+}
+
 pub fn touch_pick(p: &mut Value, id: &str, now: u64) -> bool {
     let Some(t) = picks(p).and_then(|v| v.iter_mut().find(|t| text(t, "id") == id)) else { return false };
     t["lastUsedAt"] = json!(now);
