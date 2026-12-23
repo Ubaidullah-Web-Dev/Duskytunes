@@ -2,7 +2,7 @@
 
 use super::kit::*;
 use super::{home, lab, search};
-use crate::app::{text, App, Message, Page};
+use crate::app::{text, App, Dialog, MenuFor, Message, Page};
 use crate::playback::{fmt_time, ToastKind, Track};
 use crate::theme::{self, alpha, fs, size, Theme};
 use crate::widgets::{icon, label};
@@ -24,10 +24,11 @@ pub fn view(app: &App) -> El<'_> {
         frame = frame.push(player_bar(app));
     }
     let frame = container(frame).width(Fill).height(Fill).style(bg(l.p.paper));
-    match &app.toast {
-        Some((msg, kind)) => over(frame, toast(l, msg, *kind)),
-        None => over(frame, space()),
-    }
+    let toast: El = match &app.toast {
+        Some((msg, kind)) => toast(l, msg, *kind),
+        None => space().into(),
+    };
+    crate::widgets::press(app.pressed.clone(), stack![frame, super::overlay::view(app), toast]).into()
 }
 
 fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
@@ -54,6 +55,11 @@ fn page_area(app: &App) -> El<'_> {
     let page: El = match app.page() {
         Page::Home => home::view(app),
         Page::Search => search::view(app),
+        Page::Playlist => super::media::playlist(app),
+        Page::Album => super::media::album(app),
+        Page::Artist => super::media::artist(app),
+        Page::List => super::media::list(app),
+        Page::Library => super::media::library(app),
         p => not_yet(app, p),
     };
     let body = if strip {
@@ -200,7 +206,12 @@ fn compact_nav(app: &App) -> El<'_> {
     .spacing(8)
     .align_x(Center)
     .width(Fill);
-    row![container(col).padding(12).width(55).height(Fill).style(bg(l.p.paper)), vline(l.line(), Fill)].into()
+    let line = container(vline(l.line(), Fill)).width(Fill).align_x(iced::Right);
+    container(stack![container(col).padding(12).width(Fill).height(Fill), line])
+        .width(56)
+        .height(Fill)
+        .style(bg(l.p.paper))
+        .into()
 }
 
 fn section_label<'a>(l: &Look, s: &str) -> El<'a> {
@@ -234,6 +245,25 @@ fn nav_row<'a>(app: &App, name: &'static str, title: &str, kana: &str, page: Pag
     over(base, container(bar).height(40).align_y(Center))
 }
 
+/// SubRow: the Library's tabs, shown while it is open.
+fn library_tabs(app: &App) -> El<'_> {
+    let l = &app.look;
+    if app.page() != Page::Library {
+        return space().into();
+    }
+    let rows = super::media::LIBRARY_TABS[..5].iter().map(|(k, name)| {
+        let on = app.library_tab() == *k;
+        let c = if on { l.accent } else { l.line_strong() };
+        let dot = container(space()).width(4).height(if on { 14 } else { 4 }).style(move |_| fill_style(c, border(c, 0.0, 2.0)));
+        let r = row![dot, label(*name).size(fs::SM).color(if on { l.accent } else { l.ink_muted() }).fill()]
+            .spacing(8)
+            .align_y(Center);
+        let go = Message::Nav(Page::Library, json!({ "tab": k }));
+        row_btn(l, container(r).padding(pad(0.0, 12.0, 0.0, 28.0)), 32.0, None, None, go)
+    });
+    column(rows).spacing(2).into()
+}
+
 fn sidebar(app: &App) -> El<'_> {
     let l = &app.look;
     let tile = container(label("力").font(KANA).size(fs::XL).color(l.p.ink))
@@ -262,11 +292,12 @@ fn sidebar(app: &App) -> El<'_> {
         nav_row(app, "radio", "Radio", "波", Page::Radio),
         section_label(l, "COLLECTION"),
         nav_row(app, "library", "Library", "蔵", Page::Library),
+        library_tabs(app),
         nav_row(app, "download", "Downloads", "保", Page::Downloads),
         section_label(l, "SYSTEM"),
         nav_row(app, "settings", "Settings", "設", Page::Settings),
         section_label(l, "PLAYLISTS"),
-        container(wide_btn(l, Some("add"), "New playlist", false, Message::NotYet("Creating a playlist")))
+        container(wide_btn(l, Some("add"), "New playlist", false, Message::OpenDialog(Dialog::NewPlaylist { name: String::new(), songs: Vec::new() })))
             .padding([4, 0]),
     ]
     .spacing(4);
@@ -384,7 +415,8 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize) -> El<'a> {
     .height(56)
     .align_x(iced::Right)
     .align_y(Center);
-    hover(base, remove)
+    let menu = MenuFor::Track { song: item.clone(), source: String::new(), remove: None };
+    mouse_area(hover(base, remove)).on_right_press(Message::OpenMenu(menu)).into()
 }
 
 fn queue(app: &App) -> El<'_> {
@@ -455,8 +487,16 @@ fn queue(app: &App) -> El<'_> {
         let msg = if q.is_empty() { msg } else { "Nothing in the queue matches." };
         col = col.push(container(label(msg).size(fs::SM).color(l.ink_muted())).padding([8, 12]).height(Fill));
     } else {
-        let list = column(rows.into_iter().map(|(i, v)| queue_row(app, v, i))).spacing(4);
-        col = col.push(container(vscroll(l, "queue", list)).padding([0, 12]).height(Fill));
+        // Only the rows near the view are built: a radio queue runs to hundreds.
+        const H: f32 = 60.0;
+        let shown = super::tracks::window(rows.len(), H, app.queue_scroll, app.size.height);
+        let mut list = column![space().height(shown.start as f32 * H)];
+        for (i, v) in &rows[shown.clone()] {
+            list = list.push(container(queue_row(app, v, *i)).height(H));
+        }
+        let list = list.push(space().height((rows.len() - shown.end) as f32 * H));
+        let list = vscroll(l, "queue", list).on_scroll(|v| Message::QueueScrolled(v.absolute_offset().y));
+        col = col.push(container(list).padding([0, 12]).height(Fill));
     }
     let stop = wide_btn(
         l,
@@ -546,16 +586,15 @@ fn player_bar(app: &App) -> El<'_> {
         Message::VolumeStep(5.0 * y.signum() as f64)
     });
     let right = row![
-        space::horizontal(),
         container(volume).padding(pad(0.0, 4.0, 0.0, 0.0)),
-        ib("sound").size(fs::MD).on(l, Some(Message::NotYet("The sound dialog"))),
-        ib("mic").size(fs::MD).on(l, Some(Message::NotYet("Lyrics"))),
-        ib("queue").size(fs::MD).active(app.panel_shown()).on(l, Some(Message::TogglePanel)),
-        ib("expand").size(fs::MD).on(l, Some(Message::NotYet("Now Playing"))),
+        ib("sound").on(l, Some(Message::NotYet("The sound dialog"))),
+        ib("mic").on(l, Some(Message::NotYet("Lyrics"))),
+        ib("queue").active(app.panel_shown()).on(l, Some(Message::TogglePanel)),
+        ib("expand").on(l, Some(Message::NotYet("Now Playing"))),
     ]
     .spacing(4)
-    .align_y(Center)
-    .width(ZONE);
+    .align_y(Center);
+    let right = container(right).width(ZONE).align_x(iced::Right);
 
     let sides = container(row![left, space::horizontal(), right].align_y(Center))
         .padding([0, 24])

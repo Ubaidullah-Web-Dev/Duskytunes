@@ -6,9 +6,11 @@ use crate::ui::kit::Look;
 use crate::{art, ids, live, prefs::Prefs, room, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
-use iced::{window, Element, Size, Subscription, Task};
+use iced::{window, Element, Point, Size, Subscription, Task};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,10 +59,75 @@ impl Page {
     }
 }
 
+/// A visited page. It keeps what it loaded, so Back is instant and lands where you were.
 #[derive(Debug, Clone)]
 pub struct Route {
+    pub uid: u64,
     pub page: Page,
     pub params: Value,
+    pub media: Media,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Media {
+    pub data: Option<Value>,
+    pub loading: bool,
+    pub loading_more: bool,
+    pub more_error: bool,
+    pub error: String,
+    pub query: String,
+    pub expanded: bool,
+    pub sort: String,
+    pub scroll: f32,
+}
+
+pub const SORTS: [(&str, &str); 6] = [
+    ("default", "Default"),
+    ("newest", "Newest first"),
+    ("oldest", "Oldest first"),
+    ("title", "Title"),
+    ("artist", "Artist"),
+    ("album", "Album"),
+];
+
+/// What a context menu is about.
+#[derive(Debug, Clone)]
+pub enum MenuFor {
+    Track { song: Value, source: String, remove: Option<usize> },
+    Card(Value),
+    /// The open playlist, album or artist.
+    Page,
+    Sort,
+}
+
+#[derive(Debug, Clone)]
+pub struct MenuItem {
+    pub icon: &'static str,
+    pub label: String,
+    pub danger: bool,
+    pub msg: Message,
+}
+
+pub struct Menu {
+    pub at: Point,
+    pub items: Vec<MenuItem>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Dialog {
+    /// `songs` go into the playlist once it exists.
+    NewPlaylist { name: String, songs: Vec<Value> },
+    DeletePlaylist { id: String },
+    AddTo { songs: Vec<Value> },
+}
+
+/// Songs on their way into a playlist, one request at a time.
+struct Adding {
+    id: String,
+    title: String,
+    left: VecDeque<Value>,
+    total: usize,
+    added: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +152,13 @@ enum Pending {
     ExpandedMore(String),
     Library,
     Personal,
+    /// A page's own data, by route.
+    Media(u64),
+    MediaMore(u64),
+    /// Done quietly except for this toast.
+    Say(&'static str),
+    Created(String, Vec<Value>),
+    Added,
     /// An album or playlist fetched in order to be played.
     PlayMedia(Value),
 }
@@ -134,13 +208,35 @@ pub enum Message {
     HeroQuery(String),
     HeroSubmit,
     HomeChip(String),
-    HomeScrolled(f32),
+    /// The page scrolled: its offset, and how much is left below.
+    Scrolled(f32, f32),
+    QueueScrolled(f32),
     SearchQuery(String),
     SearchSubmit,
     SearchFor(String),
     SearchMore(&'static str),
     SearchBack,
-    ExpandedScrolled(f32),
+
+    Reload,
+    MediaQuery(String),
+    MediaExpand,
+    /// Play the open collection from a row, or all of it (shuffled or not).
+    PlayFrom(Option<usize>, Option<bool>),
+    ToggleSaved,
+    ToggleSub,
+    SortBy(&'static str),
+    StartRadio(&'static str, String, String),
+    Enqueue { items: Vec<Value>, from: String, continuation: Option<String>, next: bool },
+    RemoveRow(usize),
+    CopyLink(String),
+
+    OpenMenu(MenuFor),
+    MenuPick(usize),
+    OpenDialog(Dialog),
+    DialogText(String),
+    DialogSubmit,
+    CloseOverlay,
+    AddTo(Value),
     Noop,
 }
 
@@ -189,6 +285,13 @@ pub struct App {
     pub personal: Value,
     pub home: Home,
     pub search: Search,
+    pub menu: Option<Menu>,
+    pub dialog: Option<Dialog>,
+    pub queue_scroll: f32,
+    /// Where the pointer last pressed.
+    pub pressed: Rc<Cell<Point>>,
+    adding: Option<Adding>,
+    next_uid: u64,
     pub lab: Lab,
     pub lab_curve: bool,
     pub levels: Vec<f32>,
@@ -237,7 +340,7 @@ impl App {
             pb: Playback::default(),
             art: art::Cache::default(),
             size: DEFAULT_SIZE,
-            stack: vec![Route { page: Page::Home, params: json!({}) }],
+            stack: vec![Route { uid: 0, page: Page::Home, params: json!({}), media: Media::default() }],
             sidebar_open: false,
             panel_open: true,
             queue_query: String::new(),
@@ -246,6 +349,12 @@ impl App {
             personal: Value::Null,
             home: Home { loading: true, ..Home::default() },
             search: Search::default(),
+            menu: None,
+            dialog: None,
+            queue_scroll: 0.0,
+            pressed: Rc::default(),
+            adding: None,
+            next_uid: 0,
             lab: Lab::Spectrum,
             lab_curve: false,
             levels: Vec::new(),
@@ -291,11 +400,20 @@ impl App {
         self.toast = Some((msg.into(), kind));
         self.toast_id += 1;
         let id = self.toast_id;
-        Task::perform(tokio::time::sleep(Duration::from_millis(3400)), move |_| Message::ToastGone(id))
+        Task::perform(async { tokio::time::sleep(Duration::from_millis(3400)).await }, move |_| Message::ToastGone(id))
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
-        let task = self.apply(msg);
+        let before = self.route().uid;
+        let mut task = self.apply(msg);
+        if self.route().uid != before {
+            // Every page shares one scroll area: put it where this page was left.
+            let y = self.route().media.scroll;
+            task = Task::batch([
+                task,
+                iced::widget::operation::scroll_to("page", iced::widget::scrollable::AbsoluteOffset { x: 0.0, y }),
+            ]);
+        }
         self.look.accent = self.accent();
         Task::batch([task, self.refresh_room()])
     }
@@ -465,9 +583,14 @@ impl App {
                 let params = if self.home.selected == params { String::new() } else { params };
                 self.load_home(params);
             }
-            Message::HomeScrolled(left) => {
-                if left < 400.0 {
-                    self.home_more();
+            Message::QueueScrolled(y) => self.queue_scroll = y,
+            Message::Scrolled(y, left) => {
+                self.route_mut().media.scroll = y;
+                match self.page() {
+                    Page::Home if left < 400.0 => self.home_more(),
+                    Page::Search if left < 400.0 => self.expanded_more(),
+                    Page::Playlist | Page::Library if left < 600.0 => self.media_more(),
+                    _ => {}
                 }
             }
             Message::SearchQuery(q) => self.search.query = q,
@@ -491,13 +614,108 @@ impl App {
                 }
             }
             Message::SearchBack => self.search.expanded = "",
-            Message::ExpandedScrolled(left) => {
-                if left < 400.0 && !self.search.expanded_loading {
-                    if let Some(t) = self.search.continuation.take() {
-                        self.search.expanded_loading = true;
-                        let then = Pending::ExpandedMore(self.search.expanded.into());
-                        self.request("search_page_more", json!({ "token": t }), then);
-                    }
+            Message::Reload => self.load_page(),
+            Message::MediaQuery(q) => self.route_mut().media.query = q,
+            Message::MediaExpand => {
+                let m = &mut self.route_mut().media;
+                m.expanded = !m.expanded;
+            }
+            Message::PlayFrom(start, shuffle) => self.play_open(start, shuffle),
+            Message::ToggleSaved => {
+                let Some(d) = self.route_mut().media.data.as_mut() else { return Task::none() };
+                let id = text(d, "playlistId").to_string();
+                let saved = !d.get("inLibrary").and_then(Value::as_bool).unwrap_or(false);
+                if id.is_empty() || !self.signed_in() {
+                    return self.say("Sign in to save albums to your library", ToastKind::Info);
+                }
+                self.set_open("inLibrary", json!(saved));
+                let done = if saved { "Saved to library" } else { "Removed from library" };
+                self.request("set_album_saved", json!({ "playlistId": id, "saved": saved }), Pending::Say(done));
+            }
+            Message::ToggleSub => {
+                if !self.signed_in() {
+                    return self.say("Sign in to subscribe", ToastKind::Info);
+                }
+                let Some(d) = &self.route().media.data else { return Task::none() };
+                let id = text(d, "channelId").to_string();
+                let on = !d.get("subscribed").and_then(Value::as_bool).unwrap_or(false);
+                self.set_open("subscribed", json!(on));
+                let done = if on { "Subscribed" } else { "Unsubscribed" };
+                self.request("subscribe", json!({ "channelId": id, "subscribed": on }), Pending::Say(done));
+            }
+            Message::SortBy(key) => {
+                let id = text(&self.route().params, "id").to_string();
+                let editable = self.open_data().and_then(|d| d.get("sortMenu")).and_then(|m| m.get("editable"));
+                if editable.and_then(Value::as_bool).unwrap_or(false) {
+                    self.request("set_playlist_sort", json!({ "playlistId": id, "sort": key }), Pending::Quiet);
+                }
+                let r = self.route_mut();
+                r.media.sort = key.into();
+                let uid = r.uid;
+                self.request("get_playlist", json!({ "id": id, "sort": key, "desc": false }), Pending::Media(uid));
+            }
+            Message::StartRadio(kind, id, name) => {
+                self.request("start_radio", json!({ "kind": kind, "id": id, "name": name }), Pending::Report);
+                return self.say("Starting radio\u{2026}", ToastKind::Info);
+            }
+            Message::Enqueue { items, from, continuation, next } => {
+                let (method, done) =
+                    if next { ("play_next", "Playing next") } else { ("add_to_queue", "Added to queue") };
+                let from = if from.is_empty() { Value::Null } else { json!(from) };
+                let p = json!({ "items": items, "from": from, "continuation": continuation });
+                self.request(method, p, Pending::Say(done));
+            }
+            Message::RemoveRow(i) => {
+                let id = text(&self.route().params, "id").to_string();
+                let Some(items) = self.open_items_mut().filter(|v| i < v.len()) else { return Task::none() };
+                let song = items.remove(i);
+                let p = json!({ "playlistId": id, "videoId": text(&song, "video_id"),
+                    "setVideoId": text(&song, "set_video_id") });
+                self.request("remove_from_playlist", p, Pending::Report);
+            }
+            Message::CopyLink(url) => {
+                return Task::batch([iced::clipboard::write(url), self.say("Link copied", ToastKind::Success)])
+            }
+
+            Message::OpenMenu(about) => {
+                let items = self.menu_items(about);
+                self.menu = (!items.is_empty()).then(|| Menu { at: self.pressed.get(), items });
+            }
+            Message::MenuPick(i) => {
+                if let Some(m) = self.menu.take().and_then(|m| m.items.into_iter().nth(i)) {
+                    return self.apply(m.msg);
+                }
+            }
+            Message::OpenDialog(d) => {
+                let types = matches!(d, Dialog::NewPlaylist { .. });
+                self.dialog = Some(d);
+                if types {
+                    return iced::widget::operation::focus("dialog");
+                }
+            }
+            Message::DialogText(t) => {
+                if let Some(Dialog::NewPlaylist { name, .. }) = &mut self.dialog {
+                    *name = t;
+                }
+            }
+            Message::DialogSubmit => match self.dialog.take() {
+                Some(Dialog::NewPlaylist { name, songs }) if !name.trim().is_empty() => {
+                    let title = name.trim().to_string();
+                    self.request("create_playlist", json!({ "title": title }), Pending::Created(title, songs));
+                }
+                Some(Dialog::DeletePlaylist { id }) => {
+                    self.request("delete_playlist", json!({ "playlistId": id }), Pending::Say("Playlist deleted"));
+                    return self.apply(Message::Back);
+                }
+                other => self.dialog = other,
+            },
+            Message::CloseOverlay => {
+                self.menu = None;
+                self.dialog = None;
+            }
+            Message::AddTo(playlist) => {
+                if let Some(Dialog::AddTo { songs }) = self.dialog.take() {
+                    self.start_adding(text(&playlist, "id").into(), text(&playlist, "title").into(), songs);
                 }
             }
         }
@@ -515,13 +733,270 @@ impl App {
 
     fn navigate(&mut self, page: Page, params: Value) {
         let q = text(&params, "q").to_string();
-        self.stack.push(Route { page, params });
+        self.next_uid += 1;
+        let route = Route { uid: self.next_uid, page, params, media: Media::default() };
+        // Changing a tab stays on the page: Back leaves the Library, not the tab.
+        if page == Page::Library && self.page() == Page::Library {
+            self.stack.pop();
+        }
+        self.stack.push(route);
         if self.stack.len() > 50 {
             self.stack.remove(1);
         }
+        self.load_page();
         if page == Page::Search && !q.is_empty() && q != self.search.searched {
             self.search.query = q;
             self.run_search();
+        }
+    }
+
+    pub fn route_mut(&mut self) -> &mut Route {
+        self.stack.last_mut().expect("the stack always holds a page")
+    }
+    pub fn signed_in(&self) -> bool {
+        self.pb.auth.get("signedIn").and_then(Value::as_bool).unwrap_or(false)
+    }
+    /// What the open page loaded.
+    fn open_data(&self) -> Option<&Value> {
+        self.route().media.data.as_ref()
+    }
+    fn open_items_mut(&mut self) -> Option<&mut Vec<Value>> {
+        self.route_mut().media.data.as_mut()?.get_mut("items")?.as_array_mut()
+    }
+    fn set_open(&mut self, key: &str, v: Value) {
+        if let Some(o) = self.route_mut().media.data.as_mut().and_then(Value::as_object_mut) {
+            o.insert(key.into(), v);
+        }
+    }
+    pub fn library_tab(&self) -> &str {
+        match text(&self.route().params, "tab") {
+            "" => "songs",
+            t => t,
+        }
+    }
+    /// LibrarySongs.qml: the account's songs, or the likes kept on this device.
+    pub fn library_songs(&self) -> (&'static str, &'static str) {
+        if self.signed_in() {
+            ("FEmusic_liked_videos", "Your songs")
+        } else {
+            ("DUSKYTUNES_LOCAL_PLAYLIST:liked", "Liked Songs")
+        }
+    }
+    pub fn owns_playlist(&self) -> bool {
+        self.page() == Page::Playlist
+            && text(&self.route().params, "id") != "VLLM"
+            && self.open_data().and_then(|d| d.get("owned")).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    /// Ask for the open page's data.
+    fn load_page(&mut self) {
+        let id = json!(text(&self.route().params, "id"));
+        let (method, params) = match self.page() {
+            Page::Playlist => ("get_playlist", json!({ "id": id })),
+            Page::Album => ("get_album", json!({ "id": id })),
+            Page::Artist => ("get_artist", json!({ "id": id })),
+            Page::List => ("get_browse_grid", json!({ "id": id, "params": self.route().params.get("params") })),
+            Page::Library => match self.library_tab() {
+                "songs" => ("get_playlist", json!({ "id": self.library_songs().0 })),
+                "albums" => ("get_library_albums", json!({})),
+                "artists" => ("get_library_artists", json!({})),
+                _ => return,
+            },
+            _ => return,
+        };
+        let r = self.route_mut();
+        r.media = Media { loading: true, scroll: r.media.scroll, ..Media::default() };
+        let uid = r.uid;
+        self.request(method, params, Pending::Media(uid));
+    }
+
+    fn media_more(&mut self) {
+        let r = self.route_mut();
+        let m = &mut r.media;
+        if m.loading || m.loading_more || m.more_error {
+            return;
+        }
+        if let Some(t) = m.data.as_ref().and_then(token) {
+            m.loading_more = true;
+            let uid = r.uid;
+            self.request("get_playlist_more", json!({ "token": t }), Pending::MediaMore(uid));
+        }
+    }
+
+    fn expanded_more(&mut self) {
+        if self.search.expanded_loading {
+            return;
+        }
+        if let Some(t) = self.search.continuation.take() {
+            self.search.expanded_loading = true;
+            let then = Pending::ExpandedMore(self.search.expanded.into());
+            self.request("search_page_more", json!({ "token": t }), then);
+        }
+    }
+
+    /// Play the open playlist, album, artist or library list.
+    fn play_open(&mut self, start: Option<usize>, shuffle: Option<bool>) {
+        let Some(d) = self.open_data() else { return };
+        let id = text(&self.route().params, "id").to_string();
+        let (items, name, source) = match self.page() {
+            Page::Artist => {
+                let songs = list(d, "topSongs");
+                (if songs.is_empty() { list(d, "tracks") } else { songs }, text(d, "name"), None)
+            }
+            Page::Album => (list(d, "items"), text(d, "title"), Some(text(d, "playlistId").to_string())),
+            Page::Library => (list(d, "items"), self.library_songs().1, None),
+            _ => (list(d, "items"), text(d, "title"), Some(id).filter(|i| !ids::is_smart_playlist(i))),
+        };
+        if items.is_empty() {
+            return;
+        }
+        let mut p = json!({ "items": items, "start": start, "sourceName": name, "continuation": token(d),
+            "sourceId": source.filter(|s| !s.is_empty()), "shuffle": shuffle });
+        if let Some(o) = p.as_object_mut() {
+            o.retain(|_, v| !v.is_null());
+        }
+        self.request("play_playlist", p, Pending::Report);
+    }
+
+    /// Menu.qml, ItemMenu.qml and the pages' own menus.
+    fn menu_items(&self, about: MenuFor) -> Vec<MenuItem> {
+        let mut out = Vec::new();
+        let mut add = |icon, label: &str, msg| out.push(MenuItem { icon, label: label.into(), danger: false, msg });
+        let queue = |items: Vec<Value>, from: &str, continuation, next| Message::Enqueue {
+            items,
+            from: from.into(),
+            continuation,
+            next,
+        };
+        match about {
+            MenuFor::Card(it) if text(&it, "kind") == "song" => {
+                return self.menu_items(MenuFor::Track { song: ids::as_song(&it), source: String::new(), remove: None });
+            }
+            MenuFor::Card(it) => {
+                if text(&it, "kind") != "artist" {
+                    add("play", "Play", Message::PlayCard(it.clone()));
+                }
+                add("arrow-right", "Open", Message::OpenCard(it));
+            }
+            MenuFor::Track { song, source, remove } => {
+                let id = text(&song, "video_id").to_string();
+                let catalogue = !ids::is_local(&id) && !ids::is_radio(&id);
+                let playing = self.pb.now.as_ref().is_some_and(|n| text(n, "videoId") == id);
+                if !playing {
+                    add("arrow-up", "Play next", queue(vec![song.clone()], &source, None, true));
+                    add("queue", "Add to queue", queue(vec![song.clone()], &source, None, false));
+                }
+                if catalogue {
+                    add("radio", "Start radio", Message::StartRadio("song", id.clone(), text(&song, "title").into()));
+                    let known = if playing { self.pb.rating.as_str() } else { text(&song, "rating") };
+                    let liked = self.ratings.get(&id).map_or(known, String::as_str) == "like";
+                    let name = if liked { "Remove from Liked Songs" } else { "Save to Liked Songs" };
+                    add("heart", name, Message::Rate(id.clone(), !liked));
+                }
+                let artist = text(&song, "artist_id");
+                if !artist.is_empty() {
+                    add("artists", "Go to artist", Message::Nav(Page::Artist, json!({ "id": artist })));
+                }
+                let album = text(&song, "album_id");
+                if catalogue && !album.is_empty() {
+                    let p = json!({ "id": album, "title": text(&song, "album") });
+                    add("cd", "Go to album", Message::Nav(Page::Album, p));
+                }
+                if catalogue {
+                    add("add", "Add to playlist", Message::OpenDialog(Dialog::AddTo { songs: vec![song.clone()] }));
+                }
+                if ids::provider_of(&id) == "youtube" {
+                    add("link", "Share", Message::CopyLink(format!("https://music.youtube.com/watch?v={id}")));
+                }
+                if let Some(i) = remove.filter(|_| !text(&song, "set_video_id").is_empty()) {
+                    out.push(MenuItem {
+                        icon: "close",
+                        label: "Remove from playlist".into(),
+                        danger: true,
+                        msg: Message::RemoveRow(i),
+                    });
+                }
+            }
+            MenuFor::Sort => {
+                let now = self.route().media.sort.clone();
+                for (key, name) in SORTS {
+                    add(if now == key { "check-circle" } else { "sort" }, name, Message::SortBy(key));
+                }
+            }
+            MenuFor::Page => {
+                let Some(d) = self.open_data() else { return out };
+                let id = text(&self.route().params, "id").to_string();
+                let title = text(d, "title").to_string();
+                let youtube = ids::provider_of(&id) == "youtube" && !id.starts_with("DUSKYTUNES_");
+                let items = list(d, "items");
+                if !items.is_empty() {
+                    add("arrow-up", "Play next", queue(items.clone(), &title, token(d), true));
+                    add("queue", "Add to queue", queue(items.clone(), &title, token(d), false));
+                }
+                match self.page() {
+                    Page::Playlist => {
+                        if !id.starts_with("DUSKYTUNES_") {
+                            add("radio", "Start radio", Message::StartRadio("playlist", id.clone(), title));
+                        }
+                        if youtube {
+                            let raw = id.strip_prefix("VL").unwrap_or(&id);
+                            let url = format!("https://music.youtube.com/playlist?list={raw}");
+                            add("link", "Share", Message::CopyLink(url));
+                        }
+                        if self.owns_playlist() {
+                            out.push(MenuItem {
+                                icon: "close",
+                                label: "Delete playlist".into(),
+                                danger: true,
+                                msg: Message::OpenDialog(Dialog::DeletePlaylist { id }),
+                            });
+                        }
+                    }
+                    Page::Album => {
+                        let pid = text(d, "playlistId").to_string();
+                        if !pid.is_empty() {
+                            add("radio", "Start radio", Message::StartRadio("playlist", pid, title));
+                        }
+                        let artist = text(d, "artistId");
+                        if !artist.is_empty() {
+                            add("artists", "Go to artist", Message::Nav(Page::Artist, json!({ "id": artist })));
+                        }
+                        if !ids::is_local(&id) {
+                            add("add", "Save to playlist", Message::OpenDialog(Dialog::AddTo { songs: items }));
+                        }
+                        if youtube {
+                            add("link", "Share", Message::CopyLink(format!("https://music.youtube.com/browse/{id}")));
+                        }
+                    }
+                    Page::Artist => {
+                        let name = text(d, "name").to_string();
+                        add("radio", "Start radio", Message::StartRadio("artist", id.clone(), name));
+                        if youtube {
+                            add("link", "Share", Message::CopyLink(format!("https://music.youtube.com/channel/{id}")));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn start_adding(&mut self, id: String, title: String, songs: Vec<Value>) {
+        if !songs.is_empty() {
+            self.adding = Some(Adding { id, title, total: songs.len(), left: songs.into(), added: 0 });
+            self.add_next();
+        }
+    }
+    fn add_next(&mut self) {
+        let Some(a) = &mut self.adding else { return };
+        let Some(song) = a.left.pop_front() else { return };
+        let id = a.id.clone();
+        if id.starts_with(ids::LOCAL_PLAYLIST) {
+            self.request("add_to_local_playlist", json!({ "playlistId": id, "item": song }), Pending::Added);
+        } else {
+            let p = json!({ "playlistId": id, "videoId": text(&song, "video_id") });
+            self.request("add_to_playlist", p, Pending::Added);
         }
     }
 
@@ -716,6 +1191,72 @@ impl App {
             }
             (Pending::Personal, Ok(v)) => self.personal = v.get("personal").cloned().unwrap_or(Value::Null),
             (Pending::Library | Pending::Personal, Err(_)) => {}
+            (Pending::Say(done), Ok(_)) => return self.say(done, ToastKind::Success),
+            (Pending::Say(_), Err(e)) => {
+                // The page may show a change that did not happen.
+                self.load_page();
+                return self.say(e, ToastKind::Error);
+            }
+            (Pending::Media(uid), res) => {
+                let Some(r) = self.stack.iter_mut().find(|r| r.uid == uid) else { return Task::none() };
+                r.media.loading = false;
+                match res {
+                    Ok(v) => {
+                        let sort = v.get("sortMenu").map(|m| text(m, "selected")).unwrap_or_default();
+                        if !sort.is_empty() {
+                            r.media.sort = sort.into();
+                        } else if r.media.sort.is_empty() {
+                            r.media.sort = "default".into();
+                        }
+                        r.media.data = Some(v);
+                    }
+                    Err(e) => r.media.error = e,
+                }
+            }
+            (Pending::MediaMore(uid), res) => {
+                let Some(r) = self.stack.iter_mut().find(|r| r.uid == uid) else { return Task::none() };
+                r.media.loading_more = false;
+                match (res, &mut r.media.data) {
+                    (Ok(v), Some(d)) => {
+                        let more = list(&v, "items");
+                        d["continuation"] = if more.is_empty() { Value::Null } else { json!(token(&v)) };
+                        if let Some(items) = d.get_mut("items").and_then(Value::as_array_mut) {
+                            items.extend(more);
+                        }
+                    }
+                    _ => r.media.more_error = true,
+                }
+            }
+            (Pending::Created(title, songs), Ok(id)) => {
+                self.request("get_library", json!({}), Pending::Library);
+                if songs.is_empty() {
+                    return self.say(format!("Created {title}"), ToastKind::Success);
+                }
+                self.start_adding(id.as_str().unwrap_or_default().into(), title, songs);
+            }
+            (Pending::Created(..), Err(e)) => return self.say(e, ToastKind::Error),
+            (Pending::Added, Err(e)) => {
+                self.adding = None;
+                return self.say(e, ToastKind::Error);
+            }
+            (Pending::Added, Ok(v)) => {
+                let Some(a) = &mut self.adding else { return Task::none() };
+                a.added += v.as_bool().unwrap_or(true) as usize;
+                if !a.left.is_empty() {
+                    self.add_next();
+                    return Task::none();
+                }
+                let (added, dupes, title) = (a.added, a.total - a.added, a.title.clone());
+                self.adding = None;
+                let (msg, kind) = match (added, dupes) {
+                    (0, 1) => (format!("Already in {title}"), ToastKind::Info),
+                    (0, n) => (format!("All {n} are already in {title}"), ToastKind::Info),
+                    (1, 0) => (format!("Added to {title}"), ToastKind::Success),
+                    (n, 0) => (format!("Added {n} songs to {title}"), ToastKind::Success),
+                    (n, d) => (format!("Added {n} to {title} ({d} already there)"), ToastKind::Success),
+                };
+                return self.say(msg, kind);
+            }
             (Pending::PlayMedia(item), Ok(m)) => {
                 let id = text(&item, "id");
                 let source = if text(&item, "kind") == "album" {
@@ -747,6 +1288,9 @@ impl App {
                     self.navigate(Page::Search, json!({}));
                 }
                 iced::widget::operation::focus("search")
+            }
+            Key::Named(Named::Escape) if self.menu.is_some() || self.dialog.is_some() => {
+                self.apply(Message::CloseOverlay)
             }
             Key::Named(Named::Escape) if !self.search.expanded.is_empty() => {
                 self.search.expanded = "";
@@ -780,6 +1324,16 @@ impl App {
                     iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
                 );
             }
+            // Screenshots and tests of what a click would open.
+            "menu" => {
+                self.pressed.set(Point::new(700.0, 400.0));
+                return self.apply(Message::OpenMenu(MenuFor::Page));
+            }
+            "addto" => {
+                let songs = self.pb.queue_items.first().cloned().into_iter().collect();
+                return self.apply(Message::OpenDialog(Dialog::AddTo { songs }));
+            }
+            "close" => return self.apply(Message::CloseOverlay),
             "theme" => {
                 self.prefs.set("skin", arg);
                 return self.apply(Message::ThemeChanged);
@@ -808,6 +1362,13 @@ impl App {
         }
         Subscription::batch(subs)
     }
+}
+
+/// The rows whose title, artists or album contain `q`, by index.
+pub fn matching(items: &[Value], q: &str) -> Vec<usize> {
+    let q = q.trim().to_lowercase();
+    let hit = |t: &Value| ["title", "artists", "album"].iter().any(|k| text(t, k).to_lowercase().contains(&q));
+    (0..items.len()).filter(|i| q.is_empty() || hit(&items[*i])).collect()
 }
 
 /// The songs of a search page: `{ items: [...] }` or a bare list, without videos.
@@ -903,5 +1464,68 @@ mod tests {
         assert!(a.home.continuation.is_none(), "an empty page ends the feed");
         let _ = a.reply(Pending::Home(r - 1), Ok(json!({ "sections": [] })));
         assert_eq!(a.home.sections.len(), 1, "a stale reply changes nothing");
+    }
+
+    #[test]
+    fn back_returns_to_a_page_as_it_was() {
+        let (mut a, _rx) = app();
+        a.navigate(Page::Playlist, json!({ "id": "VLx" }));
+        let uid = a.route().uid;
+        let items: Vec<_> = (0..3).map(|i| json!({ "video_id": i.to_string(), "title": format!("Song {i}") })).collect();
+        let _ = a.reply(Pending::Media(uid), Ok(json!({ "title": "P", "items": items, "continuation": "t" })));
+        let _ = a.apply(Message::Scrolled(420.0, 9999.0));
+        a.navigate(Page::Album, json!({ "id": "MPRE" }));
+        // A page of the playlist lands while the album is open: it belongs to the playlist.
+        let _ = a.reply(Pending::MediaMore(uid), Ok(json!({ "items": [{ "video_id": "9" }] })));
+        let _ = a.apply(Message::Back);
+        assert_eq!((a.route().uid, a.route().media.scroll), (uid, 420.0));
+        assert_eq!(list(a.open_data().unwrap(), "items").len(), 4);
+    }
+
+    #[test]
+    fn a_filtered_row_plays_its_place_in_the_whole_playlist() {
+        let (mut a, mut rx) = app();
+        a.navigate(Page::Playlist, json!({ "id": "VLx" }));
+        let items = json!([{ "title": "One" }, { "title": "Two" }, { "title": "Twofold" }]);
+        let uid = a.route().uid;
+        let _ = a.reply(Pending::Media(uid), Ok(json!({ "title": "P", "items": items })));
+        let shown = matching(items.as_array().unwrap(), "twof");
+        assert_eq!(shown, [2]);
+        let _ = sent(&mut rx);
+        let _ = a.apply(Message::PlayFrom(Some(shown[0]), None));
+        let p = &sent(&mut rx)[0]["params"];
+        assert_eq!((p["start"].as_u64(), p["sourceId"].as_str()), (Some(2), Some("VLx")));
+        assert!(p.get("shuffle").is_none(), "a row keeps the shuffle setting");
+    }
+
+    #[test]
+    fn adding_songs_counts_what_was_already_there() {
+        let (mut a, mut rx) = app();
+        a.start_adding("PL".into(), "Mix".into(), vec![json!({ "video_id": "a" }), json!({ "video_id": "b" })]);
+        assert_eq!(sent(&mut rx).len(), 1, "one at a time");
+        let _ = a.reply(Pending::Added, Ok(json!(true)));
+        assert_eq!(sent(&mut rx)[0]["params"]["videoId"], "b");
+        let _ = a.reply(Pending::Added, Ok(json!(false)));
+        assert_eq!(a.toast.as_ref().unwrap().0, "Added 1 to Mix (1 already there)");
+    }
+
+    #[test]
+    fn library_tabs_do_not_pile_up_behind_back() {
+        let (mut a, _rx) = app();
+        for t in ["songs", "albums", "playlists"] {
+            a.navigate(Page::Library, json!({ "tab": t }));
+        }
+        assert_eq!((a.stack.len(), a.library_tab()), (2, "playlists"));
+    }
+
+    #[test]
+    fn track_menus_fit_the_track() {
+        let (a, _rx) = app();
+        let names = |song: Value| -> Vec<String> {
+            a.menu_items(MenuFor::Track { song, source: String::new(), remove: Some(0) }).into_iter().map(|m| m.label).collect()
+        };
+        let yt = names(json!({ "video_id": "OsfAnsMY21M", "album_id": "MPRE", "set_video_id": "s" }));
+        assert!(yt.contains(&"Go to album".into()) && yt.contains(&"Remove from playlist".into()));
+        assert_eq!(names(json!({ "video_id": "LOCAL:/a.flac" })), ["Play next", "Add to queue"]);
     }
 }

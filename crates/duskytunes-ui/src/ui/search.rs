@@ -3,12 +3,12 @@
 use super::frame::vscroll;
 use super::home::{cards, card, page_width, section_head};
 use super::kit::*;
+use super::tracks::{self, Opts};
 use crate::app::{text, App, Message};
 use crate::ids;
-use crate::playback::Track;
-use crate::theme::{self, fs, size, Theme};
+use crate::theme::{self, fs, size};
 use crate::widgets::{icon, label};
-use iced::widget::{column, container, hover, mouse_area, row, space};
+use iced::widget::{column, container, mouse_area, row};
 use iced::{Center, Fill};
 use serde_json::Value;
 
@@ -94,7 +94,8 @@ fn results<'a>(app: &'a App, res: &'a Value) -> Option<El<'a>> {
     }
     if !songs.is_empty() {
         col = col.push(section_head(l, "Songs", "", Some(Message::SearchMore("songs"))));
-        col = col.push(track_table(app, &songs[..songs.len().min(6)]));
+        let rows: Vec<&Value> = songs.iter().take(6).collect();
+        col = col.push(tracks::table(app, &rows, Opts::default(), |i| Message::PlayCard(rows[i].clone())));
     }
     for (key, title, max) in groups {
         let g = items(res, key);
@@ -136,95 +137,6 @@ fn top_card<'a>(app: &'a App, t: &Value) -> El<'a> {
         .into()
 }
 
-/// TrackList.qml with its table header.
-pub fn track_table<'a>(app: &'a App, songs: &[Value]) -> El<'a> {
-    let l = &app.look;
-    let wide = page_width(app) >= 900.0;
-    let h = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint());
-    let mut head = row![
-        h("#").width(40).center(),
-        space().width(40),
-        container(h("TITLE")).width(iced::FillPortion(3)),
-        container(h("ARTIST")).width(iced::FillPortion(2)),
-    ]
-    .spacing(12)
-    .align_y(Center);
-    if wide {
-        head = head.push(h("ALBUM").width(192));
-    }
-    head = head.push(h("PLAYS").width(88).align_right()).push(h("LENGTH").width(56).align_right()).push(space().width(76));
-    let mut col = column![container(head).padding([0, 8]).center_y(32), hline(l.line())];
-    for (i, s) in songs.iter().enumerate() {
-        col = col.push(track_row(app, s, i, wide));
-    }
-    col.into()
-}
-
-fn track_row<'a>(app: &'a App, song: &Value, index: usize, wide: bool) -> El<'a> {
-    let l = &app.look;
-    let t = Track(song);
-    let id = t.id();
-    let on = app.pb.now.as_ref().is_some_and(|n| text(n, "videoId") == id);
-    let lead: El = if on {
-        icon("music", fs::MD).color(l.accent).into()
-    } else {
-        label((index + 1).to_string()).font(theme::MONO).size(fs::SM).color(l.ink_muted()).into()
-    };
-    let mut title =
-        row![label(t.title()).size(fs::MD).color(if on { l.accent } else { l.p.ink }).fill()].spacing(6).align_y(Center);
-    if t.explicit() {
-        title = title.push(explicit(l));
-    }
-    let glyph = ids::source_glyph(&id);
-    if !glyph.is_empty() {
-        title = title.push(icon(glyph, 14.0).color(theme::provider_color(ids::provider_of(&id))));
-    }
-    let cell = |s: String| label(s).size(fs::SM).color(l.ink_muted());
-    let mut r = row![
-        container(lead).center_x(40),
-        artwork(app, &t.thumbnail(), 40.0, l.radius(), "music"),
-        container(title).width(iced::FillPortion(3)),
-        cell(t.artists()).width(iced::FillPortion(2)),
-    ]
-    .spacing(12)
-    .align_y(Center);
-    if wide {
-        r = r.push(cell(t.album()).width(192));
-    }
-    r = r.push(label(text(song, "play_count")).size(fs::SM).color(l.ink_faint()).width(88).align_right());
-    r = r.push(label(t.duration()).font(theme::MONO).size(fs::XS).color(l.ink_faint()).width(56).align_right());
-    r = r.push(space().width(76));
-    let liked = app.ratings.get(&id).map(String::as_str).unwrap_or(text(song, "rating")) == "like";
-    let can_rate = !ids::is_local(&id) && !ids::is_radio(&id);
-    let heart = || -> El<'a> {
-        if !can_rate {
-            return space().into();
-        }
-        ib("heart").size(fs::MD).dia(36.0).active(liked).on(l, Some(Message::Rate(id.clone(), !liked)))
-    };
-    let tail = |more: El<'a>| {
-        container(row![heart(), container(more).width(36)].spacing(4)).padding([0, 8]).width(Fill).align_x(iced::Right)
-    };
-    let h = size::ROW_H - 1.0;
-    let base = row_btn(
-        l,
-        container(r).padding([0, 8]),
-        size::ROW_H - 1.0,
-        on.then(|| Theme::accent_soft(l.accent)),
-        None,
-        Message::PlayCard(song.clone()),
-    );
-    let base = if liked { over(base, tail(space().into()).center_y(h)) } else { base };
-    let lead: El = if on { space().into() } else { icon("play", fs::MD).color(l.p.ink).into() };
-    let more = ib("more").size(fs::MD).dia(36.0).on(l, Some(Message::NotYet("The track menu")));
-    let top = iced::widget::stack![
-        container(container(lead).center_x(40)).padding([0, 8]).width(Fill).center_y(h),
-        tail(more).center_y(h)
-    ];
-    let row = hover(base, top);
-    column![row, container(hline(l.line_soft())).padding([0, 8])].into()
-}
-
 fn expanded(app: &App) -> El<'_> {
     let l = &app.look;
     let s = &app.search;
@@ -238,8 +150,13 @@ fn expanded(app: &App) -> El<'_> {
         let m = if s.expanded_loading { "Loading\u{2026}" } else { "No results." };
         label(m).size(fs::MD).color(l.ink_muted()).into()
     } else if s.expanded == "songs" {
-        vscroll(l, "page", track_table(app, &s.items))
-            .on_scroll(|v| Message::ExpandedScrolled(v.content_bounds().height - v.absolute_offset().y - v.bounds().height))
+        let rows: Vec<&Value> = s.items.iter().collect();
+        let o = Opts { scroll: Some(app.route().media.scroll), ..Opts::default() };
+        vscroll(l, "page", tracks::table(app, &rows, o, |i| Message::PlayCard(rows[i].clone())))
+            .on_scroll(|v| {
+                let y = v.absolute_offset().y;
+                Message::Scrolled(y, v.content_bounds().height - y - v.bounds().height)
+            })
             .into()
     } else {
         let per = ((page_width(app) + 16.0) / (size::CARD_W + 16.0)).floor().max(1.0) as usize;

@@ -127,7 +127,8 @@ where
 
     fn layout(&mut self, tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
         let st = tree.state.downcast_mut::<State<R::Paragraph>>();
-        let max_w = limits.max().width;
+        // A fixed width bounds the text too, not only the space around it.
+        let max_w = limits.width(self.width).max().width;
         let key = (self.content.clone(), self.size.to_bits(), max_w.to_bits(), self.spacing.to_bits());
         if st.key != key || st.font != Some(self.font) || st.parts.is_empty() {
             st.key = key;

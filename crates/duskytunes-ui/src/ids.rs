@@ -1,6 +1,8 @@
 //! lib/ids.js and lib/browse.js: what an id says about its source, and card -> song.
 use serde_json::{json, Value};
 
+pub const LOCAL_PLAYLIST: &str = "DUSKYTUNES_LOCAL_PLAYLIST:";
+
 pub fn is_local(id: &str) -> bool {
     ["LOCAL:", "LOCALALBUM:", "LOCALARTIST:"].iter().any(|p| id.starts_with(p))
 }

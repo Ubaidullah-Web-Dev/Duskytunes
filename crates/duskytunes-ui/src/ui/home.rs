@@ -103,7 +103,10 @@ pub fn view(app: &App) -> El<'_> {
         shelves = shelves.push(status("Loading more\u{2026}", l.ink_muted()));
     }
     vscroll(l, "page", column![col, shelves].spacing(28))
-        .on_scroll(|v| Message::HomeScrolled(v.content_bounds().height - v.absolute_offset().y - v.bounds().height))
+        .on_scroll(|v| {
+            let y = v.absolute_offset().y;
+            Message::Scrolled(y, v.content_bounds().height - y - v.bounds().height)
+        })
         .into()
 }
 
@@ -121,7 +124,7 @@ fn hero(app: &App) -> El<'_> {
             .width(w * 0.56)
             .height(h)
             .content_fit(iced::ContentFit::Cover)
-            .opacity(if compact { 0.15 } else { 0.28 })
+            .opacity(if compact { 0.15_f32 } else { 0.28 })
             .into(),
         None => space().into(),
     };
@@ -238,7 +241,7 @@ fn recent_grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     column![heading(l, Some("jump-back"), "Recently played", "戻"), grid].spacing(16).into()
 }
 
-fn shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
+pub fn shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let l = &app.look;
     let items = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let more = text(s, "moreBrowseId");
@@ -295,7 +298,10 @@ pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
     if !text(it, "subtitle").is_empty() {
         col = col.push(line(text(it, "subtitle"), fs::SM, l.ink_muted()));
     }
-    let base = mouse_area(col).on_press(Message::OpenCard(it.clone())).interaction(iced::mouse::Interaction::Pointer);
+    let base = mouse_area(col)
+        .on_press(Message::OpenCard(it.clone()))
+        .on_right_press(Message::OpenMenu(crate::app::MenuFor::Card(it.clone())))
+       .interaction(iced::mouse::Interaction::Pointer);
     let accent = l.accent;
     let play: El = if round {
         space().into()
