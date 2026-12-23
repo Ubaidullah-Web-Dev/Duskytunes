@@ -63,7 +63,7 @@ fn main() -> anyhow::Result<()> {
         app::spawn_pumps(state.clone(), events, media_rx, lt_rx, sink.clone(), lifecycle.clone());
 
         // Optional Soloist event observer. Deliberately namespaced: no MPV state,
-        // Spotify sign-in state, QML player or existing provider routing is changed.
+        // Spotify sign-in state, client or existing provider routing is changed.
         // Enable only for a manual integration test: DUSKYTUNES_SOLOIST_EVENTS=1.
         if std::env::var("DUSKYTUNES_SOLOIST_EVENTS").ok().as_deref() == Some("1") {
             let observer_state = state.clone();

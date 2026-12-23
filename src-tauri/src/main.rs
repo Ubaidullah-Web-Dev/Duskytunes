@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // Linux ships `duskytunes` as a thin launcher for the native Quickshell client; it never runs the
+    // Linux ships `duskytunes` as a thin launcher for the native client (`duskytunes-ui`); it never runs the
     // Tauri app. macOS and Windows still run the bundled Tauri player.
     #[cfg(target_os = "linux")]
     {
@@ -15,7 +15,7 @@ fn main() {
 }
 
 /// On Linux the installed `/usr/bin/duskytunes` (the desktop's keybind, dock and launcher) hands
-/// `duskytunesd` a `show`, which raises the connected client or opens the native `duskytunes-qml`
+/// `duskytunesd` a `show`, which raises the connected client or opens the native `duskytunes-ui`
 /// client. Connecting to the socket is what starts the daemon — systemd socket activation, or a
 /// direct spawn on a box without systemd — so a cold boot lands in the native client too. There is
 /// deliberately no Tauri route on Linux: `--tauri`/`DUSKYTUNES_TAURI` are gone, and a machine that

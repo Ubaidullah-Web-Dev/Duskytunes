@@ -9,7 +9,7 @@
 #
 # Version numbers written: the Cargo workspace, the workspace members in
 # Cargo.lock (never the coincidentally-named registry crates), the Tauri config,
-# the web UI package, the native QML client's version file, the Arch PKGBUILD
+# the web UI package, the Arch PKGBUILD
 # (pkgver, pkgrel pinned to 1, and the permanent epoch=1: every installed
 # Duskytunes is 1:X.Y.Z, so the epoch must never change or pacman would see a
 # downgrade), and the AUR duskytunes-bin recipe. It is idempotent: running it
@@ -32,9 +32,6 @@ sed -i '0,/^version = "[0-9][0-9.]*"$/s//version = "'"$ver"'"/' Cargo.toml
 # Tauri and the web UI each carry exactly one "version" key.
 sed -i 's/"version": "[0-9][0-9.]*"/"version": "'"$ver"'"/' src-tauri/tauri.conf.json
 sed -i 's/"version": "[0-9][0-9.]*"/"version": "'"$ver"'"/' ui/package.json
-# The native QML client reads its own APP version from this file at runtime
-# (Quickshell.shellDir + '/version'); it ships inside /usr/share/duskytunes/client.
-printf '%s\n' "$ver" > client/version
 # Arch package: pkgver tracks the version, pkgrel is the release-asset contract's
 # fixed 1, epoch=1 is permanent (installed packages are all 1:X.Y.Z).
 sed -i 's/^pkgver=.*/pkgver='"$ver"'/; s/^pkgrel=.*/pkgrel=1/' packaging/arch/PKGBUILD

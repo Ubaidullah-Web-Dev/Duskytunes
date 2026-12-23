@@ -1,7 +1,7 @@
 # Bundled faces
 
-The default type of Duskytunes (`skins/paper`, the Matugen and System skins), loaded by
-`client/Skin.qml` with `FontLoader`, so no system font install is needed:
+The default type of Duskytunes (`skins/paper`, the Matugen and System skins), built into
+`duskytunes-ui` (`crates/duskytunes-ui/src/theme.rs`), so no system font install is needed:
 
 | File | Family | Source | License |
 | --- | --- | --- | --- |

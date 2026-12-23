@@ -12,7 +12,11 @@ license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
 
 # Same runtime set as packaging/arch/PKGBUILD.
 depends=(
-  'quickshell'
+  'wayland'
+  'libxkbcommon'
+  'vulkan-icd-loader'
+  'libglvnd'
+  'pipewire-audio'
   'webkit2gtk-4.1'
   'mpv'
   'yt-dlp'
@@ -25,8 +29,6 @@ depends=(
   'zenity'
   'ttf-space-mono-nerd'
   'noto-fonts-cjk'
-  'python'
-  'libpulse'
 )
 
 provides=("duskytunes=$pkgver")

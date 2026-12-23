@@ -10,6 +10,7 @@ name = "duskytunes-ui"
 path = "src/main.rs"
 
 [dependencies]
+libm = "0.2"
 iced = { version = "0.14", features = ["tokio", "image", "svg", "canvas", "advanced", "lazy"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

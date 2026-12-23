@@ -4,6 +4,7 @@ mod app;
 mod art;
 mod clock;
 mod daemon;
+mod glibc_compat;
 mod hypr;
 mod ids;
 mod keys;

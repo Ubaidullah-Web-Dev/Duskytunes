@@ -1027,7 +1027,7 @@ impl AppState {
 
     /// The stored personal blob (Home Shortcuts, pins, play recency, Home arrangement), or `{}`
     /// when nothing has been saved yet. The daemon only stores it; its shape and reducers live in
-    /// the clients (`ui/src/lib/personal.ts`, `client/lib/personal.js`).
+    /// the clients (`ui/src/lib/personal.ts`, `crates/duskytunes-ui/src/personal.rs`).
     pub fn personal(&self) -> serde_json::Value {
         read_personal(&self.db)
     }

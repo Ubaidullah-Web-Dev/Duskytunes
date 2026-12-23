@@ -12,7 +12,7 @@
 <a href="https://github.com/Ubaidullah-Web-Dev/Duskytunes"><img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square"></a>
 <img alt="Linux x86_64" src="https://img.shields.io/badge/platform-Arch%20%7C%20Dusky%20Linux-8996a8?style=flat-square&logo=arch-linux&logoColor=white">
 <img alt="Rust" src="https://img.shields.io/badge/core-Rust-2d3136?style=flat-square&logo=rust&logoColor=white">
-<img alt="Quickshell / QML" src="https://img.shields.io/badge/UI-Quickshell%20%2F%20QML-2d3136?style=flat-square">
+<img alt="Rust / iced" src="https://img.shields.io/badge/UI-Rust%20%2F%20iced-2d3136?style=flat-square">
 <img alt="libmpv" src="https://img.shields.io/badge/audio-libmpv-2d3136?style=flat-square">
 
 <br /><br />
@@ -35,14 +35,16 @@ curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/i
 
 **Duskytunes** is a Linux-first desktop music application shaped specifically for **Dusky + Hyprland**.
 
-The primary interface is written in pure **Quickshell / QML**, connected to a dedicated background Rust daemon (`duskytunesd`). Audio playback, queue management, and provider integrations run natively in **libmpv** and Rust independently of the visible client window.
+The interface is a native **Rust** window drawn on the GPU with [iced](https://iced.rs), connected to a dedicated background Rust daemon (`duskytunesd`). Audio playback, queue management, and provider integrations run natively in **libmpv** and Rust independently of the visible client window.
 
 - **Native playback**: Audio playback stays in native `libmpv`, outside web engine overhead. Supports MPRIS, hardware media keys, system tray, and gapless playback.
 - **Dynamic Theming**: Automatically consumes live wallpaper and palette roles. Changes in wallpaper or theme retint the main player and mini-player instantly.
 - **Multi-Provider Support**: Seamlessly browse and play music from YouTube Music, Spotify, and SoundCloud.
 - **One-Click Downloads**: Download music in original format, MP3, Opus, or FLAC with automatically embedded cover art and synced `.lrc` lyrics.
 - **Synced Lyrics**: Interactive synced lyrics with click-to-seek support.
-- **Mini-Player**: Compact floating companion player with Hyprland window rules.
+- **Mini-Player**: Compact floating player you can drag anywhere and resize.
+- **Visualizer**: Nine spectrum styles, an oscilloscope and a vectorscope, computed in Rust from the sound PipeWire is playing.
+- **Keyboard control**: `Space` plays and pauses; press `?` for the rest.
 
 ---
 
@@ -55,8 +57,7 @@ curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/i
 ```
 
 The installer handles everything automatically:
-- Installs necessary system packages (`quickshell`, `libappindicator`, `mpv`, `yt-dlp`, `ffmpeg`, etc.)
-- Registers the QML design system runtime (`Dusky.Ui.Singletons`)
+- Installs necessary system packages (`webkit2gtk-4.1`, `libappindicator`, `mpv`, `yt-dlp`, `ffmpeg`, etc.)
 - Installs the application binaries and desktop launchers
 - Enables and starts the background daemon socket via systemd
 

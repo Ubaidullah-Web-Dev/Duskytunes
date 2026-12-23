@@ -62,17 +62,17 @@ paru -S duskytunes-bin
 
 This command will become usable after the AUR package is published.
 
-## Primary QML client
+## The window
 
-On Linux, Duskytunes runs the native [Quickshell](https://quickshell.org) client with `duskytunesd`. The single desktop entry, dock and Super+J all use the same launcher:
+Duskytunes runs `duskytunes-ui`, a native Rust window, with `duskytunesd`. The single desktop entry, dock and Super+J all use the same launcher:
 
 ```bash
 duskytunes
 ```
 
-The package requires `quickshell`; the client also uses the Dusky QML runtime (`Dusky.Ui.Singletons`). The daemon starts the installed client through `duskytunes-qml`, which runs `qs -p /usr/share/duskytunes/client`.
+The launcher asks `duskytunesd` to show its existing window or open one. If the daemon is absent, it starts the user socket unit, or starts the daemon directly when systemd is unavailable. An unreachable daemon produces an error; Linux never falls back to Tauri and has no legacy launch flag or environment override.
 
-The launcher asks `duskytunesd` to show its existing client or open one. If the daemon is absent, it starts the user socket unit, or starts the daemon directly when systemd is unavailable. An unreachable daemon produces an error; Linux never falls back to Tauri and has no legacy launch flag or environment override.
+The window draws with Vulkan, or OpenGL where there is no Vulkan driver. `WGPU_BACKEND=gl duskytunes-ui` forces OpenGL.
 
 ## Build from source
 

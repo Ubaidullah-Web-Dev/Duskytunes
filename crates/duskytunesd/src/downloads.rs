@@ -1891,7 +1891,7 @@ mod tests {
         assert!(!ids.contains(&"AAAAAAAAAAA".to_string()));
     }
 
-    // The exact wire shape the QML client posts (camelCase keys). The batch endpoint once
+    // The exact wire shape the client posts (camelCase keys). The batch endpoint once
     // deserialized with snake_case field names, so every collection download died with
     // "entries: missing field `video_id`" before any track was admitted.
     #[test]

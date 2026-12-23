@@ -4,8 +4,8 @@
 //! route into the same [`AppState`] methods the OS media keys use, so the tray can never behave
 //! differently from MPRIS. Show goes through [`show`], the daemon's single "come back" path.
 
-use std::sync::Arc;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use duskytunes_core::host::EventSink;
 use duskytunes_core::state::AppState;
@@ -96,7 +96,7 @@ impl Tray for DuskytunesTray {
 /// The daemon's "come back" path, shared by the tray (Show / left-click), the `show` socket
 /// method (a second `duskytunesd` launch) and the Tauri binary deferring to a live daemon. A
 /// subscribed client is told to raise its window; with no client listening the native client
-/// (`duskytunes-qml`) is spawned detached. It is the only client that speaks to this daemon: the
+/// (`duskytunes-ui`) is spawned detached. It is the only client that speaks to this daemon: the
 /// Tauri app carries its own player, so launching it here would put two engines on the same audio
 /// device (it was once selected by `DUSKYTUNES_CLIENT`; that produced exactly that bug).
 pub fn show(sink: &Arc<SocketSink>) {
@@ -104,10 +104,22 @@ pub fn show(sink: &Arc<SocketSink>) {
         sink.emit("show", Value::Null);
         return;
     }
-    if std::process::Command::new("duskytunes-qml").spawn().is_err() {
-        if let Err(e) = std::process::Command::new("duskytunes-qml").spawn() {
-            tracing::warn!(error = %e, "`show` could not launch duskytunes-qml or duskytunes-qml");
+    // A window already on its way subscribes in a moment: launching twice must not open two.
+    static OPENING: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+    if opening.is_some_and(|since| since.elapsed() < Duration::from_secs(10)) {
+        return;
+    }
+    match std::process::Command::new("duskytunes-ui").spawn() {
+        Ok(mut child) => {
+            *opening = Some(Instant::now());
+            // Waited for, so a closed window leaves no zombie behind the daemon.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                *OPENING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            });
         }
+        Err(e) => tracing::warn!(error = %e, "`show` could not launch duskytunes-ui"),
     }
 }
 

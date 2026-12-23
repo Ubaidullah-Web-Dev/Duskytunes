@@ -48,8 +48,6 @@ cp "$ROOT/LICENSE" "$PKGWORK/LICENSE"
 cp "$ROOT/README.md" "$PKGWORK/README.md"
 cp "$ROOT/RELEASE_NOTES.md" "$PKGWORK/RELEASE_NOTES.md"
 cp "$ROOT/UPSTREAM.md" "$PKGWORK/UPSTREAM.md"
-cp "$ROOT/integrations/quickshell/DuskytunesBarWidget.qml" "$PKGWORK/DuskytunesBarWidget.qml"
-cp "$ROOT/integrations/quickshell/README.md" "$PKGWORK/QUICKSHELL_README.md"
 cp "$ROOT/packaging/dusky/duskytunes-window-rule.lua" "$PKGWORK/duskytunes-window-rule.lua"
 cp "$ROOT/src-tauri/icons/32x32.png" "$PKGWORK/icon32.png"
 cp "$ROOT/src-tauri/icons/64x64.png" "$PKGWORK/icon64.png"
@@ -190,8 +188,8 @@ depends=('webkit2gtk-4.1' 'libappindicator-gtk3' 'mpv' 'openssl' 'librsvg' 'desk
 provides=('duskytunes=$VERSION')
 conflicts=('duskytunes-v2.3' 'duskytunes-v2.2' 'duskytunes-v2.1' 'duskytunes-v2.0')
 install='duskytunes-v2.4.install'
-source=('duskytunes-v2.4' 'duskytunes' 'duskytunes-v2.4-sync' 'duskytunes.desktop' 'activate-replacement' 'deactivate-replacement' '99-duskytunes-v2.4-replacement.hook' 'duskytunes-v2.4.install' 'LICENSE' 'README.md' 'RELEASE_NOTES.md' 'UPSTREAM.md' 'DuskytunesBarWidget.qml' 'QUICKSHELL_README.md' 'icon32.png' 'icon64.png' 'icon128.png' 'icon256.png' 'icon512.png' 'duskytunes-window-rule.lua')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+source=('duskytunes-v2.4' 'duskytunes' 'duskytunes-v2.4-sync' 'duskytunes.desktop' 'activate-replacement' 'deactivate-replacement' '99-duskytunes-v2.4-replacement.hook' 'duskytunes-v2.4.install' 'LICENSE' 'README.md' 'RELEASE_NOTES.md' 'UPSTREAM.md' 'icon32.png' 'icon64.png' 'icon128.png' 'icon256.png' 'icon512.png' 'duskytunes-window-rule.lua')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 package() {
   install -Dm755 duskytunes-v2.4 "$pkgdir/usr/bin/duskytunes-v2.4"
   install -Dm755 duskytunes "$pkgdir/usr/lib/duskytunes-v2.4/duskytunes"
@@ -200,8 +198,6 @@ package() {
   install -Dm755 deactivate-replacement "$pkgdir/usr/lib/duskytunes-v2.4/deactivate-replacement"
   install -Dm644 duskytunes.desktop "$pkgdir/usr/share/duskytunes-v2.4/duskytunes.desktop"
   install -Dm644 99-duskytunes-v2.4-replacement.hook "$pkgdir/usr/share/libalpm/hooks/99-duskytunes-v2.4-replacement.hook"
-  install -Dm644 DuskytunesBarWidget.qml "$pkgdir/usr/share/duskytunes-v2.4/quickshell/DuskytunesBarWidget.qml"
-  install -Dm644 QUICKSHELL_README.md "$pkgdir/usr/share/doc/duskytunes-v2.4/QUICKSHELL.md"
   install -Dm644 duskytunes-window-rule.lua "$pkgdir/usr/share/duskytunes-v2.4/duskytunes-window-rule.lua"
   install -Dm644 icon32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/duskytunes-v2.4.png"
   install -Dm644 icon64.png "$pkgdir/usr/share/icons/hicolor/64x64/apps/duskytunes-v2.4.png"

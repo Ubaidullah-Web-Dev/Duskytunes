@@ -2,7 +2,7 @@
 //!
 //! Linux launcher for Duskytunes: communicates with `duskytunesd` over unix domain socket,
 //! ensures the systemd socket or daemon process is started if not already running,
-//! and requests the native Quickshell UI to open.
+//! and requests the native UI (`duskytunes-ui`) to open.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -21,8 +21,8 @@ fn main() {
     // Nothing is listening: bring the daemon up via systemd or direct process spawn.
     if let Err(e) = ensure_daemon() {
         eprintln!("duskytunes: could not start duskytunesd: {e}");
-        // Fallback directly to launching the QML client if daemon fails to spawn
-        let _ = spawn_fallback_qml();
+        // Fallback directly to launching the client if the daemon fails to spawn
+        let _ = spawn_client();
         std::process::exit(1);
     }
 
@@ -34,7 +34,7 @@ fn main() {
                  Start it with `systemctl --user start duskytunesd.socket`, or run `duskytunesd`."
             );
             // Even if socket handshake times out, try opening the client directly
-            let _ = spawn_fallback_qml();
+            let _ = spawn_client();
             std::process::exit(1);
         }
     }
@@ -101,8 +101,8 @@ fn spawn_daemon() -> std::io::Result<()> {
         .map(|_| ())
 }
 
-fn spawn_fallback_qml() -> std::io::Result<()> {
-    Command::new("duskytunes-qml")
+fn spawn_client() -> std::io::Result<()> {
+    Command::new("duskytunes-ui")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

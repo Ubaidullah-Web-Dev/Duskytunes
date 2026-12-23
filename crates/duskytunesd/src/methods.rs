@@ -2059,7 +2059,7 @@ fn smart_playlist_page(title: &str, subtitle: String, items: Vec<SongItem>) -> P
 }
 
 /// The client-only marker that packs a device playlist's four-cover mosaic into one thumbnail
-/// string. The shared native `Artwork.qml` splits on this prefix and renders the JSON array as a
+/// string. The shared native client (`crates/duskytunes-ui/src/art.rs`) splits on this prefix and renders the JSON array as a
 /// 2x2 grid; it is never a real URL, never sent to a provider, and never fetched over the network.
 const COLLAGE_PREFIX: &str = "duskytunes-collage:";
 

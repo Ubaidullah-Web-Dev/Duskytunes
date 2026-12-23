@@ -199,10 +199,7 @@ fn fmt_bytes(n: u64) -> String {
 
 /// The version on disk now: newer than the running one once an update has been installed.
 fn installed_version() -> String {
-    let share = theme::share_dir();
-    [share.join("version"), share.join("client/version")]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())
+    std::fs::read_to_string(theme::share_dir().join("version"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
 }

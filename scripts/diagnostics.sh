@@ -53,20 +53,20 @@ fi
 
 printf '\n%s\n' 'Dependency status'
 if command -v xbps-query >/dev/null 2>&1; then
-  deps=(libwebkit2gtk41 libayatana-appindicator mpv openssl librsvg xdg-utils quickshell)
+  deps=(libwebkit2gtk41 libayatana-appindicator mpv openssl librsvg xdg-utils pipewire zenity vulkan-loader libxkbcommon wayland)
   have() { xbps-query "$1" >/dev/null 2>&1; }
 else
-  deps=(webkit2gtk-4.1 libappindicator-gtk3 mpv openssl librsvg xdg-utils)
+  deps=(webkit2gtk-4.1 mpv openssl xdg-utils pipewire-audio zenity vulkan-icd-loader libxkbcommon wayland)
   have() { pacman -Q "$1" >/dev/null 2>&1; }
 fi
 for p in "${deps[@]}"; do
   if have "$p"; then printf '  [ok] %s\n' "$p"; else printf '  [!!] %s missing\n' "$p"; fi
 done
-# The QML client loads cover art over HTTPS through Qt, which needs a TLS plugin.
-if compgen -G '/usr/lib/qt6/plugins/tls/*' >/dev/null; then
-  printf '  [ok] %s\n' 'Qt TLS plugin'
+# The window draws with Vulkan where a driver offers it, and with OpenGL otherwise.
+if compgen -G '/usr/share/vulkan/icd.d/*.json' >/dev/null || compgen -G '/etc/vulkan/icd.d/*.json' >/dev/null; then
+  printf '  [ok] %s\n' 'Vulkan driver'
 else
-  printf '  [!!] %s\n' 'Qt TLS plugin missing (no cover art)'
+  printf '  [--] %s\n' 'no Vulkan driver (drawing with OpenGL)'
 fi
 
 printf '\n%s\n' 'This report does not include Duskytunes logs, account details, cookies, tokens, local file paths, or network endpoints.'

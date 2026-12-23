@@ -24,13 +24,3 @@ duskytunes
 Once installed this way (or from Dusky's Void repo), **Settings → About → Update** works too. It does the same repack and asks polkit to run `xbps-install`, so you need a polkit agent running.
 
 v1.2.1 and older were built against glibc 2.44 and the daemon won't start on Void (glibc 2.41). Both the script and the in-app updater refuse such a release instead of installing it.
-
-## No cover art
-
-If songs play but covers stay blank, Qt can't do HTTPS. Void ships Qt's TLS backend separately:
-
-```bash
-sudo xbps-install qt6-plugin-tls-openssl
-```
-
-Then restart Duskytunes. The repacked package already depends on it. `duskytunes-diagnostics` shows whether it's there.

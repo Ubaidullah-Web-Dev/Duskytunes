@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Render one skin in the ryotest rig and write an 800x500 preview.png.
+# Render one skin in the test rig and write an 800x500 preview.png.
 #   scripts/dev/skin-preview.sh <id>            an installed skin id
 #   scripts/dev/skin-preview.sh <dir>           a skin folder (its parent becomes DUSKYTUNES_SKIN_DIRS)
 #   scripts/dev/skin-preview.sh <id-or-dir> out.png   write somewhere else
 # Default output is skins/<id>/preview.png. Brings the rig up, launches one client pinned to the
 # skin, navigates home, screenshots the 1920x1080 compositor, crops to the floating window (its box
 # against weston's flat background) and fits it, padded with the window's own paper, to exactly
-# 800x500. Reads the rig through scripts/dev/ryotest.sh; that passes DUSKYTUNES_* through.
+# 800x500. Drives scripts/dev/duskytest.sh, which passes DUSKYTUNES_* through.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-ryotest="$here/ryotest.sh"
+rig="$here/duskytest.sh"
 
 arg=${1:?"usage: skin-preview.sh <id-or-dir> [out.png]"}
 skinjson=""
@@ -38,18 +38,12 @@ cleanup() { [ -n "$mypid" ] && kill "$mypid" 2>/dev/null || true; rm -f "$raw"; 
 trap cleanup EXIT
 
 export DUSKYTUNES_SKIN="$id" DUSKYTUNES_SKIN_MODE=system   # the skin renders in its own default mode
-"$ryotest" up >/dev/null
-# Start one client and identify exactly the qs process we spawned, so we leave any sibling rig
-# clients (another agent's) untouched and never shoot two windows into one frame.
-before="$(pgrep -f 'qs -p .*/client' | sort || true)"
-"$ryotest" run "$name" >/dev/null
-sleep 1
-after="$(pgrep -f 'qs -p .*/client' | sort || true)"
-mypid="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -1)"
-sleep 4
-"$ryotest" ctl "$name" 'nav home' >/dev/null 2>&1 || true
+"$rig" up >/dev/null
+mypid="$("$rig" run "$name")"
+sleep 5
+"$rig" ctl "$name" 'nav home' >/dev/null 2>&1 || true
 sleep 3
-"$ryotest" shot "$name" "$raw" >/dev/null
+"$rig" shot "$name" "$raw" >/dev/null
 
 python3 - "$raw" "$out" "$skinjson" <<'PY'
 import json

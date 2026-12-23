@@ -432,7 +432,7 @@ fn data_home() -> String {
         .unwrap_or_else(|| format!("{}/.local/share", std::env::var("HOME").unwrap_or_default()))
 }
 
-/// The same search order the client uses (Skin.qml): dev dirs, the user dir, the store's
+/// The same search order the client uses (`crates/duskytunes-ui/src/theme.rs`): dev dirs, the user dir, the store's
 /// library (`~/.local/share/dusky/duskytunes-skins`, what RyoStore installs into), then the shipped
 /// dir (`/usr/share/duskytunes/skins` when installed, `./skins` in a checkout). First hit per id wins.
 fn skin_dirs() -> Vec<(Origin, PathBuf)> {

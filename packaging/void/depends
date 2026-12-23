@@ -5,14 +5,16 @@ ffmpeg6
 gtk+3
 hicolor-icon-theme
 libayatana-appindicator
-libwebkit2gtk41
+libglvnd
 librsvg
+libwebkit2gtk41
+libxkbcommon
 mpv
 openssl
+pipewire
 polkit
-quickshell
-# Qt has no TLS without this, so the QML client can't load any cover art.
-qt6-plugin-tls-openssl
-qt6-imageformats
+vulkan-loader
+wayland
 xdg-utils
 yt-dlp
+zenity

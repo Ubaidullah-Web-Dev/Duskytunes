@@ -96,14 +96,14 @@ sudo rm -f /usr/share/applications/duskytunes.desktop 2>/dev/null || true
 rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
 
 # Step 1: Install system dependencies. duskytunesd links WebKitGTK 4.1 (and through it GTK 3,
-# libsoup 3, JavaScriptCore) and libmpv; the client runs on Quickshell, opens file pickers with
-# zenity and links with xdg-open (the Audio Lab's stereo scope runs a python helper on pactl +
-# ffmpeg); the type is Space Grotesk + Fraunces (bundled) and SpaceMono
-# Nerd Font, with Noto CJK for the kana and Japanese/Chinese/Korean titles.
+# libsoup 3, JavaScriptCore) and libmpv; duskytunes-ui draws with Vulkan or OpenGL on Wayland,
+# listens for the visualizer with pw-record, opens file pickers with zenity and links with
+# xdg-open; the type is Space Grotesk + Fraunces (built in) and SpaceMono Nerd Font, with Noto CJK
+# for the kana and Japanese/Chinese/Korean titles.
 DEPS=(
-  quickshell webkit2gtk-4.1 libappindicator mpv yt-dlp ffmpeg openssl librsvg
+  wayland libxkbcommon vulkan-icd-loader libglvnd pipewire-audio webkit2gtk-4.1 libappindicator mpv yt-dlp ffmpeg openssl librsvg
   desktop-file-utils hicolor-icon-theme xdg-utils zenity polkit
-  ttf-space-mono-nerd noto-fonts-cjk python libpulse git curl
+  ttf-space-mono-nerd noto-fonts-cjk git curl
 )
 
 # Arch only supports adding packages to an up-to-date system. If the package database is newer
@@ -128,7 +128,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 TEMP_DIR=""
 
-if [[ -f "$SCRIPT_DIR/client/App.qml" && -d "$SCRIPT_DIR/runtime" ]]; then
+if [[ -f "$SCRIPT_DIR/packaging/linux/duskytunes.desktop" && -d "$SCRIPT_DIR/bin/x86_64" ]]; then
   SRC_ROOT="$SCRIPT_DIR"
 else
   log_info "Downloading Duskytunes source files..."
@@ -138,37 +138,14 @@ else
   SRC_ROOT="$TEMP_DIR"
 fi
 
-# Step 2: Install QML design runtime (Dusky.Ui / Singletons)
-log_info "Installing QML design runtime (Tokens & Singletons)..."
-if [[ -d "$SRC_ROOT/runtime/qml/Dusky/Ui" ]]; then
-  mkdir -p "$HOME/.local/lib/qt6/qml/Dusky"
-  rm -rf "$HOME/.local/lib/qt6/qml/Dusky/Ui"
-  cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "$HOME/.local/lib/qt6/qml/Dusky/"
-
-  mkdir -p "$HOME/.local/share/quickshell/Dusky"
-  rm -rf "$HOME/.local/share/quickshell/Dusky/Ui"
-  cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "$HOME/.local/share/quickshell/Dusky/"
-
-  sudo mkdir -p "/usr/lib/qt6/qml/Dusky"
-  sudo rm -rf "/usr/lib/qt6/qml/Dusky/Ui"
-  sudo cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "/usr/lib/qt6/qml/Dusky/"
-
-  sudo mkdir -p "/usr/share/duskytunes/qml/Dusky"
-  sudo rm -rf "/usr/share/duskytunes/qml/Dusky/Ui"
-  sudo cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui" "/usr/share/duskytunes/qml/Dusky/"
-
-  log_ok "Dusky QML design runtime registered."
-else
-  log_warn "QML runtime directory not found in source tree."
-fi
-
-# Step 3: Install Binaries
+# Step 2: Install Binaries
 log_info "Installing Duskytunes binaries..."
 BIN_DIR="$SRC_ROOT/bin/x86_64"
 
-if [[ -f "$BIN_DIR/duskytunes" ]]; then
+if [[ -f "$BIN_DIR/duskytunes" && -f "$BIN_DIR/duskytunes-ui" ]]; then
   sudo install -Dm755 "$BIN_DIR/duskytunes" "/usr/bin/duskytunes"
   sudo install -Dm755 "$BIN_DIR/duskytunesd" "/usr/bin/duskytunesd"
+  sudo install -Dm755 "$BIN_DIR/duskytunes-ui" "/usr/bin/duskytunes-ui"
   sudo install -Dm755 "$BIN_DIR/duskytunes-cli" "/usr/bin/duskytunes-cli"
   if [[ -f "$BIN_DIR/duskytunes-sync" ]]; then
     sudo install -Dm755 "$BIN_DIR/duskytunes-sync" "/usr/bin/duskytunes-sync"
@@ -178,8 +155,9 @@ else
   exit 1
 fi
 
-# Launcher script and diagnostics
-sudo install -Dm755 "$SRC_ROOT/packaging/linux/duskytunes-qml" "/usr/bin/duskytunes-qml"
+# The window's name up to v2.1, for key binds that still use it.
+sudo rm -f "/usr/bin/duskytunes-qml"
+sudo ln -s duskytunes-ui "/usr/bin/duskytunes-qml"
 sudo install -Dm755 "$SRC_ROOT/scripts/diagnostics.sh" "/usr/bin/duskytunes-diagnostics"
 log_ok "Binaries installed to /usr/bin."
 
@@ -199,29 +177,31 @@ if [[ -n "$BROKEN" ]]; then
   log_ok "System libraries repaired."
 fi
 
-# Step 4: Install Client UI and Skins
-log_info "Installing QML client and skins..."
+# Step 3: Install skins, and clear out what versions up to 2.1 left behind: their interface ran on
+# Quickshell and kept its Dusky.Ui module in three places outside /usr/share/duskytunes.
+log_info "Installing skins..."
+for old in "$HOME/.local/lib/qt6/qml/Dusky" "$HOME/.local/share/quickshell/Dusky"; do
+  if [[ -f "$old/Ui/Singletons/Tokens.qml" ]]; then
+    rm -rf "$old/Ui"
+    rmdir "$old" 2>/dev/null || true
+  fi
+done
+if [[ -f /usr/lib/qt6/qml/Dusky/Ui/Singletons/Tokens.qml ]] && ! pacman -Qo /usr/lib/qt6/qml/Dusky/Ui >/dev/null 2>&1; then
+  sudo rm -rf /usr/lib/qt6/qml/Dusky/Ui
+  sudo rmdir /usr/lib/qt6/qml/Dusky 2>/dev/null || true
+fi
 sudo rm -rf "/usr/share/duskytunes"
 sudo install -dm755 "/usr/share/duskytunes"
-sudo cp -R "$SRC_ROOT/client" "/usr/share/duskytunes/client"
-sudo rm -rf "/usr/share/duskytunes/client/tests"
-
+# The version on disk: Settings compares it with the running one after an update.
+VERSION="$(sed -n 's/^version = "\([0-9.]*\)"/\1/p' "$SRC_ROOT/Cargo.toml" | head -1)"
+printf '%s\n' "$VERSION" | sudo tee "/usr/share/duskytunes/version" >/dev/null
 sudo install -dm755 "/usr/share/duskytunes/skins"
 sudo cp -R "$SRC_ROOT/skins/." "/usr/share/duskytunes/skins/"
 sudo install -Dm644 "$SRC_ROOT/matugen/duskytunes.json" "/usr/share/duskytunes/matugen/duskytunes.json"
-sudo install -dm755 "/usr/share/duskytunes/fonts"
-sudo install -m644 "$SRC_ROOT"/fonts/*.ttf "/usr/share/duskytunes/fonts/"
 sudo install -Dm644 "$SRC_ROOT/fonts/SpaceGrotesk-OFL.txt" "/usr/share/licenses/duskytunes/SpaceGrotesk-OFL.txt"
 sudo install -Dm644 "$SRC_ROOT/fonts/Fraunces-OFL.txt" "/usr/share/licenses/duskytunes/Fraunces-OFL.txt"
 
-if [[ -d "$SRC_ROOT/runtime/qml" ]]; then
-  sudo install -dm755 "/usr/share/duskytunes/qml"
-  sudo cp -R "$SRC_ROOT/runtime/qml/." "/usr/share/duskytunes/qml/"
-  sudo install -dm755 "/usr/lib/qt6/qml/Dusky/Ui"
-  sudo cp -R "$SRC_ROOT/runtime/qml/Dusky/Ui/." "/usr/lib/qt6/qml/Dusky/Ui/" 2>/dev/null || true
-fi
-
-log_ok "Client UI installed to /usr/share/duskytunes."
+log_ok "Skins installed to /usr/share/duskytunes."
 
 # Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
 # the same pinned, checksummed archive packaging/arch/PKGBUILD ships. duskytunesd reads it from
@@ -244,7 +224,7 @@ else
 fi
 rm -rf "$IPADIC_TMP"
 
-# Step 5: Configure Matugen Dynamic Theming for Dusky / Arch Users
+# Step 4: Configure Matugen Dynamic Theming for Dusky / Arch Users
 log_info "Configuring Matugen dynamic theming..."
 MATUGEN_DIR="$HOME/.config/matugen"
 MATUGEN_CONF="$MATUGEN_DIR/config.toml"
@@ -323,7 +303,7 @@ if [[ -f "$HOME/.config/matugen/generated/dusky.json" ]]; then
   log_ok "Following Dusky's live wallpaper palette (~/.config/matugen/generated/dusky.json)."
 fi
 
-# Step 6: Install Desktop Entry and Icons (Only Duskytunes)
+# Step 5: Install Desktop Entry and Icons (Only Duskytunes)
 log_info "Installing desktop entry and icons..."
 sudo install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "/usr/share/applications/duskytunes.desktop"
 mkdir -p "$HOME/.local/share/applications"
@@ -342,7 +322,7 @@ sudo update-desktop-database -q /usr/share/applications 2>/dev/null || true
 update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
 log_ok "Desktop entry and icons registered."
 
-# Step 7: Configure and Start Systemd User Service
+# Step 6: Configure and Start Systemd User Service
 log_info "Configuring background daemon socket..."
 mkdir -p "$HOME/.config/systemd/user"
 cp -f "$SRC_ROOT/packaging/linux/duskytunesd.socket" "$HOME/.config/systemd/user/"
@@ -358,9 +338,10 @@ rm -f "$HOME/.config/systemd/user/ryotunesd.socket" "$HOME/.config/systemd/user/
 # A Duskytunes that is already open is still the old build: note it, stop it and its daemon
 # (gracefully first; a daemon started outside systemd is not stopped by the unit), and reopen it
 # on the new build at the end.
-CLIENT_PATTERN='qs -p /usr/share/duskytunes/client'
+# Up to v2.1 the window was a Quickshell process.
+OLD_CLIENT='qs -p /usr/share/duskytunes/client'
 WAS_RUNNING=0
-pgrep -f "$CLIENT_PATTERN" >/dev/null 2>&1 && WAS_RUNNING=1
+if pgrep -x duskytunes-ui >/dev/null 2>&1 || pgrep -f "$OLD_CLIENT" >/dev/null 2>&1; then WAS_RUNNING=1; fi
 if pgrep -x duskytunesd >/dev/null 2>&1; then
   timeout 5 duskytunes-cli quit >/dev/null 2>&1 || true
 fi
@@ -370,7 +351,8 @@ systemctl --user stop ryotunesd.socket ryotunesd.service 2>/dev/null || true
 systemctl --user disable ryotunesd.socket ryotunesd.service 2>/dev/null || true
 systemctl --user stop duskytunesd.socket duskytunesd.service 2>/dev/null || true
 pkill -x duskytunesd 2>/dev/null || true
-pkill -f "$CLIENT_PATTERN" 2>/dev/null || true
+pkill -x duskytunes-ui 2>/dev/null || true
+pkill -f "$OLD_CLIENT" 2>/dev/null || true
 systemctl --user enable --now duskytunesd.socket 2>/dev/null || true
 
 # Runtime socket directory
@@ -389,6 +371,6 @@ if [[ $WAS_RUNNING -eq 1 ]]; then
   log_info "Reopening Duskytunes on the new version..."
   setsid -f duskytunes >/dev/null 2>&1 || true
 fi
-printf "Installed version: ${BOLD}%s${RESET}\n" "$(cat /usr/share/duskytunes/client/version 2>/dev/null || echo unknown)"
+printf "Installed version: ${BOLD}%s${RESET}\n" "$VERSION"
 printf "Launch it by running:  ${CYAN}${BOLD}duskytunes${RESET}\n"
 printf "Or search for ${BOLD}Duskytunes${RESET} in your application menu (Rofi).\n\n"

@@ -22,7 +22,7 @@ Some tracks are region/account restricted or can temporarily fail across YouTube
 
 ## Cover art is blank everywhere
 
-Qt has no TLS backend, so the QML client can't fetch any images (`qs log` shows `No functional TLS backend was found`). On Void install `qt6-plugin-tls-openssl` and restart Duskytunes. `duskytunes-diagnostics` checks for it.
+Covers are fetched over HTTPS by the window itself. Check the network, and any proxy you set in **Settings**. Run `duskytunes-ui` from a terminal with Duskytunes closed to see errors.
 
 ## Touchpad scrolling stops over cards
 
