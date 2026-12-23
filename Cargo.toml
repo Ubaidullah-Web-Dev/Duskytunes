@@ -14,6 +14,7 @@ members = [
     "crates/duskytunes-cli",
     "crates/duskytunes-ui",
 ]
+exclude = ["vendor/iced_wgpu"]
 
 [workspace.package]
 version = "2.1.0"
@@ -53,3 +54,6 @@ librespot-metadata = { git = "https://github.com/nolight132/librespot", rev = "e
 librespot-oauth = { git = "https://github.com/nolight132/librespot", rev = "e7eb953d5848fd97bacd00e6c0e33500765eaa63" }
 librespot-playback = { git = "https://github.com/nolight132/librespot", rev = "e7eb953d5848fd97bacd00e6c0e33500765eaa63" }
 librespot-protocol = { git = "https://github.com/nolight132/librespot", rev = "e7eb953d5848fd97bacd00e6c0e33500765eaa63" }
+
+# iced's renderer with one addition: a negative corner radius is a cut corner (vendor/iced_wgpu).
+iced_wgpu = { path = "vendor/iced_wgpu" }

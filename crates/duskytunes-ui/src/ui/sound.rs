@@ -227,8 +227,7 @@ fn fx_row<'a>(
     if wide {
         head = head.width(64);
     }
-    let bar =
-        track(l, to - from, v - from, 12.0, move |x| Message::Sound(msg(x + from)), Message::Noop);
+    let bar = track(l, to - from, v - from, move |x| Message::Sound(msg(x + from)), Message::Noop);
     let value = label(value).font(theme::MONO).size(fs::XS).color(l.ink_muted());
     row![head, bar, container(value).width(56).align_x(iced::Right)]
         .spacing(12)
@@ -239,10 +238,10 @@ fn fx_row<'a>(
 pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     let l = &app.look;
     let head = row![
-        label("Sound").font(theme::DISPLAY).size(fs::XL).color(l.p.ink),
+        label("Sound").font(theme::display()).size(fs::XL).color(l.p.ink),
         chip(
             l,
-            if s.eq_open { "EFFECTS" } else { "20-BAND EQ" },
+            if s.eq_open { "Effects" } else { "20-band EQ" },
             s.eq_open,
             Message::Sound(Snd::ShowEq(!s.eq_open))
         ),
@@ -258,7 +257,7 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     let card = container(column![head, body].spacing(20)).padding(24).width(width).style(plate(
         l.p.paper,
         l.line(),
-        l.t.shape.radius_card,
+        l.slab(),
     ));
     super::overlay::modal(
         app,
@@ -305,7 +304,7 @@ fn effects<'a>(l: &Look, s: &Sound) -> El<'a> {
         rows,
         hline(l.line()),
         column![
-            eyebrow("PRESETS", l.ink_faint()),
+            eyebrow("Presets", l.ink_faint()),
             row(chips).spacing(8).wrap().vertical_spacing(8)
         ]
         .spacing(12)
@@ -322,11 +321,11 @@ fn equaliser<'a>(app: &App, s: &Sound) -> El<'a> {
         space::horizontal(),
         chip(
             l,
-            if eq.enabled { "ON" } else { "BYPASS" },
+            if eq.enabled { "On" } else { "Bypass" },
             eq.enabled,
             Message::Sound(Snd::EqOn(!eq.enabled))
         ),
-        chip(l, "FLAT", false, Message::Sound(Snd::EqFlat))
+        chip(l, "Flat", false, Message::Sound(Snd::EqFlat))
     ]
     .spacing(12);
     let pic = Pic {
@@ -347,12 +346,12 @@ fn equaliser<'a>(app: &App, s: &Sound) -> El<'a> {
     let faders =
         Canvas::new(Faders(pic)).width(Fill).height((app.size.height * 0.19).clamp(136.0, 188.0));
     let words = column![
-        label(format!("BAND {} / 20", s.band + 1))
+        label(format!("Band {} / 20", s.band + 1))
             .font(theme::MONO)
             .size(fs::MICRO)
             .color(l.ink_muted()),
         label(format!("{} dB", signed(b.gain, format!("{:.1}", b.gain))))
-            .font(theme::DISPLAY)
+            .font(theme::display())
             .size(fs::LG)
             .color(l.p.ink)
     ]

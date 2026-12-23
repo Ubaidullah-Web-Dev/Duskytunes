@@ -43,8 +43,8 @@ pub fn view(app: &App) -> El<'_> {
     .align_y(Center)
     .style(plate(l.p.paper_lift, l.line(), l.radius()));
     let head = column![
-        eyebrow("// MUSIC / DISCOVERY", l.ink_faint()),
-        label("Search").font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink),
+        eyebrow("Music / discovery", l.ink_faint()),
+        label("Search").font(theme::display()).size(fs::TITLE).color(l.p.ink),
     ]
     .spacing(4);
     let msg = |m: String, c| -> El<'_> {
@@ -68,7 +68,7 @@ pub fn view(app: &App) -> El<'_> {
 
 fn history(app: &App) -> El<'_> {
     let l = &app.look;
-    let mut col = column![eyebrow("RECENT SEARCHES", l.ink_faint())].spacing(8).padding([8, 0]);
+    let mut col = column![eyebrow("Recent searches", l.ink_faint())].spacing(8).padding([8, 0]);
     if app.search.history.is_empty() {
         col = col.push(
             label("Search songs, artists, albums and playlists. Press Ctrl K from anywhere.")
@@ -114,11 +114,10 @@ fn results<'a>(app: &'a App, res: &'a Value) -> Option<El<'a>> {
     }
     let mut col = column![].spacing(24).width(Fill).padding(pad(0.0, 0.0, 80.0, 0.0));
     if let Some(t) = top {
-        col = col
-            .push(column![section_head(l, "Top result", "", None), top_card(app, t)].spacing(12));
+        col = col.push(column![section_head(l, "Top result", None), top_card(app, t)].spacing(12));
     }
     if !songs.is_empty() {
-        col = col.push(section_head(l, "Songs", "", Some(Message::SearchMore("songs"))));
+        col = col.push(section_head(l, "Songs", Some(Message::SearchMore("songs"))));
         let rows: Vec<&Value> = songs.iter().take(6).collect();
         col = col.push(tracks::table(app, &rows, Opts::default(), |i| {
             Message::PlayCard(rows[i].clone())
@@ -127,7 +126,7 @@ fn results<'a>(app: &'a App, res: &'a Value) -> Option<El<'a>> {
     for (key, title, max) in groups {
         let g = items(res, key);
         if !g.is_empty() {
-            let head = section_head(l, title, "", Some(Message::SearchMore(key)));
+            let head = section_head(l, title, Some(Message::SearchMore(key)));
             col = col.push(
                 container(
                     column![head, cards(app, &g[..g.len().min(max)], 160.0, 12.0)].spacing(12),
@@ -149,7 +148,7 @@ fn top_card<'a>(app: &'a App, t: &Value) -> El<'a> {
         _ => ("music", l.radius()),
     };
     let mut words = column![
-        eyebrow(&kind.to_uppercase(), l.ink_faint()),
+        eyebrow(&sentence(&kind.to_uppercase()), l.ink_faint()),
         label(text(t, "title")).size(fs::MD).color(l.p.ink).fill()
     ]
     .spacing(4)
@@ -177,10 +176,14 @@ fn expanded(app: &App) -> El<'_> {
     let s = &app.search;
     let head = row![
         ib("arrow-left").dia(36.0).on(l, Some(Message::SearchBack)),
-        label(format!("{} \u{b7} \u{201c}{}\u{201d}", s.expanded.to_uppercase(), s.searched))
-            .size(fs::LG)
-            .color(l.p.ink)
-            .fill()
+        label(format!(
+            "{} \u{b7} \u{201c}{}\u{201d}",
+            sentence(&s.expanded.to_uppercase()),
+            s.searched
+        ))
+        .size(fs::LG)
+        .color(l.p.ink)
+        .fill()
     ]
     .spacing(8)
     .align_y(Center);

@@ -4,8 +4,8 @@
 use super::kit::*;
 use crate::app::{text, App, Message, Modal, Page, Pending};
 use crate::theme::{self, fs};
-use crate::widgets::{icon, label};
-use iced::widget::{button, column, container, mouse_area, opaque, row, space, stack};
+use crate::widgets::{button, icon, label};
+use iced::widget::{button as looks, column, container, mouse_area, opaque, row, space, stack};
 use iced::{Center, Color, Fill, Shadow, Task};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -207,7 +207,7 @@ fn result<'a>(app: &'a App, i: usize, h: f32, art: f32, side: f32) -> El<'a> {
             label(sub).size(fs::SM).color(l.ink_muted()).fill()
         ]
         .width(Fill),
-        eyebrow(&kind.to_uppercase(), l.ink_faint())
+        eyebrow(&sentence(&kind.to_uppercase()), l.ink_faint())
     ]
     .spacing(8)
     .align_y(Center);
@@ -269,7 +269,7 @@ pub fn palette(app: &App) -> El<'_> {
     let card = container(col).width(640).clip(true).style(plate(
         l.p.paper_lift,
         l.line_strong(),
-        l.t.shape.radius_card,
+        l.slab(),
     ));
     let card = container(opaque(card)).padding(pad(80.0, 0.0, 0.0, 0.0)).center_x(Fill);
     super::overlay::modal(app, 0.45, Message::Quick(Q::Close), card)
@@ -283,7 +283,7 @@ pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> 
         return rest.into();
     }
     let mut col =
-        column![container(eyebrow("SUGGESTIONS", l.ink_faint())).padding(pad(12.0, 0.0, 6.0, 8.0))];
+        column![container(eyebrow("Suggestions", l.ink_faint())).padding(pad(12.0, 0.0, 6.0, 8.0))];
     let mut h = 40.0;
     for i in 0..q.items.len() {
         let (row_h, art) = if i == 0 { (56.0, 44.0) } else { (48.0, 36.0) };
@@ -388,7 +388,7 @@ pub fn account_menu(app: &App, right: f32) -> El<'_> {
             }
         };
         let sub = if code.is_empty() {
-            format!("TIDAL \u{b7} {}", or("quality", "LOSSLESS"))
+            format!("Tidal \u{b7} {}", or("quality", "LOSSLESS"))
         } else {
             format!("Enter {code} at {}", or("url", "link.tidal.com"))
         };
@@ -403,7 +403,7 @@ pub fn account_menu(app: &App, right: f32) -> El<'_> {
     let x = (right - 224.0).min(app.size.width - 232.0).max(8.0);
     let t = l.t.clone();
     let away = button(space()).width(Fill).height(Fill).on_press(Message::CloseOverlay).style(
-        move |_, _| button::Style {
+        move |_, _| looks::Style {
             background: None,
             text_color: t.p.ink,
             border: border(Color::TRANSPARENT, 0.0, 0.0),

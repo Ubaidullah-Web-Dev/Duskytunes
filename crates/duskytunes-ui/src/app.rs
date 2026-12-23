@@ -14,7 +14,7 @@ use crate::ui::shortcuts::{self, Pins, P};
 use crate::ui::sound::{Snd, Sound};
 use crate::ui::together::{Together, T};
 use crate::ui::viz::{Phase, Shape, Tint, Trace, Viz};
-use crate::{art, hypr, ids, live, personal, prefs::Prefs, recommend, room, theme, ui};
+use crate::{art, hypr, ids, live, personal, prefs::Prefs, recommend, room, stone, theme, ui};
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::image::Handle;
 use iced::widget::text_editor;
@@ -236,7 +236,6 @@ pub enum Pending {
 pub enum Message {
     Daemon(daemon::Event),
     ThemeChanged,
-    Levels(Vec<f32>),
     Ctl(String),
     Opened(window::Id),
     Monitor(Option<Size>),
@@ -297,7 +296,10 @@ pub enum Message {
     LibraryAgain(u64),
     SoloTick,
     SoloPoll,
-    EnterFrame,
+    Statue(Option<stone::Statue>),
+    /// How many screen pixels the monitor gives one of ours.
+    Rescaled(window::Id, f32),
+    HeroStyle(Shape),
 
     OpenCard(Value),
     PlayCard(Value),
@@ -496,8 +498,10 @@ pub struct App {
     pub local_view: &'static str,
     pub period: &'static str,
     edits: Edits,
-    /// When the shown page came up; it fades in from here.
-    entered: Option<std::time::Instant>,
+    /// The engraving on Home, and whether another is being made.
+    pub statue: Option<stone::Statue>,
+    statue_busy: bool,
+    monitor_scale: f32,
     pub toast: Option<(String, ToastKind)>,
     pub room: Option<Handle>,
     toast_id: u64,
@@ -579,7 +583,8 @@ impl Edits {
 impl App {
     pub fn new() -> (App, Task<Message>) {
         let prefs = Prefs::load();
-        let t = theme::resolve(&prefs.skin(), &prefs.theme_mode(), &prefs.decor());
+        let t = theme::resolve(&prefs.skin(), &prefs.theme_mode());
+        theme::set_ground(!t.paper_dark());
         let accent = t.accent("youtube", None, false);
         let (id, open) = window::open(main_window(DEFAULT_SIZE));
         let pick = |k: &str| prefs.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -588,8 +593,8 @@ impl App {
             tint: Tint::parse(&pick("vizColour")),
             trace: Trace::parse(&pick("scopeStyle")),
             phase: Phase::parse(&pick("vectorStyle")),
+            hero: Some(pick("homeStyle")).filter(|s| !s.is_empty()).map(|s| Shape::parse(&s)),
             focus: prefs.get("vizFocus").and_then(Value::as_bool).unwrap_or(false),
-            ..Viz::default()
         };
         let app = App {
             look: Look { t, accent },
@@ -652,7 +657,9 @@ impl App {
             local_view: "songs",
             period: "week",
             edits: Edits::default(),
-            entered: None,
+            statue: None,
+            statue_busy: false,
+            monitor_scale: 1.0,
             toast: None,
             room: None,
             toast_id: 0,
@@ -739,7 +746,6 @@ impl App {
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
         let before = self.route().uid;
-        let shown = (before, self.stage, self.focus);
         let scale = self.window.map_or(1.0, |w| self.scale(w));
         let mut task = self.apply(msg);
         let now = self.window.map_or(scale, |w| self.scale(w));
@@ -747,11 +753,7 @@ impl App {
             // The window stays as it is; only what fits in it changes.
             self.size = Size::new(self.size.width * scale / now, self.size.height * scale / now);
         }
-        if shown != (self.route().uid, self.stage, self.focus)
-            && self.setting("low_resource_mode") != "true"
-        {
-            self.entered = Some(std::time::Instant::now());
-        }
+        crate::widgets::fade::set_still(self.setting("low_resource_mode") == "true");
         if self.route().uid != before {
             // Every page shares one scroll area: put it where this page was left.
             let y = self.route().media.scroll;
@@ -773,7 +775,43 @@ impl App {
         if let Some(e) = self.refused.take() {
             task = Task::batch([task, self.say(e, ToastKind::Error)]);
         }
-        Task::batch([task, follow, self.refresh_room()])
+        Task::batch([task, follow, self.refresh_room(), self.refresh_statue()])
+    }
+
+    /// Inks the statue again when the colours, the light or the size of Home changed.
+    fn refresh_statue(&mut self) -> Task<Message> {
+        let Some(id) = self.window.filter(|_| !self.statue_busy && self.up) else {
+            return Task::none();
+        };
+        let t = &self.look.t;
+        let light = !t.paper_dark();
+        let tall = ui::home::statue_height(self) * self.scale(id) * self.monitor_scale;
+        let spec = stone::Spec {
+            light,
+            ink: if light { t.p.ink } else { theme::mix(t.p.ink, iced::Color::WHITE, 0.15) },
+            body: if light { theme::mix(t.p.paper, iced::Color::WHITE, 0.35) } else { t.scrim() },
+            height: tall.round() as u32,
+        };
+        if self.statue.as_ref().is_some_and(|s| s.spec == spec) {
+            return Task::none();
+        }
+        self.statue_busy = true;
+        Task::perform(stone::carve(spec), Message::Statue)
+    }
+
+    /// Home's picture of the sound: a sun behind the Muse, columns behind the marble head.
+    pub fn hero_shape(&self) -> Shape {
+        let own = if self.look.paper_dark() { Shape::Helios } else { Shape::Colonnade };
+        self.viz.hero.unwrap_or(own)
+    }
+
+    /// Home's picture of the sound is on screen and there is something to hear.
+    pub fn hero_live(&self) -> bool {
+        self.page() == Page::Home
+            && !self.stage
+            && !self.focus
+            && self.playing()
+            && self.route().media.scroll < ui::home::hero_height(self)
     }
 
     fn now_art(&self) -> Option<&art::Art> {
@@ -788,16 +826,21 @@ impl App {
 
     /// Recompose the backdrop when anything it depends on changed.
     fn refresh_room(&mut self) -> Task<Message> {
+        if !self.focus && !self.stage {
+            // Every other page is bare stone.
+            (self.room, self.room_spec) = (None, None);
+            return Task::none();
+        }
         if self.room_busy {
             return Task::none();
         }
         let t = &self.look.t;
         let dark = t.paper_dark();
         // Backdrop's strength, focus point, the paper over it and the provider's glow.
-        let (strength, focus, veil, glow_strength) = match (self.focus, self.stage) {
-            (true, _) => (0.3, (0.28, 0.36), if dark { 0.28 } else { 0.5 }, 0.0),
-            (_, true) => (0.24, (0.72, 0.18), 0.0, 0.0),
-            _ => (if dark { 0.22 } else { 0.14 }, (0.82, 0.12), 0.88, 0.17),
+        let (strength, focus, veil, glow_strength) = if self.focus {
+            (0.3, (0.28, 0.36), if dark { 0.28 } else { 0.5 }, 0.0)
+        } else {
+            (0.24, (0.72, 0.18), 0.0, 0.0)
         };
         let spec = room::Spec {
             w: self.size.width as u32,
@@ -887,7 +930,6 @@ impl App {
                     self.flash = "";
                 }
             }
-            Message::Levels(v) => self.viz.feed(v),
             Message::Ctl(line) => return self.ctl(&line),
             Message::Opened(id) if self.window != Some(id) => return window::close(id),
             Message::Opened(id) => {
@@ -904,7 +946,8 @@ impl App {
                 if std::mem::replace(&mut self.placed, true) {
                     return Task::batch([again, left]);
                 }
-                return Task::batch([window::monitor_size(id).map(Message::Monitor), left]);
+                let scale = window::scale_factor(id).map(move |s| Message::Rescaled(id, s));
+                return Task::batch([window::monitor_size(id).map(Message::Monitor), scale, left]);
             }
             Message::Monitor(Some(screen)) => {
                 let want = window_size(screen);
@@ -1021,8 +1064,10 @@ impl App {
             }
             Message::RoomReady(spec, handle) => {
                 self.room_busy = false;
-                self.room_spec = Some(spec);
-                self.room = Some(handle);
+                if self.focus || self.stage {
+                    self.room_spec = Some(spec);
+                    self.room = Some(handle);
+                }
             }
             Message::ToastGone(id) => {
                 if id == self.toast_id {
@@ -1168,10 +1213,15 @@ impl App {
                     crate::playback::clamp_position(self.pb.duration, self.pb.position + 0.25)
             }
             Message::SoloPoll => self.ask_soloist(),
-            Message::EnterFrame => {
-                if self.veil() <= 0.0 {
-                    self.entered = None;
-                }
+            Message::Statue(s) => {
+                self.statue_busy = false;
+                self.statue = s.or(self.statue.take());
+            }
+            Message::Rescaled(id, by) if self.window == Some(id) => self.monitor_scale = by,
+            Message::Rescaled(..) => {}
+            Message::HeroStyle(s) => {
+                self.viz.hero = Some(s);
+                self.save_viz();
             }
 
             Message::OpenCard(item) => match Page::parse(text(&item, "kind")) {
@@ -1612,6 +1662,7 @@ impl App {
         let v = &self.viz;
         for (k, s) in [
             ("vizStyle", v.shape.key()),
+            ("homeStyle", v.hero.map_or("", Shape::key)),
             ("vizColour", v.tint.key()),
             ("scopeStyle", v.trace.key()),
             ("vectorStyle", v.phase.key()),
@@ -1656,8 +1707,8 @@ impl App {
     }
 
     pub fn retheme(&mut self) {
-        self.look.t =
-            theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode(), &self.prefs.decor());
+        self.look.t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
+        theme::set_ground(!self.look.t.paper_dark());
         if self.page() == Page::Settings {
             self.scan_skins();
         }
@@ -2220,11 +2271,6 @@ impl App {
         for id in ids {
             self.request("get_artist", json!({ "id": id }), Pending::Familiar(id));
         }
-    }
-    /// How much of the fading page is still hidden, 1 to 0.
-    pub fn veil(&self) -> f32 {
-        let t = self.entered.map_or(1.0, |at| at.elapsed().as_secs_f32() / 0.18);
-        (1.0 - t).clamp(0.0, 1.0).powi(3)
     }
     /// Settings → Interface scale; 110 % is the size everything was drawn for. The mini player has its
     /// own size already.
@@ -2970,6 +3016,7 @@ impl App {
             }
             "viz" => {
                 self.viz.shape = Shape::parse(arg);
+                self.viz.hero = Some(self.viz.shape);
                 self.viz.focus = true;
             }
             "tint" => self.viz.tint = Tint::parse(arg),
@@ -3016,6 +3063,10 @@ impl App {
             live::ctl().map(Message::Ctl),
             window::close_requests().map(Message::CloseWindow),
             window::resize_events().map(|(id, s)| Message::Resized(id, s)),
+            iced::event::listen_with(|ev, _, id| match ev {
+                iced::Event::Window(window::Event::Rescaled(s)) => Some(Message::Rescaled(id, s)),
+                _ => None,
+            }),
             // Escape and Ctrl+K also count while a text field has the keyboard, which keeps them.
             iced::event::listen_with(|ev, status, _| match ev {
                 iced::Event::Keyboard(ev) => {
@@ -3046,11 +3097,9 @@ impl App {
                 _ => None,
             }));
         }
-        if (lab || wave) && self.playing() {
-            subs.push(live::spectrum().map(Message::Levels));
-        }
-        if self.entered.is_some() && open {
-            subs.push(window::frames().map(|_| Message::EnterFrame));
+        let hero = open && !covered && self.hero_live();
+        if (lab || wave || hero) && self.playing() {
+            subs.push(live::spectrum().map(|()| Message::Noop));
         }
         if self.soloist.on && self.link.is_some() {
             subs.push(iced::time::every(Duration::from_secs(8)).map(|_| Message::SoloPoll));

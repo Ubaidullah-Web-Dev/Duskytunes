@@ -88,13 +88,13 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     let art = size::HERO_ART;
     let mut words = column![].spacing(8).width(Fill);
     if !h.eyebrow.is_empty() {
-        words = words.push(eyebrow(&h.eyebrow.to_uppercase(), l.ink_faint()));
+        words = words.push(eyebrow(&h.eyebrow, l.ink_faint()));
     }
-    let lh = theme::natural_line(theme::DISPLAY) * 1.05;
+    let lh = theme::natural_line(theme::display()) * 1.05;
     words = words.push(
         container(
             para(h.title)
-                .font(theme::DISPLAY)
+                .font(theme::display())
                 .size(fs::TITLE)
                 .line_height(lh)
                 .color(l.p.ink)
@@ -175,7 +175,7 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
     } else {
         (fs::SM * lh * 2.0).ceil()
     });
-    let more = mouse_area(eyebrow(if open { "LESS" } else { "MORE" }, l.ink_muted()))
+    let more = mouse_area(eyebrow(if open { "Less" } else { "More" }, l.ink_muted()))
         .on_press(Message::MediaExpand)
         .interaction(iced::mouse::Interaction::Pointer);
     Some(if s.len() > 120 { column![body, more].spacing(2).into() } else { body.into() })
@@ -392,8 +392,8 @@ pub fn artist(app: &App) -> El<'_> {
             album: !sc,
             ..Opts::default()
         };
-        col = col
-            .push(container(section_head(l, "Popular", "", more)).padding(pad(8.0, 0.0, 0.0, 0.0)));
+        col =
+            col.push(container(section_head(l, "Popular", more)).padding(pad(8.0, 0.0, 0.0, 0.0)));
         col = col.push(tracks::table(app, &rows, o, |i| Message::PlayFrom(Some(i), None)));
     }
     let mut shelves = column![].spacing(36).padding(pad(24.0, 0.0, 80.0, 0.0));
@@ -401,7 +401,7 @@ pub fn artist(app: &App) -> El<'_> {
         for (k, title) in [("albums", "Albums"), ("playlists", "Playlists")] {
             if !arr(d, k).is_empty() {
                 let rail = cards(app, arr(d, k), size::CARD_W, 16.0);
-                shelves = shelves.push(column![section_head(l, title, "", None), rail].spacing(16));
+                shelves = shelves.push(column![section_head(l, title, None), rail].spacing(16));
             }
         }
     }
@@ -453,8 +453,8 @@ pub fn list(app: &App) -> El<'_> {
         t => t,
     };
     let head = column![
-        eyebrow("BROWSE", l.ink_faint()),
-        label(title).font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink).fill()
+        eyebrow("Browse", l.ink_faint()),
+        label(title).font(theme::display()).size(fs::TITLE).color(l.p.ink).fill()
     ]
     .spacing(4);
     let d = match loaded(app, "") {
@@ -483,7 +483,7 @@ pub fn library(app: &App) -> El<'_> {
     };
     let is_grid = matches!(tab, "playlists" | "albums" | "artists");
     let mut names =
-        column![label("Library").font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink)].spacing(4);
+        column![label("Library").font(theme::display()).size(fs::TITLE).color(l.p.ink)].spacing(4);
     if is_grid {
         let unit = tab.trim_end_matches('s');
         let n = grid_items.len();

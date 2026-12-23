@@ -257,7 +257,7 @@ fn keys(app: &App) -> El<'_> {
                 let caps =
                     container(label(*k).font(crate::theme::MONO).size(fs::XS).color(l.p.ink))
                         .padding([3, 7])
-                        .style(plate(l.p.paper_lift, l.line(), 5.0));
+                        .style(plate(l.p.paper_lift, l.line(), -4.0));
                 c = c.push(
                     row![
                         container(caps).width(112),

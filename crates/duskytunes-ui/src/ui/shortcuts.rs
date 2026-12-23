@@ -5,9 +5,9 @@ use super::kit::*;
 use crate::app::{text, App, Dialog, Message, Pending};
 use crate::playback::ToastKind;
 use crate::theme::fs;
-use crate::widgets::{icon, label};
+use crate::widgets::{icon, label, reveal};
 use crate::{links, personal};
-use iced::widget::{column, container, hover, row, space, text as para};
+use iced::widget::{column, container, row, space, text as para};
 use iced::{Center, Fill, Task};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -289,15 +289,13 @@ pub fn grid(app: &App) -> Option<El<'_>> {
                 .on(l, Some(Message::Pins(P::Toggle(it.clone())))),
         );
         let acts = container(acts).padding(3).style(plate_bare(l.p.paper_lift, l.radius()));
-        tiles.push(hover(
-            base,
-            container(acts)
-                .padding([0, 6])
-                .width(Fill)
-                .height(56)
-                .align_x(iced::Right)
-                .align_y(Center),
-        ));
+        let acts = container(acts)
+            .padding([0, 6])
+            .width(Fill)
+            .height(56)
+            .align_x(iced::Right)
+            .align_y(Center);
+        tiles.push(reveal(base, acts).from(40.0, 0.0).into());
     }
     let more = row![
         icon("add", fs::MD).color(l.ink_muted()),
@@ -322,7 +320,7 @@ pub fn grid(app: &App) -> Option<El<'_>> {
         }
         col = col.push(r);
     }
-    Some(column![heading(l, Some("pin"), "Shortcuts", "選"), col].spacing(16).into())
+    Some(column![heading(l, Some("pin"), "Shortcuts"), col].spacing(16).into())
 }
 
 #[cfg(test)]

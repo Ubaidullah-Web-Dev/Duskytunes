@@ -7,12 +7,12 @@ pkgdesc="Duskytunes — The modern desktop music player for Dusky and Linux"
 arch=('x86_64')
 url="https://github.com/Ubaidullah-Web-Dev/Duskytunes"
 # The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license;
-# the bundled Space Grotesk and Fraunces faces are SIL OFL 1.1.
+# the bundled Geologica, Grenze Gotisch and Forum faces are SIL OFL 1.1.
 license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
 # duskytunesd links WebKitGTK 4.1 (GTK 3, libsoup 3, JavaScriptCore) and libmpv; duskytunes-ui
 # opens libwayland, libxkbcommon and Vulkan (or OpenGL) at run time, records the visualizer's sound
-# with pw-record, opens file pickers with zenity and sets its type in Space Grotesk + Fraunces
-# (built in, OFL) and SpaceMono Nerd Font, with Noto CJK for kana and CJK titles.
+# with pw-record, opens file pickers with zenity and sets its type in Geologica, Grenze
+# Gotisch and Forum (built in, OFL), with Noto CJK for CJK titles.
 depends=(
   'wayland'
   'libxkbcommon'
@@ -29,7 +29,6 @@ depends=(
   'xdg-utils'
   'polkit'
   'zenity'
-  'ttf-space-mono-nerd'
   'noto-fonts-cjk'
 )
 makedepends=('git')
@@ -80,8 +79,10 @@ package() {
   install -Dm644 matugen/duskytunes.json "$pkgdir/usr/share/duskytunes/matugen/duskytunes.json"
 
   # Licenses of the faces built into duskytunes-ui.
-  install -Dm644 fonts/SpaceGrotesk-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/SpaceGrotesk-OFL.txt"
-  install -Dm644 fonts/Fraunces-OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Fraunces-OFL.txt"
+  local face
+  for face in Geologica GrenzeGotisch Forum; do
+    install -Dm644 "fonts/$face-OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/$face-OFL.txt"
+  done
 
   # Japanese romanization dictionary (crates/core/src/romanize/japanese.rs reads this path).
   install -Dm644 "$srcdir/ipadic-mecab-2_7_0/system.dic.zst" "$pkgdir/usr/share/duskytunes/dict/ipadic/system.dic.zst"

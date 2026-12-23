@@ -62,9 +62,6 @@ impl Prefs {
     pub fn skin(&self) -> String {
         self.str_or("skin", "system")
     }
-    pub fn decor(&self) -> String {
-        self.str_or("decor", "skin")
-    }
     pub fn theme_mode(&self) -> String {
         self.str_or("themeMode", "system")
     }

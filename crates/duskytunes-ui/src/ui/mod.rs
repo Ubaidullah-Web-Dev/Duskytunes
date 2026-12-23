@@ -10,7 +10,6 @@ pub mod mini;
 pub mod overlay;
 pub mod quick;
 pub mod radio;
-pub mod reg;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;

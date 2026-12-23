@@ -124,7 +124,7 @@ pub fn insights(app: &App) -> El<'_> {
         container(
             column![
                 eyebrow(name, l.ink_muted()),
-                label(value).font(theme::DISPLAY).size(fs::XL).color(l.p.ink)
+                label(value).font(theme::display()).size(fs::XL).color(l.p.ink)
             ]
             .spacing(8),
         )
@@ -133,8 +133,8 @@ pub fn insights(app: &App) -> El<'_> {
         .style(plate(l.tint5(), l.line_soft(), l.radius()))
     };
     let totals = row![
-        cell("PLAYS", format!("{}", num(d, "plays"))),
-        cell("KNOWN DURATION", span(num(d, "knownDurationSeconds")))
+        cell("Plays", format!("{}", num(d, "plays"))),
+        cell("Known duration", span(num(d, "knownDurationSeconds")))
     ]
     .spacing(12);
     let list = |key: &str, name: &'static str, main: &'static str, empty: &'static str| {

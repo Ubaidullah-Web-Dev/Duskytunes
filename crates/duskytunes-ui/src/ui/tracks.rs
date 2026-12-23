@@ -7,8 +7,8 @@ use crate::app::{text, App, MenuFor, Message};
 use crate::ids;
 use crate::playback::Track;
 use crate::theme::{self, fs, size, Theme};
-use crate::widgets::{icon, label};
-use iced::widget::{column, container, hover, mouse_area, row, space, stack};
+use crate::widgets::{icon, label, reveal};
+use iced::widget::{column, container, mouse_area, row, space, stack};
 use iced::{Center, Fill};
 use serde_json::Value;
 use std::ops::Range;
@@ -42,20 +42,20 @@ pub fn window(n: usize, row_h: f32, scroll: f32, view_h: f32) -> Range<usize> {
 pub fn table<'a>(app: &'a App, songs: &[&Value], o: Opts, on: impl Fn(usize) -> Message) -> El<'a> {
     let l = &app.look;
     let wide = o.album && page_width(app) >= 900.0;
-    let h = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(l.ink_faint());
+    let h = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
     let mut head = row![h("#").width(40).center()].spacing(12).align_y(Center);
     if o.thumbs {
         head = head.push(space().width(40));
     }
     head = head
-        .push(container(h("TITLE")).width(iced::FillPortion(3)))
-        .push(container(h("ARTIST")).width(iced::FillPortion(2)));
+        .push(container(h("Title")).width(iced::FillPortion(3)))
+        .push(container(h("Artist")).width(iced::FillPortion(2)));
     if wide {
-        head = head.push(h("ALBUM").width(192));
+        head = head.push(h("Album").width(192));
     }
     head = head
-        .push(h("PLAYS").width(88).align_right())
-        .push(h("LENGTH").width(56).align_right())
+        .push(h("Plays").width(88).align_right())
+        .push(h("Length").width(56).align_right())
         .push(space().width(76));
     let head = column![container(head).padding([0, 8]).center_y(31), hline(l.line())];
 
@@ -170,7 +170,7 @@ fn track_row<'a>(
     } else {
         container(hline(l.line_soft())).padding([0, 8]).into()
     };
-    mouse_area(column![hover(base, top), line]).on_right_press(menu).into()
+    mouse_area(column![reveal(base, top).from(24.0, 0.0), line]).on_right_press(menu).into()
 }
 
 #[cfg(test)]

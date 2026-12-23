@@ -1,16 +1,15 @@
 //! NowPlaying.qml and FocusMode.qml: the big cover with its lyrics, in the page or over everything.
 
-use super::frame::KANA;
 use super::kit::*;
 use crate::app::{text, App, Message};
 use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs, mix, size};
-use crate::widgets::{icon, label};
+use crate::widgets::{button, icon, label};
 use iced::widget::canvas::{
     self, gradient::Linear, Action, Frame, Geometry, LineCap, Path, Stroke, Style,
 };
 use iced::widget::{
-    button, column, container, image, mouse_area, row, space, stack, text as para, Canvas,
+    button as looks, column, container, image, mouse_area, row, space, stack, text as para, Canvas,
 };
 use iced::{mouse, Center, Color, Fill, Point, Rectangle, Renderer, Shadow, Size};
 use serde_json::{json, Value};
@@ -29,13 +28,13 @@ fn count(v: Option<&Value>) -> String {
 
 fn source(app: &App, id: &str) -> &'static str {
     match crate::ids::provider_of(id) {
-        "soundcloud" => "SOUNDCLOUD",
-        "spotify" => "SPOTIFY",
+        "soundcloud" => "SoundCloud",
+        "spotify" => "Spotify",
         "tidal" => "TIDAL",
-        "local" => "LOCAL MUSIC",
-        "radio" => "RADIO",
-        _ if app.pb.provider == "spotify" => "SPOTIFY",
-        _ => "YOUTUBE MUSIC",
+        "local" => "Local music",
+        "radio" => "Radio",
+        _ if app.pb.provider == "spotify" => "Spotify",
+        _ => "YouTube Music",
     }
 }
 
@@ -61,8 +60,8 @@ fn stage_pill<'a>(
         .height(36)
         .on_press(msg)
         .style(move |_, st| {
-            let hot = matches!(st, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
+            let hot = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            looks::Style {
                 background: Some(if hot { t.tint10() } else { t.p.paper_lift }.into()),
                 text_color: t.p.ink_dim,
                 border: border(if hot { t.line_strong() } else { t.line() }, 1.0, radius),
@@ -74,10 +73,11 @@ fn stage_pill<'a>(
 }
 
 /// The largest of a few sizes at which `s` takes two lines of `w`, cut short if even that fails.
-fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
-    // The display face averages 0.54 em a letter; breaking between words leaves some of each line.
-    let room = |size: f32| (2.0 * w / (size * 0.54) * 0.84) as usize;
-    let n = s.chars().count();
+pub fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
+    // Breaking between words leaves some of each line; Chinese and Japanese are twice as wide.
+    let em = theme::letter(theme::display());
+    let room = |size: f32| (2.0 * w / (size * em) * 0.84) as usize;
+    let n: usize = s.chars().map(|c| if c as u32 >= 0x2e80 { 2 } else { 1 }).sum();
     match [1.0, 0.85, 0.72, 0.6].into_iter().map(|k| size * k).find(|z| n <= room(*z)) {
         Some(z) => (s.to_string(), z),
         None => {
@@ -91,9 +91,9 @@ fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
 fn title_lines<'a>(s: String, size: f32, w: f32, c: Color, centred: bool) -> El<'a> {
     let (s, size) = two_lines(&s, size, w);
     let t = para(s)
-        .font(theme::DISPLAY)
+        .font(theme::display())
         .size(size)
-        .line_height(theme::natural_line(theme::DISPLAY))
+        .line_height(theme::natural_line(theme::display()))
         .color(c)
         .width(Fill);
     if centred { t.center() } else { t }.into()
@@ -107,7 +107,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     let id = t.id();
     let sc = id.starts_with("sc:");
     let head = row![
-        container(eyebrow(&format!("{}  \u{b7}  NOW PLAYING", source(app, &id)), l.ink_faint()))
+        container(eyebrow(&format!("{}  \u{b7}  Now playing", source(app, &id)), l.ink_faint()))
             .width(Fill),
         stage_pill(l, Some("expand"), "Focus", None, l.radius(), Message::Focus(true)),
         stage_pill(l, None, "Collapse", Some("chevron-down"), 18.0, Message::Stage(false))
@@ -117,13 +117,13 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
 
     let col_w = (w * 0.34).round().min(440.0);
     let art = (h - 340.0).min(col_w).max(160.0);
-    let cover = artwork(app, &t.thumbnail(), art, l.t.shape.radius_card, "music");
+    let cover = artwork(app, &t.thumbnail(), art, l.slab(), "music");
     let flash: El = if app.flash.is_empty() {
         space().into()
     } else {
         let disc = container(icon(app.flash, fs::XL).color(Color::WHITE))
             .center(56)
-            .style(plate_bare(alpha(Color::BLACK, 0.55), 28.0));
+            .style(plate_bare(alpha(Color::BLACK, 0.55), -14.0));
         container(disc).center(art).into()
     };
     let cover = mouse_area(over(cover, flash))
@@ -134,11 +134,11 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     if sc {
         let plays = count(now.get("plays"));
         let likes = count(now.get("likes"));
-        facts.extend((!plays.is_empty()).then(|| format!("{plays} PLAYS")));
-        facts.extend((!likes.is_empty()).then(|| format!("{likes} LIKES")));
-        facts.push(text(now, "genre").to_uppercase());
+        facts.extend((!plays.is_empty()).then(|| format!("{plays} Plays")));
+        facts.extend((!likes.is_empty()).then(|| format!("{likes} Likes")));
+        facts.push(text(now, "genre").to_string());
     } else if let Some(i) = app.pb.queue_items.get(app.pb.current_index) {
-        facts.push(text(i, "album").to_uppercase());
+        facts.push(text(i, "album").to_string());
     }
     if app.pb.duration > 0.0 {
         facts.push(fmt_time(app.pb.duration));
@@ -150,7 +150,6 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
         label(facts.join("  \u{b7}  "))
             .font(theme::MONO)
             .size(fs::MICRO)
-            .tracking(1.4)
             .color(l.ink_faint())
             .fill()
     ]
@@ -179,12 +178,8 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
         Canvas::new(bars).width(Fill).height(56).into()
     } else {
         let live = app.playing();
-        let wave = Wave {
-            levels: if live { app.viz.levels.clone() } else { Vec::new() },
-            from: l.accent,
-            to: l.p.ink,
-            strength: if live { 0.6 } else { 0.25 },
-        };
+        let wave =
+            Wave { live, from: l.accent, to: l.p.ink, strength: if live { 0.6 } else { 0.25 } };
         Canvas::new(wave).width(Fill).height(56).into()
     };
     container(column![head, body, foot].spacing(24))
@@ -208,10 +203,13 @@ pub fn focus(app: &App) -> El<'_> {
     };
     let veil = container(icon(icon_now, fs::TITLE).color(Color::WHITE))
         .center(art)
-        .style(plate_bare(alpha(Color::BLACK, 0.4), l.t.shape.radius_card));
-    let cover = artwork(app, &t.thumbnail(), art, l.t.shape.radius_card, "music");
-    let cover: El =
-        if app.flash.is_empty() { iced::widget::hover(cover, veil) } else { over(cover, veil) };
+        .style(plate_bare(alpha(Color::BLACK, 0.4), l.slab()));
+    let cover = artwork(app, &t.thumbnail(), art, l.slab(), "music");
+    let cover: El = if app.flash.is_empty() {
+        crate::widgets::reveal(cover, veil).from(0.0, 14.0).into()
+    } else {
+        over(cover, veil)
+    };
     let cover =
         mouse_area(cover).on_press(Message::CoverClick).interaction(mouse::Interaction::Pointer);
     let words = column![
@@ -227,12 +225,7 @@ pub fn focus(app: &App) -> El<'_> {
         .align_x(Center)
         .width((w * 0.39).round().max(art));
 
-    let brand = row![
-        label("力").font(KANA).size(fs::XS).color(l.ink_muted()),
-        label("DUSKYTUNES").font(theme::MONO).size(fs::XS).tracking(1.4).color(l.ink_muted())
-    ]
-    .spacing(12)
-    .align_y(Center);
+    let brand = label("Duskytunes").font(theme::display()).size(26.0).color(l.p.ink);
     let head = row![
         brand,
         space::horizontal(),
@@ -248,7 +241,7 @@ pub fn focus(app: &App) -> El<'_> {
     let pb = &app.pb;
     let seek = row![
         time(pb.shown_position()),
-        track(l, pb.duration.max(1.0), pb.shown_position(), 12.0, Message::Seek, Message::SeekDone),
+        track(l, pb.duration.max(1.0), pb.shown_position(), Message::Seek, Message::SeekDone),
         time(pb.duration)
     ]
     .spacing(12)
@@ -302,11 +295,7 @@ pub fn focus(app: &App) -> El<'_> {
             let top = 24.0 + 36.0 + 20.0 + 1.0 + 20.0 + (h * 0.05).round().clamp(8.0, 64.0) + 12.0;
             pic.ring = Some((Point::new(40.0 + left_w / 2.0, top + art / 2.0), art * 0.74));
         }
-        let pic = Canvas::new(pic).width(Fill).height(if round {
-            Fill
-        } else {
-            iced::Length::Fixed((h * 0.38).round())
-        });
+        let pic = pic.view(if round { Fill } else { iced::Length::Fixed((h * 0.38).round()) });
         container(pic).height(Fill).align_y(iced::Bottom).into()
     } else {
         space().into()
@@ -322,7 +311,7 @@ pub fn area_height(app: &App) -> f32 {
 
 /// The spectrum as one lit ribbon about a middle line, melting away at both ends.
 struct Wave {
-    levels: Vec<f32>,
+    live: bool,
     from: Color,
     to: Color,
     strength: f32,
@@ -343,6 +332,15 @@ fn level_at(levels: &[f32], t: f32) -> f32 {
 
 impl canvas::Program<Message> for Wave {
     type State = ();
+    fn update(
+        &self,
+        _: &mut (),
+        ev: &canvas::Event,
+        _: Rectangle,
+        _: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        super::viz::beat(self.live, ev)
+    }
     fn draw(
         &self,
         _: &(),
@@ -354,9 +352,10 @@ impl canvas::Program<Message> for Wave {
         let mut f = Frame::new(renderer, b.size());
         let (w, h) = (b.width, b.height);
         let mid = h / 2.0;
+        let levels = super::viz::levels();
         let steps = (w / 5.0).max(2.0) as usize;
         let half = |i: usize| {
-            (level_at(&self.levels, i as f32 / steps as f32).clamp(0.0, 1.0) * h * 0.5).max(1.5)
+            (level_at(&levels, i as f32 / steps as f32).clamp(0.0, 1.0) * h * 0.5).max(1.5)
         };
         let at =
             |i: usize, sign: f32| Point::new(w * i as f32 / steps as f32, mid + sign * half(i));
@@ -483,12 +482,12 @@ impl canvas::Program<Message> for Bars {
             let left = (p.x - 20.0).clamp(0.0, (b.width - 40.0).max(0.0));
             f.fill(
                 &Path::rounded_rectangle(Point::new(left, 0.0), Size::new(40.0, 18.0), 6.0.into()),
-                self.l.p.bone,
+                self.l.accent,
             );
             f.fill_text(canvas::Text {
                 content: fmt_time(self.seconds(p.x, b.width)),
                 position: Point::new(left + 20.0, 9.0),
-                color: self.l.p.ink_on_bone,
+                color: self.l.on_accent(self.l.accent),
                 size: fs::XS.into(),
                 font: theme::MONO,
                 align_x: iced::widget::text::Alignment::Center,
@@ -505,10 +504,10 @@ mod tests {
     use super::*;
     #[test]
     fn long_titles_shrink_before_they_are_cut() {
-        assert_eq!(two_lines("Short", 36.0, 440.0), ("Short".into(), 36.0));
-        let (s, z) = two_lines("Seekae - Test & Recognise (Flume Re-work)", 36.0, 440.0);
-        assert!(!s.ends_with('\u{2026}') && z < 36.0);
-        let (s, _) = two_lines(&"word ".repeat(80), 36.0, 440.0);
+        assert_eq!(two_lines("Short", 46.0, 440.0), ("Short".into(), 46.0));
+        let (s, z) = two_lines("Seekae - Test & Recognise (Flume Re-work)", 54.0, 440.0);
+        assert!(!s.ends_with('\u{2026}') && z < 54.0);
+        let (s, _) = two_lines(&"word ".repeat(80), 46.0, 440.0);
         assert!(s.ends_with('\u{2026}') && s.chars().count() < 80);
     }
     #[test]

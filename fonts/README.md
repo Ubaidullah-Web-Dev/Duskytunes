@@ -1,11 +1,10 @@
 # Bundled faces
 
-The default type of Duskytunes (`skins/paper`, the Matugen and System skins), built into
-`duskytunes-ui` (`crates/duskytunes-ui/src/theme.rs`), so no system font install is needed:
+Built into `duskytunes-ui` (`crates/duskytunes-ui/src/theme.rs`), so no system font install is needed.
+They are fixed weights cut from the variable originals.
 
-| File | Family | Source | License |
+| File | Used for | Source | License |
 | --- | --- | --- | --- |
-| `SpaceGrotesk.ttf` | Space Grotesk (variable, Light–Bold) | [google/fonts `ofl/spacegrotesk`](https://github.com/google/fonts/tree/main/ofl/spacegrotesk) | SIL OFL 1.1, `SpaceGrotesk-OFL.txt` |
-| `Fraunces.ttf` | Fraunces (variable, Thin–Black) | [google/fonts `ofl/fraunces`](https://github.com/google/fonts/tree/main/ofl/fraunces) | SIL OFL 1.1, `Fraunces-OFL.txt` |
-
-The mono face, SpaceMono Nerd Font, comes from Arch's `ttf-space-mono-nerd` package.
+| `Geologica-Regular.ttf`, `Geologica-SemiBold.ttf` | Text, controls and numbers | [google/fonts `ofl/geologica`](https://github.com/google/fonts/tree/main/ofl/geologica) | SIL OFL 1.1, `Geologica-OFL.txt` |
+| `GrenzeGotisch-SemiBold.ttf` | Titles on a dark ground | [google/fonts `ofl/grenzegotisch`](https://github.com/google/fonts/tree/main/ofl/grenzegotisch) | SIL OFL 1.1, `GrenzeGotisch-OFL.txt` |
+| `Forum-Regular.ttf` | Titles on a light ground | [google/fonts `ofl/forum`](https://github.com/google/fonts/tree/main/ofl/forum) | SIL OFL 1.1, `Forum-OFL.txt` |

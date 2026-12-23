@@ -60,7 +60,7 @@ pub fn view(app: &App) -> El<'_> {
     let head = hero(
         app,
         Hero {
-            eyebrow: "RADIO",
+            eyebrow: "Radio",
             title: "Airwaves",
             meta: format!("{what} \u{b7} {} stations", r.stations.len()),
             glyph: "radio",
@@ -99,13 +99,13 @@ pub fn view(app: &App) -> El<'_> {
     if r.loading || r.stations.is_empty() {
         let (over, title, body) = match (r.loading, r.error.is_empty()) {
             (true, _) => (
-                "TUNING",
+                "Tuning",
                 "Finding live stations.",
                 "Trying available Radio Browser mirrors without blocking the player.",
             ),
-            (_, false) => ("SIGNAL LOST", "Radio directory unavailable.", r.error.as_str()),
+            (_, false) => ("Signal lost", "Radio directory unavailable.", r.error.as_str()),
             _ => (
-                "NO MATCH",
+                "No match",
                 "No stations found.",
                 "Try a shorter station name or return to the popular directory.",
             ),
@@ -140,7 +140,7 @@ pub fn view(app: &App) -> El<'_> {
         let name = if r.loading_more { "Finding more\u{2026}" } else { "Load more stations" };
         pill(l, None, name, false, (!r.loading_more).then_some(Message::RadioMore))
     } else {
-        eyebrow("END OF THIS SIGNAL SET", l.ink_faint())
+        eyebrow("End of this signal set", l.ink_faint())
     };
     col = col.push(grid).push(container(foot).center_x(Fill).padding(pad(16.0, 0.0, 80.0, 0.0)));
     vscroll(l, "page", col)
@@ -153,9 +153,9 @@ pub fn view(app: &App) -> El<'_> {
 
 fn station<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let l = &app.look;
-    let live = container(eyebrow("LIVE", l.p.sun))
+    let live = container(eyebrow("Live", l.p.sun))
         .padding([2, 4])
-        .style(plate_bare(alpha(l.p.paper, 0.82), 4.0));
+        .style(plate_bare(alpha(l.p.paper, 0.82), -4.0));
     let art = stack![
         artwork(app, text(s, "favicon"), 96.0, l.radius(), "radio"),
         container(live).width(96).height(96).padding(4).align_y(iced::Bottom)
@@ -175,7 +175,7 @@ fn station<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let tags = tags(s);
     if !tags.is_empty() {
         let chips = tags.into_iter().map(|t| {
-            container(eyebrow(&t.to_uppercase(), l.ink_faint()))
+            container(eyebrow(t, l.ink_faint()))
                 .padding([0, 6])
                 .center_y(20)
                 .style(plate(Color::TRANSPARENT, l.line_soft(), l.radius()))

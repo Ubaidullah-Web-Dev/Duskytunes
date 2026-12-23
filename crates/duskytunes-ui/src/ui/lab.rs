@@ -61,13 +61,13 @@ fn scope(app: &App) -> El<'_> {
     let base = container(plot).padding(12).width(Fill).height(Fill).style(plate(
         l.p.paper_lift,
         l.line(),
-        l.t.shape.radius_card,
+        l.slab(),
     ));
     let msg = match &app.scope {
-        _ if !live && app.pb.now.is_some() => "PAUSED  \u{b7}  PLAY TO ANALYSE",
-        _ if !live => "PLAY A TRACK TO ANALYSE",
+        _ if !live && app.pb.now.is_some() => "Paused  \u{b7}  play to analyse",
+        _ if !live => "Play a track to analyse",
         Err(e) => e,
-        Ok(_) if quiet => "WAITING FOR STEREO AUDIO",
+        Ok(_) if quiet => "Waiting for stereo audio",
         Ok(_) => return base.into(),
     };
     over(base, note(l, msg))
@@ -198,7 +198,7 @@ fn picks<'a, T: Copy + PartialEq + 'a>(
             r = r.push(vline(l.line(), 12));
         }
         let on = *v == now;
-        let word = label(name(*v))
+        let word = label(sentence(name(*v)))
             .font(if on { theme::MONO_BOLD } else { theme::MONO })
             .size(fs::XS)
             .color(if on { l.p.ink } else { l.ink_faint() });
@@ -212,10 +212,7 @@ fn spectrum(app: &App) -> El<'_> {
     let v = &app.viz;
     let small = |s: &str| label(s).font(theme::MONO).size(fs::MICRO).color(l.ink_faint());
     let live = app.playing();
-    let chart =
-        canvas::Canvas::new(v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13))))
-            .width(Fill)
-            .height(Fill);
+    let chart = v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13))).view(Fill);
     let mut inner = column![
         row![
             picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint),
@@ -226,11 +223,11 @@ fn spectrum(app: &App) -> El<'_> {
         chart
     ]
     .spacing(8);
-    if !matches!(v.shape, Shape::Radial | Shape::Waterfall) {
+    if !v.shape.free() {
         inner = inner.push(row![
             small("LOW"),
             space::horizontal(),
-            small("MID"),
+            small("Mid"),
             space::horizontal(),
             small("HIGH")
         ]);
@@ -240,9 +237,9 @@ fn spectrum(app: &App) -> El<'_> {
         return base;
     }
     let msg = if app.pb.now.is_some() {
-        "PAUSED  \u{b7}  PLAY TO ANALYSE"
+        "Paused  \u{b7}  play to analyse"
     } else {
-        "PLAY A TRACK TO SEE THE SPECTRUM"
+        "Play a track to see the spectrum"
     };
     over(base, note(l, msg))
 }

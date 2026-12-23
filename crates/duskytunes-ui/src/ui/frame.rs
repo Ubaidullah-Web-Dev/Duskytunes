@@ -4,15 +4,13 @@ use super::kit::*;
 use super::{home, lab, search};
 use crate::app::{text, App, Dialog, MenuFor, Message, Page};
 use crate::playback::{fmt_time, ToastKind, Track};
-use crate::theme::{self, alpha, fs, size, Theme};
-use crate::widgets::{icon, label};
+use crate::theme::{self, alpha, fs, size};
+use crate::widgets::{arrive, button, icon, label, reveal};
 use iced::widget::{
-    button, center, column, container, hover, image, mouse_area, row, scrollable, space, stack,
+    button as looks, center, column, container, image, mouse_area, row, scrollable, space, stack,
 };
 use iced::{Background, Border, Center, Color, Fill, Shadow};
 use serde_json::json;
-
-pub const KANA: iced::Font = iced::Font::with_name("Noto Sans CJK JP");
 
 pub fn view(app: &App) -> El<'_> {
     if app.focus {
@@ -23,7 +21,7 @@ pub fn view(app: &App) -> El<'_> {
     let nav = if app.sidebar_open { sidebar(app) } else { compact_nav(app) };
     let mut middle = row![nav, page_area(app)];
     if app.panel_shown() {
-        middle = middle.push(panel(app));
+        middle = middle.push(arrive("panel", (28.0, 0.0), None, panel(app)));
     }
     let middle = crate::widgets::wheel(app.prefs.scroll_factor(), middle.height(Fill));
     let mut frame = column![title_bar(app), middle];
@@ -37,7 +35,7 @@ pub fn view(app: &App) -> El<'_> {
 fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
     let l = &app.look;
     let toast: El = match &app.toast {
-        Some((msg, kind)) => toast(l, msg, *kind),
+        Some((msg, kind)) => arrive(msg, (0.0, 18.0), None, toast(l, msg, *kind)).into(),
         None => space().into(),
     };
     crate::widgets::press(
@@ -84,7 +82,7 @@ fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
         .into()
 }
 
-/// The room picture, with the page over it.
+/// The page itself, on bare stone; Now Playing has the cover's light behind it.
 fn page_area(app: &App) -> El<'_> {
     let strip = app.lab_on() && app.page() != Page::Home;
     let area_h = super::stage::area_height(app);
@@ -103,7 +101,7 @@ fn page_area(app: &App) -> El<'_> {
         Page::Settings => super::settings::view(app),
     };
     let body = if app.stage && app.pb.now.is_some() {
-        let side = if app.sidebar_open { size::SIDEBAR_W } else { 56.0 };
+        let side = nav_width(app);
         let (w, taken) = (app.size.width - side, if strip { lab_h + 20.0 } else { 0.0 });
         let mut c = column![];
         if strip {
@@ -113,37 +111,37 @@ fn page_area(app: &App) -> El<'_> {
     } else if strip {
         let page = container(page).padding(pad(12.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill);
         column![container(lab::view(app, lab_h)).padding(pad(8.0, 32.0, 0.0, 32.0)), page]
+    } else if app.page() == Page::Home {
+        // Its picture runs from edge to edge.
+        column![page]
     } else {
-        column![container(page).padding(pad(24.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill)]
+        column![container(page).padding(pad(20.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill)]
     };
     let body = body.width(Fill).height(Fill);
-    let k = app.veil();
-    let room = |o: f32| -> El<'_> {
-        match &app.room {
-            Some(h) => image(h.clone())
-                .width(Fill)
-                .height(Fill)
-                .content_fit(iced::ContentFit::Fill)
-                .opacity(o)
-                .into(),
-            None => container(space())
-                .width(Fill)
-                .height(Fill)
-                .style(bg(alpha(app.look.p.paper, o)))
-                .into(),
+    // A new page slides the last few pixels into place as it clears.
+    let body = arrive((app.route().uid, app.stage), (0.0, 14.0), Some(app.look.p.paper), body);
+    match app.room.as_ref().filter(|_| app.stage) {
+        Some(h) => {
+            let room = image(h.clone()).width(Fill).height(Fill);
+            stack![room.content_fit(iced::ContentFit::Fill), body].width(Fill).height(Fill).into()
         }
-    };
-    // A new page fades in: its own background, laid over it, fades away.
-    let veil = if k > 0.0 { room(k) } else { space().into() };
-    stack![room(1.0), body, veil].width(Fill).height(Fill).into()
+        None => body.into(),
+    }
+}
+
+/// How wide the navigation is.
+pub fn nav_width(app: &App) -> f32 {
+    if app.sidebar_open {
+        size::SIDEBAR_W
+    } else {
+        size::RAIL_W
+    }
 }
 
 fn title_bar(app: &App) -> El<'_> {
     let l = &app.look;
     let sep = || vline(l.line(), 16);
     let mut r = row![
-        ib("sidebar").active(app.sidebar_open).on(l, Some(Message::ToggleSidebar)),
-        sep(),
         ib("arrow-left").on(l, (app.stack.len() > 1).then_some(Message::Back)),
         space::horizontal(),
         providers(app),
@@ -222,11 +220,7 @@ fn title_bar(app: &App) -> El<'_> {
                 .tip("Mini player \u{b7} I")
                 .on(l, Some(Message::Mini(super::mini::M::Toggle))),
         );
-    column![
-        container(r).padding([0, 8]).width(Fill).height(size::TITLE_BAR_H - 1.0).align_y(Center),
-        hline(l.line())
-    ]
-    .into()
+    container(r).padding([0, 12]).width(Fill).height(size::TITLE_BAR_H).align_y(Center).into()
 }
 
 fn providers(app: &App) -> El<'_> {
@@ -245,18 +239,18 @@ fn providers(app: &App) -> El<'_> {
             .width(28)
             .height(26)
             .on_press(Message::SetProvider(id))
-            .style(move |_, st| button::Style {
+            .style(move |_, st| looks::Style {
                 background: if on {
                     Some(alpha(brand, 0.22))
                 } else {
-                    (st != button::Status::Active).then(|| t.tint5())
+                    (st != looks::Status::Active).then(|| t.tint5())
                 }
                 .map(Background::Color),
                 text_color: if on { brand } else { t.ink_muted() },
                 border: border(
                     if on { alpha(brand, 0.55) } else { Color::TRANSPARENT },
                     1.0,
-                    t.radius() - 2.0,
+                    t.inner(),
                 ),
                 shadow: Shadow::default(),
                 snap: true,
@@ -272,69 +266,98 @@ fn providers(app: &App) -> El<'_> {
 
 // --- navigation ---------------------------------------------------------------------------------
 
+/// The way to one page: its sign and its name, on the accent while it is open.
+fn destination<'a>(app: &App, name: &'static str, title: &str, page: Page) -> El<'a> {
+    let l = &app.look;
+    let on = app.page() == page && !app.stage;
+    let (t, accent) = (l.t.clone(), l.accent);
+    let face = column![icon(name, 21.0), label(title).size(fs::XS)].spacing(6).align_x(Center);
+    let mut face: El = center(face).into();
+    let busy = if page == Page::Downloads { app.downloads.busy() } else { 0 };
+    if busy > 0 {
+        let n = label(busy.to_string()).size(fs::MICRO).color(l.on_accent(l.accent));
+        let n = container(n).padding([0, 6]).style(plate_bare(l.accent, -4.0));
+        face = over(face, container(n).width(Fill).align_x(iced::Right).padding(5));
+    }
+    let params = if page == Page::Library { json!({ "tab": "songs" }) } else { json!({}) };
+    button(face)
+        .width(68)
+        .height(60)
+        .on_press(if on { Message::Noop } else { Message::Nav(page, params) })
+        .style(move |_, st| {
+            let hot = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            looks::Style {
+                background: match (on, hot) {
+                    (true, _) => Some(accent.into()),
+                    (_, true) => Some(t.tint10().into()),
+                    _ => None,
+                },
+                text_color: match (on, hot) {
+                    (true, _) => t.on_accent(accent),
+                    (_, true) => t.p.ink,
+                    _ => t.ink_muted(),
+                },
+                border: border(Color::TRANSPARENT, 0.0, t.radius()),
+                shadow: Shadow::default(),
+                snap: true,
+            }
+        })
+        .into()
+}
+
+/// The initial, which opens and closes the sidebar.
+fn initial<'a>(l: &Look) -> El<'a> {
+    let t = l.t.clone();
+    let accent = l.accent;
+    let d = button(center(label("D").font(theme::display()).size(38.0)))
+        .width(52)
+        .height(48)
+        .on_press(Message::ToggleSidebar)
+        .style(move |_, st| looks::Style {
+            background: None,
+            text_color: if st == looks::Status::Active { t.p.ink } else { accent },
+            ..looks::Style::default()
+        });
+    tipped(l, d, "Navigation \u{b7} B")
+}
+
 fn compact_nav(app: &App) -> El<'_> {
     let l = &app.look;
-    let go = |name: &'static str, page: Page, params: serde_json::Value| {
-        let msg = if app.page() == page { Message::Noop } else { Message::Nav(page, params) };
-        ib(name).active(app.page() == page).on(l, Some(msg))
-    };
     let col = column![
-        ib("sidebar").dia(36.0).on(l, Some(Message::ToggleSidebar)),
-        container(hline(l.line_soft())).padding([8, 0]),
-        go("home", Page::Home, json!({})),
-        go("search", Page::Search, json!({})),
-        go("radio", Page::Radio, json!({})),
-        go("library", Page::Library, json!({ "tab": "songs" })),
-        go("download", Page::Downloads, json!({})),
+        initial(l),
+        space().height(2),
+        destination(app, "home", "Home", Page::Home),
+        destination(app, "search", "Search", Page::Search),
+        destination(app, "library", "Library", Page::Library),
+        destination(app, "radio", "Radio", Page::Radio),
+        destination(app, "download", "Saved", Page::Downloads),
         space::vertical(),
-        go("settings", Page::Settings, json!({})),
+        destination(app, "settings", "Settings", Page::Settings),
     ]
-    .spacing(8)
+    .spacing(6)
     .align_x(Center)
     .width(Fill);
-    let line = container(vline(l.line(), Fill)).width(Fill).align_x(iced::Right);
-    container(stack![container(col).padding(12).width(Fill).height(Fill), line])
-        .width(56)
-        .height(Fill)
-        .style(bg(l.p.paper))
-        .into()
+    container(col).padding([10, 0]).width(size::RAIL_W).height(Fill).into()
 }
 
 fn section_label<'a>(l: &Look, s: &str) -> El<'a> {
     container(eyebrow(s, l.ink_faint())).padding(pad(16.0, 12.0, 4.0, 12.0)).into()
 }
 
-fn nav_row<'a>(app: &App, name: &'static str, title: &str, kana: &str, page: Page) -> El<'a> {
+fn nav_row<'a>(app: &App, name: &'static str, title: &str, page: Page) -> El<'a> {
     let l = &app.look;
     let on = app.page() == page;
-    let kana_color = if on { alpha(l.accent, 0.9) } else { alpha(l.ink_faint(), 0.68 * 0.6) };
+    let ink = l.on_accent(l.accent);
     let mut r = row![].spacing(12).align_y(Center).width(Fill);
-    r = r.push(icon(name, fs::LG).color(if on { l.accent } else { l.ink_muted() }));
-    r = r.push(label(title).size(fs::MD).color(if on { l.p.ink } else { l.ink_muted() }).fill());
+    r = r.push(icon(name, fs::LG).color(if on { ink } else { l.ink_muted() }));
+    r = r.push(label(title).size(fs::MD).color(if on { ink } else { l.p.ink }).fill());
     let busy = if page == Page::Downloads { app.downloads.busy() } else { 0 };
     if busy > 0 {
-        let n = label(busy.to_string()).font(theme::MONO).size(fs::MICRO).color(l.p.ink_on_bone);
-        r = r.push(container(n).padding([1, 6]).style(plate_bare(l.p.bone, 8.0)));
-    }
-    if l.decor_rich {
-        r = r.push(label(kana).font(KANA).size(fs::SM).color(kana_color));
+        let n = label(busy.to_string()).size(fs::MICRO).color(l.on_accent(l.accent));
+        r = r.push(container(n).padding([1, 6]).style(plate_bare(l.accent, -4.0)));
     }
     let msg = if on { Message::Noop } else { Message::Nav(page, json!({})) };
-    let base = row_btn(
-        l,
-        container(r).padding([0, 12]),
-        40.0,
-        on.then(|| Theme::accent_soft(l.accent)),
-        on.then(|| l.line_soft()),
-        msg,
-    );
-    if !on {
-        return base;
-    }
-    let a = l.accent;
-    let bar =
-        container(space()).width(3).height(24).style(move |_| fill_style(a, border(a, 0.0, 1.5)));
-    over(base, container(bar).height(40).align_y(Center))
+    row_btn(l, container(r).padding([0, 12]), 40.0, on.then_some(l.accent), None, msg)
 }
 
 /// SubRow: the Library's tabs, shown while it is open.
@@ -364,37 +387,25 @@ fn library_tabs(app: &App) -> El<'_> {
 
 fn sidebar(app: &App) -> El<'_> {
     let l = &app.look;
-    let tile = container(label("力").font(KANA).size(fs::XL).color(l.p.ink))
-        .center(40)
-        .style(plate(l.p.paper_lift, l.line_soft(), l.radius()));
-    let brand = column![
-        label("DUSKYTUNES").size(fs::MD).tracking(2.0).color(l.p.ink),
-        eyebrow("DUSKY // MUSIC", l.ink_faint()),
-    ]
-    .spacing(1)
-    .width(Fill);
+    let name = label("Duskytunes").font(theme::display()).size(28.0).color(l.p.ink).fill();
     let header = container(
-        row![tile, brand, ib("rail-collapse").outlined().on(l, Some(Message::ToggleSidebar))]
+        row![name, ib("rail-collapse").on(l, Some(Message::ToggleSidebar))]
             .spacing(8)
             .align_y(Center),
     )
-    .padding(pad(0.0, 4.0, 0.0, 8.0))
+    .padding(pad(0.0, 4.0, 0.0, 12.0))
     .height(48)
-    .align_y(Center)
-    .style(plate(Color::TRANSPARENT, l.line_soft(), l.radius()));
+    .align_y(Center);
 
     let mut nav = column![
-        section_label(l, "DISCOVER"),
-        nav_row(app, "home", "Home", "聴", Page::Home),
-        nav_row(app, "search", "Search", "探", Page::Search),
-        nav_row(app, "radio", "Radio", "波", Page::Radio),
-        section_label(l, "COLLECTION"),
-        nav_row(app, "library", "Library", "蔵", Page::Library),
+        nav_row(app, "home", "Home", Page::Home),
+        nav_row(app, "search", "Search", Page::Search),
+        nav_row(app, "radio", "Radio", Page::Radio),
+        nav_row(app, "library", "Library", Page::Library),
         library_tabs(app),
-        nav_row(app, "download", "Downloads", "保", Page::Downloads),
-        section_label(l, "SYSTEM"),
-        nav_row(app, "settings", "Settings", "設", Page::Settings),
-        section_label(l, "PLAYLISTS"),
+        nav_row(app, "download", "Downloads", Page::Downloads),
+        nav_row(app, "settings", "Settings", Page::Settings),
+        section_label(l, "Playlists"),
         container(wide_btn(
             l,
             Some("add"),
@@ -414,13 +425,9 @@ fn sidebar(app: &App) -> El<'_> {
             artwork(app, text(p, "thumbnail"), 40.0, l.radius(), "playlist"),
             column![
                 label(text(p, "title")).size(fs::SM).color(l.p.ink).fill(),
-                label(sub)
-                    .font(theme::MONO)
-                    .size(fs::MICRO)
-                    .tracking(1.4)
-                    .color(l.ink_muted())
-                    .fill(),
+                label(sub).size(fs::XS).color(l.ink_muted()).fill(),
             ]
+            .spacing(2)
             .width(Fill)
         ]
         .spacing(8)
@@ -434,86 +441,58 @@ fn sidebar(app: &App) -> El<'_> {
             Message::Nav(Page::Playlist, json!({ "id": text(p, "id"), "title": text(p, "title") })),
         ));
     }
-    let live = app.playing();
-    let dot_c = if live { l.accent } else { l.ink_faint() };
-    let footer = row![
-        eyebrow("DUSKY // MUSIC", l.ink_faint()),
-        hline(l.line_soft()),
-        container(space())
-            .width(8)
-            .height(8)
-            .style(move |_| fill_style(dot_c, border(dot_c, 0.0, 4.0))),
-        eyebrow("LIVE", if live { l.p.ink_dim } else { l.ink_faint() }),
+    let col = column![header, vscroll(l, "nav", nav)].spacing(8);
+    row![
+        container(col).padding(pad(8.0, 10.0, 8.0, 10.0)).width(size::SIDEBAR_W - 1.0).height(Fill),
+        vline(l.line_soft(), Fill)
     ]
-    .spacing(8)
-    .align_y(Center);
-    let header = container(header).padding(pad(0.0, 0.0, 8.0, 0.0));
-    let col =
-        column![header, vscroll(l, "nav", nav), container(footer).padding(pad(4.0, 0.0, 0.0, 0.0))]
-            .spacing(4);
-    let marks: El = if l.decor_rich { super::reg::marks(0.7) } else { space().into() };
-    let line = container(vline(l.line(), Fill)).width(Fill).align_x(iced::Right);
-    container(stack![marks, container(col).padding(8).width(Fill).height(Fill), line])
-        .width(size::SIDEBAR_W)
-        .height(Fill)
-        .style(bg(alpha(l.p.paper, 0.9)))
-        .into()
+    .into()
 }
 
 // --- queue panel --------------------------------------------------------------------------------
 
 fn panel(app: &App) -> El<'_> {
     let l = &app.look;
-    let seg = |name: &'static str, title: &'static str, on: bool, msg: Message| -> El<'_> {
-        let t = l.t.clone();
-        button(
-            center(row![icon(name, fs::SM), label(title).size(fs::SM)].spacing(6).align_y(Center))
-                .height(Fill),
-        )
-        .padding(0)
-        .width(Fill)
-        .height(26)
-        .on_press(msg)
-        .style(move |_, _| button::Style {
-            background: on.then(|| t.p.bone.into()),
-            text_color: if on { t.p.ink_on_bone } else { t.ink_muted() },
-            border: border(Color::TRANSPARENT, 0.0, t.radius() - 2.0),
-            shadow: Shadow::default(),
-            snap: true,
-        })
-        .into()
+    // The open one is the title; the other waits beside it.
+    let tab = |title: &'static str, on: bool, lyrics: bool| -> El<'_> {
+        let (t, accent) = (l.t.clone(), l.accent);
+        let word = if on {
+            label(title).font(theme::display()).size(28.0)
+        } else {
+            label(title).size(fs::MD)
+        };
+        button(container(word).height(Fill).align_y(Center))
+            .height(44)
+            .on_press(if on { Message::Noop } else { Message::Panel(lyrics) })
+            .style(move |_, st| looks::Style {
+                text_color: match (on, st) {
+                    (true, _) => t.p.ink,
+                    (_, looks::Status::Active) => t.ink_muted(),
+                    _ => accent,
+                },
+                ..looks::Style::default()
+            })
+            .into()
     };
-    let tabs = container(row![
-        seg(
-            "queue",
-            "Queue",
-            !app.panel_lyrics,
-            if app.panel_lyrics { Message::Panel(false) } else { Message::Noop }
-        ),
-        seg(
-            "mic",
-            "Lyrics",
-            app.panel_lyrics,
-            if app.panel_lyrics { Message::Noop } else { Message::Panel(true) }
-        ),
-    ])
-    .padding(3)
-    .height(32)
-    .width(Fill)
-    .style(plate(l.p.paper_lift, l.line(), l.radius()));
+    let (queue_tab, lyrics_tab) =
+        (tab("Queue", !app.panel_lyrics, false), tab("Lyrics", app.panel_lyrics, true));
+    let both =
+        if app.panel_lyrics { row![lyrics_tab, queue_tab] } else { row![queue_tab, lyrics_tab] };
     let head = container(
-        row![tabs, ib("chevron-right").on(l, Some(Message::TogglePanel))]
-            .spacing(8)
-            .align_y(Center),
+        row![
+            both.spacing(18).align_y(Center),
+            space::horizontal(),
+            ib("chevron-right").on(l, Some(Message::TogglePanel))
+        ]
+        .align_y(Center),
     )
-    .padding([0, 8])
-    .height(43)
+    .padding(pad(4.0, 8.0, 0.0, 16.0))
+    .height(48)
     .align_y(Center);
     row![
-        vline(l.line(), Fill),
+        vline(l.line_soft(), Fill),
         container(column![
             head,
-            hline(l.line()),
             if app.panel_lyrics {
                 super::lyrics::view(
                     app,
@@ -526,7 +505,6 @@ fn panel(app: &App) -> El<'_> {
         ])
         .width(size::PANEL_W - 1.0)
         .height(Fill)
-        .style(bg(alpha(l.p.paper, 0.9)))
     ]
     .into()
 }
@@ -571,7 +549,7 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
         .tip("Remove from queue")
         .on(l, Some(Message::Call("remove_from_queue", json!({ "index": index }))));
     let mut tools =
-        row![container(close).center_x(36).style(plate_bare(l.p.paper_lift, l.radius()))]
+        row![container(close).center_x(36).style(plate_bare(l.p.paper_lift, l.inner()))]
             .align_y(Center);
     if !movable {
         tools = tools.push(space().width(28));
@@ -587,7 +565,7 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
     }
     let remove = container(tools).width(Fill).height(56).align_x(iced::Right).align_y(Center);
     let menu = MenuFor::Track { song: item.clone(), source: String::new(), remove: None };
-    mouse_area(hover(base, remove)).on_right_press(Message::OpenMenu(menu)).into()
+    mouse_area(reveal(base, remove).from(40.0, 0.0)).on_right_press(Message::OpenMenu(menu)).into()
 }
 
 fn queue(app: &App) -> El<'_> {
@@ -618,7 +596,7 @@ fn queue(app: &App) -> El<'_> {
         .style(plate(l.tint5(), l.line_soft(), l.radius())),
     ))
     .padding(pad(12.0, 12.0, 4.0, 12.0));
-    let head = |s: &str| container(eyebrow(s, l.ink_muted())).padding(pad(4.0, 12.0, 4.0, 12.0));
+    let head = |s: &str| container(eyebrow(s, l.ink_faint())).padding(pad(4.0, 16.0, 4.0, 16.0));
 
     let mut col = column![search];
     if q.is_empty() {
@@ -635,7 +613,7 @@ fn queue(app: &App) -> El<'_> {
             ]
             .spacing(8)
             .align_y(Center);
-            col = col.push(head("NOW PLAYING"));
+            col = col.push(head("Now playing"));
             col = col.push(
                 container(
                     mouse_area(
@@ -643,13 +621,13 @@ fn queue(app: &App) -> El<'_> {
                             .padding(pad(0.0, 8.0, 0.0, 12.0))
                             .height(56)
                             .align_y(Center)
-                            .style(plate(l.p.paper_lift, l.line_soft(), l.radius())),
+                            .style(plate_bare(l.tint10(), l.radius())),
                     )
                     .on_right_press(Message::NowMenu),
                 )
                 .padding([0, 8]),
             );
-            col = col.push(container(head("UP NEXT")).padding(pad(8.0, 0.0, 0.0, 0.0)));
+            col = col.push(container(head("Up next")).padding(pad(8.0, 0.0, 0.0, 0.0)));
         }
     }
     let hit = |v: &serde_json::Value| {
@@ -665,7 +643,7 @@ fn queue(app: &App) -> El<'_> {
         )
         .collect();
     if !q.is_empty() {
-        col = col.push(head(&format!("{} MATCHES", rows.len())));
+        col = col.push(head(&format!("{} matches", rows.len())));
     }
     if rows.is_empty() {
         let msg =
@@ -753,8 +731,9 @@ fn player_bar(app: &App) -> El<'_> {
     }
     artists = artists.push(label(t.artists()).size(fs::SM).color(l.ink_muted()).fill());
     let mut left = row![
-        artwork(app, &t.thumbnail(), 48.0, l.radius(), "music"),
-        column![title, artists].spacing(2).width(Fill)
+        artwork(app, &t.thumbnail(), 52.0, l.radius(), "music"),
+        // The next song's name comes in as the song does.
+        arrive(&id, (0.0, 8.0), Some(l.p.paper), column![title, artists].spacing(3).width(Fill))
     ]
     .spacing(12)
     .align_y(Center)
@@ -767,39 +746,40 @@ fn player_bar(app: &App) -> El<'_> {
     left = left.push(super::downloads::button(app, &id));
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
+    let plate = |b: IconBtn, m: &'static str| b.dia(38.0).plated().on(l, call(m));
     let buttons = row![
         ib("shuffle").size(fs::MD).active(pb.shuffle).on(l, call("toggle_shuffle")),
-        ib("previous").on(l, call("prev_track")),
+        plate(ib("previous"), "prev_track"),
         ib(if pb.paused { "play" } else { "pause" })
-            .dia(40.0)
+            .dia(38.0)
+            .wide(68.0)
             .primary()
             .on(l, call("toggle_pause")),
-        ib("next").on(l, call("next_track")),
+        plate(ib("next"), "next_track"),
         ib(if pb.repeat == "one" { "repeat-one" } else { "repeat" })
             .size(fs::MD)
             .active(pb.repeat != "off")
             .on(l, Some(Message::CycleRepeat)),
     ]
-    .spacing(4)
+    .spacing(6)
     .align_y(Center);
     let time = |s: f64| label(fmt_time(s)).font(theme::MONO).size(fs::XS).color(l.ink_faint());
     let seek = row![
         time(pb.shown_position()),
-        track(l, pb.duration, pb.shown_position(), 12.0, Message::Seek, Message::SeekDone),
+        track(l, pb.duration, pb.shown_position(), Message::Seek, Message::SeekDone),
         time(pb.duration)
     ]
     .spacing(8)
     .align_y(Center);
-    let width = (app.size.width - 2.0 * (ZONE + 24.0 + 16.0)).clamp(120.0, 480.0);
-    let centre = column![buttons, seek].spacing(4).align_x(Center).width(width);
+    let width = (app.size.width - 2.0 * (ZONE + 24.0 + 16.0)).clamp(120.0, 620.0);
+    let centre = column![buttons, seek].spacing(2).align_x(Center).width(width);
 
     let volume = mouse_area(
         row![
             ib(if pb.volume <= 0.0 { "volume-mute" } else { "volume" })
                 .size(fs::MD)
                 .on(l, Some(Message::ToggleMute)),
-            container(track(l, 100.0, pb.volume, 12.0, Message::Volume, Message::VolumeDone))
-                .width(96)
+            container(track(l, 100.0, pb.volume, Message::Volume, Message::VolumeDone)).width(96)
         ]
         .spacing(4)
         .align_y(Center),
@@ -832,7 +812,7 @@ fn player_bar(app: &App) -> El<'_> {
     let body = stack![sides, container(centre).center_x(Fill).center_y(Fill)]
         .width(Fill)
         .height(size::PLAYER_BAR_H - 1.0);
-    column![hline(l.line()), container(body).style(bg(alpha(l.p.paper, 0.9)))].into()
+    column![hline(l.line_soft()), body].into()
 }
 
 /// A vertical scroll area with the client's thin bar.

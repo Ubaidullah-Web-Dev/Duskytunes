@@ -17,6 +17,7 @@ mod recommend;
 mod room;
 mod soloist;
 mod spectrum;
+mod stone;
 mod theme;
 mod ui;
 mod widgets;

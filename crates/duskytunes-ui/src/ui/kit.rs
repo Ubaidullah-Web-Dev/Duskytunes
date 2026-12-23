@@ -2,11 +2,11 @@
 
 use crate::app::{App, Message};
 use crate::theme::{self, alpha, fs, Theme};
-use crate::widgets::{icon, label};
+use crate::widgets::{button, icon, label};
 use iced::widget::{
-    button, center, container, image, row, sensor, slider, space, stack, text_input,
+    button as looks, center, container, image, row, sensor, space, stack, text_input,
 };
-use iced::{gradient, Background, Border, Color, Element, Fill, Length, Padding, Shadow};
+use iced::{Background, Border, Color, Element, Fill, Length, Padding, Shadow};
 
 pub type El<'a> = Element<'a, Message>;
 
@@ -68,6 +68,10 @@ pub struct IconBtn {
     pub color: Option<Color>,
     /// A primary button's own fill (a card's play button wears the accent).
     pub fill: Option<Color>,
+    /// On a plate of its own even at rest.
+    pub plated: bool,
+    /// Wider than it is high.
+    pub width: Option<f32>,
     pub tip: &'static str,
 }
 
@@ -81,6 +85,8 @@ pub fn ib(icon: &'static str) -> IconBtn {
         outlined: false,
         color: None,
         fill: None,
+        plated: false,
+        width: None,
         tip: "",
     }
 }
@@ -102,6 +108,14 @@ impl IconBtn {
         self.primary = true;
         self
     }
+    pub fn plated(mut self) -> Self {
+        self.plated = true;
+        self
+    }
+    pub fn wide(mut self, w: f32) -> Self {
+        self.width = Some(w);
+        self
+    }
     pub fn outlined(mut self) -> Self {
         self.outlined = true;
         self
@@ -114,21 +128,22 @@ impl IconBtn {
     /// `None` disables the button.
     pub fn on<'a>(self, l: &Look, msg: Option<Message>) -> El<'a> {
         let (t, accent) = (l.t.clone(), l.accent);
-        let (active, primary, outlined, fixed) =
-            (self.active, self.primary, self.outlined, self.color);
-        let bone = self.fill.unwrap_or(l.p.bone);
+        let (active, primary, outlined, plated, fixed) =
+            (self.active, self.primary, self.outlined, self.plated, self.color);
+        let bone = self.fill.unwrap_or(l.accent);
+        let on_bone = l.on_accent(bone);
         let tip = if self.tip.is_empty() { usual_tip(self.icon) } else { self.tip };
         let b = button(center(icon(self.icon, self.size)))
             .padding(0)
-            .width(self.diameter)
+            .width(self.width.unwrap_or(self.diameter))
             .height(self.diameter)
             .on_press_maybe(msg)
             .style(move |_, st| {
-                let hovered = matches!(st, button::Status::Hovered | button::Status::Pressed);
-                let pressed = st == button::Status::Pressed;
+                let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+                let pressed = st == looks::Status::Pressed;
                 let ink = if primary {
-                    t.p.ink_on_bone
-                } else if st == button::Status::Disabled {
+                    on_bone
+                } else if st == looks::Status::Disabled {
                     alpha(t.ink_faint(), 0.68 * 0.45)
                 } else if let Some(c) = fixed {
                     c
@@ -150,11 +165,13 @@ impl IconBtn {
                 } else if pressed {
                     Some(t.tint16())
                 } else if hovered {
-                    Some(t.tint10())
+                    Some(if plated { t.tint16() } else { t.tint10() })
+                } else if plated {
+                    Some(alpha(t.p.ink, 0.12))
                 } else {
                     None
                 };
-                button::Style {
+                looks::Style {
                     background: back.map(Background::Color),
                     text_color: ink,
                     border: border(
@@ -260,6 +277,7 @@ fn sized_btn<'a>(
 ) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
+    let on_it = l.on_accent(accent);
     let mut r = row![].spacing(8).align_y(iced::Center);
     if let Some(n) = name {
         r = r.push(icon(n, fs::MD));
@@ -271,22 +289,22 @@ fn sized_btn<'a>(
         .height(theme::size::CTL_H)
         .on_press_maybe(msg)
         .style(move |_, st| {
-            let hovered = matches!(st, button::Status::Hovered | button::Status::Pressed);
-            let pressed = st == button::Status::Pressed;
+            let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            let pressed = st == looks::Status::Pressed;
             let back = match (primary, pressed, hovered) {
-                (true, true, _) => Some(lighter(t.p.bone, 0.87)),
-                (true, _, true) => Some(lighter(t.p.bone, 1.08)),
-                (true, _, _) if st == button::Status::Disabled => Some(alpha(t.p.bone, 0.5)),
-                (true, _, _) => Some(t.p.bone),
+                (true, true, _) => Some(lighter(accent, 0.87)),
+                (true, _, true) => Some(lighter(accent, 1.08)),
+                (true, _, _) if st == looks::Status::Disabled => Some(alpha(accent, 0.5)),
+                (true, _, _) => Some(accent),
                 (_, true, _) => Some(t.tint16()),
                 (_, _, true) => Some(t.tint10()),
                 _ => None,
             };
-            button::Style {
+            looks::Style {
                 background: back.map(Background::Color),
                 text_color: match (primary, st) {
-                    (true, _) => t.p.ink_on_bone,
-                    (_, button::Status::Disabled) => alpha(t.p.ink, 0.45),
+                    (true, _) => on_it,
+                    (_, looks::Status::Disabled) => alpha(t.p.ink, 0.45),
                     _ => t.p.ink,
                 },
                 border: border(
@@ -304,20 +322,22 @@ fn sized_btn<'a>(
 /// Toggle.qml.
 pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
     let t = l.t.clone();
+    let accent = l.accent;
+    let on_it = l.on_accent(accent);
     let knob = container(space())
         .width(18)
         .height(18)
-        .style(plate_bare(if on { t.p.ink_on_bone } else { t.p.ink }, 9.0));
+        .style(plate_bare(if on { on_it } else { t.p.ink }, -6.0));
     let side = if on { iced::Right } else { iced::Left };
     button(container(knob).width(Fill).height(Fill).align_x(side).align_y(iced::Center))
         .padding([0, 3])
         .width(44)
         .height(24)
         .on_press(msg)
-        .style(move |_, _| button::Style {
-            background: Some(if on { t.p.sun } else { t.tint16() }.into()),
+        .style(move |_, _| looks::Style {
+            background: Some(if on { accent } else { t.tint16() }.into()),
             text_color: t.p.ink,
-            border: border(if on { t.p.sun } else { t.line() }, 1.0, t.radius()),
+            border: border(if on { accent } else { t.line() }, 1.0, t.radius()),
             shadow: Shadow::default(),
             snap: true,
         })
@@ -353,6 +373,7 @@ fn sized_pill<'a>(
     side: f32,
 ) -> El<'a> {
     let (t, accent) = (l.t.clone(), l.accent);
+    let on_it = l.on_accent(accent);
     let mut r = row![].spacing(8).align_y(iced::Center);
     if let Some(n) = name {
         r = r.push(icon(n, fs::MD));
@@ -363,25 +384,25 @@ fn sized_pill<'a>(
         .height(40)
         .on_press_maybe(msg)
         .style(move |_, st| {
-            let pressed = st == button::Status::Pressed;
-            let hovered = pressed || st == button::Status::Hovered;
-            let fade = if st == button::Status::Disabled { 0.5 } else { 1.0 };
+            let pressed = st == looks::Status::Pressed;
+            let hovered = pressed || st == looks::Status::Hovered;
+            let fade = if st == looks::Status::Disabled { 0.5 } else { 1.0 };
             let back = match (primary, pressed, hovered) {
-                (true, true, _) => lighter(t.p.bone, 0.87),
-                (true, _, true) => lighter(t.p.bone, 1.08),
-                (true, ..) => alpha(t.p.bone, fade),
+                (true, true, _) => lighter(accent, 0.87),
+                (true, _, true) => lighter(accent, 1.08),
+                (true, ..) => alpha(accent, fade),
                 (_, true, _) => t.tint16(),
                 (_, _, true) => t.tint5(),
                 _ => Color::TRANSPARENT,
             };
             let ink = if primary {
-                t.p.ink_on_bone
+                on_it
             } else if hovered {
                 accent
             } else {
                 t.p.ink
             };
-            button::Style {
+            looks::Style {
                 background: Some(back.into()),
                 text_color: alpha(ink, fade),
                 border: border(
@@ -400,33 +421,24 @@ fn sized_pill<'a>(
 pub fn chip<'a>(l: &Look, text: &str, active: bool, msg: Message) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
+    let on_it = l.on_accent(accent);
     button(center(label(text).size(fs::MD)).width(Length::Shrink).height(Fill))
         .padding([0, 16])
         .height(32)
         .on_press(msg)
         .style(move |_, st| {
-            let hovered = matches!(st, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: if active { Some(t.p.bone) } else { hovered.then(|| t.tint10()) }
+            let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            looks::Style {
+                background: if active { Some(accent) } else { hovered.then(|| t.tint10()) }
                     .map(Background::Color),
                 text_color: if active {
-                    t.p.ink_on_bone
+                    on_it
                 } else if hovered {
                     t.p.ink
                 } else {
                     t.ink_muted()
                 },
-                border: border(
-                    if active {
-                        t.p.bone
-                    } else if hovered {
-                        accent
-                    } else {
-                        t.line()
-                    },
-                    1.0,
-                    t.radius(),
-                ),
+                border: border(if active || hovered { accent } else { t.line() }, 1.0, t.radius()),
                 shadow: Shadow::default(),
                 snap: true,
             }
@@ -449,9 +461,9 @@ pub fn row_btn<'a>(
         .width(Fill)
         .height(h)
         .on_press(msg)
-        .style(move |_, st| button::Style {
+        .style(move |_, st| looks::Style {
             background: base
-                .or(matches!(st, button::Status::Hovered | button::Status::Pressed)
+                .or(matches!(st, looks::Status::Hovered | looks::Status::Pressed)
                     .then(|| t.tint5()))
                 .map(Background::Color),
             text_color: t.p.ink,
@@ -468,8 +480,16 @@ pub fn row_btn<'a>(
 
 /// Content that lights up under the pointer without being a button itself.
 pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
-    let glow = container(space()).width(Fill).height(Fill).style(plate_bare(l.tint5(), l.radius()));
-    iced::widget::hover(content, glow)
+    let t = l.t.clone();
+    let glow =
+        button(space().width(Fill).height(Fill)).width(Fill).height(Fill).style(move |_, _| {
+            looks::Style {
+                background: Some(t.tint5().into()),
+                border: border(Color::TRANSPARENT, 0.0, t.radius()),
+                ..looks::Style::default()
+            }
+        });
+    crate::widgets::reveal(content, glow).into()
 }
 
 /// Artwork.qml: a rounded cover over a plate with a placeholder glyph while it loads.
@@ -514,36 +534,16 @@ pub fn artwork<'a>(app: &App, url: &str, px: f32, radius: f32, placeholder: &str
     }
 }
 
-/// Slider.qml: a 2 px track; the knob shows on hover.
+/// The seek and volume bar.
 pub fn track<'a>(
     l: &Look,
     max: f64,
     value: f64,
-    knob: f32,
     moved: impl Fn(f64) -> Message + 'a,
     done: Message,
 ) -> El<'a> {
-    let (accent, rail) = (l.accent, l.line_strong());
-    slider(0.0..=max.max(0.001), value.clamp(0.0, max.max(0.001)), moved)
-        .step(max.max(0.001) / 1000.0)
-        .on_release(done)
-        .height(knob + 8.0)
-        .style(move |_, st| slider::Style {
-            rail: slider::Rail {
-                backgrounds: (accent.into(), rail.into()),
-                width: 2.0,
-                border: border(Color::TRANSPARENT, 0.0, 1.0),
-            },
-            handle: slider::Handle {
-                shape: slider::HandleShape::Circle {
-                    radius: if matches!(st, slider::Status::Active) { 0.0 } else { knob / 2.0 },
-                },
-                background: accent.into(),
-                border_width: 0.0,
-                border_color: Color::TRANSPARENT,
-            },
-        })
-        .into()
+    let rail = alpha(l.p.ink, if l.paper_dark() { 0.18 } else { 0.24 });
+    crate::widgets::blade(max, value, moved, done, (l.accent, rail, l.p.ink)).into()
 }
 
 /// A bare text field; the caller draws the box.
@@ -576,38 +576,34 @@ pub fn field<'a>(
         .into()
 }
 
-/// The tracked mono label ("NOW PLAYING").
-pub fn eyebrow<'a>(s: &str, c: Color) -> El<'a> {
-    label(s).font(theme::MONO).size(fs::MICRO).tracking(1.4).color(c).into()
+/// "NOW PLAYING" as "Now playing": capitals all through are for names only.
+pub fn sentence(s: &str) -> String {
+    if s.chars().any(char::is_lowercase) {
+        return s.to_string();
+    }
+    let mut c = s.chars();
+    c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
 }
 
-/// SectionHeading.qml with its leading icon.
-pub fn heading<'a>(l: &Look, name: Option<&str>, title: &str, mark: &str) -> El<'a> {
-    let (a, b) = (l.line(), l.line_soft());
-    let line = container(space()).width(Fill).height(1).style(move |_| {
-        let g = gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
-            .add_stop(0.0, a)
-            .add_stop(0.7, b)
-            .add_stop(1.0, alpha(b, 0.0));
-        fill_style(g, Border::default())
-    });
-    let mut r = row![].spacing(8).align_y(iced::Center);
+/// A small quiet line over or beside something.
+pub fn eyebrow<'a>(s: &str, c: Color) -> El<'a> {
+    label(s).size(fs::XS).color(c).into()
+}
+
+/// A shelf's title.
+pub fn heading<'a>(l: &Look, name: Option<&str>, title: &str) -> El<'a> {
+    let mut r = row![].spacing(10).align_y(iced::Center);
     if let Some(n) = name {
-        r = r.push(icon(n, fs::MD).color(l.ink_muted()));
+        r = r.push(icon(n, fs::LG).color(l.accent));
     }
-    let mut inner =
-        row![label(title).size(fs::LG).color(l.p.ink), line].spacing(12).align_y(iced::Center);
-    if l.decor_rich && !mark.is_empty() {
-        inner = inner.push(label(mark).size(fs::SM).color(l.ink_faint()));
-    }
-    r.push(inner).into()
+    r.push(label(title).font(theme::display()).size(fs::XL + 2.0).color(l.p.ink).fill()).into()
 }
 
 /// The small "E" box on explicit tracks.
 pub fn explicit<'a>(l: &Look) -> El<'a> {
     container(label("E").size(fs::XS).line_height(1.0).color(l.ink_muted()))
         .center(16)
-        .style(plate(Color::TRANSPARENT, l.ink_faint(), 4.0))
+        .style(plate(Color::TRANSPARENT, l.ink_faint(), -3.0))
         .into()
 }
 

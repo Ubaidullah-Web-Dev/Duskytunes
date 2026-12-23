@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A new look: cut-stone corners, blackletter titles on dark themes and Roman capitals on light ones, and an engraved Greek statue on Home, all in your Matugen colours.
+- The visualizer fills the top of Home, behind the statue. Three styles are made for it: Helios (a sun whose rays follow the music), Colonnade and Lyre. Press `V` on Home or use the button at the top right to change it.
+- Buttons, cards and pages move softly when pointed at or opened. Nothing is redrawn once a movement ends, and Low resource mode turns the movement off.
 - The whole interface is now written in Rust (`duskytunes-ui`) and drawn on the GPU. Quickshell, QML, Python and cava are no longer used or installed, and the installer removes the QML files older versions left behind.
 - Every page, dialog and setting carries over: Home, Search, Library, Radio, albums, artists, playlists, Local, Insights, Downloads, Now Playing, Focus Mode, lyrics, queue, Sound, Audio Lab, Listen Together, Soloist and skins. Matugen and Dusky wallpaper colours still apply the moment they change.
 - The mini player can be dragged anywhere and resized.

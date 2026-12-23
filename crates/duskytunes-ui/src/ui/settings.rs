@@ -1,14 +1,14 @@
 //! SettingsPage.qml, DownloadSettings.qml and DiagnosticsPage.qml: what they hold and what they do.
 //! The daemon's settings live in `app.pb.settings`; the client's own in `app.prefs`.
 
-use super::frame::{vscroll, KANA};
+use super::frame::vscroll;
 use super::kit::*;
 use super::sound::Snd;
 use crate::app::{text, App, Lab, Message, Page, Pending};
 use crate::playback::ToastKind;
 use crate::theme::{self, fs, Palette, SkinFile};
-use crate::widgets::{icon, label};
-use iced::widget::{button, column, container, row, space, text as para};
+use crate::widgets::{button, icon, label};
+use iced::widget::{button as looks, column, container, row, space, text as para};
 use iced::{Center, Color, Fill, Shadow, Task};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -20,17 +20,17 @@ const INSTALLER: &str =
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_NAME: &str = "Duskytunes";
 
-const SECTIONS: [(&str, &str, &str); 10] = [
-    ("general", "General", "全般"),
-    ("playback", "Playback", "再生"),
-    ("audiophile", "Audiophile", "音響"),
-    ("downloads", "Downloads", "保存"),
-    ("data", "Data & storage", "保存"),
-    ("account", "Account", "鍵"),
-    ("local", "Local music", "音源"),
-    ("playlists", "Playlists", "転送"),
-    ("diagnostics", "Diagnostics", "診"),
-    ("about", "About", "力"),
+const SECTIONS: [(&str, &str); 10] = [
+    ("general", "General"),
+    ("playback", "Playback"),
+    ("audiophile", "Audiophile"),
+    ("downloads", "Downloads"),
+    ("data", "Data & storage"),
+    ("account", "Account"),
+    ("local", "Local music"),
+    ("playlists", "Playlists"),
+    ("diagnostics", "Diagnostics"),
+    ("about", "About"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -733,32 +733,14 @@ pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let s = &app.settings;
     let mut rail = column![
-        column![
-            row![
-                label("力").font(KANA).size(fs::MD).color(l.p.ink_dim),
-                label("// SETTINGS").size(fs::MD).tracking(1.0).color(l.p.ink_dim)
-            ]
-            .spacing(5)
-            .align_y(Center),
-            row![
-                label("DUSKYTUNES //")
-                    .font(theme::MONO)
-                    .size(fs::XS)
-                    .tracking(1.0)
-                    .color(l.ink_faint()),
-                label("設定").font(KANA).size(fs::XS).color(l.ink_faint())
-            ]
-            .spacing(7)
-            .align_y(Center)
-        ]
-        .spacing(1),
+        label("Settings").font(theme::display()).size(fs::XL + 6.0).color(l.p.ink),
         space().height(4)
     ]
     .spacing(4)
     .padding(12)
     .width(Fill);
-    for (k, name, jp) in SECTIONS {
-        rail = rail.push(rail_item(l, name, jp, s.section == k, Message::Set(Set::Section(k))));
+    for (k, name) in SECTIONS {
+        rail = rail.push(rail_item(l, name, s.section == k, Message::Set(Set::Section(k))));
     }
     let rail = row![container(vscroll(l, "settings-rail", rail)).width(183), vline(l.line(), Fill)];
     let body: El = if s.loaded {
@@ -781,26 +763,20 @@ pub fn view(app: &App) -> El<'_> {
     row![rail, body].height(Fill).into()
 }
 
-fn rail_item<'a>(l: &Look, name: &str, jp: &str, on: bool, msg: Message) -> El<'a> {
+fn rail_item<'a>(l: &Look, name: &str, on: bool, msg: Message) -> El<'a> {
     let t = l.t.clone();
-    let c = if on { l.p.ink_on_bone } else { l.p.ink_dim };
-    let faint = theme::alpha(c, if on { 0.8 } else { 0.4 });
-    let name = if on { format!("// {name}") } else { name.to_string() };
-    let r = row![
-        label(name).size(fs::MD).color(c).fill(),
-        label(jp).font(KANA).size(fs::SM).color(faint)
-    ]
-    .spacing(8)
-    .align_y(Center);
+    let accent = l.accent;
+    let c = if on { l.on_accent(accent) } else { l.p.ink_dim };
+    let r = label(name).size(fs::MD).color(c).fill();
     button(container(r).height(Fill).align_y(Center))
         .padding([0, 10])
         .width(Fill)
         .height(36)
         .on_press(msg)
-        .style(move |_, st| button::Style {
+        .style(move |_, st| looks::Style {
             background: match (on, st) {
-                (true, _) => Some(t.p.bone.into()),
-                (_, button::Status::Hovered | button::Status::Pressed) => Some(t.tint10().into()),
+                (true, _) => Some(accent.into()),
+                (_, looks::Status::Hovered | looks::Status::Pressed) => Some(t.tint10().into()),
                 _ => None,
             },
             text_color: c,
@@ -821,29 +797,24 @@ fn skin_card<'a>(
     on: bool,
     msg: Message,
 ) -> El<'a> {
-    let t = l.t.clone();
+    let (t, accent) = (l.t.clone(), l.accent);
     let strip = row([p.paper, p.paper_lift, p.ink, p.sun, p.bone]
         .map(|c| container(space()).width(Fill).height(36).style(bg(c)).into()));
     let mut head = row![label(name).size(fs::MD).color(l.p.ink).fill()].spacing(8).align_y(Center);
     if on {
-        head = head.push(icon("check-circle", fs::MD).color(l.p.sun));
+        head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
-    let mut by = row![label(author)
-        .font(theme::MONO)
-        .size(fs::MICRO)
-        .tracking(1.4)
-        .color(l.ink_faint())
-        .fill()]
-    .spacing(8)
-    .align_y(Center);
+    let mut by = row![label(author).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()).fill()]
+        .spacing(8)
+        .align_y(Center);
     if !badge.is_empty() {
-        let hot = badge == "GENERATED";
+        let hot = badge == "Generated";
         let word = eyebrow(badge, if hot { l.accent } else { l.ink_faint() });
         let line = if hot { l.accent } else { l.line() };
         by = by.push(container(word).padding([0, 6]).center_y(16).style(plate(
             Color::TRANSPARENT,
             line,
-            8.0,
+            -4.0,
         )));
     }
     button(column![strip, head, container(by).height(16).align_y(Center)].spacing(8))
@@ -851,13 +822,13 @@ fn skin_card<'a>(
         .width(200)
         .on_press(msg)
         .style(move |_, st| {
-            let hovered = matches!(st, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
+            let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            looks::Style {
                 background: (on || hovered).then(|| t.tint5().into()),
                 text_color: t.p.ink,
                 border: border(
                     if on {
-                        t.p.sun
+                        accent
                     } else if hovered {
                         t.line_strong()
                     } else {
@@ -910,7 +881,7 @@ fn general(app: &App) -> El<'_> {
             .manifest
             .get("generated")
             .is_some_and(|g| !matches!(g, Value::Null | Value::Bool(false)));
-        let badge = if made { "GENERATED".to_string() } else { f.source.to_uppercase() };
+        let badge = if made { "Generated".to_string() } else { sentence(&f.source.to_uppercase()) };
         cards.push(skin_card(
             l,
             &f.name,
@@ -923,7 +894,7 @@ fn general(app: &App) -> El<'_> {
     }
     let mut look = column![
         title(l, "Skin"),
-        small(l, "The palette, type, motion and decor Duskytunes wears. System follows your Dusky desktop; install more skins or drop a folder in ~/.config/duskytunes/skins to add your own."),
+        small(l, "The palette Duskytunes wears. System follows your Dusky desktop; install more skins or drop a folder in ~/.config/duskytunes/skins to add your own."),
         below(8.0, wrapped(cards, 12.0)),
     ]
     .spacing(4);
@@ -977,7 +948,6 @@ fn general(app: &App) -> El<'_> {
         look = look.push(below(4.0, r));
     }
     let modes = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
-    let decors = [("skin", "Skin default"), ("rich", "Rich"), ("calm", "Calm")];
     let history = if app.signed_in() {
         "Register completed plays in your YouTube Music history."
     } else {
@@ -995,7 +965,6 @@ fn general(app: &App) -> El<'_> {
         l,
         4.5,
         factor as f64 - 0.5,
-        12.0,
         move |v| Message::Set(Set::Drag("scrollFactor", round(v + 0.5))),
         Message::Set(Set::SavePrefs),
     );
@@ -1084,13 +1053,11 @@ fn general(app: &App) -> El<'_> {
     .spacing(4);
 
     column![
-        heading(l, None, "Appearance", "表示"),
+        heading(l, None, "Appearance"),
         look,
         below(8.0, item(l, "Theme", "Follow the desktop automatically, or pin Duskytunes to the skin's light or dark mode.",
             chips(l, &modes, &mode, |m| Set::Pref("themeMode", json!(m))))),
-        item(l, "Decor", "Skin default keeps the skin's own level; Rich layers grain, register crosses and kana seals over the paper; Calm keeps it plain.",
-            chips(l, &decors, &app.prefs.decor(), |m| Set::Pref("decor", json!(m)))),
-        below(12.0, heading(l, None, "Session", "全般")),
+        below(12.0, heading(l, None, "Session")),
         flip(l, "Watch history", history, not_off("enable_history"), Set::Put("enable_history", tf(!not_off("enable_history")))),
         flip(l, "Close to tray", "Closing the window keeps music playing in the background.", not_off("close_to_tray"),
             Set::Put("close_to_tray", tf(!not_off("close_to_tray")))),
@@ -1100,7 +1067,7 @@ fn general(app: &App) -> El<'_> {
         column![title(l, "Interface scale"), small(l, "Preferred renderer scale, persisted for every Duskytunes client on this account."),
             below(4.0, wrapped(scales.into(), 8.0))].spacing(4),
         below(8.0, scroll),
-        below(12.0, heading(l, None, "Discord", "接続")),
+        below(12.0, heading(l, None, "Discord")),
         discord,
         presence,
     ]
@@ -1115,10 +1082,10 @@ fn playback(app: &App) -> El<'_> {
     let quality = if app.setting("quality").is_empty() { "HIGH" } else { app.setting("quality") };
     let qualities = [("LOW", "Low"), ("AUTO", "Auto"), ("HIGH", "High")];
     let mut col = column![
-        heading(l, None, "Sound", "音響"),
+        heading(l, None, "Sound"),
         item(l, "Sound", "Shape playback with tempo, pitch, reverb, bass and stereo width \u{2014} and one-tap presets like Slowed + Reverb.",
             btn(l, Some("sound"), "Open", false, Message::Sound(Snd::Open))),
-        below(12.0, heading(l, None, "Engine", "再生")),
+        below(12.0, heading(l, None, "Engine")),
         item(l, "Audio quality", "Preferred stream quality when resolving a track. Changing it clears cached URLs.",
             chips(l, &qualities, quality, Set::Quality)),
         flip(l, "Autoplay", "Keep the music going with similar songs when your queue ends.", not_off("autoplay"),
@@ -1129,7 +1096,7 @@ fn playback(app: &App) -> El<'_> {
             not_off("lyrics_boidu"), Set::Put("lyrics_boidu", tf(!not_off("lyrics_boidu")))),
         flip(l, "Romanized lyrics", "Shows a Latin reading under Japanese, Korean, Chinese, Cyrillic, Hindi and Punjabi lyrics. Worked out on this device.",
             on("lyrics_romanize"), Set::Put("lyrics_romanize", tf(!on("lyrics_romanize")))),
-        below(12.0, heading(l, None, "Stream clients", "詳細")),
+        below(12.0, heading(l, None, "Stream clients")),
         small(l, "Advanced \u{2014} turn a client off to skip it when resolving streams."),
     ]
     .spacing(12);
@@ -1146,7 +1113,7 @@ fn audiophile(app: &App) -> El<'_> {
     let l = &app.look;
     let on = app.prefs.audiophile_mode();
     let mut col = column![
-        heading(l, None, "Audiophile Mode", "音響"),
+        heading(l, None, "Audiophile Mode"),
         small(l, "A deeper listening workspace, without turning the everyday music player into a control room."),
         flip(l, "Enable Audiophile Mode", "Unlock the advanced visualisers and listening tools. Hidden analysers stay idle when their view is closed.",
             on, Set::Pref("audiophileMode", json!(!on))),
@@ -1155,14 +1122,14 @@ fn audiophile(app: &App) -> El<'_> {
     .spacing(16);
     if on {
         col = col
-            .push(below(12.0, heading(l, None, "Instruments", "01")))
+            .push(below(12.0, heading(l, None, "Instruments")))
             .push(item(l, "Spectrum analyser", "Real 40-band spectrum, with Bars and Curve views. Available throughout Duskytunes.",
                 pill(l, None, "Show Audio Lab", false, Some(Message::LabMode(Lab::Spectrum)))))
             .push(item(l, "20-band parametric EQ", "Frequency, gain and Q, with the saved curve controlled in Sound. EQ playback is independent of this mode.",
                 pill(l, None, "Open Sound", false, Some(Message::Sound(Snd::Open)))))
             .push(item(l, "Stereo instruments", "Oscilloscope and vectorscope from real stereo samples, available on any page.",
                 pill(l, None, "Show Audio Lab", false, Some(Message::LabMode(Lab::Oscilloscope)))))
-            .push(below(12.0, heading(l, None, "On the roadmap", "02")))
+            .push(below(12.0, heading(l, None, "On the roadmap")))
             .push(small(l, "Enhanced lyrics: optional cinematic presentation, retaining existing sync, timing offsets and click-to-seek."));
     }
     col.into()
@@ -1173,7 +1140,7 @@ fn downloads(app: &App) -> El<'_> {
     let s = &app.settings;
     let online = app.connected();
     let mut col = column![
-        heading(l, None, "Downloads", "保存"),
+        heading(l, None, "Downloads"),
         prose("Save a track with the arrow beside its heart. Downloads continue when you close the window.", fs::MD, l.ink_muted()),
         row![
             btn(l, Some("download"), "Queue & history", false, Message::Nav(Page::Downloads, json!({}))),
@@ -1262,14 +1229,14 @@ fn data(app: &App) -> El<'_> {
     );
     let clear = if s.clearing { "Clearing\u{2026}" } else { "Force clear caches" };
     column![
-        heading(l, None, "Network", "経路"),
+        heading(l, None, "Network"),
         column![
             title(l, "Proxy"),
             small(l, "HTTP or HTTPS proxy for all YouTube traffic. Takes effect on restart."),
             below(4.0, row![typed(l, boxed(l, proxy).max_width(480)), pill(l, None, "Save", false, Some(Message::Set(Set::ProxySave)))].spacing(8).align_y(Center))
         ]
         .spacing(4),
-        below(12.0, heading(l, None, "Storage", "保存")),
+        below(12.0, heading(l, None, "Storage")),
         item(l, "Cache", "Clear cached stream URLs and downloaded audio bytes, and reset the YouTube playback identity. Fixes tracks that fail with \u{201c}YouTube rejected the stream link\u{201d}.",
             pill(l, Some("close"), clear, false, (!s.clearing).then_some(Message::Set(Set::ClearCaches)))),
     ]
@@ -1320,7 +1287,7 @@ fn account(app: &App) -> El<'_> {
     let err = |v: &Value| text(v, "error").to_string();
     let bridge = app.prefs.soloist_bridge();
     let mut col = column![
-        heading(l, None, "Account", "鍵"),
+        heading(l, None, "Account"),
         service(l, Service {
             glyph: if avatar.is_empty() {
                 icon("account", fs::HERO).color(l.ink_muted()).into()
@@ -1335,7 +1302,7 @@ fn account(app: &App) -> El<'_> {
             sign_in: "Sign in with Google",
             methods: ("sign_in", "sign_out"),
         }),
-        below(12.0, heading(l, None, "Spotify", "緑")),
+        below(12.0, heading(l, None, "Spotify")),
         service(l, Service {
             glyph: glyph("spotify", sp).into(),
             icon: "spotify",
@@ -1353,7 +1320,7 @@ fn account(app: &App) -> El<'_> {
         }),
         flip(l, "Play Spotify through Spotify Soloist", "Off: Spotify plays in Duskytunes itself (Premium sign-in above). On: while Spotify is the selected catalogue, play, pause, skip and the queue drive a Spotify Soloist app that is already running on this computer.",
             bridge, Set::Pref("soloistBridge", json!(!bridge))),
-        below(12.0, heading(l, None, "SoundCloud", "雲")),
+        below(12.0, heading(l, None, "SoundCloud")),
         service(l, Service {
             glyph: glyph("soundcloud", pb.provider == "soundcloud").into(),
             icon: "soundcloud",
@@ -1368,7 +1335,7 @@ fn account(app: &App) -> El<'_> {
             sign_in: "Sign in to SoundCloud",
             methods: ("soundcloud_sign_in", "soundcloud_sign_out"),
         }),
-        below(12.0, heading(l, None, "TIDAL", "潮")),
+        below(12.0, heading(l, None, "TIDAL")),
         service(l, Service {
             glyph: glyph("tidal", pb.provider == "tidal").into(),
             icon: "tidal",
@@ -1402,11 +1369,11 @@ fn account(app: &App) -> El<'_> {
         return col.push(faint(l, words)).into();
     }
     col = col
-        .push(below(12.0, heading(l, None, "Channels", "選択")))
+        .push(below(12.0, heading(l, None, "Channels")))
         .push(small(l, "Pick which YouTube channel or brand account this session acts as."));
     for id in ids {
         let on = id.get("selected").and_then(Value::as_bool).unwrap_or(false);
-        let name = format!("{}{}", text(id, "name"), if on { "  \u{b7}  CURRENT" } else { "" });
+        let name = format!("{}{}", text(id, "name"), if on { "  \u{b7}  Current" } else { "" });
         let mut words = column![title(l, name)].width(Fill);
         if !text(id, "handle").is_empty() {
             words = words.push(
@@ -1428,7 +1395,7 @@ fn local(app: &App) -> El<'_> {
     let l = &app.look;
     let folders = &app.settings.folders;
     let mut col = column![
-        heading(l, None, "Watched folders", "音源"),
+        heading(l, None, "Watched folders"),
         small(
             l,
             "Folders Duskytunes watches for files on disk. The daemon rescans them on demand."
@@ -1486,13 +1453,13 @@ fn playlists(app: &App) -> El<'_> {
     let can_export = (!s.exporting && !app.pb.queue_items.is_empty())
         .then_some(Message::Set(Set::Browse(Pick::Export)));
     column![
-        heading(l, None, "Import a playlist", "転送"),
+        heading(l, None, "Import a playlist"),
         column![
             small(l, "Choose a Duskytunes playlist file; its tracks land in a new library playlist. Sign in first."),
             below(4.0, pill(l, Some("add"), import, false, can_import))
         ]
         .spacing(4),
-        below(12.0, heading(l, None, "Export the current queue", "出力")),
+        below(12.0, heading(l, None, "Export the current queue")),
         column![
             small(l, "Write the tracks now in your queue to a portable .json file."),
             below(4.0, pill(l, Some("playlist"), export, false, can_export))
@@ -1579,7 +1546,7 @@ fn diagnostics(app: &App) -> El<'_> {
     );
     let mut col = column![
         column![
-            label("Diagnostics").font(theme::DISPLAY).size(fs::LG).color(l.p.ink),
+            label("Diagnostics").font(theme::display()).size(fs::LG).color(l.p.ink),
             small(l, "Everything Duskytunes and its background service got wrong, newest first \u{2014} including failures from before this session. Use it when something \"works for everyone else but me\".")
         ]
         .spacing(4),
@@ -1689,10 +1656,10 @@ fn about(app: &App) -> El<'_> {
         ));
     }
     let mut col = column![
-        heading(l, None, "About", "力"),
+        heading(l, None, "About"),
         small(l, "A focused Dusky desktop music player: your YouTube Music library, local media, queue, lyrics and playback engine in one paper-and-ink surface."),
-        below(8.0, column![fact("APP", VERSION), fact("DAEMON", &app.daemon_version), fact("ENGINE", "RUST + MPV"), fact("CLIENT", "RUST / ICED")].spacing(4)),
-        below(12.0, heading(l, None, "Software updates", "新")),
+        below(8.0, column![fact("App", VERSION), fact("Daemon", &app.daemon_version), fact("Engine", "Rust + mpv"), fact("Client", "Rust / iced")].spacing(4)),
+        below(12.0, heading(l, None, "Software updates")),
         small(l, format!("You're on {VERSION}. Duskytunes checks GitHub only when you ask \u{2014} nothing runs in the background.")),
         below(4.0, wrapped(buttons, 8.0)),
     ]
@@ -1718,10 +1685,10 @@ fn about(app: &App) -> El<'_> {
             )));
         }
     }
-    col.push(below(12.0, heading(l, None, "Made by", "人")))
+    col.push(below(12.0, heading(l, None, "Made by")))
         .push(small(l, "Duskytunes is created & maintained by Ubaid. Open the GitHub profile:"))
         .push(below(4.0, row![link(l, "Ubaidullah", "https://github.com/Ubaidullah-Web-Dev"), link(l, "Duskytunes Repository", REPO)].spacing(8)))
-        .push(below(12.0, heading(l, None, "Open source", "源")))
+        .push(below(12.0, heading(l, None, "Open source")))
         .push(small(l, "Duskytunes is an open-source desktop music player for Dusky and Linux, based on Duskytunes/LiMusic, released under the GNU General Public License v3.0 or later."))
         .push(below(4.0, row![link(l, "GitHub", REPO), link(l, "GPL-3.0-or-later", "https://www.gnu.org/licenses/gpl-3.0.html")].spacing(8)))
         .into()

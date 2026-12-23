@@ -21,7 +21,7 @@ pub const MIN: Size = Size::new(300.0, 84.0);
 pub fn sane(s: Size) -> bool {
     (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
 }
-const ROUND: f32 = 16.0;
+const ROUND: f32 = -14.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -117,8 +117,8 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
         Some(a) => {
             // Pictures round all four corners alike: draw past the square edge and cut there.
             let (iw, ih) = (
-                if corners.top_right == 0.0 { w + ROUND } else { w },
-                if corners.bottom_left == 0.0 { h + ROUND } else { h },
+                if corners.top_right == 0.0 { w - ROUND } else { w },
+                if corners.bottom_left == 0.0 { h - ROUND } else { h },
             );
             let pic = image(a.handle.clone())
                 .width(iw)
@@ -192,7 +192,7 @@ fn artist_line<'a>(app: &App, size: f32, c: Color) -> El<'a> {
 }
 
 fn mono(s: impl Into<String>, c: Color) -> crate::widgets::label::Label {
-    label(s).font(theme::MONO).size(8.0).tracking(0.8).color(c)
+    label(s).font(theme::MONO).size(8.0).color(c)
 }
 
 fn like(app: &App) -> Option<El<'_>> {
@@ -238,9 +238,7 @@ fn volume(app: &App, slider: bool) -> El<'_> {
     .spacing(6)
     .align_y(Center);
     if slider {
-        r = r.push(
-            container(track(l, 100.0, v, 12.0, Message::Volume, Message::VolumeDone)).width(96),
-        );
+        r = r.push(container(track(l, 100.0, v, Message::Volume, Message::VolumeDone)).width(96));
     }
     r.into()
 }
@@ -249,7 +247,7 @@ fn seek(app: &App) -> El<'_> {
     let (l, pb) = (&app.look, &app.pb);
     row![
         mono(fmt_time(pb.shown_position()), l.ink_faint()).width(36),
-        track(l, pb.duration.max(1.0), pb.shown_position(), 12.0, Message::Seek, Message::SeekDone),
+        track(l, pb.duration.max(1.0), pb.shown_position(), Message::Seek, Message::SeekDone),
         mono(fmt_time(pb.duration), l.ink_faint()).width(36).align_right()
     ]
     .spacing(10)
@@ -288,7 +286,7 @@ fn tabs(app: &App, view: View) -> El<'_> {
     )
     .padding(3)
     .height(40)
-    .style(plate(alpha(l.p.paper_lift, 0.78), l.line_soft(), 12.0))
+    .style(plate(alpha(l.p.paper_lift, 0.78), l.line_soft(), -10.0))
     .into()
 }
 
@@ -298,9 +296,9 @@ fn panel(app: &App, view: View, h: f32) -> El<'_> {
     let pb = &app.pb;
     let left = pb.queue_items.len().saturating_sub(pb.current_index + 1);
     let (name, tail) = if view == View::Lyrics {
-        ("// LYRICS", "AUTO FOLLOW".to_string())
+        ("Lyrics", "Auto follow".to_string())
     } else {
-        ("// QUEUE", format!("{left} NEXT"))
+        ("Queue", format!("{left} Next"))
     };
     let head = container(
         row![mono(name, l.ink_faint()), space::horizontal(), mono(tail, alpha(l.ink_faint(), 0.5))]
@@ -374,10 +372,10 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let l = &app.look;
     let art_w = (w * 232.0 / 724.0).round().min(h).max(180.0);
     let white = |a: f32| alpha(Color::WHITE, a);
-    let badge = container(mono(if app.playing() { "// LIVE" } else { "// PAUSED" }, white(0.88)))
+    let badge = container(mono(if app.playing() { "Live" } else { "Paused" }, white(0.88)))
         .padding([0, 8])
         .center_y(20)
-        .style(plate(Color::from_rgba8(7, 7, 8, 0.48), white(0.18), 10.0));
+        .style(plate(Color::from_rgba8(7, 7, 8, 0.48), white(0.18), -8.0));
     let (title, _, _) = words(app);
     let on_art = column![
         badge,
@@ -395,9 +393,7 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     if roomy {
         let dash = container(space()).width(17).height(1).style(bg(alpha(l.p.ink_dim, 0.58)));
         head = head.push(
-            row![dash, label("DUSKYTUNES").size(8.0).tracking(1.35).color(l.p.ink_dim)]
-                .spacing(8)
-                .align_y(Center),
+            row![dash, label("Duskytunes").size(8.0).color(l.p.ink_dim)].spacing(8).align_y(Center),
         );
     }
     let mut ends = row![].spacing(6).align_y(Center);
@@ -426,7 +422,7 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let mid_h = h - 24.0 - 54.0 - 66.0;
     let mid: El = if m.view == View::Now {
         let name = column![
-            label(title).font(theme::DISPLAY).size(29.0).color(l.p.ink).fill(),
+            label(title).font(theme::display()).size(29.0).color(l.p.ink).fill(),
             artist_line(app, 11.0, l.ink_muted())
         ]
         .spacing(8);
@@ -434,10 +430,10 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
             .pb
             .queue_items
             .get(app.pb.current_index + 1)
-            .map(|n| format!("NEXT \u{b7} {}", Track(n).title()));
+            .map(|n| format!("Next \u{b7} {}", Track(n).title()));
         let next = row![
             icon("queue", 12.0).color(l.ink_faint()),
-            mono(next.unwrap_or("QUEUE \u{b7} END".into()), l.ink_faint()).fill()
+            mono(next.unwrap_or("Queue \u{b7} end".into()), l.ink_faint()).fill()
         ]
         .spacing(7)
         .height(30)
@@ -468,7 +464,7 @@ fn tall<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let ends =
         ends.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let head = |on: bool| {
-        let plate = plate_bare(if on { alpha(l.p.paper, 0.55) } else { Color::TRANSPARENT }, 12.0);
+        let plate = plate_bare(if on { alpha(l.p.paper, 0.55) } else { Color::TRANSPARENT }, -10.0);
         container(
             row![tabs(app, m.view), space::horizontal(), container(ends).padding(4).style(plate)]
                 .align_y(Center),

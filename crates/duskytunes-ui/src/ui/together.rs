@@ -138,7 +138,7 @@ pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let (t, lt) = (&app.together, &app.pb.lt);
     let status = text(lt, "status");
-    let mono = |s: String, c| label(s).font(theme::MONO).size(fs::XS).tracking(1.4).color(c);
+    let mono = |s: String, c| label(s).font(theme::MONO).size(fs::XS).color(c);
     let note = |s: &'static str| para(s).size(fs::SM).color(l.ink_muted()).width(Fill);
     let send = |m: &'static str, p: Value| Some(Message::Call(m, p));
     let rows = |k: &str| lt.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -146,13 +146,8 @@ pub fn view(app: &App) -> El<'_> {
     let head = container(
         row![
             column![
-                row![
-                    label("力").size(fs::SM).color(l.ink_muted()),
-                    mono("SESSION / SYNC \u{b7} LT-01".into(), l.ink_muted())
-                ]
-                .spacing(8)
-                .align_y(Center),
-                label("Listen Together").font(theme::DISPLAY).size(fs::LG).color(l.p.ink),
+                row![mono("Listening session".into(), l.ink_muted())].spacing(8).align_y(Center),
+                label("Listen Together").font(theme::display()).size(fs::LG).color(l.p.ink),
             ]
             .spacing(1)
             .width(Fill),
@@ -172,7 +167,7 @@ pub fn view(app: &App) -> El<'_> {
             "Waiting for host approval."
         };
         col = col
-            .push(mono("// SESSION / HANDSHAKE".into(), l.ink_faint()))
+            .push(mono("Session / handshake".into(), l.ink_faint()))
             .push(label(what).size(fs::MD).color(l.p.ink))
             .push(note("The music engine stays local until the session is accepted."))
             .push(pill(l, None, "Cancel request", false, send("lt_leave", json!({}))));
@@ -203,13 +198,13 @@ pub fn view(app: &App) -> El<'_> {
         };
         col = col.push(
             row![
-                chip(l, "01 JOIN", !t.host, Message::Together(T::Host(false))),
-                chip(l, "02 HOST", t.host, Message::Together(T::Host(true)))
+                chip(l, "01 Join", !t.host, Message::Together(T::Host(false))),
+                chip(l, "02 Host", t.host, Message::Together(T::Host(true)))
             ]
             .spacing(8),
         );
         let who = |s| {
-            entry("lt-name", "NAME", s, "Your name", &t.name, |s| Message::Together(T::Name(s)))
+            entry("lt-name", "Name", s, "Your name", &t.name, |s| Message::Together(T::Name(s)))
         };
         let go = |idle: &str, busy: &str| {
             pill(
@@ -223,7 +218,7 @@ pub fn view(app: &App) -> El<'_> {
         col = if t.host {
             col.push(entry(
                 "lt-first",
-                "SYNC SERVER",
+                "Sync server",
                 "Your self-hosted WebSocket endpoint. It is remembered on this machine.",
                 "wss://relay.example.org/ws",
                 &t.server,
@@ -234,7 +229,7 @@ pub fn view(app: &App) -> El<'_> {
         } else {
             col.push(entry(
                 "lt-first",
-                "INVITE",
+                "Invite",
                 "Paste the code your friend sent. It already carries the server address.",
                 "DUSKY~\u{2026}",
                 &t.invite,
@@ -245,7 +240,7 @@ pub fn view(app: &App) -> El<'_> {
         };
     } else {
         let now =
-            format!("{} \u{b7} {}", if host { "HOST" } else { "GUEST" }, status.to_uppercase());
+            format!("{} \u{b7} {}", if host { "Host" } else { "Guest" }, status.to_uppercase());
         let code = make_invite(text(lt, "serverUrl"), text(lt, "roomCode"));
         let code = container(
             row![label(code).font(theme::MONO).size(fs::SM).color(l.p.ink_dim).fill()]
@@ -258,7 +253,7 @@ pub fn view(app: &App) -> El<'_> {
         .style(plate(l.p.paper, l.line(), l.radius()));
         col = col
             .push(row![
-                mono("// LIVE SESSION".into(), l.ink_faint()),
+                mono("Live session".into(), l.ink_faint()),
                 space::horizontal(),
                 mono(now, l.ink_muted())
             ])
@@ -272,7 +267,7 @@ pub fn view(app: &App) -> El<'_> {
             );
         if let Some(n) = lt.get("currentTrack").filter(|n| !n.is_null()) {
             let words = column![
-                mono("NOW PLAYING".into(), l.ink_faint()),
+                mono("Now playing".into(), l.ink_faint()),
                 label(text(n, "title")).size(fs::MD).color(l.p.ink).fill(),
                 label(text(n, "artist")).size(fs::SM).color(l.ink_muted()).fill()
             ];
@@ -286,10 +281,10 @@ pub fn view(app: &App) -> El<'_> {
             );
         }
         let small = |name| ib(name).size(fs::MD).dia(28.0);
-        let title = |s: &str, n: usize| mono(format!("// {s} \u{b7} {n}"), l.ink_faint());
+        let title = |s: &str, n: usize| mono(format!("{s} \u{b7} {n}"), l.ink_faint());
         let joins = rows("pendingJoins");
         if host && !joins.is_empty() {
-            col = col.push(title("JOIN REQUESTS", joins.len()));
+            col = col.push(title("Join requests", joins.len()));
             for j in joins {
                 let id = json!({ "userId": text(j, "userId") });
                 col = col.push(
@@ -307,13 +302,13 @@ pub fn view(app: &App) -> El<'_> {
             }
         }
         let users = rows("users");
-        col = col.push(title("LISTENERS", users.len()));
+        col = col.push(title("Listeners", users.len()));
         for u in users {
             let yes = |k: &str| u.get(k).and_then(Value::as_bool).unwrap_or(false);
             let me = !text(lt, "myId").is_empty() && text(u, "user_id") == text(lt, "myId");
             let here = yes("is_connected");
             let id = json!({ "userId": text(u, "user_id") });
-            let name = format!("{}{}", text(u, "username"), if me { " \u{b7} YOU" } else { "" });
+            let name = format!("{}{}", text(u, "username"), if me { " \u{b7} You" } else { "" });
             let mut r = row![
                 label(if here { "\u{25cf}" } else { "\u{25cb}" }).size(fs::SM).color(if here {
                     l.p.sun
@@ -321,7 +316,7 @@ pub fn view(app: &App) -> El<'_> {
                     l.ink_faint()
                 }),
                 label(name).size(fs::MD).color(if here { l.p.ink } else { l.ink_faint() }).fill(),
-                mono(if yes("is_host") { "HOST" } else { "LISTENER" }.into(), l.ink_faint())
+                mono(if yes("is_host") { "Host" } else { "Listener" }.into(), l.ink_faint())
             ]
             .spacing(8)
             .height(28)
@@ -343,7 +338,7 @@ pub fn view(app: &App) -> El<'_> {
         }
         let asks = rows("suggestions");
         if host && !asks.is_empty() {
-            col = col.push(title("SUGGESTIONS", asks.len()));
+            col = col.push(title("Suggestions", asks.len()));
             for s in asks {
                 let (n, id) =
                     (s.get("track").unwrap_or(&Value::Null), json!({ "id": s.get("id") }));
@@ -366,7 +361,7 @@ pub fn view(app: &App) -> El<'_> {
             }
         }
         let mut end = row![
-            mono(format!("SYNC \u{b7} {}", status.to_uppercase()), l.ink_faint()),
+            mono(format!("Sync \u{b7} {}", status.to_uppercase()), l.ink_faint()),
             space::horizontal()
         ]
         .spacing(8)

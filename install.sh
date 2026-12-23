@@ -98,12 +98,12 @@ rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
 # Step 1: Install system dependencies. duskytunesd links WebKitGTK 4.1 (and through it GTK 3,
 # libsoup 3, JavaScriptCore) and libmpv; duskytunes-ui draws with Vulkan or OpenGL on Wayland,
 # listens for the visualizer with pw-record, opens file pickers with zenity and links with
-# xdg-open; the type is Space Grotesk + Fraunces (built in) and SpaceMono Nerd Font, with Noto CJK
-# for the kana and Japanese/Chinese/Korean titles.
+# xdg-open; the type is Geologica, Grenze Gotisch and Forum (built in), with Noto CJK for
+# Japanese/Chinese/Korean titles.
 DEPS=(
   wayland libxkbcommon vulkan-icd-loader libglvnd pipewire-audio webkit2gtk-4.1 libappindicator mpv yt-dlp ffmpeg openssl librsvg
   desktop-file-utils hicolor-icon-theme xdg-utils zenity polkit
-  ttf-space-mono-nerd noto-fonts-cjk git curl
+  noto-fonts-cjk git curl
 )
 
 # Arch only supports adding packages to an up-to-date system. If the package database is newer
@@ -198,8 +198,9 @@ printf '%s\n' "$VERSION" | sudo tee "/usr/share/duskytunes/version" >/dev/null
 sudo install -dm755 "/usr/share/duskytunes/skins"
 sudo cp -R "$SRC_ROOT/skins/." "/usr/share/duskytunes/skins/"
 sudo install -Dm644 "$SRC_ROOT/matugen/duskytunes.json" "/usr/share/duskytunes/matugen/duskytunes.json"
-sudo install -Dm644 "$SRC_ROOT/fonts/SpaceGrotesk-OFL.txt" "/usr/share/licenses/duskytunes/SpaceGrotesk-OFL.txt"
-sudo install -Dm644 "$SRC_ROOT/fonts/Fraunces-OFL.txt" "/usr/share/licenses/duskytunes/Fraunces-OFL.txt"
+for face in Geologica GrenzeGotisch Forum; do
+  sudo install -Dm644 "$SRC_ROOT/fonts/$face-OFL.txt" "/usr/share/licenses/duskytunes/$face-OFL.txt"
+done
 
 log_ok "Skins installed to /usr/share/duskytunes."
 

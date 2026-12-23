@@ -10,7 +10,7 @@ use serde_json::json;
 /// The sheet behind "?".
 pub const SHEET: &[(&str, &[(&str, &str)])] = &[
     (
-        "PLAYBACK",
+        "Playback",
         &[
             ("Space  K", "Play or pause"),
             ("N  P", "Next, previous track"),
@@ -24,7 +24,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "VIEWS",
+        "Views",
         &[
             ("E", "Now Playing"),
             ("F", "Focus mode"),
@@ -36,7 +36,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "GETTING AROUND",
+        "Getting around",
         &[
             ("Ctrl K  /", "Search everything"),
             ("Ctrl 1 \u{2013} 6", "Home, search, library, radio, downloads, settings"),
@@ -176,7 +176,8 @@ impl App {
     fn next_style(&mut self) -> Task<Message> {
         use crate::app::Lab;
         use crate::ui::viz::Shape;
-        let lab_on = self.lab_on();
+        let (lab_on, hero) = (self.lab_on(), self.hero_shape());
+        let on_home = self.page() == crate::app::Page::Home && !self.stage;
         let v = &mut self.viz;
         let name = if self.focus {
             // Off, then every style, then off again.
@@ -192,6 +193,10 @@ impl App {
             } else {
                 "OFF"
             }
+        } else if on_home {
+            let next = hero.next();
+            v.hero = Some(next);
+            next.key()
         } else if !lab_on {
             return self.update(Message::ToggleLab);
         } else {

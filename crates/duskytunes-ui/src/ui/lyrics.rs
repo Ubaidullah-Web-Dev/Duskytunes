@@ -161,11 +161,11 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
     let ly = &app.lyrics;
     let now = app.pb.now.as_ref();
     let get = |k: &str| now.map(|n| text(n, k)).unwrap_or_default();
-    let mono = |s: &str| label(s).font(theme::MONO).size(fs::XS).tracking(1.2).color(l.ink_faint());
+    let mono = |s: &str| label(s).font(theme::MONO).size(fs::XS).color(l.ink_faint());
     if ly.loading {
         return container(
             column![
-                mono("// RESOLVING LYRICS"),
+                mono("Resolving lyrics"),
                 label(get("title")).size(fs::MD).color(l.p.ink),
                 label(get("artists")).size(fs::SM).color(l.ink_muted())
             ]
@@ -234,7 +234,7 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
             _ => fs::LG,
         };
         let big = |s: String, c: Color| {
-            para(s).font(theme::DISPLAY).size(size).line_height(1.48).color(c)
+            para(s).font(theme::display()).size(size).line_height(1.48).color(c)
         };
         let ws = words(line);
         let sung: El = if on && !ws.is_empty() {
@@ -293,12 +293,11 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
     let list = vscroll(l, SCROLL, col.push(space().height(view_h * MARGIN)))
         .on_scroll(|v| Message::LyricsScrolled(v.absolute_offset().y));
     let hint: El = if ly.held.is_some() && ly.active.is_some() {
-        let pill = container(
-            label("CURRENT LINE").font(theme::MONO).size(fs::XS).tracking(1.2).color(l.p.ink_dim),
-        )
-        .padding([0, 8])
-        .center_y(28)
-        .style(plate(l.p.paper_lift, l.line_strong(), 14.0));
+        let pill =
+            container(label("Current line").font(theme::MONO).size(fs::XS).color(l.p.ink_dim))
+                .padding([0, 8])
+                .center_y(28)
+                .style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
         container(mouse_area(pill).on_press(Message::LyricsFollow)).center_x(Fill).padding(8).into()
     } else {
         space().into()
@@ -310,17 +309,13 @@ pub fn view(app: &App, view_h: f32, sing: Sing) -> El<'_> {
     let source = ly.data.as_ref().map(|d| text(d, "source")).unwrap_or_default();
     let credit = match source {
         "" => String::new(),
-        s if s.starts_with("Source:") => s.to_uppercase(),
-        s => format!("LYRICS FROM {}", s.to_uppercase()),
+        s if s.starts_with("Source:") => s.to_string(),
+        s => format!("Lyrics from {}", s),
     };
-    let mut foot = row![label(credit)
-        .font(theme::MONO)
-        .size(fs::MICRO)
-        .tracking(1.4)
-        .color(l.ink_faint())
-        .fill()]
-    .spacing(4)
-    .align_y(Center);
+    let mut foot =
+        row![label(credit).font(theme::MONO).size(fs::MICRO).color(l.ink_faint()).fill()]
+            .spacing(4)
+            .align_y(Center);
     if ly.synced() {
         let nudge = |s: &str, d: i64| {
             let t = label(s).font(theme::MONO).size(fs::MICRO).color(l.p.ink_dim);

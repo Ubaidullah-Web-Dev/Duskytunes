@@ -12,10 +12,8 @@ A skin sets:
 
 - **Colour** — a `dark` and/or `light` palette of eight roles (below), applied as a Material scheme
   on `Tokens` so every surface re-renders at once.
-- **Type** — the display, UI and mono font families.
 - **Shape** — corner radii.
 - **Motion** — the four base durations (they still pass Dusky's reduce-motion gate).
-- **Decor** — `rich` (full grain/texture) or `calm` (flatter, quieter).
 - **Accent** — where the highlight colour comes from: the artwork, the provider brand, the skin's
   own `sun`, or a fixed hex.
 - **Wash** — how strongly the playing cover tints the pages and the stage.
@@ -45,16 +43,14 @@ Everything is optional **except** `format` and a `modes` object with at least on
 | `description` | string | `""` | One line; shown in Settings. |
 | `default` | `"dark"` \| `"light"` | `"dark"` | Which mode **Light/Dark = System** pins to. |
 | `modes.dark` / `modes.light` | palette | Paper's | See below; at least one needs `paper`+`ink`. |
-| `type.display` | string | `"Fraunces"` | Titles and headings. |
-| `type.ui` | string | `"Space Grotesk"` | Body and controls. |
-| `type.mono` | string | `"SpaceMono Nerd Font"` | Numbers, timers. |
-| `shape.radius` | px | `8` | Buttons, fields, tiles. |
+| `type.*` | string | — | Accepted for older skins, not used: the faces are built in. |
+| `shape.radius` | px | `8` | How deep the corners of buttons, fields and tiles are cut. |
 | `shape.radiusCard` | px | `12` | Cards, sheets. |
 | `motion.snap` | ms | `90` | Presses, toggles. |
 | `motion.move` | ms | `170` | Slides, reorders. |
 | `motion.swap` | ms | `210` | Page/tab swaps. |
 | `motion.slow` | ms | `200` | Fades, ambient. |
-| `decor` | `"rich"` \| `"calm"` | `"rich"` | Texture level. |
+| `decor` | `"rich"` \| `"calm"` | — | Accepted for older skins, not used. |
 | `accent` | `"artwork"` \| `"provider"` \| `"sun"` \| `#rrggbb` | `"artwork"` | Highlight source. |
 | `wash` | `0`..`2` | `1.0` | Cover-wash multiplier; `0` keeps paper flat. |
 | `fonts` | `["fonts/Foo.ttf"]` | `[]` | Bundled faces, relative to the folder, `FontLoader`-loaded. |

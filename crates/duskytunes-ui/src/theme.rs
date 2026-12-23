@@ -10,31 +10,58 @@ use iced::font::Weight;
 use iced::{Color, Font};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // --- fonts ----------------------------------------------------------------------------------
 
-/// Both bundled faces are variable fonts and Qt drew their default instances whatever weight was
-/// asked for: Fraunces Black and Space Grotesk Light. Matching the look means naming those.
-pub const DISPLAY: Font = Font { weight: Weight::Black, ..Font::with_name("Fraunces") };
-pub const UI: Font = Font { weight: Weight::Light, ..Font::with_name("Space Grotesk") };
-pub const MONO: Font = Font::with_name("SpaceMono Nerd Font");
-pub const MONO_BOLD: Font = Font { weight: Weight::Bold, ..MONO };
+/// Body type, and the figures and small notes, which used to be a typewriter face.
+pub const UI: Font = Font::with_name("Geologica");
+pub const MONO: Font = UI;
+pub const MONO_BOLD: Font = Font { weight: Weight::Semibold, ..UI };
+/// Titles on dark stone, and on light.
+const GOTHIC: Font = Font { weight: Weight::Semibold, ..Font::with_name("Grenze Gotisch") };
+const CARVED: Font = Font::with_name("Forum");
 
-/// A face's natural line height (ascent + descent over em), which Qt lays lines out at.
-pub fn natural_line(f: Font) -> f32 {
-    if f.family == DISPLAY.family {
-        1.233
-    } else if f.family == MONO.family {
-        1.481
+static LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Titles: blackletter on a dark ground, inscriptional capitals on a light one.
+pub fn display() -> Font {
+    if LIGHT.load(Ordering::Relaxed) {
+        CARVED
     } else {
-        1.276
+        GOTHIC
+    }
+}
+/// The ground the titles are now set on.
+pub fn set_ground(light: bool) {
+    LIGHT.store(light, Ordering::Relaxed);
+}
+
+/// A face's natural line height (ascent + descent over em).
+pub fn natural_line(f: Font) -> f32 {
+    if f.family == GOTHIC.family {
+        1.22
+    } else if f.family == CARVED.family {
+        1.13
+    } else {
+        1.25
+    }
+}
+/// The average width of a letter in it, over em.
+pub fn letter(f: Font) -> f32 {
+    if f.family == GOTHIC.family {
+        0.42
+    } else {
+        0.5
     }
 }
 
 /// The bundled faces (SIL OFL), loaded into the text system at start-up.
-pub const FONT_BYTES: [&[u8]; 2] = [
-    include_bytes!("../../../fonts/SpaceGrotesk.ttf"),
-    include_bytes!("../../../fonts/Fraunces.ttf"),
+pub const FONT_BYTES: [&[u8]; 4] = [
+    include_bytes!("../../../fonts/Geologica-Regular.ttf"),
+    include_bytes!("../../../fonts/Geologica-SemiBold.ttf"),
+    include_bytes!("../../../fonts/GrenzeGotisch-SemiBold.ttf"),
+    include_bytes!("../../../fonts/Forum-Regular.ttf"),
 ];
 
 // --- the palette ----------------------------------------------------------------------------
@@ -151,7 +178,6 @@ pub struct Theme {
     pub shape: Shape,
     pub accent_policy: AccentPolicy,
     pub wash: f32,
-    pub decor_rich: bool,
     /// `system` or `matugen`: the room wears the wallpaper's primary.
     pub wallpaper_theme: bool,
     pub ui_scale: f32,
@@ -165,7 +191,6 @@ impl Default for Theme {
             shape: Shape { radius: 8.0, radius_card: 12.0 },
             accent_policy: AccentPolicy::Sun,
             wash: 1.0,
-            decor_rich: true,
             wallpaper_theme: true,
             ui_scale: 1.0,
         }
@@ -248,22 +273,41 @@ impl Theme {
         }
     }
 
-    // Style's 4 px grid and metrics.
+    // Corners are cut, not rounded: a negative radius (see vendor/iced_wgpu).
+    /// The cut of buttons, rows and covers.
     pub fn radius(&self) -> f32 {
-        (self.shape.radius * self.ui_scale).round()
+        -(self.shape.radius * 0.9 * self.ui_scale).round()
+    }
+    /// The cut of what sits inside such a box.
+    pub fn inner(&self) -> f32 {
+        (self.radius() + 2.0).min(0.0)
+    }
+    /// The cut of large slabs.
+    pub fn slab(&self) -> f32 {
+        -(self.shape.radius_card * self.ui_scale).round()
+    }
+    /// The ink on something filled with the accent.
+    pub fn on_accent(&self, accent: Color) -> Color {
+        if accent == self.p.bone {
+            self.p.ink_on_bone
+        } else if luma(accent) > 0.5 {
+            hex("#0a0908")
+        } else {
+            hex("#f7f3ec")
+        }
     }
 }
 
 /// Style.fs: the type roles, px at scale 1.
 pub mod fs {
-    pub const MICRO: f32 = 10.0;
-    pub const XS: f32 = 11.0;
+    pub const MICRO: f32 = 11.0;
+    pub const XS: f32 = 11.5;
     pub const SM: f32 = 13.0;
     pub const MD: f32 = 15.0;
     pub const LG: f32 = 18.0;
     pub const XL: f32 = 24.0;
-    pub const TITLE: f32 = 36.0;
-    pub const HERO: f32 = 44.0;
+    pub const TITLE: f32 = 46.0;
+    pub const HERO: f32 = 54.0;
 }
 
 /// Style's fixed sizes (px at scale 1).
@@ -273,10 +317,11 @@ pub mod size {
     pub const HERO_ART: f32 = 168.0;
     pub const CARD_W: f32 = 168.0;
     pub const SIDEBAR_W: f32 = 248.0;
+    /// The rail of destinations when the sidebar is closed.
+    pub const RAIL_W: f32 = 88.0;
     pub const PANEL_W: f32 = 340.0;
     pub const TITLE_BAR_H: f32 = 44.0;
     pub const PLAYER_BAR_H: f32 = 88.0;
-    pub const PAGE_PAD: f32 = 32.0;
 }
 
 pub fn provider_color(p: &str) -> Color {
@@ -518,7 +563,7 @@ pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
 }
 
 /// Resolve the theme for `skin` ("system" or an id) and `mode` ("system" | "light" | "dark").
-pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
+pub fn resolve(skin: &str, mode: &str) -> Theme {
     let skin =
         std::env::var("DUSKYTUNES_SKIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
             if skin.is_empty() {
@@ -561,8 +606,6 @@ pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
         }
         _ => AccentPolicy::Artwork,
     };
-    let skin_decor = manifest.get("decor").and_then(Value::as_str).unwrap_or("rich");
-    let decor = if decor_pref == "skin" || decor_pref.is_empty() { skin_decor } else { decor_pref };
 
     let light_pref = mode == "light";
     let p = if follow_system || skin == "matugen" {
@@ -590,7 +633,6 @@ pub fn resolve(skin: &str, mode: &str, decor_pref: &str) -> Theme {
         shape,
         accent_policy,
         wash,
-        decor_rich: decor == "rich",
         wallpaper_theme: follow_system || skin == "matugen",
         ui_scale: std::env::var("DUSKYTUNES_UI_SCALE")
             .ok()

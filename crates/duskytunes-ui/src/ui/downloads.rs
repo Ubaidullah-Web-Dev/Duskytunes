@@ -161,7 +161,7 @@ pub fn view(app: &App) -> El<'_> {
         format!("Saving to {folder}")
     };
     let head = column![
-        label("Downloads").font(theme::DISPLAY).size(fs::TITLE).color(l.p.ink),
+        label("Downloads").font(theme::display()).size(fs::TITLE).color(l.p.ink),
         label(sub).size(fs::SM).color(l.ink_muted()).fill()
     ]
     .spacing(4)
@@ -229,7 +229,7 @@ pub fn view(app: &App) -> El<'_> {
     }
     let titled =
         |name: &str, n: usize| if n > 0 { format!("{name} \u{b7} {n}") } else { name.to_string() };
-    let mut a = column![heading(l, None, &titled("Queue", queue.len()), "\u{5f85}")].spacing(8);
+    let mut a = column![heading(l, None, &titled("Queue", queue.len()))].spacing(8);
     if queue.is_empty() {
         a = a.push(note("Nothing downloading right now.", l.ink_muted()));
     }
@@ -237,7 +237,7 @@ pub fn view(app: &App) -> El<'_> {
         a = a.push(entry(app, e));
     }
     let mut b = column![
-        heading(l, None, &titled("History", history.len()), "\u{9332}"),
+        heading(l, None, &titled("History", history.len())),
         note("Latest 200 downloads. Clearing history keeps your music files.", l.ink_faint())
     ]
     .spacing(8)

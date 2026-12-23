@@ -30,22 +30,18 @@ pub fn theme_changes() -> Subscription<()> {
     })
 }
 
-/// Live levels, thirty times a second. Subscribe only while a visualiser is on screen and music
-/// plays: dropping the subscription ends the recording.
-pub fn spectrum() -> Subscription<Vec<f32>> {
+/// Hears the music for the visualisers, thirty times a second, without sending a message for it
+/// (`ui::viz::hear`). Subscribe only while one is on screen and music plays: dropping the
+/// subscription ends the recording.
+pub fn spectrum() -> Subscription<()> {
     const FPS: usize = 30;
     Subscription::run(|| {
-        iced::stream::channel(2, async |out: Sender<Vec<f32>>| {
+        iced::stream::channel(2, async |out: Sender<()>| {
             let mut bars = crate::spectrum::Spectrum::new(RATE, FPS as f32);
-            let mut still = false;
             let frame = |audio: Vec<(f32, f32)>| {
                 let mono: Vec<f32> = audio.iter().map(|(l, r)| (l + r) * 0.5).collect();
-                let v = bars.feed(&mono);
-                // Nothing to redraw while it stays silent.
-                let empty = v.iter().all(|x| *x == 0.0);
-                let same = empty && still;
-                still = empty;
-                (!same).then_some(v)
+                crate::ui::viz::hear(bars.feed(&mono));
+                None
             };
             listen("duskytunes-spectrum", RATE / FPS, out, frame).await;
         })
