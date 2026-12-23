@@ -9,3 +9,7 @@ pub mod wheel;
 pub use wheel::wheel;
 pub mod ring;
 pub use ring::ring;
+pub mod shown;
+pub use shown::shown;
+pub mod near;
+pub use near::near;

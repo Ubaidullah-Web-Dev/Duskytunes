@@ -853,11 +853,13 @@ pub fn vscroll<'a>(
 
 /// A horizontal shelf: scrolled by wheel or drag, no bar.
 pub fn hscroll<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
-    scrollable(content)
-        .width(Fill)
-        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden()))
-        .style(bar_style(l))
-        .into()
+    crate::widgets::near(
+        scrollable(content)
+            .width(Fill)
+            .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden()))
+            .style(bar_style(l)),
+    )
+    .into()
 }
 
 fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollable::Style {

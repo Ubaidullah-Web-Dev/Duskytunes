@@ -16,6 +16,11 @@ use serde_json::json;
 
 pub const DEFAULT: Size = Size::new(724.0, 356.0);
 pub const MIN: Size = Size::new(300.0, 84.0);
+
+/// Whether a size is one a mini player was dragged to. Larger ones came from a tiling compositor.
+pub fn sane(s: Size) -> bool {
+    (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
+}
 const ROUND: f32 = 16.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,7 +123,7 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
                 .height(ih)
                 .content_fit(iced::ContentFit::Cover)
                 .border_radius(ROUND);
-            container(pic).width(w).height(h).clip(true).into()
+            container(crate::widgets::shown(&a.seen, pic)).width(w).height(h).clip(true).into()
         }
         None => {
             let empty = container(icon("music", 40.0f32.min(h * 0.4)).color(l.ink_faint()))
@@ -596,6 +601,7 @@ mod tests {
         assert_eq!(shape(DEFAULT), Shape::Card);
         assert_eq!(shape(Size::new(340.0, 480.0)), Shape::Tall);
         assert_eq!(shape(MIN), Shape::Bar);
+        assert!(sane(DEFAULT) && sane(MIN) && !sane(Size::new(1728.0, 972.0)));
         assert_eq!(shape(Size::new(700.0, 120.0)), Shape::Bar);
     }
 }

@@ -482,11 +482,14 @@ pub fn artwork<'a>(app: &App, url: &str, px: f32, radius: f32, placeholder: &str
     };
     match app.art.get(&src) {
         Some(a) => over(
-            image(a.handle.clone())
-                .width(px)
-                .height(px)
-                .content_fit(iced::ContentFit::Cover)
-                .border_radius(radius),
+            crate::widgets::shown(
+                &a.seen,
+                image(a.handle.clone())
+                    .width(px)
+                    .height(px)
+                    .content_fit(iced::ContentFit::Cover)
+                    .border_radius(radius),
+            ),
             container(space()).width(px).height(px).style(plate(
                 Color::TRANSPARENT,
                 l.line_soft(),

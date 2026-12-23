@@ -248,7 +248,8 @@ pub enum Message {
     ToastGone(u64),
     Mini(M),
     MiniOpened,
-    MiniLeft(Option<(f32, f32)>),
+    MiniSettled(window::Id),
+    MiniLeft(hypr::Left),
     /// The compositor asked to close this window.
     CloseWindow(window::Id),
     Parked(u64),
@@ -911,29 +912,36 @@ impl App {
             Message::Mini(m) => return self.mini(m),
             Message::MiniOpened => {
                 if let Some(m) = &self.mini {
-                    // It opened with one fixed size, which makes tiling compositors float it.
-                    let free = [
-                        window::set_resizable(m.id, true),
-                        window::set_max_size(m.id, None),
-                        window::set_min_size(m.id, Some(mini::MIN)),
-                    ];
+                    let id = m.id;
                     let (right, bottom) = (self.prefs.mini_right(), self.prefs.mini_bottom());
-                    let settle =
-                        Task::perform(hypr::settle(right, bottom, m.size), |_| Message::Noop);
-                    return Task::batch(free.into_iter().chain([settle]));
+                    return Task::perform(hypr::settle(right, bottom, m.size), move |_| {
+                        Message::MiniSettled(id)
+                    });
                 }
             }
+            // It opens with one fixed size, which makes tiling compositors float it, and is free to
+            // be resized only once it does.
+            Message::MiniSettled(id) if self.is_mini(id) => {
+                return Task::batch([
+                    window::set_resizable(id, true),
+                    window::set_max_size(id, None),
+                    window::set_min_size(id, Some(mini::MIN)),
+                ]);
+            }
+            Message::MiniSettled(_) => {}
             Message::MiniLeft(at) => {
-                if let Some((right, bottom)) = at {
+                if let hypr::Left::At(right, bottom) = at {
                     self.prefs.set("miniRight", right);
                     self.prefs.set("miniBottom", bottom);
                     self.prefs.save();
                 }
                 // Read where it was first, only then close it.
                 if let Some(m) = self.mini.take() {
-                    self.prefs.set("miniWidth", m.size.width);
-                    self.prefs.set("miniHeight", m.size.height);
-                    self.prefs.save();
+                    if at != hypr::Left::Tiled && mini::sane(m.size) {
+                        self.prefs.set("miniWidth", m.size.width);
+                        self.prefs.set("miniHeight", m.size.height);
+                        self.prefs.save();
+                    }
                     let hide = if self.window.is_none() { self.park() } else { Task::none() };
                     return Task::batch([window::close(m.id), hide]);
                 }
@@ -985,7 +993,13 @@ impl App {
                     return Task::perform(art::load(url), |(u, r)| Message::ArtLoaded(u, r));
                 }
             }
-            Message::ArtLoaded(url, art) => self.art.insert(url, art),
+            Message::ArtLoaded(url, art) => {
+                // Its colour is in use even where the cover itself is not on screen.
+                if let Some(a) = self.now_art() {
+                    a.seen.touch();
+                }
+                self.art.insert(url, art);
+            }
             Message::RoomReady(spec, handle) => {
                 self.room_busy = false;
                 self.room_spec = Some(spec);
@@ -1544,7 +1558,7 @@ impl App {
             |k: &str, d: f32| self.prefs.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
         let (w, h) =
             (num("miniWidth", mini::DEFAULT.width), num("miniHeight", mini::DEFAULT.height));
-        let size = Size::new(w.clamp(mini::MIN.width, 1400.0), h.clamp(mini::MIN.height, 1000.0));
+        let size = Some(Size::new(w, h)).filter(|s| mini::sane(*s)).unwrap_or(mini::DEFAULT);
         let look = window_of(hypr::MINI, size, size);
         let (id, open) = window::open(window::Settings {
             max_size: Some(size),
@@ -2920,6 +2934,7 @@ impl App {
                     _ => Lab::Spectrum,
                 }
             }
+            "art" => println!("{}", self.art.report()),
             "mini" => {
                 return match arg {
                     "lyrics" => self.mini(M::Tab(mini::View::Lyrics)),
