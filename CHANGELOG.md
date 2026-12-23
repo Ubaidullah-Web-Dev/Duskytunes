@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v3.0.0 - 2026-12-23
+
+- New icons: a blackletter D before a rising sun for the app, and the same D in a cut frame for the tray. On Dusky the tray icon takes the wallpaper's text colour and changes with it.
 - A new look: cut-stone corners, blackletter titles on dark themes and Roman capitals on light ones, and an engraved Greek statue on Home, all in your Matugen colours.
 - The visualizer fills the top of Home, behind the statue. Three styles are made for it: Helios (a sun whose rays follow the music), Colonnade and Lyre. Press `V` on Home or use the button at the top right to change it.
 - Lyrics move with the song: each word lights up and jumps as it is sung, a small gem hops from word to word, and the lines glide into place. Scroll to read ahead and they return to the song by themselves; click a line to play from there. Where a source gives only the time of each line, the words are timed by estimate.
@@ -28,6 +31,7 @@
 - Fixed: the window could close by itself some time after changing between the mini player and the app. Should it ever lose the display again, it opens itself again, and the log in Settings says so.
 - Fixed: the window showed the wallpaper's colours for a moment on every change from the mini player when album colours are on.
 - A song whose stream YouTube refuses twice is tried once more from another source before it is skipped.
+- Fixed: a word sung in syllables could be split over two lines of the lyrics.
 - Fixed: the Discord card shows the Duskytunes icon again.
 - The Light setting works with Matugen even when the wallpaper only gives dark colours.
 - The whole interface is now written in Rust (`duskytunes-ui`) and drawn on the GPU. Quickshell, QML, Python and cava are no longer used or installed, and the installer removes the QML files older versions left behind.

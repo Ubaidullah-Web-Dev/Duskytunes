@@ -1,22 +1,35 @@
 pkgbase = duskytunes-bin
-	pkgdesc = Dusky-native desktop music player with native libmpv playback
-	pkgver = 2.2.0
+	pkgdesc = Music player for Dusky and Arch Linux with YouTube Music, Spotify, SoundCloud and TIDAL
+	pkgver = 3.0.0
 	pkgrel = 1
 	url = https://github.com/Ubaidullah-Web-Dev/Duskytunes
 	install = duskytunes-bin.install
 	arch = x86_64
 	license = GPL-3.0-or-later
+	license = LicenseRef-IPADIC
+	license = OFL-1.1
+	depends = wayland
+	depends = libxkbcommon
+	depends = vulkan-icd-loader
+	depends = libglvnd
+	depends = pipewire-audio
 	depends = webkit2gtk-4.1
-	depends = libappindicator-gtk3
 	depends = mpv
+	depends = yt-dlp
+	depends = ffmpeg
 	depends = openssl
-	depends = librsvg
 	depends = desktop-file-utils
 	depends = hicolor-icon-theme
 	depends = xdg-utils
-	provides = duskytunes=2.2.0
-	conflicts = duskytunes-v2.2
-	source_x86_64 = duskytunes-v2.2.0-linux-x86_64.tar.zst::https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v2.2.0/duskytunes-v2.2.0-linux-x86_64.tar.zst
-	sha256sums_x86_64 = 2214e492c2402cf1f7ec6026cf94d630af6eafb2e272234876558bc0384493ac
+	depends = polkit
+	depends = zenity
+	depends = noto-fonts-cjk
+	provides = duskytunes=3.0.0
+	conflicts = duskytunes
+	noextract = duskytunes-3.0.0-1-x86_64.pkg.tar.zst
+	options = !strip
+	options = !debug
+	source = https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v3.0.0/duskytunes-3.0.0-1-x86_64.pkg.tar.zst
+	sha256sums = 07776599847f8727e48b5d4a4d39d64bb7b962eed8d8d5a5211f199908208a90
 
 pkgname = duskytunes-bin
