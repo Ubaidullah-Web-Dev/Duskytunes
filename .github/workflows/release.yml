@@ -139,27 +139,9 @@ jobs:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
         if: steps.plan.outputs.action != 'skip'
-      - uses: pnpm/action-setup@v4
-        if: steps.plan.outputs.action != 'skip'
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        if: steps.plan.outputs.action != 'skip'
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: ui/pnpm-lock.yaml
-
       - name: Release invariants
         if: steps.plan.outputs.action != 'skip'
         run: python3 scripts/check-release-invariants.py
-
-      - name: Build the web UI
-        if: steps.plan.outputs.action != 'skip'
-        working-directory: ui
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
 
       - name: Build every binary
         if: steps.plan.outputs.action != 'skip'
@@ -172,7 +154,7 @@ jobs:
 
       - name: Unit tests
         if: steps.plan.outputs.action != 'skip'
-        run: cargo test --workspace --locked --exclude duskytunes
+        run: cargo test --workspace --locked
 
       # Reserve the exact pushed source, even if a later push has moved the
       # default branch while this build ran. Never force-push a user's history.
@@ -186,7 +168,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.toml Cargo.lock src-tauri/tauri.conf.json ui/package.json packaging/arch/PKGBUILD packaging/linux/dev.dusky.duskytunes.metainfo.xml CHANGELOG.md
+          git add Cargo.toml Cargo.lock packaging/arch/PKGBUILD packaging/linux/dev.dusky.duskytunes.metainfo.xml CHANGELOG.md
           git commit --allow-empty -m "release: $TAG"
           git tag -a "$TAG" -m "Duskytunes $TAG" -m "Source-Commit: $SOURCE_SHA"
           git push origin "refs/tags/$TAG"

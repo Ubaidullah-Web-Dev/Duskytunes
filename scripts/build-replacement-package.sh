@@ -49,11 +49,11 @@ cp "$ROOT/README.md" "$PKGWORK/README.md"
 cp "$ROOT/RELEASE_NOTES.md" "$PKGWORK/RELEASE_NOTES.md"
 cp "$ROOT/UPSTREAM.md" "$PKGWORK/UPSTREAM.md"
 cp "$ROOT/packaging/dusky/duskytunes-window-rule.lua" "$PKGWORK/duskytunes-window-rule.lua"
-cp "$ROOT/src-tauri/icons/32x32.png" "$PKGWORK/icon32.png"
-cp "$ROOT/src-tauri/icons/64x64.png" "$PKGWORK/icon64.png"
-cp "$ROOT/src-tauri/icons/128x128.png" "$PKGWORK/icon128.png"
-cp "$ROOT/src-tauri/icons/128x128@2x.png" "$PKGWORK/icon256.png"
-cp "$ROOT/src-tauri/icons/icon.png" "$PKGWORK/icon512.png"
+cp "$ROOT/packaging/icons/32x32.png" "$PKGWORK/icon32.png"
+cp "$ROOT/packaging/icons/64x64.png" "$PKGWORK/icon64.png"
+cp "$ROOT/packaging/icons/128x128.png" "$PKGWORK/icon128.png"
+cp "$ROOT/packaging/icons/256x256.png" "$PKGWORK/icon256.png"
+cp "$ROOT/packaging/icons/512x512.png" "$PKGWORK/icon512.png"
 
 cat > "$PKGWORK/activate-replacement" <<'ACTIVATE'
 #!/usr/bin/env bash

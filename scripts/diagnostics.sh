@@ -29,8 +29,6 @@ if [[ "$webkit_version" != 'unknown' ]]; then
 fi
 line 'mpv:' "$(mpv --version 2>/dev/null | head -n 1 | sed 's/^mpv //')"
 line 'Rust:' "$(rustc --version 2>/dev/null || printf 'not installed')"
-line 'Node:' "$(node --version 2>/dev/null || printf 'not installed')"
-line 'pnpm:' "$(pnpm --version 2>/dev/null || printf 'not installed')"
 line 'Hyprland:' "$(hyprctl version -j 2>/dev/null | sed -n 's/.*"tag":"\([^"]*\)".*/\1/p' | head -n 1 || true)"
 line 'GPU classes:' "$(lspci 2>/dev/null | grep -Ei 'VGA|3D controller' | sed -E 's/^[0-9a-f:.]+ //' | paste -sd ';' - || printf 'unknown')"
 

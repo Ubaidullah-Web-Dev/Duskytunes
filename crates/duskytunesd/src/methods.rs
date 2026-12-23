@@ -2358,18 +2358,39 @@ fn portable_song(item: &SongItem) -> bool {
 mod tests {
     use super::*;
 
+    /// Every method the window calls by name is one this daemon answers.
     #[test]
-    fn every_tauri_command_has_a_method() {
-        let lib = include_str!("../../../src-tauri/src/lib.rs");
-        let list = &lib[lib.find("generate_handler![").unwrap()..];
-        let list = &list[..list.find(']').unwrap()];
+    fn the_window_calls_only_methods_that_exist() {
+        fn sources(dir: &std::path::Path, out: &mut String) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    sources(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let s = std::fs::read_to_string(p).unwrap();
+                    out.push_str(s.split("#[cfg(test)]").next().unwrap());
+                }
+            }
+        }
+        let mut ui = String::new();
+        sources(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../duskytunes-ui/src"),
+            &mut ui,
+        );
         let me = include_str!("methods.rs");
-        for name in list
-            .split(',')
-            .map(|s| s.trim().trim_start_matches("commands::"))
-            .filter(|s| !s.is_empty() && !s.starts_with("generate_handler"))
-        {
-            assert!(me.contains(&format!("\"{name}\"")), "no socket method for command {name}");
+        let mut called = std::collections::BTreeSet::new();
+        for call in ["Message::Call(", ".request(", ".send("] {
+            for rest in ui.split(call).skip(1) {
+                let Some(rest) = rest.trim_start().strip_prefix('"') else { continue };
+                called.insert(&rest[..rest.find('"').unwrap()]);
+            }
+        }
+        assert!(called.len() > 50, "found only {called:?}");
+        for name in called {
+            assert!(
+                me.contains(&format!("\"{name}\" ")),
+                "the window calls {name}: no such method"
+            );
         }
     }
 

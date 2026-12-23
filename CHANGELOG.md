@@ -5,6 +5,7 @@
 - The whole interface is now written in Rust (`duskytunes-ui`) and drawn on the GPU. Quickshell, QML, Python and cava are no longer used or installed, and the installer removes the QML files older versions left behind.
 - Every page, dialog and setting carries over: Home, Search, Library, Radio, albums, artists, playlists, Local, Insights, Downloads, Now Playing, Focus Mode, lyrics, queue, Sound, Audio Lab, Listen Together, Soloist and skins. Matugen and Dusky wallpaper colours still apply the moment they change.
 - The mini player can be dragged anywhere and resized.
+- The retired web interface (Svelte and Tauri) is gone from the source: Duskytunes is Rust throughout.
 - Keyboard control: Space plays and pauses, with keys for seeking, volume, next, previous, like, shuffle, repeat and more. Press `?` for the list.
 - Seven more visualizer styles (Mirror, Peaks, Blocks, Dots, Ribbon, Radial and Waterfall) next to Bars and Curve, in accent, duo or rainbow colour, plus an oscilloscope. The visualizer now works without any extra program.
 

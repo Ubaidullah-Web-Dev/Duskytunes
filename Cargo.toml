@@ -13,7 +13,6 @@ members = [
     "crates/duskytunesd",
     "crates/duskytunes-cli",
     "crates/duskytunes-ui",
-    "src-tauri",
 ]
 
 [workspace.package]

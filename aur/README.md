@@ -2,7 +2,7 @@
 
 This directory is the AUR recipe for Duskytunes' precompiled x86_64 Linux release.
 
-The AUR package downloads the versioned binary payload from the matching GitHub Release and repackages it for pacman. It does **not** build the Tauri/Rust/Svelte application locally.
+The AUR package downloads the versioned binary payload from the matching GitHub Release and repackages it for pacman. It does **not** build the application locally.
 
 Before publishing or updating the AUR package:
 

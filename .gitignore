@@ -1,10 +1,5 @@
-# Rust / Tauri build output
+# Rust build output
 /target
-
-# Frontend dependencies and generated output
-/ui/node_modules
-/ui/build
-/ui/.svelte-kit
 
 # IDE / OS files
 .idea/
@@ -20,11 +15,7 @@ rustypipe_cache.json
 rustypipe_reports/
 
 # Platform build artifacts
-/src-tauri/libmpv-2.dll
 /.libmpv/
-
-# Optional Last.fm build credentials
-/src-tauri/lastfm.keys
 
 # Release/package output
 /dist/

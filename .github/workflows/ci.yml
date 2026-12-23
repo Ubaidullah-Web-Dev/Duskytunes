@@ -24,30 +24,11 @@ jobs:
         with:
           components: rustfmt
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-          run_install: false
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: ui/pnpm-lock.yaml
-
-      - name: Frontend dependencies
-        working-directory: ui
-        run: pnpm install --frozen-lockfile
-
-      - name: Frontend checks
-        working-directory: ui
-        run: pnpm check && pnpm build
-
       - name: Rust format
         run: cargo fmt --all -- --check
 
       - name: Rust tests
-        run: cargo test --workspace --locked --exclude duskytunes -- --skip mpv_keeps_the_gain_through_pitch_changes_and_failures
+        run: cargo test --workspace --locked -- --skip mpv_keeps_the_gain_through_pitch_changes_and_failures
 
       - name: Real libmpv regression
         timeout-minutes: 2

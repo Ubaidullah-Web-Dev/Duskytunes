@@ -1,6 +1,6 @@
 # Duskytunes architecture
 
-Duskytunes is split so that playback survives independently of the visible interface. This is especially important on Dusky laptops, where keeping a WebKit view active for a song that is already playing wastes CPU, memory and power.
+Duskytunes is split so that playback survives independently of the visible interface. This is especially important on Dusky laptops, where keeping a window active for a song that is already playing wastes CPU, memory and power.
 
 ## Process model
 
@@ -25,17 +25,16 @@ Dusky / Hyprland
 
 ## Crates and binaries
 
-The workspace separates the playback core from whoever renders it. Phase 1 of the native-client plan moved everything in `src-tauri/src` that is not a window, a webview or a Tauri command into `crates/core`, behind three host traits; the daemon, CLI and window rows below came after it.
+The workspace separates the playback core from whoever renders it. Everything that is not a window or a webview lives in `crates/core`, behind three host traits.
 
 | Path | Role | Origin |
 |---|---|---|
 | `crates/innertube`, `crates/player`, `crates/listen-protocol`, `crates/sync-server` | unchanged | existing |
-| `crates/core` | `AppState`, orchestrator, db, lyrics, local, discord, lastfm, media (MPRIS), radio, listentogether, cipher, potoken, session (login), settings. No Tauri. Talks to the outside through three traits (4.2) | moved from `src-tauri/src` |
+| `crates/core` | `AppState`, orchestrator, db, lyrics, local, discord, lastfm, media (MPRIS), radio, listentogether, cipher, potoken, session (login), settings. Talks to the outside through three traits (4.2) | moved from the first (Tauri) app |
 | `crates/protocol` | request/response/event types, `serde` only, shared by daemon, CLI, tests | new |
 | `crates/duskytunesd` | binary: socket server, single-instance lock, systemd-friendly lifecycle, GTK thread hosting the hidden WebKitGTK views, tray | new; absorbs `tray.rs`, `webview.rs`, the login part of `session.rs` |
 | `crates/duskytunes-cli` | `duskytunes-cli <method> [json]` and `duskytunes-cli events`; the shell's and scripts' entry point | new |
 | `crates/duskytunes-ui` | binary: the window and the mini player, drawn with iced on Vulkan or OpenGL. No Quickshell, QML or web view | new, replaces the QML client of v1 to v2.1 |
-| `src-tauri/`, `ui/` | the retired Tauri app; not shipped. The packages still take their icons from `src-tauri/icons` | existing |
 
 ## Daemon
 
@@ -43,10 +42,10 @@ The workspace separates the playback core from whoever renders it. Phase 1 of th
 
 - Socket: `$XDG_RUNTIME_DIR/duskytunes/duskytunesd.sock`, in a `0700` directory, created under `umask 077`. A single instance is enforced with an `flock` on `duskytunesd.sock.lock`; a second launch connects to the incumbent, asks it to `show`, and exits 0.
 - Framing: newline-delimited JSON, one object per line, both directions. Request `{"id":12,"method":"play","params":{"videoId":"…"}}`; response `{"id":12,"result":…}` or `{"id":12,"error":{"code":"…","message":"…"}}`; event `{"event":"position","data":{"position":12.3}}`.
-- Methods: every `#[tauri::command]` name and JSON shape, plus the control methods `hello` (returns `{"protocol":1,"daemon":"2.4.1"}`), `subscribe` (opts into events and replies with the current `playback`/`queue`/`settings`/`auth` snapshot), `show` (raise a subscribed client's window, or launch the client when none is listening), `quit` (stop playback, unregister MPRIS, exit), and `sign_in` (open the Google login window).
+- Methods: listed in `crates/duskytunesd/src/methods.rs`, plus the control methods `hello` (returns `{"protocol":1,"daemon":"2.4.1"}`), `subscribe` (opts into events and replies with the current `playback`/`queue`/`settings`/`auth` snapshot), `show` (raise a subscribed client's window, or launch the client when none is listening), `quit` (stop playback, unregister MPRIS, exit), and `sign_in` (open the Google login window).
 - `duskytunes-cli <method> [json]` runs one method and prints its `result`; `duskytunes-cli events [name…]` subscribes and prints one event per line until interrupted.
 
-The Tauri app and the daemon share the same data directory (`$XDG_DATA_HOME/dev.dusky.duskytunes`); run one at a time until the cutover.
+Its data lives in `$XDG_DATA_HOME/dev.dusky.duskytunes`.
 
 ### Native downloads
 
@@ -92,7 +91,7 @@ Device playlists carry no provider thumbnail, so the daemon derives one from the
 
 ## Linux / Dusky lifecycle
 
-The Linux `duskytunes` executable is a native-only launcher. It requests `show` on the daemon socket, starting the user socket unit or the daemon directly for a cold launch. Connection or protocol failures never open the legacy Tauri player.
+The Linux `duskytunes` executable is a native-only launcher. It requests `show` on the daemon socket, starting the user socket unit or the daemon directly for a cold launch. Connection or protocol failures are reported, never worked around with a second player.
 
 The primary window is `duskytunes-ui` (app id `duskytunes`, title `Duskytunes`). Cold launch, second-instance launch, tray reopen and mini-player-to-main restoration converge on the daemon's show event and the client's visibility lifecycle. The package exposes one desktop entry.
 
@@ -109,4 +108,4 @@ The Dusky replacement package is intentionally conservative:
 
 ## Release gates
 
-`scripts/release-check.sh` runs source-level structural and regression checks. A distributable build must additionally pass Svelte/TypeScript semantic checking, locked Cargo fetch/test/check, the native Tauri release build and final pacman package ownership validation on an Arch/Dusky build machine.
+`scripts/release-check.sh` runs source-level structural and regression checks. A distributable build must additionally pass locked Cargo fetch/test/check, the release build and final pacman package ownership validation on an Arch/Dusky build machine.

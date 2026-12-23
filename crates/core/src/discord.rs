@@ -60,7 +60,7 @@ const SONG_URL: &str = "https://music.youtube.com/watch?v=";
 /// fetchable artwork, and the small badge on every art card — so the card never falls back to the
 /// application's portal icon (the upstream lemon). Verified reachable, `200 image/png` (512×512).
 const BRAND_IMAGE: &str =
-    "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/src-tauri/icons/icon.png";
+    "https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/packaging/icons/512x512.png";
 const BRAND_BADGE_TEXT: &str = "Duskytunes";
 
 /// Reconnect backoff while enabled but unconnected (Discord not running, or it quit). Starts short
@@ -651,7 +651,7 @@ fn field(s: &str) -> String {
 /// only a plain https URL with a real host, no credentials, and within Discord's length limit —
 /// anything else (empty, `file:`, `user:pass@…`) would fail to load and let Discord fall back to
 /// the app icon, so it's dropped to `None` and the brand fallback stands in. Mirrors
-/// `ui/src/lib/thumb.ts`: googleusercontent URLs size in-URL; i.ytimg path-variant thumbs pass through.
+/// googleusercontent URLs size in-URL; i.ytimg path-variant thumbs pass through.
 fn discord_thumb(url: &str) -> Option<String> {
     static WH: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"=w\d+-h\d+").expect("static regex"));

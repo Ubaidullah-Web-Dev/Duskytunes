@@ -311,11 +311,9 @@ install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "$HOME/.local/shar
 sudo rm -f "/usr/share/applications/ryotunes.desktop"
 rm -f "$HOME/.local/share/applications/ryotunes.desktop"
 
-for s in 32x32 64x64 128x128; do
-  sudo install -Dm644 "$SRC_ROOT/src-tauri/icons/${s}.png" "/usr/share/icons/hicolor/${s}/apps/duskytunes.png"
+for s in 32x32 64x64 128x128 256x256 512x512; do
+  sudo install -Dm644 "$SRC_ROOT/packaging/icons/$s.png" "/usr/share/icons/hicolor/$s/apps/duskytunes.png"
 done
-sudo install -Dm644 "$SRC_ROOT/src-tauri/icons/128x128@2x.png" "/usr/share/icons/hicolor/256x256/apps/duskytunes.png"
-sudo install -Dm644 "$SRC_ROOT/src-tauri/icons/icon.png" "/usr/share/icons/hicolor/512x512/apps/duskytunes.png"
 
 sudo gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 sudo update-desktop-database -q /usr/share/applications 2>/dev/null || true

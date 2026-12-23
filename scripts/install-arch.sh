@@ -14,7 +14,7 @@ fi
 
 printf '%s\n' 'Installing Duskytunes build/runtime dependencies…'
 sudo pacman -S --needed --noconfirm \
-  base-devel nodejs pnpm webkit2gtk-4.1 appmenu-gtk-module \
+  base-devel webkit2gtk-4.1 appmenu-gtk-module \
   libappindicator-gtk3 librsvg xdotool mpv openssl desktop-file-utils hicolor-icon-theme xdg-utils
 
 # Dusky systems commonly use rustup. Installing Arch's `rust` package on top of it conflicts, so

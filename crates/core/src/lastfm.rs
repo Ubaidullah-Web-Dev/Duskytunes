@@ -28,8 +28,8 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use crate::host::EventSink;
 use crate::state::AppState;
 
-/// Last.fm API credentials. Baked in at compile time from the gitignored `src-tauri/lastfm.keys`
-/// (via build.rs) — never from source, the repo is public. Registered at
+/// Last.fm API credentials. Baked in at compile time from the environment
+/// — never from source, the repo is public. Registered at
 /// <https://www.last.fm/api/account/create>. Without them the titlebar button errors out with a
 /// clear message instead of silently doing nothing.
 const API_KEY: &str = match option_env!("DUSKYTUNES_LASTFM_API_KEY") {

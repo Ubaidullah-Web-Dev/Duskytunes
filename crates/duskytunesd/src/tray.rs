@@ -93,12 +93,9 @@ impl Tray for DuskytunesTray {
     }
 }
 
-/// The daemon's "come back" path, shared by the tray (Show / left-click), the `show` socket
-/// method (a second `duskytunesd` launch) and the Tauri binary deferring to a live daemon. A
-/// subscribed client is told to raise its window; with no client listening the native client
-/// (`duskytunes-ui`) is spawned detached. It is the only client that speaks to this daemon: the
-/// Tauri app carries its own player, so launching it here would put two engines on the same audio
-/// device (it was once selected by `DUSKYTUNES_CLIENT`; that produced exactly that bug).
+/// The daemon's "come back" path, shared by the tray (Show / left-click) and the `show` socket
+/// method (the launcher, or a second `duskytunesd`). A subscribed client is told to raise its
+/// window; with no client listening the native client (`duskytunes-ui`) is spawned detached.
 pub fn show(sink: &Arc<SocketSink>) {
     if sink.subscriber_count() > 0 {
         sink.emit("show", Value::Null);

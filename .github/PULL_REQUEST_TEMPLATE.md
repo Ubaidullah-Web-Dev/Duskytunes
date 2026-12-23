@@ -13,7 +13,6 @@
 ## Validation
 
 - [ ] `./scripts/release-check.sh`
-- [ ] `cd ui && pnpm check && pnpm build`
 - [ ] `cargo fmt --all -- --check`
 - [ ] relevant Rust/frontend tests
 - [ ] affected Dusky/Hyprland lifecycle tested when applicable

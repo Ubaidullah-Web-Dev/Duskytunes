@@ -1,6 +1,6 @@
 # Install on Arch / CachyOS / Dusky
 
-Duskytunes is primarily distributed as a precompiled x86_64 pacman package. Normal users should install that package rather than compiling the Tauri application locally.
+Duskytunes is primarily distributed as a precompiled x86_64 pacman package. Normal users should install that package rather than compiling the application locally.
 
 ## Precompiled package
 
@@ -54,7 +54,7 @@ release is available rather than offering an old v2 source archive as an update.
 
 ## AUR binary package
 
-The intended AUR package is `duskytunes-bin`. It downloads the precompiled release payload rather than compiling Rust/Tauri locally.
+The intended AUR package is `duskytunes-bin`. It downloads the precompiled release payload rather than compiling Rust locally.
 
 ```bash
 paru -S duskytunes-bin
@@ -70,24 +70,18 @@ Duskytunes runs `duskytunes-ui`, a native Rust window, with `duskytunesd`. The s
 duskytunes
 ```
 
-The launcher asks `duskytunesd` to show its existing window or open one. If the daemon is absent, it starts the user socket unit, or starts the daemon directly when systemd is unavailable. An unreachable daemon produces an error; Linux never falls back to Tauri and has no legacy launch flag or environment override.
+The launcher asks `duskytunesd` to show its existing window or open one. If the daemon is absent, it starts the user socket unit, or starts the daemon directly when systemd is unavailable. An unreachable daemon produces an error.
 
 The window draws with Vulkan, or OpenGL where there is no Vulkan driver. `WGPU_BACKEND=gl duskytunes-ui` forces OpenGL.
 
 ## Build from source
 
-Developers can build the repository directly. On Arch-based systems you need the normal Rust/Tauri frontend toolchain plus the runtime dependencies listed in `packaging/arch/PKGBUILD`.
+Developers can build the repository directly. You need `base-devel`, a Rust toolchain and the runtime dependencies listed in `packaging/arch/PKGBUILD`.
 
 ```bash
-cd ui
-pnpm install --frozen-lockfile
-pnpm check
-pnpm build
-
-cd ..
 cargo fmt --all -- --check
 cargo test --workspace --locked
-cargo tauri build --no-bundle
+cargo build --release
 ```
 
 For a pacman package from the local checkout:

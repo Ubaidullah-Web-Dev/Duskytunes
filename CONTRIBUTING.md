@@ -6,27 +6,16 @@ Duskytunes is a Dusky-first desktop application, so changes are reviewed for beh
 
 For development setup, use [docs/INSTALL-ARCH.md](docs/INSTALL-ARCH.md).
 
-Frontend:
-
-```bash
-cd ui
-pnpm install --frozen-lockfile
-pnpm check
-pnpm build
-```
-
-Native:
-
 ```bash
 cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo check --workspace --locked
 ```
 
-For local development with the desktop host:
+Run the window from the checkout (it uses the installed daemon, or starts none of its own):
 
 ```bash
-cargo tauri dev
+cargo run -p duskytunes-ui
 ```
 
 ## Preserve the product contracts
@@ -34,12 +23,11 @@ cargo tauri dev
 Changes must not regress these release-critical behaviours:
 
 - audio-only native playback through the backend/libmpv;
-- background WebKit hibernation while native playback and MPRIS continue;
+- playback and MPRIS that continue with the window closed;
 - tray-only playback staying alive;
 - tray-only idle exit when nothing is playing;
 - explicit Quit fully stopping playback and unregistering media state;
-- event-driven playback without a permanent high-frequency frontend transport timer;
-- stable Home DOM without physical section virtualization;
+- event-driven playback without a permanent high-frequency transport timer;
 - independent `Duskytunes Mini` geometry;
 - replacement packaging that never removes `dusky-desktop`.
 
@@ -59,16 +47,15 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the visual language.
 
 ## Performance review
 
-If a change touches playback UI, lyrics, artwork, Home, visualizers, WebViews or timers, include a quick steady-state check.
+If a change touches playback UI, lyrics, artwork, Home, visualizers or timers, include a quick steady-state check.
 
 Look for:
 
 - new intervals/timeouts that repeat forever;
-- requestAnimationFrame loops;
-- hidden WebKit work;
+- redraws while nothing on screen changes;
 - repeated image decoding;
 - unnecessary compositor animation;
-- work that continues after the main WebView is hibernated.
+- work that continues after the window is closed.
 
 ## Pull requests
 
