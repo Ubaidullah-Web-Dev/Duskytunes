@@ -109,7 +109,7 @@ impl App {
 fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     let l = &app.look;
     let url = app.pb.now.as_ref().map(|n| Track(n).thumbnail()).unwrap_or_default();
-    let src = crate::art::thumb(&url, 480.0);
+    let src = crate::art::thumb(&url, w.max(h) * app.density());
     let plate = move |c: Color| {
         move |_: &iced::Theme| fill_style(c, iced::Border { radius: corners, ..Default::default() })
     };

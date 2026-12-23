@@ -15,7 +15,7 @@ members = [
     "crates/duskytunes-cli",
     "crates/duskytunes-ui",
 ]
-exclude = ["vendor/clipboard_wayland", "vendor/iced_wgpu"]
+exclude = ["vendor/clipboard_wayland", "vendor/fontdb", "vendor/gpu-alloc", "vendor/iced_wgpu"]
 
 [workspace.package]
 version = "3.0.0"
@@ -23,6 +23,7 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+iced_wgpu = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
@@ -58,5 +59,9 @@ librespot-protocol = { git = "https://github.com/nolight132/librespot", rev = "e
 
 # iced's renderer with one addition: a negative corner radius is a cut corner (vendor/iced_wgpu).
 iced_wgpu = { path = "vendor/iced_wgpu" }
+# One face of every installed family is enough to fall back on (vendor/fontdb).
+fontdb = { path = "vendor/fontdb" }
+# Graphics memory in small blocks (vendor/gpu-alloc).
+gpu-alloc = { path = "vendor/gpu-alloc" }
 # One clipboard for the life of the program: a new one per window could end the Wayland connection.
 clipboard_wayland = { path = "vendor/clipboard_wayland" }

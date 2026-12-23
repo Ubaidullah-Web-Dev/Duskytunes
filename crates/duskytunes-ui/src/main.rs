@@ -31,6 +31,7 @@ fn main() -> iced::Result {
     note_crashes();
     prefer_vulkan();
     frugal();
+    art::hold_pictures_once();
     let mut app = iced::daemon(App::new, App::update, App::view)
         .executor::<Few>()
         .title(
@@ -95,6 +96,21 @@ fn frugal() {
         libc::mallopt(libc::M_ARENA_MAX, 2);
         libc::mallopt(libc::M_MMAP_THRESHOLD, 96 * 1024);
         libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+    }
+}
+
+/// Now and then, hand back what opening the window and its pages has left behind.
+pub async fn tidy() {
+    use duskytunes_protocol::shed;
+    let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
+    wait(6).await;
+    for turn in 0u32.. {
+        shed::heap();
+        shed::code();
+        if turn % 20 == 0 {
+            shed::libraries();
+        }
+        wait(30).await;
     }
 }
 

@@ -175,11 +175,7 @@ impl App {
         let turn = self.card.turn;
         let url = crate::art::thumb(text(now, "thumbnail"), 240.0);
         let work = async move {
-            if let (_, Ok(a)) = crate::art::load(url).await {
-                if let Handle::Rgba { width, height, pixels, .. } = &a.handle {
-                    spec.cover = Some((*width, *height, pixels.to_vec()));
-                }
-            }
+            spec.cover = crate::art::picture(url).await;
             tokio::task::spawn_blocking(move || paint(&spec)).await.ok().flatten().map(Arc::new)
         };
         Task::perform(work, move |i| Message::Card(C::Painted(turn, i)))

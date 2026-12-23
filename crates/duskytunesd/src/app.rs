@@ -16,6 +16,7 @@ use duskytunes_core::orchestrator::Orchestrator;
 use duskytunes_core::potoken::PoTokenGenerator;
 use duskytunes_core::state::{self, AppState};
 use duskytunes_core::{discord, lastfm, media};
+use duskytunes_protocol::shed;
 use innertube::{Clients, InnerTube, Locale, Session};
 use player::{Player, PlayerEvent};
 use tokio::runtime::Handle;
@@ -237,12 +238,20 @@ pub fn build(
         let cipher = cipher.clone();
         let potoken = potoken.clone();
         rt.spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_secs(15)).await;
+            for turn in 1u32.. {
+                // Starting up leaves the most behind.
+                let wait = if turn == 1 { 5 } else { 15 };
+                tokio::time::sleep(Duration::from_secs(wait)).await;
                 cipher.teardown_if_idle(WEBVIEW_IDLE).await;
                 potoken.teardown_if_idle(WEBVIEW_IDLE).await;
-                #[cfg(all(target_os = "linux", target_env = "gnu"))]
-                let _ = tokio::task::spawn_blocking(|| unsafe { libc::malloc_trim(0) }).await;
+                shed::heap();
+                // Once a minute what ran in it, and now and then what the libraries keep.
+                if turn % 4 == 1 {
+                    shed::code();
+                }
+                if turn % 40 == 1 {
+                    shed::libraries();
+                }
             }
         });
     }

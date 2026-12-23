@@ -1523,6 +1523,7 @@ dependencies = [
 name = "duskytunes-protocol"
 version = "3.0.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
 ]
@@ -1591,6 +1592,7 @@ dependencies = [
  "duskytunes-protocol",
  "futures",
  "iced",
+ "iced_wgpu",
  "image",
  "libc",
  "libm",
@@ -1955,8 +1957,6 @@ dependencies = [
 [[package]]
 name = "fontdb"
 version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905"
 dependencies = [
  "fontconfig-parser",
  "log",
@@ -2426,8 +2426,6 @@ dependencies = [
 [[package]]
 name = "gpu-alloc"
 version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45cf04b2726f02df5508c6de726acdc90cdf97ac771a9a0ffd8ba10a6e696bf9"
 dependencies = [
  "bitflags 2.13.1",
  "gpu-alloc-types",

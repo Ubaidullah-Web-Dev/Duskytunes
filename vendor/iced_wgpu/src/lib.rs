@@ -45,6 +45,9 @@ mod image;
 #[path = "image/null.rs"]
 mod image;
 
+#[cfg(feature = "image")]
+pub use image::pictures;
+
 use buffer::Buffer;
 
 use iced_debug as debug;
@@ -156,7 +159,9 @@ impl Renderer {
         #[cfg(any(feature = "svg", feature = "image"))]
         {
             self.image.trim();
-            self.image_cache.borrow_mut().trim();
+            let mut images = self.image_cache.borrow_mut();
+            images.trim();
+            images.shrink(&self.engine.device, &mut encoder);
         }
 
         encoder
@@ -311,6 +316,57 @@ impl Renderer {
 
         self.layers.merge();
 
+        // The part of the window that has shapes in it: only that is smoothed.
+        let mut shapes: Option<Rectangle> = None;
+        for layer in self.layers.iter() {
+            let Some(seen) =
+                physical_bounds.intersection(&(layer.bounds * scale_factor))
+            else {
+                continue;
+            };
+            for item in &layer.triangles {
+                let (transformation, meshes) = match item {
+                    triangle::Item::Group {
+                        transformation,
+                        meshes,
+                    } => (*transformation, meshes.as_slice()),
+                    triangle::Item::Cached {
+                        transformation,
+                        cache,
+                    } => (*transformation, cache.batch()),
+                };
+                let to = Transformation::scale(scale_factor) * transformation;
+                for mesh in meshes {
+                    if let Some(b) =
+                        seen.intersection(&(mesh.clip_bounds() * to))
+                    {
+                        shapes =
+                            Some(shapes.map_or(b, |all| all.union(&b)));
+                    }
+                }
+            }
+        }
+        let size = viewport.physical_size();
+        let shapes = shapes.map(|b| {
+            let (x, y) = (b.x.max(0.0) as u32, b.y.max(0.0) as u32);
+            let right = ((b.x + b.width).ceil() as u32 + 1).min(size.width);
+            let foot = ((b.y + b.height).ceil() as u32 + 1).min(size.height);
+            Rectangle {
+                x,
+                y,
+                width: right.saturating_sub(x).max(1),
+                height: foot.saturating_sub(y).max(1),
+            }
+        });
+        self.triangle
+            .rest(&self.engine.triangle_pipeline, shapes.is_some());
+        let shapes = shapes.unwrap_or(Rectangle {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        });
+
         for layer in self.layers.iter() {
             let clip_bounds = layer.bounds * scale_factor;
 
@@ -349,6 +405,7 @@ impl Renderer {
                     &layer.triangles,
                     Transformation::scale(scale_factor),
                     viewport.physical_size(),
+                    shapes,
                 );
 
                 prepare_span.finish();

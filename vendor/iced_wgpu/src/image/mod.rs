@@ -4,6 +4,9 @@ pub(crate) use cache::Cache;
 mod atlas;
 
 #[cfg(feature = "image")]
+pub mod pictures;
+
+#[cfg(feature = "image")]
 mod raster;
 
 #[cfg(feature = "svg")]

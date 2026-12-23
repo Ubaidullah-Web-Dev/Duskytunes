@@ -4,9 +4,11 @@
 
 use iced::widget::image::Handle;
 use iced::Color;
-use std::collections::{HashMap, HashSet};
+use iced_wgpu::pictures::Pixels;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use tokio::sync::Semaphore;
 
@@ -114,8 +116,6 @@ pub struct Art {
     pub seen: Seen,
     /// The cover's dominant saturated colour (for the "artwork" accent policy).
     pub accent: Option<Color>,
-    /// Decoded size in memory.
-    pub bytes: usize,
     /// A small RGBA copy for the room backdrop.
     pub small: Arc<(u32, u32, Vec<u8>)>,
 }
@@ -124,15 +124,15 @@ pub struct Art {
 pub struct Cache {
     /// With when each arrived.
     ready: HashMap<String, (Art, u64)>,
-    bytes: usize,
     loaded: usize,
     inflight: HashSet<String>,
     failed: HashSet<String>,
 }
 
-/// Decoded covers kept in memory. An evicted cover that scrolls back is re-read from disk. More are
-/// kept when more are on screen: evicting those would only load them again, over and over.
-const MAX_BYTES: usize = 20 * 1024 * 1024;
+/// Covers known at once. Each is only a colour and a few pixels here; the picture itself is held
+/// by the renderer, once. More are kept when more are on screen: evicting those would only load them
+/// again, over and over.
+const MOST: usize = 240;
 
 impl Cache {
     pub fn get(&self, url: &str) -> Option<&Art> {
@@ -151,12 +151,9 @@ impl Cache {
             self.failed.insert(url);
             return;
         };
-        self.bytes += a.bytes;
         self.loaded += 1;
-        if let Some((old, _)) = self.ready.insert(url, (a, now())) {
-            self.bytes -= old.bytes;
-        }
-        if self.bytes > MAX_BYTES {
+        self.ready.insert(url, (a, now()));
+        if self.ready.len() > MOST {
             self.trim(now(), LAST_DRAWN.load(Relaxed));
         }
     }
@@ -170,18 +167,13 @@ impl Cache {
             .map(|(seen, came, u)| (seen.max(came), u.clone()))
             .collect();
         old.sort();
-        for (_, u) in old {
-            if self.bytes <= MAX_BYTES {
-                break;
-            }
-            if let Some((a, _)) = self.ready.remove(&u) {
-                self.bytes -= a.bytes;
-            }
+        for (_, u) in old.into_iter().take(self.ready.len().saturating_sub(MOST)) {
+            self.ready.remove(&u);
         }
     }
-    /// For tests: how many covers are held, their size, and how many were ever loaded.
+    /// For tests: how many covers are held, and how many were ever loaded.
     pub fn report(&self) -> String {
-        format!("{} covers, {} MB, {} loaded", self.ready.len(), self.bytes >> 20, self.loaded)
+        format!("{} covers, {} loaded", self.ready.len(), self.loaded)
     }
     /// The daemon or the network came back: failed covers may load now.
     pub fn retry_failed(&mut self) {
@@ -218,12 +210,69 @@ pub async fn load(url: String) -> (String, Result<Art, String>) {
     (url, res)
 }
 
-async fn load_inner(url: &str) -> Result<Art, String> {
-    let (url, cap) = match url.rsplit_once(AT) {
+/// The address itself, and the size its short side is decoded at.
+fn parts(key: &str) -> (&str, u32) {
+    match key.rsplit_once(AT) {
         Some((u, n)) => (u, n.parse().unwrap_or(640)),
-        None => (url, 1200),
-    };
-    let bytes: Vec<u8> = if let Some(path) = url.strip_prefix("file://") {
+        None => (key, 1200),
+    }
+}
+
+/// Decoded covers on their way to the renderer, which takes each as it first draws it.
+static FRESH: Mutex<VecDeque<(PathBuf, Pixels)>> = Mutex::new(VecDeque::new());
+/// Those nobody drew are let go beyond this many bytes; they can be decoded again.
+const FRESH_BYTES: usize = 6 * 1024 * 1024;
+
+fn hand_over(key: &str, px: Pixels) -> Handle {
+    let mut f = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+    f.push_back((PathBuf::from(key), px));
+    while f.len() > 1 && f.iter().map(|(_, p)| p.2.len()).sum::<usize>() > FRESH_BYTES {
+        f.pop_front();
+    }
+    Handle::from_path(key)
+}
+
+/// The renderer keeps the only copy of a cover, and asks here for its pixels.
+pub fn hold_pictures_once() {
+    iced_wgpu::pictures::source(iced_wgpu::pictures::Source {
+        fresh: |key| {
+            let mut f = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+            let at = f.iter().position(|(k, _)| k == key)?;
+            f.remove(at).map(|(_, px)| px)
+        },
+        load: |key| {
+            let (url, cap) = parts(key.to_str()?);
+            let file = match url.strip_prefix("file://") {
+                Some(p) => PathBuf::from(p),
+                None => cache_path(url),
+            };
+            pixels(&std::fs::read(file).ok()?, cap).ok().map(raw)
+        },
+    });
+}
+
+fn raw(img: image::RgbaImage) -> Pixels {
+    (img.width(), img.height(), img.into_raw())
+}
+
+/// A cover's pixels, for painting with.
+pub async fn picture(key: String) -> Option<Pixels> {
+    let (url, cap) = parts(&key);
+    let bytes = fetch(url).await.ok()?;
+    tokio::task::spawn_blocking(move || pixels(&bytes, cap).ok().map(raw)).await.ok()?
+}
+
+async fn load_inner(key: &str) -> Result<Art, String> {
+    let (url, cap) = parts(key);
+    let bytes = fetch(url).await?;
+    let key = key.to_string();
+    tokio::task::spawn_blocking(move || decode(&key, &bytes, cap))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+async fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    Ok(if let Some(path) = url.strip_prefix("file://") {
         tokio::fs::read(path).await.map_err(|e| e.to_string())?
     } else {
         let disk = cache_path(url);
@@ -243,30 +292,34 @@ async fn load_inner(url: &str) -> Result<Art, String> {
                 b
             }
         }
-    };
-    tokio::task::spawn_blocking(move || decode(&bytes, cap)).await.map_err(|e| e.to_string())?
+    })
 }
 
-fn decode(bytes: &[u8], cap: u32) -> Result<Art, String> {
+fn pixels(bytes: &[u8], cap: u32) -> Result<image::RgbaImage, String> {
     let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     // Covers fill their square, so the short side has to reach.
     let short = img.width().min(img.height());
-    let img = if short > cap {
+    Ok(if short > cap {
         let to = |n: u32| (n as u64 * cap as u64 / short as u64) as u32;
         img.resize_exact(to(img.width()), to(img.height()), image::imageops::FilterType::Triangle)
     } else {
         img
     }
-    .to_rgba8();
-    let small = image::imageops::resize(&img, 64, 64, image::imageops::FilterType::Triangle);
+    .into_rgba8())
+}
+
+fn decode(key: &str, bytes: &[u8], cap: u32) -> Result<Art, String> {
+    use image::imageops::{resize, FilterType::Triangle};
+    let img = pixels(bytes, cap)?;
+    let small = resize(&img, 64, 64, Triangle);
     let accent = dominant(&small);
-    let (w, h) = (img.width(), img.height());
+    // It is only ever blurred across the whole window.
+    let small = resize(&small, 40, 40, Triangle);
     Ok(Art {
-        bytes: (w * h * 4) as usize,
-        handle: Handle::from_rgba(w, h, img.into_raw()),
+        handle: hand_over(key, raw(img)),
         seen: Seen::default(),
         accent,
-        small: Arc::new((64, 64, small.into_raw())),
+        small: Arc::new((40, 40, small.into_raw())),
     })
 }
 
@@ -314,12 +367,11 @@ mod tests {
         );
     }
 
-    fn cover(mb: usize) -> Art {
+    fn cover() -> Art {
         Art {
             handle: Handle::from_rgba(1, 1, vec![0; 4]),
             seen: Seen::default(),
             accent: None,
-            bytes: mb << 20,
             small: Arc::new((0, 0, Vec::new())),
         }
     }
@@ -327,24 +379,23 @@ mod tests {
     #[test]
     fn covers_on_screen_are_never_let_go() {
         let mut c = Cache::default();
-        for i in 0..10 {
-            c.insert(format!("screen{i}"), Ok(cover(8)));
-            c.insert(format!("gone{i}"), Ok(cover(8)));
+        for i in 0..MOST + 10 {
+            c.insert(format!("screen{i}"), Ok(cover()));
+            c.insert(format!("gone{i}"), Ok(cover()));
         }
-        assert_eq!(c.ready.len(), 20, "all just arrived");
+        assert_eq!(c.ready.len(), 2 * MOST + 20, "all just arrived");
         for (u, (a, came)) in c.ready.iter_mut() {
             *came = 1;
             a.seen.0.store(if u.starts_with("screen") { 60_000 } else { 5_000 }, Relaxed);
         }
         // Nothing was redrawn for a minute since: what was drawn last is still what is on screen.
         c.trim(120_000, 60_010);
-        assert_eq!(c.ready.len(), 10);
+        assert_eq!(c.ready.len(), MOST + 10, "over the limit rather than flickering");
         assert!(c.ready.keys().all(|u| u.starts_with("screen")));
-        assert_eq!(c.bytes, 80 << 20, "over the limit rather than flickering");
         // Scrolled away, they go, the longest unseen first.
         c.ready["screen3"].0.seen.0.store(70_000, Relaxed);
         c.trim(130_000, 90_000);
-        assert!(c.bytes <= MAX_BYTES && c.bytes > MAX_BYTES - (8 << 20), "{}", c.bytes);
+        assert_eq!(c.ready.len(), MOST);
         assert!(c.ready.contains_key("screen3"));
     }
 
@@ -354,7 +405,19 @@ mod tests {
         image::RgbImage::new(1280, 720)
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-        assert_eq!(decode(&png, 128).unwrap().bytes, 227 * 128 * 4);
-        assert_eq!(decode(&png, 1200).unwrap().bytes, 1280 * 720 * 4);
+        assert_eq!(pixels(&png, 128).unwrap().dimensions(), (227, 128));
+        assert_eq!(pixels(&png, 1200).unwrap().dimensions(), (1280, 720));
+    }
+
+    #[test]
+    fn a_picture_waits_for_the_renderer_only_so_long() {
+        let big = || (512, 512, vec![0u8; 512 * 512 * 4]);
+        for i in 0..9 {
+            hand_over(&format!("waits{i}"), big());
+        }
+        let f = FRESH.lock().unwrap();
+        let held: Vec<_> = f.iter().filter(|(k, _)| k.starts_with("waits8")).collect();
+        assert_eq!(held.len(), 1, "the newest is there");
+        assert!(f.iter().map(|(_, p)| p.2.len()).sum::<usize>() <= FRESH_BYTES);
     }
 }

@@ -501,7 +501,7 @@ pub fn artwork<'a>(app: &App, url: &str, px: f32, radius: f32, placeholder: &str
     let src = if url.starts_with("duskytunes-collage:") {
         String::new()
     } else {
-        crate::art::thumb(url, px * 2.0)
+        crate::art::thumb(url, px * app.density())
     };
     match app.art.get(&src) {
         Some(a) => over(

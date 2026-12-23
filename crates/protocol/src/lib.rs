@@ -1,4 +1,5 @@
 //! The daemon's socket protocol. One JSON object per line in both directions.
+pub mod shed;
 pub mod web;
 pub mod wire;
 

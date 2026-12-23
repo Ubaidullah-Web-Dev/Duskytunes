@@ -50,9 +50,16 @@ impl Memory {
     }
 }
 
+/// How much of the pictures out of sight is kept, in bytes.
+const KEEP: u64 = 6 * 1024 * 1024;
+
 #[derive(Debug, Default)]
 pub struct Cache {
     map: FxHashMap<image::Id, Memory>,
+    /// Pictures that hold no pixels of their own, with when they were last drawn. The texture is
+    /// their only copy, so some of those out of sight are kept.
+    only_copy: FxHashMap<image::Id, u64>,
+    turn: u64,
     hits: FxHashSet<image::Id>,
     should_trim: bool,
 }
@@ -66,6 +73,9 @@ impl Cache {
 
     pub fn insert(&mut self, handle: &image::Handle, memory: Memory) {
         let _ = self.map.insert(handle.id(), memory);
+        if let image::Handle::Path(..) = handle {
+            let _ = self.only_copy.insert(handle.id(), self.turn);
+        }
         let _ = self.hits.insert(handle.id());
 
         self.should_trim = true;
@@ -83,6 +93,30 @@ impl Cache {
         // Only trim if new entries have landed in the `Cache`
         if !self.should_trim {
             return;
+        }
+
+        self.turn += 1;
+        let mut unseen = Vec::new();
+        for (id, turn) in &mut self.only_copy {
+            if self.hits.contains(id) {
+                *turn = self.turn;
+            } else if let Some(Memory::Device { entry, .. }) = self.map.get(id)
+            {
+                let size = entry.size();
+                let bytes = u64::from(size.width) * u64::from(size.height) * 4;
+                unseen.push((*turn, bytes, id.clone()));
+            }
+        }
+        // The latest seen first, for as long as there is room.
+        unseen.sort_by_key(|u| std::cmp::Reverse(u.0));
+        let mut room = KEEP;
+        for (_, bytes, id) in unseen {
+            if bytes > room {
+                room = 0;
+                continue;
+            }
+            room -= bytes;
+            let _ = self.hits.insert(id);
         }
 
         let hits = &self.hits;
@@ -117,6 +151,8 @@ impl Cache {
             retain
         });
 
+        let map = &self.map;
+        self.only_copy.retain(|id, _| map.contains_key(id));
         self.hits.clear();
         self.should_trim = false;
     }

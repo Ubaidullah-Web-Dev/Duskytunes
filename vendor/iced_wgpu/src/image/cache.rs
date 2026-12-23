@@ -38,7 +38,7 @@ impl Cache {
             raster: Raster {
                 cache: crate::image::raster::Cache::default(),
                 pending: HashMap::new(),
-                belt: wgpu::util::StagingBelt::new(2 * 1024 * 1024),
+                belt: wgpu::util::StagingBelt::new(256 * 1024),
             },
             #[cfg(feature = "svg")]
             vector: crate::image::vector::Cache::default(),
@@ -292,6 +292,15 @@ impl Cache {
             .map(|entry| (entry, self.atlas.bind_group()))
     }
 
+    /// Let go of texture memory no picture needs any more.
+    pub fn shrink(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        self.atlas.shrink(device, encoder);
+    }
+
     pub fn trim(&mut self) {
         #[cfg(feature = "image")]
         {
@@ -397,6 +406,8 @@ fn load_image<'a>(
         } else if let core::image::Handle::Rgba { .. } = handle {
             // Load RGBA handles synchronously, since it's very cheap
             cache.insert(handle, Memory::load(handle));
+        } else if let Some(image) = crate::image::pictures::fresh(handle) {
+            cache.insert(handle, Memory::Host(image));
         } else if !pending.contains_key(&handle.id()) {
             let _ = pending.insert(handle.id(), Vec::from_iter(callback));
 
@@ -445,7 +456,7 @@ mod worker {
                 backend,
                 texture_layout,
                 shell: shell.clone(),
-                belt: wgpu::util::StagingBelt::new(4 * 1024 * 1024),
+                belt: wgpu::util::StagingBelt::new(256 * 1024),
                 jobs: jobs_receiver,
                 output: work_sender,
                 quit: quit_receiver,
@@ -539,7 +550,7 @@ mod worker {
 
                 match job {
                     Job::Load(handle) => {
-                        match crate::graphics::image::load(&handle) {
+                        match crate::image::pictures::load(&handle) {
                             Ok(image) => self.upload(
                                 handle,
                                 image.width(),
@@ -631,6 +642,8 @@ mod worker {
                 submission_index: Some(submission),
                 timeout: None,
             });
+            // A belt keeps the largest piece it ever carried.
+            self.belt = wgpu::util::StagingBelt::new(256 * 1024);
         }
     }
 }

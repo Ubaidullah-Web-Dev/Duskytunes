@@ -53,10 +53,8 @@ impl Cache {
 
         // TODO: Reuse `cosmic-text` font database
         if self.fontdb.is_none() {
-            let mut fontdb = usvg::fontdb::Database::new();
-            fontdb.load_system_fonts();
-
-            self.fontdb = Some(Arc::new(fontdb));
+            // Duskytunes' drawings hold no text, so none of the system's fonts are read for them.
+            self.fontdb = Some(Arc::new(usvg::fontdb::Database::new()));
         }
 
         let options = usvg::Options {

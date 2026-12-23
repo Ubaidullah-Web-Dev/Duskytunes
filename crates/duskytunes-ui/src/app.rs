@@ -763,7 +763,7 @@ impl App {
             next_id: 0,
             pending: HashMap::new(),
         };
-        (app, open.map(Message::Opened))
+        (app, Task::batch([open.map(Message::Opened), Task::future(crate::tidy()).discard()]))
     }
 
     pub fn route(&self) -> &Route {
@@ -875,7 +875,7 @@ impl App {
         if let Some(e) = self.refused.take() {
             task = Task::batch([task, self.say(e, ToastKind::Error)]);
         }
-        Task::batch([task, self.refresh_room(), self.refresh_statue()])
+        Task::batch([task, self.want_now_art(), self.refresh_room(), self.refresh_statue()])
     }
 
     /// Keep what was open before this message, if it closed, for as long as closing takes.
@@ -1000,6 +1000,22 @@ impl App {
             && !self.theatre
             && self.playing()
             && self.route().media.scroll < ui::home::hero_height(self)
+    }
+
+    /// The screen's own pixels to one of ours: what a picture has to be decoded at to be sharp.
+    pub fn density(&self) -> f32 {
+        let ui = self.window.map_or(1.0, |w| self.scale(w));
+        (self.monitor_scale * ui).clamp(1.0, 3.0)
+    }
+
+    /// The playing song's cover, small: the window takes its colour from it.
+    fn want_now_art(&mut self) -> Task<Message> {
+        let Some(now) = &self.pb.now else { return Task::none() };
+        let url = art::thumb(text(now, "thumbnail"), 96.0);
+        if !self.art.begin(&url) {
+            return Task::none();
+        }
+        Task::perform(art::load(url), |(u, r)| Message::ArtLoaded(u, r))
     }
 
     fn now_art(&self) -> Option<&art::Art> {
@@ -4127,7 +4143,6 @@ mod tests {
             handle: Handle::from_rgba(1, 1, vec![0; 4]),
             seen: Default::default(),
             accent: Some(iced::Color::from_rgb(0.1, 0.2, 0.9)),
-            bytes: 4,
             small: Arc::new((1, 1, vec![0; 4])),
         };
         a.art.insert(art::thumb("file:///x.png", 96.0), Ok(art));

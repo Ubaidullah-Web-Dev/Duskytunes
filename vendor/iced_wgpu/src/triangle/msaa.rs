@@ -1,4 +1,4 @@
-use crate::core::{Size, Transformation};
+use crate::core::{Rectangle, Size, Transformation};
 use crate::graphics;
 
 use std::num::NonZeroU64;
@@ -141,19 +141,30 @@ impl Pipeline {
         match targets.as_mut() {
             Some(targets)
                 if region_size.width <= targets.size.width
-                    && region_size.height <= targets.size.height => {}
+                    && region_size.height <= targets.size.height
+                    && targets.size.width * targets.size.height
+                        <= 3 * region_size.width.max(256)
+                            * region_size.height.max(256) => {}
             _ => {
                 *targets = Some(Targets::new(
                     device,
                     self.format,
                     &self.texture_layout,
                     self.sample_count,
-                    region_size,
+                    // In steps, or a shape that grows would need new ones every frame.
+                    Size::new(
+                        region_size.width.next_multiple_of(64),
+                        region_size.height.next_multiple_of(64),
+                    ),
                 ));
             }
         }
 
         targets.as_ref().unwrap().clone()
+    }
+
+    pub fn release(&self) {
+        *self.targets.write().expect("Write MSAA targets") = None;
     }
 
     pub fn render_pass<'a>(
@@ -335,6 +346,7 @@ impl State {
         pipeline: &Pipeline,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
+        region: Rectangle<u32>,
     ) {
         let mut render_pass =
             encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -353,6 +365,14 @@ impl State {
                 occlusion_query_set: None,
             });
 
+        render_pass.set_viewport(
+            region.x as f32,
+            region.y as f32,
+            region.width as f32,
+            region.height as f32,
+            0.0,
+            1.0,
+        );
         render_pass.set_pipeline(&pipeline.raw);
         render_pass.set_bind_group(0, &self.constants, &[]);
         render_pass.set_bind_group(

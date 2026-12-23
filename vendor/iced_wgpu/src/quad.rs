@@ -12,7 +12,8 @@ use bytemuck::{Pod, Zeroable};
 
 use std::mem;
 
-const INITIAL_INSTANCES: usize = 2_000;
+/// Duskytunes: every layer has two of these buffers, and most hold a handful of quads.
+const INITIAL_INSTANCES: usize = 32;
 
 /// The properties of a quad.
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]

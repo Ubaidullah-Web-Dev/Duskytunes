@@ -10,7 +10,8 @@ pub use layer::Layer;
 
 use allocator::Allocator;
 
-pub const DEFAULT_SIZE: u32 = 2048;
+/// Duskytunes: a layer is 4 MB, not 16. On integrated graphics that is the computer's own memory.
+pub const DEFAULT_SIZE: u32 = 1024;
 pub const MAX_SIZE: u32 = 2048;
 
 use crate::core::Size;
@@ -27,6 +28,8 @@ pub struct Atlas {
     texture_bind_group: Arc<wgpu::BindGroup>,
     texture_layout: wgpu::BindGroupLayout,
     layers: Vec<Layer>,
+    /// For how many frames layers at the end have been empty.
+    spare: u32,
 }
 
 impl Atlas {
@@ -100,6 +103,7 @@ impl Atlas {
             texture_bind_group: Arc::new(texture_bind_group),
             texture_layout,
             layers,
+            spare: 0,
         }
     }
 
@@ -438,6 +442,32 @@ impl Atlas {
         );
     }
 
+    /// Give back the layers at the end that have stayed empty for a while.
+    pub fn shrink(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) {
+        let least = if self.backend == wgpu::Backend::Gl { 2 } else { 1 };
+        let used = self
+            .layers
+            .iter()
+            .rposition(|l| !l.is_empty())
+            .map_or(0, |i| i + 1)
+            .max(least);
+        if used >= self.layers.len() || self.backend == wgpu::Backend::Gl {
+            self.spare = 0;
+            return;
+        }
+        self.spare += 1;
+        if self.spare < 20 {
+            return;
+        }
+        self.spare = 0;
+        self.layers.truncate(used);
+        self.rebuild(self.layers.len(), device, encoder, self.backend);
+    }
+
     fn grow(
         &mut self,
         amount: usize,
@@ -448,7 +478,17 @@ impl Atlas {
         if amount == 0 {
             return;
         }
+        self.rebuild(self.layers.len() - amount, device, encoder, backend);
+    }
 
+    /// A texture for the layers there are now, with the first `amount_to_copy` taken over.
+    fn rebuild(
+        &mut self,
+        amount_to_copy: usize,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        backend: wgpu::Backend,
+    ) {
         // On the GL backend if layers.len() is a multiple of 6 we need to help wgpu figure out that this texture
         // is still a `GL_TEXTURE_2D_ARRAY` rather than `GL_TEXTURE_CUBE_MAP` or `GL_TEXTURE_CUBE_ARRAY`.
         // This will over-allocate some unused memory on GL, but it's better than not being able to
@@ -481,8 +521,6 @@ impl Atlas {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-
-        let amount_to_copy = self.layers.len() - amount;
 
         for (i, layer) in
             self.layers.iter_mut().take(amount_to_copy).enumerate()

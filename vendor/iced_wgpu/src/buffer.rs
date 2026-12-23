@@ -45,6 +45,10 @@ impl<T: bytemuck::Pod> Buffer<T> {
         let new_size = next_copy_size::<T>(new_count);
 
         if self.size < new_size {
+            // Some room to grow, or a list that gains a row at a time makes a buffer for each.
+            let new_size = new_size
+                .saturating_add(new_size / 2)
+                .next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT * 4);
             self.raw = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(self.label),
                 size: new_size,

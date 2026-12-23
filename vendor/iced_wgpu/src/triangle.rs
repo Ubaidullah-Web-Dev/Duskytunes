@@ -10,8 +10,8 @@ use rustc_hash::FxHashMap;
 use std::collections::hash_map;
 use std::sync::Weak;
 
-const INITIAL_INDEX_COUNT: usize = 1_000;
-const INITIAL_VERTEX_COUNT: usize = 1_000;
+const INITIAL_INDEX_COUNT: usize = 96;
+const INITIAL_VERTEX_COUNT: usize = 64;
 
 pub type Batch = Vec<Item>;
 
@@ -133,6 +133,10 @@ pub struct State {
     layers: Vec<Layer>,
     prepare_layer: usize,
     storage: Storage,
+    /// The part of the window the shapes of this frame are in.
+    region: Rectangle<u32>,
+    /// Frames since there was a shape.
+    idle: u32,
 }
 
 impl State {
@@ -145,6 +149,18 @@ impl State {
             layers: Vec::new(),
             prepare_layer: 0,
             storage: Storage::new(),
+            region: Rectangle::default(),
+            idle: 0,
+        }
+    }
+
+    /// A few frames without shapes and their targets, the largest thing in memory, go.
+    pub fn rest(&mut self, pipeline: &Pipeline, drawn: bool) {
+        self.idle = if drawn { 0 } else { self.idle.saturating_add(1) };
+        if self.idle == 3
+            && let Some(msaa) = &pipeline.msaa
+        {
+            msaa.release();
         }
     }
 
@@ -157,11 +173,24 @@ impl State {
         items: &[Item],
         scale: Transformation,
         target_size: Size<u32>,
+        region: Rectangle<u32>,
     ) {
         let projection = if let Some((state, pipeline)) =
             self.msaa.as_mut().zip(pipeline.msaa.as_ref())
         {
-            state.prepare(device, encoder, belt, pipeline, target_size) * scale
+            {
+                self.region = region;
+                state.prepare(
+                    device,
+                    encoder,
+                    belt,
+                    pipeline,
+                    Size::new(region.width, region.height),
+                ) * Transformation::translate(
+                    -(region.x as f32),
+                    -(region.y as f32),
+                ) * scale
+            }
         } else {
             Transformation::orthographic(target_size.width, target_size.height)
                 * scale
@@ -259,6 +288,7 @@ impl State {
             &pipeline.solid,
             &pipeline.gradient,
             bounds,
+            self.region,
             items,
         );
 
@@ -293,6 +323,7 @@ fn render<'a>(
     solid: &solid::Pipeline,
     gradient: &gradient::Pipeline,
     bounds: Rectangle,
+    region: Rectangle<u32>,
     group: impl Iterator<Item = (&'a Layer, &'a [Mesh], Transformation)>,
 ) {
     {
@@ -316,6 +347,11 @@ fn render<'a>(
             })
         };
 
+        let offset = if msaa.is_some() {
+            (region.x, region.y)
+        } else {
+            (0, 0)
+        };
         for (layer, meshes, transformation) in group {
             layer.render(
                 solid,
@@ -323,13 +359,14 @@ fn render<'a>(
                 meshes,
                 bounds,
                 transformation,
+                offset,
                 &mut render_pass,
             );
         }
     }
 
     if let Some((state, pipeline)) = msaa {
-        state.render(pipeline, encoder, target);
+        state.render(pipeline, encoder, target, region);
     }
 }
 
@@ -479,6 +516,7 @@ impl Layer {
         meshes: &[Mesh],
         bounds: Rectangle,
         transformation: Transformation,
+        offset: (u32, u32),
         render_pass: &mut wgpu::RenderPass<'a>,
     ) {
         let mut num_solids = 0;
@@ -507,8 +545,8 @@ impl Layer {
             };
 
             render_pass.set_scissor_rect(
-                clip_bounds.x,
-                clip_bounds.y,
+                clip_bounds.x.saturating_sub(offset.0),
+                clip_bounds.y.saturating_sub(offset.1),
                 clip_bounds.width,
                 clip_bounds.height,
             );
