@@ -9,11 +9,13 @@ for b in duskytunesd duskytunes-web duskytunes-ui; do
   [[ -x "$bin/$b" ]] || { echo "$bin/$b is missing. Build it with ./scripts/build-binaries.sh" >&2; exit 1; }
 done
 daemon=
+window=
 back() {
-  if [[ -n "$daemon" ]]; then
-    kill "$daemon" 2>/dev/null || true
-    wait "$daemon" 2>/dev/null || true
-  fi
+  trap - EXIT INT TERM
+  for p in $window $daemon; do
+    kill "$p" 2>/dev/null || true
+    wait "$p" 2>/dev/null || true
+  done
   systemctl --user start duskytunesd.socket duskytunesd.service 2>/dev/null || true
   echo "Back to the installed Duskytunes."
 }
@@ -28,4 +30,6 @@ rm -f "$sock"
 daemon=$!
 for _ in $(seq 100); do [[ -S "$sock" ]] && break; sleep 0.1; done
 echo "Trying $bin. Press Ctrl+C here to go back."
-"$bin/duskytunes-ui" || true
+"$bin/duskytunes-ui" &
+window=$!
+wait "$window" || true
