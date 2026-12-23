@@ -34,13 +34,15 @@ pub struct Mini {
     pub id: window::Id,
     pub size: Size,
     pub view: View,
+    /// It floats at its own size: from here on its size and place are the user's doing.
+    pub settled: bool,
     /// Where the cover was pressed: moving from here drags the window, letting go plays or pauses.
     grab: Option<Option<Point>>,
 }
 
 impl Mini {
     pub fn new(id: window::Id, size: Size) -> Mini {
-        Mini { id, size, view: View::Now, grab: None }
+        Mini { id, size, view: View::Now, settled: false, grab: None }
     }
 }
 

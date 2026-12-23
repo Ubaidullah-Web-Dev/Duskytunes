@@ -247,7 +247,7 @@ pub enum Message {
     RoomReady(room::Spec, Handle),
     ToastGone(u64),
     Mini(M),
-    MiniOpened,
+    MiniOpened(window::Id),
     MiniSettled(window::Id),
     MiniLeft(hypr::Left),
     /// The compositor asked to close this window.
@@ -483,6 +483,10 @@ pub struct App {
     last_play: String,
     hidden: u64,
     placed: bool,
+    /// The main window is there, not only asked for.
+    up: bool,
+    /// Windows to close once the one that takes over is there.
+    leaving: Vec<window::Id>,
     pub together: Together,
     pub pins: Pins,
     pub soloist: Soloist,
@@ -638,6 +642,8 @@ impl App {
             last_play: String::new(),
             hidden: 0,
             placed: false,
+            up: false,
+            leaving: Vec::new(),
             together: Together::default(),
             pins: Pins::default(),
             soloist: Soloist::default(),
@@ -883,7 +889,10 @@ impl App {
             }
             Message::Levels(v) => self.viz.feed(v),
             Message::Ctl(line) => return self.ctl(&line),
+            Message::Opened(id) if self.window != Some(id) => return window::close(id),
             Message::Opened(id) => {
+                self.up = true;
+                let left = self.leave();
                 // Only the first time: later it opens as large as it was.
                 let again = iced::widget::operation::scroll_to(
                     "page",
@@ -893,9 +902,9 @@ impl App {
                     },
                 );
                 if std::mem::replace(&mut self.placed, true) {
-                    return again;
+                    return Task::batch([again, left]);
                 }
-                return window::monitor_size(id).map(Message::Monitor);
+                return Task::batch([window::monitor_size(id).map(Message::Monitor), left]);
             }
             Message::Monitor(Some(screen)) => {
                 let want = window_size(screen);
@@ -910,18 +919,23 @@ impl App {
                 _ => {}
             },
             Message::Mini(m) => return self.mini(m),
-            Message::MiniOpened => {
+            Message::MiniOpened(id) if !self.is_mini(id) => return window::close(id),
+            Message::MiniOpened(id) => {
+                let left = self.leave();
                 if let Some(m) = &self.mini {
-                    let id = m.id;
                     let (right, bottom) = (self.prefs.mini_right(), self.prefs.mini_bottom());
-                    return Task::perform(hypr::settle(right, bottom, m.size), move |_| {
+                    let settle = Task::perform(hypr::settle(right, bottom, m.size), move |_| {
                         Message::MiniSettled(id)
                     });
+                    return Task::batch([settle, left]);
                 }
             }
             // It opens with one fixed size, which makes tiling compositors float it, and is free to
             // be resized only once it does.
             Message::MiniSettled(id) if self.is_mini(id) => {
+                if let Some(m) = &mut self.mini {
+                    m.settled = true;
+                }
                 return Task::batch([
                     window::set_resizable(id, true),
                     window::set_max_size(id, None),
@@ -930,19 +944,24 @@ impl App {
             }
             Message::MiniSettled(_) => {}
             Message::MiniLeft(at) => {
-                if let hypr::Left::At(right, bottom) = at {
+                let settled = self.mini.as_ref().is_some_and(|m| m.settled);
+                if let (true, hypr::Left::At(right, bottom)) = (settled, at) {
                     self.prefs.set("miniRight", right);
                     self.prefs.set("miniBottom", bottom);
                     self.prefs.save();
                 }
                 // Read where it was first, only then close it.
                 if let Some(m) = self.mini.take() {
-                    if at != hypr::Left::Tiled && mini::sane(m.size) {
+                    if settled && at != hypr::Left::Tiled && mini::sane(m.size) {
                         self.prefs.set("miniWidth", m.size.width);
                         self.prefs.set("miniHeight", m.size.height);
                         self.prefs.save();
                     }
                     let hide = if self.window.is_none() { self.park() } else { Task::none() };
+                    if self.window.is_some() && !self.up {
+                        self.leaving.push(m.id);
+                        return hide;
+                    }
                     return Task::batch([window::close(m.id), hide]);
                 }
             }
@@ -1541,16 +1560,22 @@ impl App {
     }
     /// The main window, brought to where you are: closed and opened anew, as the QML client did.
     pub fn present(&mut self) -> Task<Message> {
-        let old = self.window.take().map_or(Task::none(), window::close);
         let (id, open) = window::open(main_window(self.size));
-        self.window = Some(id);
+        self.leaving.extend(self.window.replace(id));
+        self.up = false;
         let small = if self.mini.is_some() {
             Task::perform(hypr::mini_corner(), Message::MiniLeft)
         } else {
             Task::none()
         };
         self.fresh_lyrics();
-        Task::batch([open.map(Message::Opened), old, small])
+        Task::batch([open.map(Message::Opened), small])
+    }
+    /// Close the windows another one took over from, now that it is there. Closing one that is
+    /// still opening does nothing, so those are closed when they report in; and with no window
+    /// left at all the renderer would be torn down and built again.
+    fn leave(&mut self) -> Task<Message> {
+        Task::batch(self.leaving.drain(..).map(window::close))
     }
     /// The mini player in place of the main window.
     pub fn shrink(&mut self) -> Task<Message> {
@@ -1573,8 +1598,8 @@ impl App {
             (None, None, None, None, None);
         (self.focus, self.stage) = (false, false);
         self.fresh_lyrics();
-        let main = self.window.take().map_or(Task::none(), window::close);
-        Task::batch([open.map(|_| Message::MiniOpened), main])
+        self.leaving.extend(self.window.take());
+        Task::future(hypr::prepare()).discard().chain(open.map(Message::MiniOpened))
     }
     /// Without a window: stay while music plays, leave a minute after it stops.
     fn park(&mut self) -> Task<Message> {
@@ -3093,6 +3118,24 @@ mod tests {
         assert_eq!(window_size(Size::new(1920.0, 1080.0)), DEFAULT_SIZE);
         assert_eq!(window_size(Size::new(1000.0, 700.0)), Size::new(900.0, 620.0));
         assert_eq!(window_size(Size::new(3840.0, 2160.0)), Size::new(1600.0, 1000.0));
+    }
+
+    #[test]
+    fn a_window_makes_way_only_once_the_next_is_there() {
+        let (mut a, _rx) = app();
+        let first = a.window.unwrap();
+        let _ = a.apply(Message::Opened(first));
+        let _ = a.shrink();
+        assert!(a.window.is_none() && a.leaving == [first]);
+        // Back again before the mini player has even opened.
+        let small = a.mini.as_ref().unwrap().id;
+        let _ = a.present();
+        let _ = a.apply(Message::MiniLeft(hypr::Left::Unknown));
+        assert_eq!(a.leaving, [first, small]);
+        let _ = a.apply(Message::MiniOpened(small));
+        assert_eq!(a.leaving, [first, small], "it came too late and does not clear the others");
+        let _ = a.apply(Message::Opened(a.window.unwrap()));
+        assert!(a.leaving.is_empty() && a.up);
     }
 
     #[test]

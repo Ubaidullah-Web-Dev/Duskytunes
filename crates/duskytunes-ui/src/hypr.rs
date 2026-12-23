@@ -60,6 +60,16 @@ fn corner(win: Rect, mon: Rect, right: f64, bottom: f64) -> (i64, i64) {
     (x.round() as i64, y.round() as i64)
 }
 
+/// Tell Hyprland, for this session only, that the mini player floats: before it opens, or it is
+/// tiled first and shows at the size of the screen. Hyprland without Lua is left to [`settle`].
+pub async fn prepare() {
+    let _ = ask(&format!(
+        "eval hl.window_rule({{ name = '{MINI}', match = {{ class = '^({MINI})$' }}, \
+         float = true, pin = true, rounding = 16, border_size = 0 }})"
+    ))
+    .await;
+}
+
 /// Float the mini player over every workspace at `size`, `right` and `bottom` from the screen's
 /// corner. A busy desktop can take a while to show it, or tile it first and hand it that size, so
 /// this looks again until it is as asked.
@@ -67,7 +77,8 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
     let w = format!("class:^({MINI})$");
     let (sw, sh) = (size.width.round() as f64, size.height.round() as f64);
     let mut dressed = false;
-    for _ in 0..60 {
+    let since = std::time::Instant::now();
+    while since.elapsed() < Duration::from_secs(15) {
         let (Some(c), Some(m)) = (json("clients").await, json("monitors").await) else {
             // Not Hyprland: give the compositor time to take the fixed size in.
             return tokio::time::sleep(Duration::from_millis(400)).await;
