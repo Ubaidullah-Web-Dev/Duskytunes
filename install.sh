@@ -68,6 +68,8 @@ open_in_terminal() {
   return 1
 }
 
+# All of it is read before any of it runs: a download cut short must not run by halves.
+main() {
 # Started without a terminal (the in-app Update button runs `curl | bash` in the background):
 # sudo has nowhere to ask for the password. Unless sudo needs none, reopen in a terminal window.
 if [[ ! -t 1 && -z "${DUSKYTUNES_INSTALLER_TERMINAL:-}" ]] && ! sudo -n true 2>/dev/null; then
@@ -85,15 +87,6 @@ if [[ ! -t 1 && -z "${DUSKYTUNES_INSTALLER_TERMINAL:-}" ]] && ! sudo -n true 2>/
   log_err "No terminal to ask for your password in. Run: curl -fsSL $INSTALLER_URL | bash"
   exit 1
 fi
-
-# Clean up legacy duskytunes package or desktop files if present
-if pacman -Qs duskytunes >/dev/null 2>&1; then
-  log_info "Removing legacy duskytunes package..."
-  sudo pacman -Rdd --noconfirm duskytunes 2>/dev/null || true
-  log_ok "Legacy package removed."
-fi
-sudo rm -f /usr/share/applications/duskytunes.desktop 2>/dev/null || true
-rm -f "$HOME/.local/share/applications/duskytunes.desktop" 2>/dev/null || true
 
 # Step 1: Install system dependencies. duskytunesd links libmpv, duskytunes-web WebKitGTK 4.1 (and
 # through it GTK 3, libsoup 3, JavaScriptCore); duskytunes-ui draws with Vulkan or OpenGL on Wayland,
@@ -127,34 +120,89 @@ fi
 # Locate or fetch source tree
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 TEMP_DIR=""
+IPADIC_TMP=""
+trap 'rm -rf "$TEMP_DIR" "$IPADIC_TMP"' EXIT
 
 if [[ -f "$SCRIPT_DIR/packaging/linux/duskytunes.desktop" && -d "$SCRIPT_DIR/bin/x86_64" ]]; then
   SRC_ROOT="$SCRIPT_DIR"
 else
   log_info "Downloading Duskytunes source files..."
   TEMP_DIR="$(mktemp -d /tmp/duskytunes-install-XXXXXX)"
-  trap 'rm -rf "$TEMP_DIR"' EXIT
   git clone --depth 1 https://github.com/Ubaidullah-Web-Dev/Duskytunes.git "$TEMP_DIR"
   SRC_ROOT="$TEMP_DIR"
 fi
 
-# Step 2: Install Binaries
-log_info "Installing Duskytunes binaries..."
+# Step 2: Check it before anything on this system is replaced. Up to v3.0.0 the old version was removed
+# first, so a failed upgrade or download left no Duskytunes at all.
 BIN_DIR="$SRC_ROOT/bin/x86_64"
-
-if [[ -f "$BIN_DIR/duskytunes" && -f "$BIN_DIR/duskytunes-ui" && -f "$BIN_DIR/duskytunes-web" ]]; then
-  sudo install -Dm755 "$BIN_DIR/duskytunes" "/usr/bin/duskytunes"
-  sudo install -Dm755 "$BIN_DIR/duskytunesd" "/usr/bin/duskytunesd"
-  # The browser engine by itself: started only for a sign-in or a scrambled address.
-  sudo install -Dm755 "$BIN_DIR/duskytunes-web" "/usr/bin/duskytunes-web"
-  sudo install -Dm755 "$BIN_DIR/duskytunes-ui" "/usr/bin/duskytunes-ui"
-  sudo install -Dm755 "$BIN_DIR/duskytunes-cli" "/usr/bin/duskytunes-cli"
-  if [[ -f "$BIN_DIR/duskytunes-sync" ]]; then
-    sudo install -Dm755 "$BIN_DIR/duskytunes-sync" "/usr/bin/duskytunes-sync"
+for b in duskytunes duskytunesd duskytunes-web duskytunes-ui duskytunes-cli; do
+  if [[ ! -s "$BIN_DIR/$b" ]]; then
+    log_err "$b is missing from the download. Nothing was changed; run this installer again."
+    exit 1
   fi
+done
+
+# The daemon must load every library it links (libmpv -> ffmpeg -> codecs, WebKitGTK). A system
+# left half-upgraded (a library newer than its dependencies) fails here with "cannot open shared
+# object file"; the only safe repair on Arch is a full upgrade.
+missing_libs() { ldd "$BIN_DIR/duskytunesd" "$BIN_DIR/duskytunes-web" 2>/dev/null | awk '/not found/{print $1}' | sort -u | tr '\n' ' '; }
+BROKEN="$(missing_libs)"
+if [[ -n "$BROKEN" ]]; then
+  log_warn "System libraries are out of step (a partial upgrade); missing: $BROKEN"
+  full_upgrade
+  BROKEN="$(missing_libs)"
+  if [[ -n "$BROKEN" ]]; then
+    log_err "duskytunesd cannot load: $BROKEN. Nothing was changed. Run 'sudo pacman -Syu', then this installer again."
+    exit 1
+  fi
+  log_ok "System libraries repaired."
+fi
+
+# Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
+# the same pinned, checksummed archive packaging/arch/PKGBUILD ships. duskytunesd reads it from
+# /usr/share/duskytunes/dict/ipadic/ (crates/core/src/romanize/japanese.rs) only while it romanizes
+# a Japanese song. It is optional: without it Japanese lyrics just show no romaji line.
+log_info "Downloading the Japanese lyrics-romanization dictionary..."
+IPADIC_URL="https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz"
+IPADIC_SHA256="4764f983b7c3a9e1cb6a5ee945e00558efd812980e0dad61224f63ee3b0475d9"
+IPADIC_TMP="$(mktemp -d /tmp/duskytunes-ipadic-XXXXXX)"
+HAVE_IPADIC=0
+if curl -fsSL "$IPADIC_URL" -o "$IPADIC_TMP/ipadic.tar.xz" \
+  && echo "$IPADIC_SHA256  $IPADIC_TMP/ipadic.tar.xz" | sha256sum -c --quiet - \
+  && tar -C "$IPADIC_TMP" -xJf "$IPADIC_TMP/ipadic.tar.xz"; then
+  HAVE_IPADIC=1
 else
-  log_err "Binaries not found in $BIN_DIR!"
+  log_warn "Could not fetch the Japanese dictionary; Japanese lyrics will show without romaji."
+fi
+
+if ! sudo true; then
+  log_err "Installing needs your password. Nothing was changed."
   exit 1
+fi
+
+# An open window is reopened at the end. Up to v2.1 it was a Quickshell process.
+OLD_CLIENT='qs -p /usr/share/duskytunes/client'
+WAS_RUNNING=0
+if pgrep -x duskytunes-ui >/dev/null 2>&1 || pgrep -f "$OLD_CLIENT" >/dev/null 2>&1; then WAS_RUNNING=1; fi
+
+# Step 3: Put the new version in place, in one go. If it stops half way, say how to finish.
+trap 'log_err "The installation stopped half way. Run this installer again to finish it: curl -fsSL $INSTALLER_URL | bash"' ERR
+
+# A copy installed as a pacman package gives way to this one: its files would be in the way of the next.
+if pacman -Q duskytunes >/dev/null 2>&1; then
+  log_info "Replacing the duskytunes package..."
+  sudo pacman -Rdd --noconfirm duskytunes
+fi
+
+log_info "Installing Duskytunes..."
+sudo install -Dm755 "$BIN_DIR/duskytunes" "/usr/bin/duskytunes"
+sudo install -Dm755 "$BIN_DIR/duskytunesd" "/usr/bin/duskytunesd"
+# The browser engine by itself: started only for a sign-in or a scrambled address.
+sudo install -Dm755 "$BIN_DIR/duskytunes-web" "/usr/bin/duskytunes-web"
+sudo install -Dm755 "$BIN_DIR/duskytunes-ui" "/usr/bin/duskytunes-ui"
+sudo install -Dm755 "$BIN_DIR/duskytunes-cli" "/usr/bin/duskytunes-cli"
+if [[ -f "$BIN_DIR/duskytunes-sync" ]]; then
+  sudo install -Dm755 "$BIN_DIR/duskytunes-sync" "/usr/bin/duskytunes-sync"
 fi
 
 # The window's name up to v2.1, for key binds that still use it.
@@ -163,24 +211,26 @@ sudo ln -s duskytunes-ui "/usr/bin/duskytunes-qml"
 sudo install -Dm755 "$SRC_ROOT/scripts/diagnostics.sh" "/usr/bin/duskytunes-diagnostics"
 log_ok "Binaries installed to /usr/bin."
 
-# The daemon must load every library it links (libmpv -> ffmpeg -> codecs, WebKitGTK). A system
-# left half-upgraded (a library newer than its dependencies) fails here with "cannot open shared
-# object file"; the only safe repair on Arch is a full upgrade.
-missing_libs() { ldd /usr/bin/duskytunesd /usr/bin/duskytunes-web 2>/dev/null | awk '/not found/{print $1}' | sort -u | tr '\n' ' '; }
-BROKEN="$(missing_libs)"
-if [[ -n "$BROKEN" ]]; then
-  log_warn "System libraries are out of step (a partial upgrade); missing: $BROKEN"
-  full_upgrade
-  BROKEN="$(missing_libs)"
-  if [[ -n "$BROKEN" ]]; then
-    log_err "duskytunesd still cannot load: $BROKEN. Run 'sudo pacman -Syu', then this installer again."
-    exit 1
-  fi
-  log_ok "System libraries repaired."
-fi
+# The menu entry goes in with the program, before the parts that only make it nicer.
+log_info "Installing desktop entry and icons..."
+sudo install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "/usr/share/applications/duskytunes.desktop"
+mkdir -p "$HOME/.local/share/applications"
+install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "$HOME/.local/share/applications/duskytunes.desktop"
+sudo rm -f "/usr/share/applications/ryotunes.desktop"
+rm -f "$HOME/.local/share/applications/ryotunes.desktop"
 
-# Step 3: Install skins, and clear out what versions up to 2.1 left behind: their interface ran on
-# Quickshell and kept its Dusky.Ui module in three places outside /usr/share/duskytunes.
+for s in 32x32 64x64 128x128 256x256 512x512; do
+  sudo install -Dm644 "$SRC_ROOT/packaging/icons/$s.png" "/usr/share/icons/hicolor/$s/apps/duskytunes.png"
+done
+sudo install -Dm644 "$SRC_ROOT/packaging/icons/duskytunes.svg" "/usr/share/icons/hicolor/scalable/apps/duskytunes.svg"
+
+sudo gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+sudo update-desktop-database -q /usr/share/applications 2>/dev/null || true
+update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
+log_ok "Desktop entry and icons registered."
+
+# Skins, and clear out what versions up to 2.1 left behind: their interface ran on Quickshell and
+# kept its Dusky.Ui module in three places outside /usr/share/duskytunes.
 log_info "Installing skins..."
 for old in "$HOME/.local/lib/qt6/qml/Dusky" "$HOME/.local/share/quickshell/Dusky"; do
   if [[ -f "$old/Ui/Singletons/Tokens.qml" ]]; then
@@ -204,28 +254,14 @@ for face in Geologica GrenzeGotisch Forum; do
   sudo install -Dm644 "$SRC_ROOT/fonts/$face-OFL.txt" "/usr/share/licenses/duskytunes/$face-OFL.txt"
 done
 
-log_ok "Skins installed to /usr/share/duskytunes."
-
-# Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
-# the same pinned, checksummed archive packaging/arch/PKGBUILD ships. duskytunesd reads it from
-# /usr/share/duskytunes/dict/ipadic/ (crates/core/src/romanize/japanese.rs) only while it romanizes
-# a Japanese song. It is optional: without it Japanese lyrics just show no romaji line.
-log_info "Installing Japanese lyrics-romanization dictionary..."
-IPADIC_URL="https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz"
-IPADIC_SHA256="4764f983b7c3a9e1cb6a5ee945e00558efd812980e0dad61224f63ee3b0475d9"
-IPADIC_TMP="$(mktemp -d /tmp/duskytunes-ipadic-XXXXXX)"
-if curl -fsSL "$IPADIC_URL" -o "$IPADIC_TMP/ipadic.tar.xz" \
-  && echo "$IPADIC_SHA256  $IPADIC_TMP/ipadic.tar.xz" | sha256sum -c --quiet - \
-  && tar -C "$IPADIC_TMP" -xJf "$IPADIC_TMP/ipadic.tar.xz"; then
+if ((HAVE_IPADIC)); then
   sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/system.dic.zst" "/usr/share/duskytunes/dict/ipadic/system.dic.zst"
   # IPADIC keeps NAIST's own license, not the GPL: its notices travel with it.
   sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/COPYING" "/usr/share/licenses/duskytunes/IPADIC-COPYING"
   sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/NOTICE" "/usr/share/licenses/duskytunes/IPADIC-NOTICE"
   log_ok "Japanese dictionary installed to /usr/share/duskytunes/dict/ipadic."
-else
-  log_warn "Could not fetch the Japanese dictionary; Japanese lyrics will show without romaji."
 fi
-rm -rf "$IPADIC_TMP"
+log_ok "Skins installed to /usr/share/duskytunes."
 
 # Step 4: Configure Matugen Dynamic Theming for Dusky / Arch Users
 log_info "Configuring Matugen dynamic theming..."
@@ -306,25 +342,7 @@ if [[ -f "$HOME/.config/matugen/generated/dusky.json" ]]; then
   log_ok "Following Dusky's live wallpaper palette (~/.config/matugen/generated/dusky.json)."
 fi
 
-# Step 5: Install Desktop Entry and Icons (Only Duskytunes)
-log_info "Installing desktop entry and icons..."
-sudo install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "/usr/share/applications/duskytunes.desktop"
-mkdir -p "$HOME/.local/share/applications"
-install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "$HOME/.local/share/applications/duskytunes.desktop"
-sudo rm -f "/usr/share/applications/ryotunes.desktop"
-rm -f "$HOME/.local/share/applications/ryotunes.desktop"
-
-for s in 32x32 64x64 128x128 256x256 512x512; do
-  sudo install -Dm644 "$SRC_ROOT/packaging/icons/$s.png" "/usr/share/icons/hicolor/$s/apps/duskytunes.png"
-done
-sudo install -Dm644 "$SRC_ROOT/packaging/icons/duskytunes.svg" "/usr/share/icons/hicolor/scalable/apps/duskytunes.svg"
-
-sudo gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
-sudo update-desktop-database -q /usr/share/applications 2>/dev/null || true
-update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
-log_ok "Desktop entry and icons registered."
-
-# Step 6: Configure and Start Systemd User Service
+# Step 5: Configure and Start Systemd User Service
 log_info "Configuring background daemon socket..."
 mkdir -p "$HOME/.config/systemd/user"
 cp -f "$SRC_ROOT/packaging/linux/duskytunesd.socket" "$HOME/.config/systemd/user/"
@@ -337,13 +355,9 @@ sudo install -Dm644 "$SRC_ROOT/packaging/linux/90-duskytunes.preset" "/usr/lib/s
 sudo rm -f "/usr/lib/systemd/user/ryotunesd.socket" "/usr/lib/systemd/user/ryotunesd.service" "/usr/lib/systemd/user-preset/90-ryotunes.preset"
 rm -f "$HOME/.config/systemd/user/ryotunesd.socket" "$HOME/.config/systemd/user/ryotunesd.service"
 
-# A Duskytunes that is already open is still the old build: note it, stop it and its daemon
+# A Duskytunes that is already open is still the old build: stop it and its daemon
 # (gracefully first; a daemon started outside systemd is not stopped by the unit), and reopen it
 # on the new build at the end.
-# Up to v2.1 the window was a Quickshell process.
-OLD_CLIENT='qs -p /usr/share/duskytunes/client'
-WAS_RUNNING=0
-if pgrep -x duskytunes-ui >/dev/null 2>&1 || pgrep -f "$OLD_CLIENT" >/dev/null 2>&1; then WAS_RUNNING=1; fi
 if pgrep -x duskytunesd >/dev/null 2>&1; then
   timeout 5 duskytunes-cli quit >/dev/null 2>&1 || true
 fi
@@ -376,3 +390,6 @@ fi
 printf "Installed version: ${BOLD}%s${RESET}\n" "$VERSION"
 printf "Launch it by running:  ${CYAN}${BOLD}duskytunes${RESET}\n"
 printf "Or search for ${BOLD}Duskytunes${RESET} in your application menu (Rofi).\n\n"
+}
+
+main "$@"
