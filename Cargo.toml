@@ -45,6 +45,138 @@ duskytunes-protocol = { path = "crates/protocol" }
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+# Most of the code waits for the network or the user: small is better there, less of it has to be in
+# memory. What decodes, shapes and draws is below, and stays fast.
+opt-level = "s"
+
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.zune-core]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.cosmic-text]
+opt-level = 3
+[profile.release.package.cryoglyph]
+opt-level = 3
+[profile.release.package.swash]
+opt-level = 3
+[profile.release.package.skrifa]
+opt-level = 3
+[profile.release.package.read-fonts]
+opt-level = 3
+[profile.release.package.harfrust]
+opt-level = 3
+[profile.release.package.rustybuzz]
+opt-level = 3
+[profile.release.package.ttf-parser]
+opt-level = 3
+[profile.release.package.zeno]
+opt-level = 3
+[profile.release.package.yazi]
+opt-level = 3
+[profile.release.package.etagere]
+opt-level = 3
+[profile.release.package.iced_core]
+opt-level = 3
+[profile.release.package.iced_graphics]
+opt-level = 3
+[profile.release.package.iced_runtime]
+opt-level = 3
+[profile.release.package.iced_wgpu]
+opt-level = 3
+[profile.release.package.iced_widget]
+opt-level = 3
+[profile.release.package.iced_winit]
+opt-level = 3
+[profile.release.package.iced_renderer]
+opt-level = 3
+[profile.release.package.iced]
+opt-level = 3
+[profile.release.package.wgpu]
+opt-level = 3
+[profile.release.package.wgpu-core]
+opt-level = 3
+[profile.release.package.wgpu-hal]
+opt-level = 3
+[profile.release.package.wgpu-types]
+opt-level = 3
+[profile.release.package.gpu-allocator]
+opt-level = 3
+[profile.release.package.gpu-alloc]
+opt-level = 3
+[profile.release.package.bytemuck]
+opt-level = 3
+[profile.release.package.half]
+opt-level = 3
+[profile.release.package.symphonia]
+opt-level = 3
+[profile.release.package.symphonia-core]
+opt-level = 3
+[profile.release.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.release.package.symphonia-format-ogg]
+opt-level = 3
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.release.package.librespot-audio]
+opt-level = 3
+[profile.release.package.librespot-playback]
+opt-level = 3
+[profile.release.package.librespot-core]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.ctr]
+opt-level = 3
+[profile.release.package.sha1]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.cipher]
+opt-level = 3
+[profile.release.package.resvg]
+opt-level = 3
+[profile.release.package.usvg]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.lyon_tessellation]
+opt-level = 3
+[profile.release.package.guillotiere]
+opt-level = 3
+[profile.release.package.hashbrown]
+opt-level = 3
+[profile.release.package.rustc-hash]
+opt-level = 3
+[profile.release.package.memchr]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+[profile.release.package.simd-adler32]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.libm]
+opt-level = 3
+[profile.release.package.unicode-bidi]
+opt-level = 3
+[profile.release.package.unicode-segmentation]
+opt-level = 3
+[profile.release.package.unicode-linebreak]
+opt-level = 3
 
 # Spotify streaming (crates/spotify) needs librespot 0.8 with nolight132's librespot-audio fix; the
 # whole set is pinned to the fork rev Sonora uses so the librespot crates stay mutually consistent.
