@@ -1,0 +1,704 @@
+//! Lyric cards of the other interfaces, each made the way its interface is: a page of white space,
+//! a tonal card, glass in coloured light, a magazine cover, a scene of a game, a panel of a comic,
+//! a painting in ink. `card::paint` makes Lithic's; the sheet around them is the same.
+
+use super::card::{blend, slab, Spec};
+use crate::face::{self, Face};
+use crate::theme::{alpha, mix};
+use iced::advanced::graphics::text::{cosmic_text as ct, font_system};
+use iced::font::{Family, Style, Weight};
+use iced::{Color, Font};
+use image::RgbaImage;
+use std::f32::consts::{PI, TAU};
+
+/// The margin all of them keep.
+const M: f32 = 84.0;
+
+struct Print<'a> {
+    img: RgbaImage,
+    fonts: &'a mut ct::FontSystem,
+    cache: ct::SwashCache,
+    w: f32,
+    h: f32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Left,
+    Middle,
+    Right,
+}
+
+/// Some words set and measured, ready to be put somewhere.
+struct Block {
+    buffer: ct::Buffer,
+    tall: f32,
+}
+
+/// Whether a line of the song ends in a line with nothing but a short word.
+fn lonely(b: &Block) -> bool {
+    let mut last = None;
+    let mut found = false;
+    let mut runs = b.buffer.layout_runs().peekable();
+    while let Some(r) = runs.next() {
+        let ends = runs.peek().is_none_or(|n| n.line_i != r.line_i);
+        found |= ends && last == Some(r.line_i) && r.glyphs.len() < 6;
+        last = Some(r.line_i);
+    }
+    found
+}
+
+fn weight(w: Weight) -> u16 {
+    match w {
+        Weight::Thin => 100,
+        Weight::ExtraLight => 200,
+        Weight::Light => 300,
+        Weight::Normal => 400,
+        Weight::Medium => 500,
+        Weight::Semibold => 600,
+        Weight::Bold => 700,
+        Weight::ExtraBold => 800,
+        Weight::Black => 900,
+    }
+}
+
+type Rect = (f32, f32, f32, f32);
+
+/// Signed distances: below zero inside.
+fn boxed((x, y, w, h): Rect, r: f32) -> impl Fn(f32, f32) -> f32 {
+    move |px, py| {
+        let qx = (px - x - w / 2.0).abs() - w / 2.0 + r;
+        let qy = (py - y - h / 2.0).abs() - h / 2.0 + r;
+        qx.max(qy).min(0.0) + qx.max(0.0).hypot(qy.max(0.0)) - r
+    }
+}
+fn disc(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
+    move |x, y| (x - cx).hypot(y - cy) - r
+}
+fn cookie(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
+    move |x, y| {
+        let (dx, dy) = (x - cx, y - cy);
+        dx.hypot(dy) - r * (0.956 + 0.044 * (12.0 * dy.atan2(dx)).cos())
+    }
+}
+/// Always the same number between 0 and 1 for the same place.
+fn chance(x: i32, y: i32) -> f32 {
+    let n = (x.wrapping_mul(374_761_393)).wrapping_add(y.wrapping_mul(668_265_263));
+    let n = (n ^ ((n as u32) >> 13) as i32).wrapping_mul(1_274_126_177);
+    ((n as u32) >> 8) as f32 / (1u32 << 24) as f32
+}
+/// A line that wanders between -1 and 1.
+fn ridge(x: f32, seed: f32) -> f32 {
+    let mut v = 0.0;
+    for (f, a) in [(1.0, 0.5), (2.3, 0.26), (5.1, 0.14), (11.7, 0.07), (27.0, 0.03)] {
+        v += (x * f + seed * (3.1 + f)).sin() * a;
+    }
+    v
+}
+
+impl Print<'_> {
+    fn all(&mut self, c: impl Fn(f32, f32) -> (Color, f32)) {
+        for y in 0..self.h as i32 {
+            for x in 0..self.w as i32 {
+                let (c, a) = c(x as f32 + 0.5, y as f32 + 0.5);
+                blend(&mut self.img, x, y, c, a);
+            }
+        }
+    }
+    /// The inside of a shape, within the part of the picture that holds it.
+    fn fill(&mut self, (x, y, w, h): Rect, shape: impl Fn(f32, f32) -> f32, c: Color) {
+        for py in (y - 1.0) as i32..(y + h + 2.0) as i32 {
+            for px in (x - 1.0) as i32..(x + w + 2.0) as i32 {
+                let d = shape(px as f32 + 0.5, py as f32 + 0.5);
+                blend(&mut self.img, px, py, c, (0.5 - d).clamp(0.0, 1.0) * c.a);
+            }
+        }
+    }
+    fn plate(&mut self, r: Rect, round: f32, c: Color) {
+        self.fill(r, boxed(r, round), c);
+    }
+    fn rect(&mut self, r: Rect, c: Color) {
+        slab(&mut self.img, r, c, c.a);
+    }
+    /// The cover over `at`, cut to `shape`; in squares of `coarse` pixels where that is not 0.
+    fn cover(&mut self, s: &Spec, at: Rect, shape: impl Fn(f32, f32) -> f32, coarse: u32) {
+        let (x0, y0, w, h) = at;
+        let art = s.cover.as_ref().and_then(|(w, h, px)| RgbaImage::from_raw(*w, *h, px.clone()));
+        let Some(art) = art.filter(|a| a.width() > 0 && a.height() > 0) else {
+            return self.fill(at, shape, mix(s.paper, s.ink, 0.12));
+        };
+        let k = (w / art.width() as f32).max(h / art.height() as f32);
+        let (cw, ch) = ((w / k).max(1.0) as u32, (h / k).max(1.0) as u32);
+        let (cx, cy) =
+            ((art.width() - cw.min(art.width())) / 2, (art.height() - ch.min(art.height())) / 2);
+        let part = image::imageops::crop_imm(&art, cx, cy, cw, ch).to_image();
+        use image::imageops::{resize, FilterType::*};
+        let (tw, th) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+        let pic = if coarse > 0 {
+            let small = resize(&part, (tw / coarse).max(1), (th / coarse).max(1), Triangle);
+            resize(&small, tw, th, Nearest)
+        } else {
+            resize(&part, tw, th, CatmullRom)
+        };
+        for (px, py, p) in pic.enumerate_pixels() {
+            let (x, y) = (x0 + px as f32, y0 + py as f32);
+            let a = (0.5 - shape(x + 0.5, y + 0.5)).clamp(0.0, 1.0);
+            blend(&mut self.img, x as i32, y as i32, Color::from_rgb8(p[0], p[1], p[2]), a);
+        }
+    }
+
+    fn set(
+        &mut self,
+        s: &str,
+        font: Font,
+        size: f32,
+        line: f32,
+        w: f32,
+        side: Side,
+    ) -> (Block, f32) {
+        let mut b = ct::Buffer::new(self.fonts, ct::Metrics::new(size, size * line));
+        b.set_size(self.fonts, Some(w), None);
+        b.set_wrap(self.fonts, ct::Wrap::Word);
+        let family = match font.family {
+            Family::Name(n) => ct::Family::Name(n),
+            _ => ct::Family::SansSerif,
+        };
+        let style = if font.style == Style::Italic { ct::Style::Italic } else { ct::Style::Normal };
+        let attrs = ct::Attrs::new().family(family).weight(ct::Weight(weight(font.weight)));
+        let align = match side {
+            Side::Left => None,
+            Side::Middle => Some(ct::Align::Center),
+            Side::Right => Some(ct::Align::Right),
+        };
+        b.set_text(self.fonts, s, &attrs.style(style), ct::Shaping::Advanced, align);
+        b.shape_until_scroll(self.fonts, false);
+        let (mut tall, mut wide) = (0.0f32, 0.0f32);
+        for r in b.layout_runs() {
+            tall = tall.max(r.line_top + r.line_height);
+            wide = wide.max(r.line_w);
+        }
+        (Block { buffer: b, tall }, wide)
+    }
+    /// As large as it fits into `w` by `h`, no larger than `most`.
+    fn fit(
+        &mut self,
+        s: &str,
+        font: Font,
+        (w, h): (f32, f32),
+        most: f32,
+        line: f32,
+        side: Side,
+    ) -> (Block, f32) {
+        let mut size = most;
+        loop {
+            let (b, wide) = self.set(s, font, size, line, w, side);
+            if (b.tall <= h && wide <= w) || size < 20.0 {
+                // A little smaller, if that saves a short word from a line of its own.
+                for k in [0.95, 0.9, 0.85, 0.8] {
+                    if !lonely(&b) {
+                        break;
+                    }
+                    let (less, wide) = self.set(s, font, size * k, line, w, side);
+                    if !lonely(&less) && wide <= w {
+                        return (less, size * k);
+                    }
+                }
+                return (b, size);
+            }
+            size *= 0.94;
+        }
+    }
+    fn put(&mut self, b: &Block, x: f32, y: f32, c: Color) {
+        let ink = ct::Color::rgb((c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8);
+        let (img, fonts) = (&mut self.img, &mut *self.fonts);
+        b.buffer.draw(fonts, &mut self.cache, ink, |px, py, pw, ph, col| {
+            let own = Color::from_rgb8(col.r(), col.g(), col.b());
+            for dy in 0..ph as i32 {
+                for dx in 0..pw as i32 {
+                    let a = col.a() as f32 / 255.0 * c.a;
+                    blend(img, x as i32 + px + dx, y as i32 + py + dy, own, a);
+                }
+            }
+        });
+    }
+    /// With a thick line around every letter and a shadow under them.
+    fn shout(&mut self, b: &Block, x: f32, y: f32, c: Color, line: Color, thick: f32) {
+        self.put(b, x + thick, y + thick * 1.4, line);
+        for i in 0..20 {
+            let a = i as f32 / 20.0 * TAU;
+            self.put(b, x + a.cos() * thick, y + a.sin() * thick, line);
+            self.put(b, x + a.cos() * thick * 0.5, y + a.sin() * thick * 0.5, line);
+        }
+        self.put(b, x, y, c);
+    }
+    /// One line of `s`, cut short where it does not fit.
+    fn one(&mut self, s: &str, font: Font, size: f32, w: f32, side: Side) -> Block {
+        let mut all: Vec<char> = s.chars().collect();
+        let mut words = s.to_string();
+        loop {
+            let (b, wide) = self.set(&words, font, size, 1.2, f32::MAX, Side::Left);
+            if wide <= w || all.len() < 4 {
+                if side == Side::Left {
+                    return b;
+                }
+                return self.set(&words, font, size, 1.2, w.max(wide + 1.0), side).0;
+            }
+            let keep = ((all.len() as f32 * w / wide) as usize).clamp(3, all.len() - 1);
+            all.truncate(keep);
+            words = format!("{}\u{2026}", all.iter().collect::<String>().trim_end());
+        }
+    }
+}
+
+pub fn paint(s: &Spec) -> Option<RgbaImage> {
+    let mut lock = font_system().write().ok()?;
+    let c = |v: f32| (v * 255.0).round() as u8;
+    let ground = image::Rgba([c(s.paper.r), c(s.paper.g), c(s.paper.b), 255]);
+    let mut p = Print {
+        img: RgbaImage::from_pixel(s.size.0, s.size.1, ground),
+        fonts: lock.raw(),
+        cache: ct::SwashCache::new(),
+        w: s.size.0 as f32,
+        h: s.size.1 as f32,
+    };
+    match s.face {
+        Face::Minimal => minimal(&mut p, s),
+        Face::Material => material(&mut p, s),
+        Face::Glass => glass(&mut p, s),
+        Face::Magazine => magazine(&mut p, s),
+        Face::Arcade => arcade(&mut p, s),
+        Face::Comic => comic(&mut p, s),
+        _ => ink(&mut p, s),
+    }
+    Some(p.img)
+}
+
+fn words(s: &Spec) -> String {
+    s.lines.join("\n")
+}
+
+fn minimal(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let cover = if h > 1500.0 { 320.0 } else { 168.0 };
+    let foot = h - M - cover;
+    let quiet = mix(s.ink, s.paper, 0.45);
+    let room = (w - 2.0 * M, foot - 72.0 - M);
+    let (b, _) = p.fit(
+        &words(s),
+        face::TIGHT,
+        room,
+        if h > 1500.0 { 150.0 } else { 124.0 },
+        1.02,
+        Side::Left,
+    );
+    p.put(&b, M, M - 14.0, s.ink);
+    p.rect((M, foot - 36.0, w - 2.0 * M, 3.0), s.ink);
+    let at = (M, foot, cover, cover);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    let x = M + cover + 30.0;
+    let t = p.one(&s.title, face::TIGHT, 46.0, w - M - x, Side::Left);
+    p.put(&t, x, foot - 8.0, s.ink);
+    let t = p.one(&s.artists, face::GROTESK, 32.0, w - M - x, Side::Left);
+    p.put(&t, x, foot + 50.0, quiet);
+    let t = p.one("Duskytunes", face::GROTESK, 26.0, 400.0, Side::Left);
+    p.put(&t, x, foot + cover - 32.0, quiet);
+}
+
+fn material(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let [pc, opc, tc, otc] = s.tones;
+    p.all(|_, _| (pc, 1.0));
+    let d = (h * 0.4).min(w * 0.56);
+    let (cx, cy) = (w / 2.0, M * 0.8 + d / 2.0);
+    let r = d / 2.0;
+    p.fill(
+        (cx - r - 40.0, cy - r - 40.0, d + 80.0, d + 80.0),
+        cookie(cx, cy, r + 32.0),
+        alpha(s.accent, 0.3),
+    );
+    p.cover(s, (cx - r, cy - r, d, d), cookie(cx, cy, r), 0);
+    // The song on a pill at the foot.
+    let pill = (M, h - M * 0.8 - 124.0, w - 2.0 * M, 124.0);
+    p.plate(pill, 62.0, tc);
+    p.fill(
+        (pill.0 + 16.0, pill.1 + 16.0, 92.0, 92.0),
+        cookie(pill.0 + 62.0, pill.1 + 62.0, 46.0),
+        s.accent,
+    );
+    let on = face::on(s.accent);
+    for (i, tall) in [34.0, 54.0, 42.0, 24.0].into_iter().enumerate() {
+        let x = pill.0 + 62.0 - 27.0 + i as f32 * 15.0;
+        p.plate((x, pill.1 + 62.0 - tall / 2.0, 9.0, tall), 4.5, on);
+    }
+    let room = pill.2 - 130.0 - 44.0;
+    let t = p.one(&s.title, face::FLEX_BOLD, 38.0, room, Side::Left);
+    p.put(&t, pill.0 + 130.0, pill.1 + 18.0, otc);
+    let t = p.one(&format!("{}, on Duskytunes", s.artists), face::FLEX, 27.0, room, Side::Left);
+    p.put(&t, pill.0 + 130.0, pill.1 + 66.0, otc);
+    let top = cy + r + 60.0;
+    let room = (w - 2.0 * M, pill.1 - 40.0 - top);
+    let (b, _) = p.fit(&words(s), face::FLEX_BOLD, room, 96.0, 1.06, Side::Middle);
+    p.put(&b, M, top + (room.1 - b.tall) / 2.0, opc);
+}
+
+fn glass(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let c = s.chord;
+    let day = s.light;
+    // Six lamps behind the glass.
+    let lamps = [
+        (0.1, 0.06, 0.62),
+        (0.95, 0.2, 0.6),
+        (0.2, 0.55, 0.6),
+        (0.9, 0.7, 0.66),
+        (0.1, 0.98, 0.6),
+        (0.65, 1.0, 0.5),
+    ];
+    for (i, (x, y, r)) in lamps.into_iter().enumerate() {
+        let c = if day { mix(c[i], Color::WHITE, 0.45) } else { c[i] };
+        let (x, y, r) = (x * w, y * h, r * w);
+        p.all(|px, py| (c, (1.0 - (px - x).hypot(py - y) / r).max(0.0).powf(1.4) * 0.92));
+    }
+    let pane = (M * 0.75, M * 0.75, w - M * 1.5, h - M * 1.5);
+    let shape = boxed(pane, 64.0);
+    let light = if day { 0.42 } else { 0.13 };
+    p.fill(pane, &shape, alpha(Color::WHITE, light));
+    // Its edge catches the light at the top.
+    p.fill(
+        pane,
+        |x, y| (shape(x, y) + 1.5).abs() - 1.5,
+        alpha(Color::WHITE, if day { 0.8 } else { 0.38 }),
+    );
+    let x = pane.0 + 52.0;
+    let y = pane.1 + 52.0;
+    let cover = if h < 1200.0 { 210.0 } else { 270.0 };
+    let at = (x, y, cover, cover);
+    p.cover(s, at, boxed(at, 48.0), 0);
+    let quiet = alpha(s.ink, 0.72);
+    let tx = x + cover + 36.0;
+    let room = pane.0 + pane.2 - 44.0 - tx;
+    let (t, _) = p.fit(&s.title, face::ROUND_BOLD, (room, cover * 0.56), 54.0, 1.08, Side::Left);
+    let by = p.one(&s.artists, face::ROUND, 32.0, room, Side::Left);
+    let top = y + (cover - t.tall - by.tall - 6.0) / 2.0;
+    p.put(&t, tx, top, s.ink);
+    p.put(&by, tx, top + t.tall + 6.0, quiet);
+    let from = y + cover + 56.0;
+    let foot = pane.1 + pane.3 - 84.0;
+    let room = (pane.2 - 104.0, foot - 24.0 - from);
+    let (b, _) = p.fit(&words(s), face::ROUND_BOLD, room, 108.0, 1.1, Side::Left);
+    p.put(&b, x, from + (room.1 - b.tall) / 2.0, s.ink);
+    let t = p.one("Duskytunes", face::ROUND, 27.0, 400.0, Side::Left);
+    p.put(&t, x, foot, quiet);
+}
+
+fn magazine(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let m = 64.0;
+    let wide = w - 2.0 * m;
+    let quiet = mix(s.ink, s.paper, 0.4);
+    let (mast, size) =
+        p.fit("DUSKYTUNES", face::DIDONE_LARGE, (wide, 260.0), 210.0, 1.0, Side::Middle);
+    p.put(&mast, m, 34.0, s.ink);
+    let y = 34.0 + size * 1.08;
+    p.rect((m, y, wide, 7.0), s.ink);
+    p.rect((m, y + 56.0, wide, 2.0), s.ink);
+    let t = p.one("The lyrics issue", face::DIDONE_IT, 30.0, wide * 0.4, Side::Left);
+    p.put(&t, m, y + 13.0, s.ink);
+    let t = p.one(&s.artists, face::DIDONE_IT, 30.0, wide * 0.55, Side::Right);
+    p.put(&t, m + wide * 0.45, y + 13.0, s.accent);
+    let top = y + 56.0 + 26.0;
+    let pic_h = (h * 0.34).min(h - top - 560.0).max(200.0);
+    let at = (m, top, wide, pic_h);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    let foot = h - 116.0;
+    p.rect((m, foot, wide, 2.0), s.ink);
+    let t = p.one(&s.title, face::DIDONE_LARGE, 42.0, wide * 0.72, Side::Left);
+    p.put(&t, m, foot + 18.0, s.ink);
+    let t = p.one("Duskytunes", face::DIDONE_IT, 30.0, wide * 0.25, Side::Right);
+    p.put(&t, m + wide * 0.75, foot + 26.0, quiet);
+    let from = top + pic_h + 30.0;
+    // A mark as large as a word opens what is said.
+    let mark = p.set("\u{201c}", face::DIDONE_LARGE, 210.0, 1.0, 200.0, Side::Left).0;
+    p.put(&mark, m - 8.0, from - 6.0, s.accent);
+    let x = m + 128.0;
+    let room = (w - m - x, foot - 26.0 - from);
+    let (b, _) = p.fit(&words(s), face::DIDONE_LARGE, room, 118.0, 1.0, Side::Left);
+    p.put(&b, x, from + (room.1 - b.tall) / 2.0, s.ink);
+}
+
+fn arcade(p: &mut Print<'_>, s: &Spec) {
+    const U: f32 = 6.0;
+    let (w, h) = (p.w, p.h);
+    let night = !s.light;
+    let own = if night {
+        ["#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b", "#4a2a86", "#2b1a5e"]
+    } else {
+        ["#5bb8f0", "#7fcbf4", "#a4dcf6", "#c9ebf5", "#fbe9c0", "#ffd79a", "#6fae7a", "#3f8a5e"]
+    }
+    .map(crate::theme::hex);
+    let gold = s.chord[0];
+    let box_h = h * 0.4;
+    let ground = h - box_h * 0.62;
+    let (sun_x, sun_y, sun_r) = (w * 0.76, ground * 0.7, 110.0);
+    p.all(|x, y| {
+        let (cx, cy) = ((x / U).floor(), (y / U).floor());
+        let (x, y) = (cx * U, cy * U);
+        let along = (y / ground * 6.0).clamp(0.0, 5.99);
+        // Between two bands of the sky every other pixel is already of the next.
+        let step = along.fract() > 0.8 && (cx + cy) as i32 % 2 == 0;
+        let mut c = own[(along as usize + step as usize).min(5)];
+        if night && y < ground * 0.5 && chance(cx as i32, cy as i32) > 0.9965 {
+            c = Color::WHITE;
+        }
+        if (x - sun_x).hypot(y - sun_y) < sun_r && (y < sun_y || (cy as i32) % 6 != 0) {
+            c = if night { gold } else { Color::WHITE };
+        }
+        for (n, high) in [(0usize, 190.0), (1, 96.0)] {
+            let top = ground
+                - high * (0.62 + 0.5 * ridge(x / w * (3.0 + n as f32 * 3.0), 2.0 + n as f32 * 5.0));
+            if y > (top / U).floor() * U {
+                c = own[6 + n];
+            }
+        }
+        (c, 1.0)
+    });
+    let white = Color::WHITE;
+    let head = p.one("NOW PLAYING", face::PRESS, 26.0, w, Side::Middle);
+    let dark = mix(own[0], Color::BLACK, if night { 0.5 } else { 0.75 });
+    p.put(&head, 4.0, 60.0, dark);
+    p.put(&head, 0.0, 56.0, gold);
+    let (box_x, box_w) = (48.0, w - 96.0);
+    let box_y = h - 48.0 - box_h;
+    let px = (box_y - 230.0).min(w * 0.5) / U;
+    let px = px.floor() * U;
+    let (x, y) = (((w - px) / 2.0 / U).floor() * U, 118.0);
+    p.rect((x - 24.0, y - 24.0 + 10.0, px + 48.0, px + 48.0), Color { a: 0.35, ..Color::BLACK });
+    p.rect((x - 24.0, y - 24.0, px + 48.0, px + 48.0), crate::theme::hex("#5c3622"));
+    p.rect((x - 18.0, y - 18.0, px + 36.0, px + 36.0), crate::theme::hex("#a56b42"));
+    let at = (x, y, px, px);
+    p.cover(s, at, boxed(at, 0.0), 9);
+    let title = p.one(&s.title.to_uppercase(), face::PRESS, 28.0, w - 120.0, Side::Middle);
+    let ty = (y + px + 24.0 + box_y - 34.0) / 2.0;
+    for d in [(3.0, 3.0), (-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
+        p.put(&title, 60.0 + d.0, ty + d.1, dark);
+    }
+    p.put(&title, 60.0, ty, white);
+    // What is sung is said in a box, as people in games talk.
+    let (back, ink) = (s.paper, s.ink);
+    p.rect((box_x, box_y + 12.0, box_w, box_h), Color { a: 0.45, ..Color::BLACK });
+    p.rect((box_x, box_y, box_w, box_h), ink);
+    p.rect((box_x + 8.0, box_y + 8.0, box_w - 16.0, box_h - 16.0), back);
+    p.rect((box_x + 16.0, box_y + 16.0, box_w - 32.0, box_h - 32.0), alpha(ink, 0.18));
+    p.rect((box_x + 20.0, box_y + 20.0, box_w - 40.0, box_h - 40.0), back);
+    let (x, y) = (box_x + 54.0, box_y + 46.0);
+    let by = p.one(&s.artists.to_uppercase(), face::PRESS, 22.0, box_w - 108.0, Side::Left);
+    p.put(&by, x, y, if night { gold } else { s.accent });
+    let room = (box_w - 108.0, box_h - 46.0 - 52.0 - 70.0);
+    let (b, _) = p.fit(&words(s).to_uppercase(), face::PRESS, room, 52.0, 1.5, Side::Left);
+    p.put(&b, x, y + 52.0 + (room.1 - b.tall) / 2.0, ink);
+    let brand = p.one("DUSKYTUNES", face::PRESS, 16.0, 400.0, Side::Right);
+    p.put(&brand, box_x + box_w - 54.0 - 400.0, box_y + box_h - 48.0, alpha(ink, 0.5));
+}
+fn comic(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let c = s.chord;
+    let black = Color::from_rgb8(17, 17, 17);
+    let white = Color::from_rgb8(255, 253, 244);
+    let (cx, cy) = (w * 0.5, h * 0.34);
+    let (one, two) = (c[0], mix(c[0], Color::WHITE, 0.3));
+    let dot = alpha(mix(c[0], Color::BLACK, 0.45), 0.34);
+    p.all(|x, y| {
+        let turn = (x - cx).atan2(cy - y) / TAU * 24.0;
+        (if turn.rem_euclid(1.0) < 0.5 { one } else { two }, 1.0)
+    });
+    p.all(|x, y| {
+        // Printed dots, larger towards the edges.
+        let (gx, gy) = ((x + y) / 15.0, (x - y) / 15.0);
+        let near = ((gx.fract() - 0.5).abs()).hypot((gy.rem_euclid(1.0) - 0.5).abs());
+        let r = 0.12 + 0.26 * ((x - cx).hypot(y - cy) / h);
+        (dot, ((r - near) * 15.0 + 0.5).clamp(0.0, 1.0) * dot.a)
+    });
+    // The cover on a white card, a little shadow under it.
+    let px = (h * 0.36).min(w * if h > 1500.0 { 0.6 } else { 0.52 });
+    let (x, y) = (w - 74.0 - px, 118.0);
+    p.rect((x - 24.0 + 16.0, y - 24.0 + 18.0, px + 48.0, px + 48.0), black);
+    p.rect((x - 24.0, y - 24.0, px + 48.0, px + 48.0), black);
+    p.rect((x - 16.0, y - 16.0, px + 32.0, px + 32.0), white);
+    let at = (x, y, px, px);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    // Who it is by, in a caption.
+    let room = w - px - 74.0 - 48.0 - 60.0 - 60.0;
+    let (b, _) = p.fit(
+        &format!("Meanwhile, with {}...", s.artists),
+        face::COMIC,
+        (room, px * 0.5),
+        34.0,
+        1.2,
+        Side::Left,
+    );
+    p.rect((56.0, 84.0, room + 44.0, b.tall + 40.0), black);
+    p.rect((62.0, 90.0, room + 32.0, b.tall + 28.0), c[2]);
+    p.put(&b, 78.0, 102.0, black);
+    // What is sung, in a bubble that points at the cover.
+    let title_h = 150.0;
+    let top = y + px + 86.0;
+    let room = (w - 120.0 - 130.0, h - title_h - 60.0 - top - 66.0);
+    let most = if h > 1500.0 { 150.0 } else { 118.0 };
+    let (said, _) = p.fit(&words(s).to_uppercase(), face::BANG, room, most, 1.02, Side::Middle);
+    // As large as what is said, in the middle of what is left.
+    let bubble = (60.0, top, w - 120.0, (said.tall + 130.0).clamp(240.0, room.1 + 66.0));
+    let body = boxed(bubble, (bubble.3 / 2.0).min(120.0));
+    let (tx, ty) = (x + px * 0.42, top - 62.0);
+    let tail = move |px: f32, py: f32| {
+        // A curved spike, wide where it leaves the bubble.
+        let t = ((py - ty) / (top + 40.0 - ty)).clamp(0.0, 1.0);
+        let mid = tx - 46.0 * t * t;
+        let side = (px - mid).abs() - 44.0 * t;
+        side.max(ty - py).max(py - top - 60.0)
+    };
+    let shape = move |x: f32, y: f32| body(x, y).min(tail(x, y));
+    let area = (bubble.0 - 14.0, top - 80.0, bubble.2 + 44.0, bubble.3 + 120.0);
+    p.fill(area, |x, y| shape(x - 12.0, y - 16.0) - 8.0, black);
+    p.fill(area, |x, y| shape(x, y) - 8.0, black);
+    p.fill(area, &shape, white);
+    p.put(&said, bubble.0 + 65.0, top + (bubble.3 - said.tall) / 2.0, black);
+    let title = format!("{}!", s.title.to_uppercase().trim_end_matches(['!', '.']));
+    let (b, _) = p.fit(&title, face::BANG, (w - 330.0, title_h - 30.0), 92.0, 1.0, Side::Left);
+    p.shout(&b, 66.0, h - title_h + (title_h - 40.0 - b.tall) / 2.0, c[2], black, 8.0);
+    let b = p.one("DUSKYTUNES!", face::BANG, 34.0, 220.0, Side::Right);
+    p.shout(&b, w - 60.0 - 220.0, h - 88.0, white, black, 4.0);
+}
+
+fn ink(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    // Paper has a grain.
+    p.all(|x, y| (s.ink, chance(x as i32 / 2, y as i32) * 0.028));
+    // Mountains, the far ones paler, each lost in mist at its foot.
+    let (sun_x, sun_y, r) = (w * 0.79, h * 0.2, 104.0);
+    p.fill((sun_x - r, sun_y - r, 2.0 * r, 2.0 * r), disc(sun_x, sun_y, r), s.accent);
+    for n in 0..4 {
+        let k = n as f32;
+        let base = h * (0.72 + 0.075 * k);
+        let high = h * (0.11 - 0.012 * k);
+        let strong = 0.15 + 0.17 * k;
+        p.all(|x, y| {
+            let top = base - high * (0.5 + ridge(x / w * (3.2 + k), 4.0 + k * 7.0));
+            let down = y - top;
+            if down < 0.0 {
+                return (s.ink, 0.0);
+            }
+            let edge = (down / 2.0).min(1.0);
+            let grain = 0.85 + 0.3 * chance(x as i32 / 5, y as i32);
+            (s.ink, edge * strong * (1.0 - down / (h * 0.16)).clamp(0.06, 1.0) * grain)
+        });
+    }
+    // Mist lies at the foot, where the names stand.
+    p.all(|_, y| (s.paper, ((y / h - 0.8) / 0.09).clamp(0.0, 1.0) * 0.86));
+    // The cover in a ring drawn with one stroke.
+    let d = (h * 0.25).min(330.0);
+    let (cx, cy) = (M + d / 2.0 + 26.0, M + d / 2.0 + 26.0);
+    let at = (cx - d / 2.0, cy - d / 2.0, d, d);
+    p.cover(s, at, disc(cx, cy, d / 2.0), 0);
+    let ring = d / 2.0 + 24.0;
+    let stroke = |x: f32, y: f32| {
+        let (dx, dy) = (x - cx, y - cy);
+        // It begins at the upper right, thick and wet, and runs dry.
+        let t = (dy.atan2(dx) + PI * 0.28).rem_euclid(TAU) / TAU;
+        let wide = if t > 0.93 { -4.0 } else { 15.0 * (1.0 - t * 0.72) };
+        let hair = (((dx.hypot(dy) * 0.9) as i32, (t * 90.0) as i32), t);
+        let dry = if chance(hair.0 .0, 3 + hair.0 .1 / 9) < hair.1 * 0.75 { 6.0 } else { 0.0 };
+        (dx.hypot(dy) - ring).abs() - wide + dry
+    };
+    p.fill(
+        (cx - ring - 24.0, cy - ring - 24.0, 2.0 * ring + 48.0, 2.0 * ring + 48.0),
+        stroke,
+        s.ink,
+    );
+    let top = cy + ring + 56.0;
+    let foot = h - M - 96.0;
+    let room = (w - 2.0 * M, foot - 30.0 - top);
+    let (b, _) = p.fit(&words(s), face::MINCHO_BOLD, room, 112.0, 1.14, Side::Left);
+    let y = top + (room.1 - b.tall) * 0.35;
+    p.put(&b, M, y, s.ink);
+    // The seal of whoever made it.
+    let q = 96.0;
+    let at = (w - M - q, foot, q, q);
+    p.plate(at, 16.0, s.accent);
+    let sign = p.set("\u{6b4c}", face::BRUSH, 66.0, 1.0, q, Side::Middle).0;
+    p.put(&sign, at.0, at.1 + (q - 66.0) / 2.0, face::on(s.accent));
+    let room = w - 2.0 * M - q - 40.0;
+    let t = p.one(&s.title, face::MINCHO_BOLD, 46.0, room, Side::Left);
+    p.put(&t, M, foot - 6.0, s.ink);
+    let t = p.one(&format!("{}, on Duskytunes", s.artists), face::MINCHO, 30.0, room, Side::Left);
+    p.put(&t, M, foot + 54.0, s.ink);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_interface_has_a_card_of_its_own() {
+        let c = |r, g, b| Color::from_rgb8(r, g, b);
+        // Set `CARD_OUT` to look at them, `CARD_ART` for a picture in place of a green square.
+        let art = std::env::var("CARD_ART").ok().and_then(|p| image::open(p).ok());
+        let art = art
+            .map(|a| a.to_rgba8())
+            .unwrap_or_else(|| RgbaImage::from_pixel(60, 40, image::Rgba([0, 255, 0, 255])));
+        for f in Face::ALL.into_iter().filter(|f| *f != Face::Lithic) {
+            if let Ok(mut fonts) = font_system().write() {
+                for b in f.fonts() {
+                    fonts.load_font(std::borrow::Cow::Borrowed(b));
+                }
+            }
+            for (light, size) in [(true, (1080, 1350)), (false, (1080, 1080)), (true, (1080, 1920))]
+            {
+                let (paper, ink) = match (f, light) {
+                    (Face::Ink, true) => (c(242, 235, 222), c(24, 20, 16)),
+                    (Face::Comic, true) => (c(255, 244, 214), c(17, 17, 17)),
+                    (_, true) => (c(248, 248, 246), c(17, 17, 17)),
+                    _ => (c(20, 18, 24), c(240, 238, 232)),
+                };
+                let spec = |lines: &[&str]| Spec {
+                    size,
+                    face: f,
+                    lines: lines.iter().map(|s| s.to_string()).collect(),
+                    title: "Do I Wanna Know?".into(),
+                    artists: "Arctic Monkeys".into(),
+                    cover: Some((art.width(), art.height(), art.as_raw().clone())),
+                    who: 0,
+                    light,
+                    paper,
+                    ink,
+                    accent: match f {
+                        Face::Material => c(107, 63, 160),
+                        Face::Magazine => c(255, 38, 100),
+                        Face::Glass => c(44, 20, 80),
+                        Face::Minimal => ink,
+                        _ => c(200, 45, 30),
+                    },
+                    chord: match f {
+                        Face::Glass => {
+                            ["#ff3d81", "#7b3cff", "#ff9a3d", "#2f5bff", "#e23b9c", "#7b3cff"]
+                        }
+                        Face::Arcade => {
+                            ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"]
+                        }
+                        _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
+                    }
+                    .map(crate::theme::hex),
+                    tones: ["#ecdcff", "#270058", "#ffd8e6", "#3b0720"].map(crate::theme::hex),
+                };
+                let img = paint(&spec(&["If this feeling flows both ways", "Sad to see you go"]))
+                    .unwrap();
+                assert_eq!(img.dimensions(), size);
+                let bare = paint(&spec(&[])).unwrap();
+                let words = img.pixels().zip(bare.pixels()).filter(|(a, b)| a != b).count();
+                assert!(words > 6_000, "{f:?} {size:?}: the words are there: {words}");
+                if let Ok(dir) = std::env::var("CARD_OUT") {
+                    img.save(format!("{dir}/card-{}-{}.png", f.key(), size.1)).unwrap();
+                }
+            }
+        }
+    }
+}

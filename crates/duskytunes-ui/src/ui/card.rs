@@ -3,13 +3,14 @@
 
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message};
+use crate::face::{self, Face};
 use crate::playback::ToastKind;
 use crate::stone;
 use crate::theme::{self, alpha, fs, mix};
 use crate::widgets::{icon, label};
 use iced::advanced::graphics::text::{cosmic_text as ct, font_system};
 use iced::widget::image::Handle;
-use iced::widget::{column, container, image as picture, row, space};
+use iced::widget::{column, container, image as picture, row};
 use iced::{Center, Color, ContentFit, Fill, Task};
 use image::RgbaImage;
 use std::path::PathBuf;
@@ -62,6 +63,10 @@ pub struct Spec {
     pub paper: Color,
     pub ink: Color,
     pub accent: Color,
+    /// Whose card it is, with the other colours it has.
+    pub face: Face,
+    pub chord: [Color; 6],
+    pub tones: [Color; 4],
 }
 
 /// Which lines are chosen after `hit` was pressed: next to the chosen ones it joins them, at either
@@ -170,13 +175,26 @@ impl App {
             paper: p.paper,
             ink: p.ink,
             accent: self.look.accent,
+            face: face::now(),
+            chord: face::chord(&self.look.t, self.look.accent),
+            tones: face::containers(&self.look.t, self.look.accent),
         };
         self.card.turn += 1;
         let turn = self.card.turn;
-        let url = crate::art::thumb(text(now, "thumbnail"), 240.0);
+        let url = crate::art::thumb(
+            text(now, "thumbnail"),
+            if spec.face == Face::Lithic { 240.0 } else { 720.0 },
+        );
         let work = async move {
             spec.cover = crate::art::picture(url).await;
-            tokio::task::spawn_blocking(move || paint(&spec)).await.ok().flatten().map(Arc::new)
+            tokio::task::spawn_blocking(move || match spec.face {
+                Face::Lithic => paint(&spec),
+                _ => super::print::paint(&spec),
+            })
+            .await
+            .ok()
+            .flatten()
+            .map(Arc::new)
         };
         Task::perform(work, move |i| Message::Card(C::Painted(turn, i)))
     }
@@ -250,7 +268,7 @@ async fn copied(img: Arc<RgbaImage>) -> Result<String, String> {
 
 // --- the picture --------------------------------------------------------------------------------
 
-fn blend(img: &mut RgbaImage, x: i32, y: i32, c: Color, a: f32) {
+pub fn blend(img: &mut RgbaImage, x: i32, y: i32, c: Color, a: f32) {
     if a <= 0.0 || x < 0 || y < 0 || x >= img.width() as i32 || y >= img.height() as i32 {
         return;
     }
@@ -260,7 +278,7 @@ fn blend(img: &mut RgbaImage, x: i32, y: i32, c: Color, a: f32) {
     }
 }
 
-fn slab(img: &mut RgbaImage, (x, y, w, h): (f32, f32, f32, f32), c: Color, a: f32) {
+pub fn slab(img: &mut RgbaImage, (x, y, w, h): (f32, f32, f32, f32), c: Color, a: f32) {
     for py in y.floor() as i32..(y + h).ceil() as i32 {
         let down = ((y + h).min(py as f32 + 1.0) - y.max(py as f32)).clamp(0.0, 1.0);
         for px in x.floor() as i32..(x + w).ceil() as i32 {
@@ -468,7 +486,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
 
 // --- the sheet ----------------------------------------------------------------------------------
 
-pub const SHEET_W: f32 = 860.0;
+pub const SHEET_W: f32 = 940.0;
 
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
@@ -478,12 +496,27 @@ pub fn view(app: &App) -> El<'_> {
         ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
     ]
     .align_y(Center);
-    let tall = (app.size.height - 220.0).clamp(300.0, 540.0);
+    // What the sheet has inside its margins.
+    let room = SHEET_W.min(app.size.width - 48.0) - 48.0;
+    let all = (app.size.height - 190.0).max(260.0);
+    let (_, _, (cw, ch)) = SIZES[c.size];
+    let aspect = cw as f32 / ch as f32;
+    let side_by_side = room >= 600.0;
+    let tall = if side_by_side { all.min(620.0) } else { (all * 0.5).clamp(170.0, 420.0) };
+    // The picture takes what is left of the lines, or of the height.
+    let most = if side_by_side { (room - 24.0 - 330.0).min(room * 0.54) } else { room };
+    let wide = (tall * aspect).min(most).floor();
     let shown: El = match &c.shown {
-        Some(h) => picture(h.clone()).height(tall).content_fit(ContentFit::Contain).into(),
-        None => container(icon("loading", fs::XL).color(l.ink_faint())).center(Fill).into(),
+        Some(h) => picture(h.clone())
+            .width(wide)
+            .height(wide / aspect)
+            .content_fit(ContentFit::Contain)
+            .into(),
+        None => container(icon("loading", fs::XL).color(l.ink_faint()))
+            .center_x(wide)
+            .center_y(wide / aspect)
+            .into(),
     };
-    let shown = container(shown).center_x(tall * 0.8).center_y(tall);
     let chosen: Vec<usize> = {
         let all = app.card_lines();
         let first = all.iter().position(|a| a.0 == c.from).unwrap_or(0);
@@ -497,28 +530,31 @@ pub fn view(app: &App) -> El<'_> {
         row_btn(l, r, 36.0, on.then_some(l.accent), None, Message::Card(C::Line(i)))
     });
     let list = super::frame::vscroll(l, "dialog-list", column(rows).spacing(2));
-    let sizes = SIZES
+    let sizes: Vec<El<'static>> = SIZES
         .iter()
-        .map(|(k, name, _)| chip(l, name, SIZES[c.size].0 == *k, Message::Card(C::Size(k))));
-    let who = stone::FIGURES[c.statue.unwrap_or(app.statue_now())].name;
-    let tools = column![
-        row(sizes).spacing(8),
-        row![
-            btn(l, Some("statue"), who, false, Message::Card(C::Statue)),
-            space::horizontal(),
-            btn(l, Some("queue"), "Copy", false, Message::Card(C::Copy)),
-            btn(l, Some("download"), "Save", true, Message::Card(C::Save)),
-        ]
-        .spacing(8)
-        .align_y(Center)
-    ]
-    .spacing(12);
-    let hint = label("Choose up to five lines next to each other")
-        .size(fs::SM)
-        .color(l.ink_muted())
-        .fill();
-    let side = column![hint, container(list).height(Fill), tools].spacing(12).height(tall);
-    column![head, row![shown, side].spacing(24)].spacing(16).into()
+        .map(|(k, name, _)| chip(l, name, SIZES[c.size].0 == *k, Message::Card(C::Size(k))))
+        .collect();
+    let mut tools: Vec<El<'static>> = Vec::new();
+    if face::now() == Face::Lithic {
+        let who = stone::FIGURES[c.statue.unwrap_or(app.statue_now())].name;
+        tools.push(btn(l, Some("statue"), who, false, Message::Card(C::Statue)));
+    }
+    tools.push(btn(l, Some("queue"), "Copy", false, Message::Card(C::Copy)));
+    tools.push(btn(l, Some("download"), "Save", true, Message::Card(C::Save)));
+    // What does not fit in a line goes on in the next.
+    let line = |of: Vec<El<'static>>| row(of).spacing(8).wrap().vertical_spacing(8);
+    let tools = column![line(sizes), line(tools)].spacing(12);
+    let hint =
+        label("Up to five lines, next to each other").size(fs::SM).color(l.ink_muted()).fill();
+    let side = column![hint, container(list).height(Fill), tools].spacing(12);
+    let body: El = if side_by_side {
+        let shown = container(shown).center_x(wide).center_y(tall);
+        row![shown, side.width(Fill).height(tall)].spacing(24).into()
+    } else {
+        let under = (all - wide / aspect - 16.0).max(190.0);
+        column![container(shown).center_x(Fill), side.height(under)].spacing(16).into()
+    };
+    column![head, body].spacing(16).into()
 }
 
 #[cfg(test)]
@@ -554,6 +590,9 @@ mod tests {
             paper: if light { Color::WHITE } else { Color::BLACK },
             ink: if light { Color::BLACK } else { Color::WHITE },
             accent: Color::from_rgb8(200, 30, 30),
+            face: Face::Lithic,
+            chord: [Color::WHITE; 6],
+            tones: [Color::WHITE; 4],
         };
         for (light, size) in [(false, SIZES[0].2), (true, SIZES[1].2)] {
             let img =
