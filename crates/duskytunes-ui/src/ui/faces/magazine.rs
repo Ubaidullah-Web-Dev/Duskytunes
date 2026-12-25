@@ -206,8 +206,8 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let l = &app.look;
     let t = top_song(app);
     let lines = if t.title.chars().count() > 18 { 2.0 } else { 1.0 };
-    let size = if lines > 1.0 { w * 0.115 } else { w * 0.17 };
-    let title = headline(&t.title, size.min(262.0), l.p.ink, lines);
+    let size = if lines > 1.0 { (w * 0.085).min(128.0) } else { (w * 0.13).min(190.0) };
+    let title = headline(&t.title, size, l.p.ink, lines);
     let three = w >= 1200.0;
     let art = if three { 560.0 } else { (w * 0.42).max(150.0) };
     let mut about = Vec::new();

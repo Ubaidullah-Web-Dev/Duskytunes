@@ -408,6 +408,17 @@ pub struct Day {
     pub rest: Vec<Value>,
 }
 
+/// A title for a headline: guests are left out, the line of artists below names them.
+fn plain(title: &str) -> String {
+    let low = title.to_ascii_lowercase();
+    let guests = ["(feat", "[feat", "(ft.", "[ft.", "(with ", "[with "];
+    let Some(from) = guests.iter().filter_map(|g| low.find(g)).min().filter(|i| *i > 0) else {
+        return title.to_string();
+    };
+    let to = title[from..].find([')', ']']).map_or(title.len(), |i| from + i + 1);
+    format!("{} {}", title[..from].trim_end(), title[to..].trim_start()).trim_end().to_string()
+}
+
 fn items(v: &Value, k: &str) -> Vec<Value> {
     v.get(k).and_then(Value::as_array).cloned().unwrap_or_default()
 }
@@ -532,7 +543,7 @@ pub fn top_song(app: &App) -> Top {
         let i = app.pb.queue_items.get(app.pb.current_index);
         return Top {
             hello,
-            title: t.title(),
+            title: plain(&t.title()),
             by: t.artists(),
             album: i.map(|i| text(i, "album").to_string()).unwrap_or_default(),
             art: t.thumbnail(),
@@ -544,7 +555,7 @@ pub fn top_song(app: &App) -> Top {
     match last.into_iter().find(|i| text(i, "kind") != "artist") {
         Some(it) => Top {
             hello,
-            title: text(&it, "title").to_string(),
+            title: plain(text(&it, "title")),
             by: text(&it, "subtitle").to_string(),
             album: String::new(),
             art: text(&it, "thumbnail").to_string(),
@@ -1205,4 +1216,17 @@ pub fn grip<'a>(content: impl Into<El<'a>>) -> El<'a> {
 /// The way back to the whole window.
 pub fn enlarge<'a>(ink: Color, hot: Color) -> El<'a> {
     sign("rail-expand", 17.0, ink, hot, Message::Mini(super::mini::M::Toggle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain;
+
+    #[test]
+    fn a_headline_leaves_the_guests_out() {
+        assert_eq!(plain("Instant Crush (feat. Julian Casablancas)"), "Instant Crush");
+        assert_eq!(plain("Song [ft. Someone] (Live)"), "Song (Live)");
+        assert_eq!(plain("Defeated"), "Defeated");
+        assert_eq!(plain("(With Teeth)"), "(With Teeth)");
+    }
 }
