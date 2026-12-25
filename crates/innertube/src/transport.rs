@@ -76,7 +76,9 @@ pub struct InnerTube {
 impl InnerTube {
     pub fn new(session: Session, proxy: Option<&str>) -> Result<Self, Error> {
         let mut builder = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(30))
+            .no_brotli()
+            // On a weak connection a new try gets through sooner than a long wait.
+            .connect_timeout(Duration::from_secs(12))
             .timeout(Duration::from_secs(60))
             .pool_idle_timeout(Duration::from_secs(90))
             .pool_max_idle_per_host(4);
@@ -143,7 +145,7 @@ impl InnerTube {
     }
 
     /// POST a JSON body to an InnerTube endpoint with this client's headers, retrying
-    /// transient network errors (3 attempts, 500ms × 2 backoff). write API §retry.
+    /// transient network errors (4 attempts, 500ms × 2 backoff). write API §retry.
     pub async fn post<B: Serialize>(
         &self,
         path: &str,
@@ -172,7 +174,7 @@ impl InnerTube {
             match res {
                 Ok(resp) => return Ok(resp.json().await?),
                 // Retry only on connect/timeout (transient), matching Metrolist's IOException filter.
-                Err(e) if attempt < 3 && (e.is_timeout() || e.is_connect() || e.is_request()) => {
+                Err(e) if attempt < 4 && (e.is_timeout() || e.is_connect() || e.is_request()) => {
                     tracing::warn!(attempt, error = %e, "retrying InnerTube POST {path}");
                     tokio::time::sleep(delay).await;
                     delay *= 2;

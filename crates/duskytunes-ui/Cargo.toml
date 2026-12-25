@@ -22,7 +22,7 @@ base64 = "0.22"
 futures = "0.3"
 duskytunes-protocol = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "ico", "gif", "bmp"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
 
 [dev-dependencies]
 naga = { version = "27", features = ["wgsl-in"] }

@@ -69,6 +69,7 @@ impl SoundCloud {
     /// the caller passes `<data>/soundcloud`.
     pub fn new(cache_dir: PathBuf) -> Self {
         let http = reqwest::Client::builder()
+            .no_brotli()
             .user_agent(UA)
             .connect_timeout(Duration::from_secs(30))
             .timeout(Duration::from_secs(60))

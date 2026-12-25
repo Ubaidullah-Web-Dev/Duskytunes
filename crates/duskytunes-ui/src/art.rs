@@ -185,6 +185,7 @@ pub fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         reqwest::Client::builder()
+            .no_brotli()
             .timeout(std::time::Duration::from_secs(20))
             .user_agent("Duskytunes")
             .build()

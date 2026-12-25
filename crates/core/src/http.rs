@@ -24,7 +24,9 @@ pub fn client() -> &'static reqwest::Client {
     HTTP.get_or_init(|| {
         // No default User-Agent and no default timeout: both are set per request, by the callers
         // that actually need them.
+        // A brotli decoder takes megabytes for every answer it unpacks, gzip a few kilobytes.
         reqwest::Client::builder()
+            .no_brotli()
             .pool_idle_timeout(std::time::Duration::from_secs(90))
             .pool_max_idle_per_host(4)
             .build()

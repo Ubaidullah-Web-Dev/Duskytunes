@@ -312,6 +312,10 @@ impl Player {
                 // Ten minutes of music either way; the default is sized for video.
                 ("demuxer-max-bytes", "16MiB"),
                 ("demuxer-max-back-bytes", "8MiB"),
+                // mpv sets 4 MiB aside for the download alone. A song needs far less.
+                ("curl-buffer-size", "512KiB"),
+                // A weak connection deserves more than the usual five tries.
+                ("curl-max-retries", "12"),
             ] {
                 let _ = init.set_option(name, value);
             }

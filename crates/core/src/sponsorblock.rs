@@ -26,6 +26,7 @@ fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         reqwest::Client::builder()
+            .no_brotli()
             .timeout(Duration::from_secs(8))
             .user_agent("Duskytunes")
             .build()

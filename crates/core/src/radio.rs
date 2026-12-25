@@ -113,6 +113,7 @@ pub fn is_radio_id(id: &str) -> bool {
 
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .no_brotli()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(10))
         .build()

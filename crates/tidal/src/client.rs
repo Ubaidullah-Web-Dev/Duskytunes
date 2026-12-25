@@ -39,7 +39,11 @@ pub struct Tidal {
 impl Tidal {
     pub fn new(cache_dir: PathBuf) -> Self {
         Tidal {
-            http: reqwest::Client::builder().user_agent(USER_AGENT).build().unwrap_or_default(),
+            http: reqwest::Client::builder()
+                .no_brotli()
+                .user_agent(USER_AGENT)
+                .build()
+                .unwrap_or_default(),
             cache_dir,
             creds: parking_lot::RwLock::new(Credentials::default()),
             auth: parking_lot::RwLock::new(None),
