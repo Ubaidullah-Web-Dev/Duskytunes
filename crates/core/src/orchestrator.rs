@@ -1,7 +1,7 @@
 //! The brain: videoId → a playable stream. Full stream selection algorithm.
 //!
 //! WEB_REMIX is the primary client (STS + PoToken + cipher/n-transform), with the
-//! direct-URL clients (VISIONOS → ANDROID_VR → IOS) as graceful fallback and rustypipe as the
+//! direct-URL clients (VISIONOS → ANDROID_VR) as graceful fallback, then yt-dlp and rustypipe as the
 //! last-ditch net. All seven stream selection critical behaviors are preserved: metadata from MAIN,
 //! WEB_REMIX skips HEAD (with per-videoId failure memory), last client accepted unvalidated,
 //! HIGH two-pass, off-hot-path self-heal, and graceful PoToken/cipher degradation.
@@ -91,7 +91,7 @@ const NEEDS_N_TRANSFORM: [&str; 4] = ["WEB", "WEB_REMIX", "WEB_CREATOR", "TVHTML
 /// Minimum spacing between two off-hot-path self-heals (`take_heal_slot`).
 const HEAL_WINDOW: Duration = Duration::from_secs(10 * 60);
 
-// WEB_REMIX is validated with a HEAD like every other client — see `validate_head`.
+// WEB_REMIX's links are checked like every other client's — see `opens`.
 
 /// A remembered best-but-not-ideal stream, for the HIGH two-pass (stream selection §4).
 struct Candidate {
@@ -312,7 +312,10 @@ impl Orchestrator {
 
             // HIGH two-pass: remember the best non-HIGH and keep looking if a HIGH exists elsewhere.
             if prefer_high && !is_high(format) && has_high {
-                if better(format, best.as_ref().map(|c| &c.format)) {
+                let ua = client.map(|c| c.user_agent.as_str());
+                if better(format, best.as_ref().map(|c| &c.format))
+                    && (is_upload || self.opens(&url, ua).await.unwrap_or(false))
+                {
                     let ping = main_ping.clone().or_else(|| playback_ping(&resp, &key));
                     best =
                         Some(Candidate { format: format.clone(), url, expires, client: key, ping });
@@ -344,7 +347,7 @@ impl Orchestrator {
             let validated = if is_upload {
                 true
             } else {
-                match self.validate_head(&url, client.map(|c| c.user_agent.as_str())).await {
+                match self.opens(&url, client.map(|c| c.user_agent.as_str())).await {
                     Ok(valid) => valid,
                     Err(error) => {
                         transient_network |= transient_reqwest_error(&error);
@@ -407,9 +410,27 @@ impl Orchestrator {
             tracing::warn!(video_id, "no authenticated client could stream this upload");
             return Err(ResolveError::UploadUnavailable(video_id.to_owned()));
         }
-        // Last resort: let rustypipe resolve the whole video id after every InnerTube client fails.
-        tracing::info!(video_id, "all InnerTube clients exhausted → rustypipe fallback");
-        match rustypipe_fallback::resolve(video_id, prefer_high).await {
+        // Last resorts, each with a whole extraction of its own: yt-dlp, then rustypipe, whose links
+        // mostly open for bounded ranges only and so are checked before mpv gets one.
+        tracing::info!(video_id, "all InnerTube clients exhausted → yt-dlp");
+        match self.from_ytdlp(video_id, prefer_high).await {
+            Ok(mut data) => {
+                data.playback_ping = main_ping;
+                return Ok(data);
+            }
+            Err(error) => tracing::warn!(video_id, error, "yt-dlp fallback failed"),
+        }
+        let piped = match rustypipe_fallback::resolve(video_id, prefer_high).await {
+            Ok(c) => match self.opens(&c.url, None).await {
+                Ok(true) => Ok(c),
+                Ok(false) => {
+                    Err(innertube::FallbackError::Unavailable("its link is refused".into()))
+                }
+                Err(e) => Err(innertube::FallbackError::RustyPipe(format!("network: {e}"))),
+            },
+            Err(e) => Err(e),
+        };
+        match piped {
             Ok(c) => Ok(PlaybackData {
                 video_id: video_id.to_owned(),
                 stream_url: c.url,
@@ -452,22 +473,51 @@ impl Orchestrator {
         self.cipher.deobfuscate_stream_url(cipher, video_id).await
     }
 
-    /// HEAD validation (stream selection §validateStatus). Success = 2xx. False on any error.
-    async fn validate_head(&self, url: &str, ua: Option<&str>) -> Result<bool, reqwest::Error> {
-        // The 10s budget used to live on a client of its own; it is a property of this one
-        // probe, not of the app's HTTP.
-        let mut req = crate::http::client().head(url).timeout(Duration::from_secs(10));
+    /// Whether mpv will be able to open this link: asked for exactly as mpv asks, an open-ended
+    /// range with the headers it will send. Some clients' links answer bounded ranges only and
+    /// would reach the listener as a refused link. The body is dropped unread.
+    async fn opens(&self, url: &str, ua: Option<&str>) -> Result<bool, reqwest::Error> {
+        let mut req = crate::http::client()
+            .get(url)
+            .header("Range", "bytes=0-")
+            .timeout(Duration::from_secs(10));
         if let Some(ua) = ua {
             req = req.header("User-Agent", ua);
-        }
-        if let Some(cookie) = self.it.cookie() {
-            req = req.header("Cookie", cookie.as_str());
         }
         let response = req.send().await?;
         if response.status().is_server_error() || response.status().as_u16() == 429 {
             return Err(response.error_for_status().unwrap_err());
         }
         Ok(response.status().is_success())
+    }
+
+    /// yt-dlp's answer, if its link opens.
+    async fn from_ytdlp(&self, video_id: &str, high: bool) -> Result<PlaybackData, String> {
+        let cookie = self.it.cookie();
+        let found = crate::ytdlp::find(video_id, high, cookie.as_deref()).await?;
+        if !self.opens(&found.url, found.user_agent()).await.map_err(|e| e.to_string())? {
+            return Err("yt-dlp's link was refused too".to_owned());
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let headers = found.user_agent().map(|ua| ("User-Agent".to_owned(), ua.to_owned()));
+        Ok(PlaybackData {
+            video_id: video_id.to_owned(),
+            itag: found.itag(),
+            mpv_options: Vec::new(),
+            headers: headers.into_iter().collect(),
+            expires_in_seconds: found.expires_in(now),
+            loudness_db: found.loudness,
+            playback_ping: None,
+            title: found.title,
+            artists: None,
+            duration: found.duration.map(|s| (s as i64).to_string()),
+            thumbnail: None,
+            is_video: None,
+            stream_client: "yt-dlp".to_owned(),
+            stream_url: found.url,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

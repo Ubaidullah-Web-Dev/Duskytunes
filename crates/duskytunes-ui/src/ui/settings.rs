@@ -1286,7 +1286,7 @@ fn data(app: &App) -> El<'_> {
         ]
         .spacing(4),
         below(12.0, heading(l, None, "Storage")),
-        item(l, "Cache", "Clear cached stream URLs and downloaded audio bytes, and reset the YouTube playback identity. Fixes tracks that fail with \u{201c}YouTube rejected the stream link\u{201d}.",
+        item(l, "Cache", "Clear cached stream URLs and downloaded audio bytes, and reset the YouTube playback identity. Fixes tracks that fail with \u{201c}its stream link was refused\u{201d}.",
             pill(l, Some("close"), clear, false, (!s.clearing).then_some(Message::Set(Set::ClearCaches)))),
     ]
     .spacing(12)
