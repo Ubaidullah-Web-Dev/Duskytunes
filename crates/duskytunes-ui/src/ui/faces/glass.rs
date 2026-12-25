@@ -453,7 +453,11 @@ pub fn lyrics(app: &App) -> El<'_> {
 pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
-    let art = (s.height - 262.0).min(s.width - 80.0).max(60.0);
+    let film = app.film.showing();
+    let mut art = (s.height - 262.0).min(s.width - 80.0).max(60.0);
+    // A video is wider than a cover: it stays below the button in the corner.
+    art *= ((s.width - 48.0) / super::super::film::size(app, art).0).min(1.0);
+    let top = if film { 50.0 } else { 24.0 };
     let words = column![
         label(t.title).font(ROUND_BOLD).size(26.0).color(l.p.ink).fill().center(),
         label(t.by).size(16.0).color(ink(app, 0.8)).fill().center()
@@ -479,7 +483,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     ]
     .spacing(8);
     let open = container(enlarge(c, ink(app, 0.6))).width(Fill).align_x(iced::Right).padding(12);
-    let body = container(body).padding(pad(24.0, 0.0, 8.0, 0.0)).width(Fill).height(Fill);
+    let body = container(body).padding(pad(top, 0.0, 8.0, 0.0)).width(Fill).height(Fill);
     stack![body, open].into()
 }
 pub fn mini_ground(app: &App) -> El<'_> {

@@ -409,7 +409,10 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let t = small(app);
     let title =
         headline(&t.title, (s.width * 0.15).min(s.height * 0.1).clamp(28.0, 58.0), l.p.ink, 2.0);
-    let art = (s.width - 152.0).min(s.height - 270.0).max(60.0);
+    let mut art = (s.width - 152.0).min(s.height - 270.0).max(60.0);
+    // A video is wider than a cover, and the keys beside it keep their place.
+    let wide = super::super::film::size(app, art).0;
+    art *= ((s.width - 138.0) / wide).min(1.0);
     let keys = column![
         sign("previous", 22.0, l.p.ink, l.accent, call("prev_track")),
         disc(app, t.icon, 58.0, toggle_play()),
