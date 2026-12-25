@@ -2458,32 +2458,27 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return false; // user moved on
         }
+        // Start where the user left off or dragged to, but only for the song that was meant.
+        // It is kept until the song gets there, so a load that fails and is tried again still
+        // starts at the right place.
+        let seek = {
+            let mut p = self.pending_seek.lock().unwrap();
+            *p = p.take().filter(|(vid, _)| *vid == item.video_id);
+            p.as_ref().map(|(_, pos)| *pos)
+        };
+        let mut options = data.mpv_options.clone();
+        options.extend(seek.map(player::starting_at));
         if let Err(e) = self.player.load(
             &data.stream_url,
             &data.headers,
             loudness_gain(data.loudness_db),
             &media_title(&item.title, &item.artists),
-            &data.mpv_options,
+            &options,
         ) {
             self.emit_error(&item.video_id, &e.to_string());
             return false;
         }
         let _ = self.player.play();
-        // Resume a restored position, but only for the exact track it was saved against (any first
-        // play consumes it, so jumping elsewhere doesn't inherit it). mpv queues an absolute seek
-        // issued right after loadfile and applies it when the file loads.
-        // Note: if resume-position proves flaky on some mpv build, switch to the loadfile
-        // `start=` option instead of a post-load seek.
-        let seek = self
-            .pending_seek
-            .lock()
-            .unwrap()
-            .take()
-            .filter(|(vid, _)| *vid == item.video_id)
-            .map(|(_, pos)| pos);
-        if let Some(pos) = seek {
-            let _ = self.player.seek(pos);
-        }
         // Items played from cards/radio can arrive without a duration; the player response knows
         // the exact length of the cut we stream. Backfill before emitting — lyrics matching keys
         // on it (a wrong-cut LRCLIB match plays lyrics seconds off the audio).
@@ -3119,6 +3114,12 @@ impl AppState {
     /// watch-history ping, latched to happen exactly once per play. The ping is additionally
     /// gated on the `enable_history` setting + being logged in. Best-effort (errors logged).
     pub async fn on_position(self: &std::sync::Arc<Self>, pos: f64) {
+        {
+            let mut p = self.pending_seek.lock().unwrap();
+            if p.as_ref().is_some_and(|(_, to)| (pos - to).abs() < 3.0) {
+                *p = None;
+            }
+        }
         self.record_position(pos);
         if self.skip_over(pos).await || self.fade_over(pos).await {
             return;
@@ -3880,23 +3881,22 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return; // superseded by a newer sync
         }
+        let target_ms =
+            if playing { position_ms + t0.elapsed().as_millis() as i64 } else { position_ms };
+        let pos = target_ms as f64 / 1000.0;
+        let mut options = data.mpv_options.clone();
+        if pos > 0.5 {
+            options.push(player::starting_at(pos));
+        }
         if let Err(e) = self.player.load(
             &data.stream_url,
             &data.headers,
             loudness_gain(data.loudness_db),
             &media_title(&track.title, &track.artist),
-            &data.mpv_options,
+            &options,
         ) {
             self.emit_error(&track.id, &e.to_string());
             return;
-        }
-        // Seek first (mpv queues it until the file loads), then set play/pause — avoids a blip of
-        // audio at 0 before the seek lands.
-        let target_ms =
-            if playing { position_ms + t0.elapsed().as_millis() as i64 } else { position_ms };
-        let pos = target_ms as f64 / 1000.0;
-        if pos > 0.5 {
-            let _ = self.player.seek(pos);
         }
         let _ = if playing { self.player.play() } else { self.player.pause() };
         if let Some(item) = self.current_item().await {

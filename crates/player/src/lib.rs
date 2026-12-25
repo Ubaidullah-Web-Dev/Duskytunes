@@ -855,6 +855,12 @@ fn title_option(title: &str) -> String {
 
 /// The per-file options argument: the media title plus any extra `key=value` pairs (a raw PCM
 /// FIFO's demuxer settings), comma-joined inside one quoted token.
+/// The option that lets a file begin `secs` in. A seek right after `loadfile` is refused: mpv only
+/// takes one once the file is open.
+pub fn starting_at(secs: f64) -> String {
+    format!("start={secs:.3}")
+}
+
 fn file_options(title: &str, extra: &[String]) -> String {
     if extra.is_empty() {
         return title_option(title);
@@ -1108,6 +1114,22 @@ mod tests {
         assert_eq!(quoted(r"C:\Music\x.mp3"), r#""C:\\Music\\x.mp3""#);
         // A stream URL is unchanged apart from the wrapper.
         assert_eq!(quoted("https://x/y?a=1&b=2"), "\"https://x/y?a=1&b=2\"");
+    }
+
+    #[test]
+    fn a_song_can_begin_in_the_middle_and_still_repeats_from_the_top() {
+        let wait = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        let p = crate::Player::new("").unwrap();
+        p.set_loop_file(true).unwrap();
+        let from = [crate::starting_at(8.5)];
+        let tone = "av://lavfi:sine=duration=10";
+        p.load(tone, &Default::default(), None, "one", &from).unwrap();
+        wait(700);
+        let at = p.position().unwrap();
+        assert!((8.5..9.9).contains(&at), "began at {at}");
+        wait(1500);
+        let at = p.position().unwrap();
+        assert!(at < 3.0, "came round to {at}");
     }
 
     #[test]
