@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v3.0.1 - 2026-12-25
+
+- Fixed: an update that failed part way could leave Duskytunes removed, gone from the app menu too. The installer now downloads and checks the new version first and removes the old one only when it is ready.
+- Fixed: "YouTube rejected the stream link". Links are opened before they are played, and a song YouTube refuses is fetched through yt-dlp instead. Such a song can take about 15 seconds to start.
+- Fixed: "Spotify stream interrupted" on Premium accounts. Spotify refuses some accounts the key to a song's audio; the matching song from YouTube Music plays in its place.
+
 ## v3.0.0 - 2026-12-23
 
 - New icons: a blackletter D before a rising sun for the app, and the same D in a cut frame for the tray. On Dusky the tray icon takes the wallpaper's text colour and changes with it.
