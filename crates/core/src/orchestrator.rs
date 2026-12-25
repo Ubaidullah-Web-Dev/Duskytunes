@@ -465,6 +465,50 @@ impl Orchestrator {
         }
     }
 
+    /// Whether YouTube calls `video_id` a video rather than the audio track of a release. `None`
+    /// when it did not say.
+    pub async fn is_video(&self, video_id: &str) -> Option<bool> {
+        let client = self.clients.get(MAIN_CLIENT)?;
+        let answer = self.it.player(client, video_id, None, None, None).await.ok()?;
+        answer.video_details?.is_music_video()
+    }
+
+    /// The picture alone of `video_id`, at most `most` pixels high: its address and the user agent
+    /// that may fetch it.
+    pub async fn picture(&self, video_id: &str, most: i32) -> Option<(String, Option<String>)> {
+        for key in STREAM_FALLBACK_ORDER.iter().copied() {
+            let Some(client) = self.clients.get(key).filter(|c| !c.login_required) else {
+                continue;
+            };
+            // The web clients' links want a token that is only made for sound.
+            if client.use_web_po_tokens || NEEDS_N_TRANSFORM.contains(&key) {
+                continue;
+            }
+            let Ok(answer) = self.it.player(client, video_id, None, None, None).await else {
+                continue;
+            };
+            let Some(data) = answer.streaming_data.filter(|_| answer.playability_status.is_ok())
+            else {
+                continue;
+            };
+            let Some(url) = innertube::find_video_format(&data, most).and_then(|f| f.direct_url())
+            else {
+                continue;
+            };
+            if self.opens(url, Some(&client.user_agent)).await.unwrap_or(false) {
+                tracing::info!(client = key, "resolved a picture");
+                return Some((url.to_owned(), Some(client.user_agent.clone())));
+            }
+        }
+        match crate::ytdlp::picture(video_id, most).await {
+            Ok(found) => Some(found),
+            Err(error) => {
+                tracing::warn!(video_id, error, "no picture");
+                None
+            }
+        }
+    }
+
     async fn find_url(&self, format: &Format, video_id: &str) -> Option<String> {
         if let Some(u) = format.direct_url() {
             return Some(u.to_owned());

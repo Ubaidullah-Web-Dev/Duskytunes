@@ -1596,6 +1596,7 @@ dependencies = [
  "image",
  "libc",
  "libm",
+ "naga",
  "reqwest",
  "serde",
  "serde_json",
@@ -5041,6 +5042,7 @@ version = "3.0.1"
 dependencies = [
  "libc",
  "libmpv2",
+ "libmpv2-sys",
  "parking_lot",
  "serde",
  "serde_json",

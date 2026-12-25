@@ -34,6 +34,11 @@ fn frugal() {
 
 fn main() -> anyhow::Result<()> {
     frugal();
+    // The picture of a music video is drawn by a second, short-lived copy of this program.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(("video", rest)) = args.split_first().map(|(a, r)| (a.as_str(), r)) {
+        std::process::exit(player::video::run(rest));
+    }
     // Panics and warn+ tracing land in the diagnostics ring + rolling file before anything
     // else can fail, so even a daemon that dies on launch leaves evidence for the next session.
     diagnostics::install_panic_hook();

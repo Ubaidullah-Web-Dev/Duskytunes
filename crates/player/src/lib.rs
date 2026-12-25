@@ -1,6 +1,8 @@
 //! libmpv wrapper. YouTube-agnostic: takes a fully-resolved URL + headers, never
 //! a videoId. Gapless via mpv's internal playlist (1-track lookahead fed by the orchestrator).
 
+pub mod video;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;

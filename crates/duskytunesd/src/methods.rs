@@ -996,6 +996,23 @@ impl Dispatch for Methods {
                 .await;
                 ok(duskytunes_core::romanize::for_client(st, lyrics).await)
             }
+            // Whether the song has a music video (`has_video`), and where its picture is.
+            "has_video" | "get_video" => {
+                let wanted = duskytunes_core::video::Wanted {
+                    video_id: arg::<String>(&params, "videoId")?,
+                    title: arg::<String>(&params, "title")?,
+                    artists: arg::<String>(&params, "artists")?,
+                    duration: arg::<Option<f64>>(&params, "duration")?,
+                    height: arg::<Option<i32>>(&params, "height")?.unwrap_or(720).clamp(144, 2160),
+                };
+                if radio::is_radio_id(&wanted.video_id) {
+                    return null();
+                }
+                if method == "has_video" {
+                    return ok(duskytunes_core::video::exists(st, &wanted).await);
+                }
+                ok(duskytunes_core::video::find(st, &wanted).await)
+            }
             "open_external" => {
                 duskytunes_core::lastfm::open_browser(&arg::<String>(&params, "url")?)
                     .map_err(err)?;

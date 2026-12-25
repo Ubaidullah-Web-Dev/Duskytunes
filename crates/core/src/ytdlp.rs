@@ -105,6 +105,24 @@ fn args(video_id: &str, high: bool) -> Vec<String> {
     .to_vec()
 }
 
+/// The picture alone of a video, up to `most` pixels high.
+pub async fn picture(video_id: &str, most: i32) -> Result<(String, Option<String>), String> {
+    let _turn = RUNNING.acquire().await.map_err(|e| e.to_string())?;
+    let mut args = args(video_id, true);
+    if let Some(f) = args.iter_mut().find(|a| *a == "bestaudio/best") {
+        *f = format!("bv*[height<={most}][vcodec^=vp9]/bv*[height<={most}]");
+    }
+    let output = Command::new("yt-dlp").args(args).stdin(Stdio::null()).kill_on_drop(true).output();
+    let output = tokio::time::timeout(TIMEOUT, output)
+        .await
+        .map_err(|_| "yt-dlp took too long".to_owned())?
+        .map_err(|e| format!("yt-dlp could not start: {e}"))?;
+    let found: Found =
+        serde_json::from_slice(&output.stdout).map_err(|_| "yt-dlp found no picture".to_owned())?;
+    let agent = found.user_agent().map(str::to_owned);
+    Ok((found.url, agent))
+}
+
 fn wants_sign_in(error: &str) -> bool {
     error.contains("Sign in") || error.contains("cookies")
 }

@@ -19,6 +19,8 @@ use crate::transport::{Error, InnerTube};
 
 /// Search filter params (opaque base64). browse parser.
 pub const FILTER_SONG: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
+/// Music videos.
+pub const FILTER_VIDEO: &str = "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D";
 pub const FILTER_ALBUM: &str = "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D";
 pub const FILTER_ARTIST: &str = "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
 pub const FILTER_COMMUNITY_PLAYLIST: &str = "EgeKAQQoAEABagoQAxAEEAoQCRAF";
@@ -123,6 +125,18 @@ impl InnerTube {
         let mut r = metadata::parse_search(&value);
         self.drop_video_songs(&mut r.items);
         Ok(r)
+    }
+
+    /// Music videos only: the one place that asks for pictures (`duskytunes_core::video`).
+    pub async fn search_videos(
+        &self,
+        metadata_client: &YouTubeClient,
+        query: &str,
+    ) -> Result<Vec<SongItem>, Error> {
+        let value = self.search_raw(metadata_client, query, Some(FILTER_VIDEO)).await?;
+        let mut found = metadata::parse_search(&value).items;
+        found.retain(|i| i.is_video);
+        Ok(found)
     }
 
     /// Next page of a songs-only search.
