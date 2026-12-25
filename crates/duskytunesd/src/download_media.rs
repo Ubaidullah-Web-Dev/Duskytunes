@@ -386,9 +386,9 @@ fn detect_image(bytes: &[u8]) -> Option<MimeType> {
 }
 
 /// Synced lyrics rendered as LRC (`[mm:ss.xx]text`). Lines without a timestamp are skipped; `None`
-/// when the lyrics aren't synced or nothing timed survived.
+/// when the lyrics aren't synced, are timed by another recording, or nothing timed survived.
 fn to_lrc(lyrics: &Lyrics) -> Option<String> {
-    if !lyrics.synced {
+    if !lyrics.synced || lyrics.timing.is_some() {
         return None;
     }
     let mut out = String::new();
@@ -682,6 +682,7 @@ mod tests {
             source: "LRCLIB".into(),
             synced: true,
             instrumental: false,
+            timing: None,
             lines: vec![
                 LyricLine::simple(Some(0), "first".into()),
                 LyricLine::simple(Some(61_230), "second".into()),
@@ -697,6 +698,7 @@ mod tests {
             source: "x".into(),
             synced: false,
             instrumental: false,
+            timing: None,
             lines: vec![LyricLine::simple(None, "plain".into())],
         };
         assert!(to_lrc(&lyrics).is_none());
@@ -708,6 +710,7 @@ mod tests {
             source: "x".into(),
             synced: false,
             instrumental: false,
+            timing: None,
             lines: vec![
                 LyricLine::simple(None, "one".into()),
                 LyricLine::simple(None, "two".into()),

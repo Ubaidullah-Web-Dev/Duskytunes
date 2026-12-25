@@ -1197,6 +1197,7 @@ mod tests {
             source: "test".into(),
             synced: false,
             instrumental: false,
+            timing: None,
             lines: lines.iter().map(|text| LyricLine::simple(None, (*text).into())).collect(),
         }
     }

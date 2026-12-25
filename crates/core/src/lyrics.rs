@@ -66,6 +66,18 @@ pub struct Lyrics {
     #[serde(default)]
     pub instrumental: bool,
     pub lines: Vec<LyricLine>,
+    /// Where the times are from when they are not this recording's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<Timing>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Timing {
+    /// Of another recording of the song, stretched to the length of this one.
+    Borrowed,
+    /// Looked for, and there were none.
+    Unknown,
 }
 
 #[derive(Clone)]
@@ -87,8 +99,48 @@ fn forced_provider() -> Option<String> {
     std::env::var("DUSKYTUNES_LYRICS_ONLY").ok().filter(|s| !s.is_empty())
 }
 
+/// Whether a line names who wrote or recorded the song: some sources time those like the words.
+fn is_credit(line: &str) -> bool {
+    const ROLES: [&str; 25] = [
+        "作词",
+        "作詞",
+        "作曲",
+        "编曲",
+        "編曲",
+        "制作人",
+        "製作人",
+        "制作",
+        "监制",
+        "監製",
+        "混音",
+        "母带",
+        "母帶",
+        "录音",
+        "錄音",
+        "和声",
+        "和聲",
+        "吉他",
+        "贝斯",
+        "鼓手",
+        "出品",
+        "发行",
+        "發行",
+        "词",
+        "曲",
+    ];
+    let Some((role, _)) = line.split_once([':', '\u{ff1a}']) else { return false };
+    let role = role.trim();
+    role.chars().count() <= 10 && ROLES.iter().any(|r| role.starts_with(r))
+}
+
 /// Cache-through entry point for the `get_lyrics` command.
 pub async fn get_lyrics(state: &AppState, req: LyricsRequest) -> Option<Lyrics> {
+    let mut lyrics = known_or_fetched(state, req).await?;
+    lyrics.lines.retain(|l| !is_credit(&l.text));
+    (lyrics.instrumental || !lyrics.lines.is_empty()).then_some(lyrics)
+}
+
+async fn known_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyrics> {
     // Local companions/tags take precedence over remote cache entries, including cached misses.
     if let Some(path) = crate::local::song_path(&req.video_id) {
         let path = std::path::PathBuf::from(path);
@@ -101,12 +153,18 @@ pub async fn get_lyrics(state: &AppState, req: LyricsRequest) -> Option<Lyrics> 
     let forced = forced_provider();
     if forced.is_none() {
         if let Some(cached) = state.db.get_lyrics(&video_id, now, MISS_TTL_SECS) {
-            return cached.and_then(|json| serde_json::from_str(&json).ok());
+            let mut lyrics: Lyrics = cached.and_then(|json| serde_json::from_str(&json).ok())?;
+            if borrow_times(&mut lyrics, &req).await {
+                if let Ok(json) = serde_json::to_string(&lyrics) {
+                    state.db.put_lyrics(&video_id, Some(&json), now);
+                }
+            }
+            return Some(lyrics);
         }
     }
     // Where only the lines have times, one more place may know the words' too.
-    let wish = req.clone();
-    let (mut lyrics, cacheable) = fetch(state, req).await;
+    let mut wish = req;
+    let (mut lyrics, cacheable) = fetch(state, &mut wish).await;
     if forced.is_none() && state.db.get_setting("lyrics_boidu").as_deref() != Some("false") {
         if let Some(l) = lyrics.as_mut().filter(|l| l.synced && !l.instrumental && !has_words(l)) {
             if let Ok(Some(sung)) =
@@ -116,6 +174,9 @@ pub async fn get_lyrics(state: &AppState, req: LyricsRequest) -> Option<Lyrics> 
                 tracing::debug!(lines = l.lines.len(), timed = n, "lyrics: word times from Kugou");
             }
         }
+    }
+    if let Some(l) = lyrics.as_mut().filter(|_| forced.is_none()) {
+        borrow_times(l, &wish).await;
     }
     if cacheable && forced.is_none() {
         let json = lyrics.as_ref().and_then(|l| serde_json::to_string(l).ok());
@@ -163,7 +224,7 @@ fn local_lyrics(audio: &std::path::Path) -> Option<Lyrics> {
 /// was known (LRCLIB matching is loose without it and lands on wrong *cuts* of the song, lyrics
 /// seconds off the audio) AND some provider answered definitively (found / not-found) rather
 /// than merely erroring (offline must not poison the cache with a 24h "no lyrics").
-async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, bool) {
+async fn fetch(state: &AppState, req: &mut LyricsRequest) -> (Option<Lyrics>, bool) {
     let mut definitive = false;
 
     // 0. `next()` up front: it carries the lyrics browseId AND — via its seed item — the exact
@@ -195,7 +256,7 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
             duration_str_secs(item.duration.as_deref()?)
         });
     }
-    let req = &req;
+    let req = &*req;
 
     // Pinned to one provider: run it alone and report whatever it says, hit or miss, so a silent
     // fallthrough to LRCLIB can't be mistaken for the pinned provider working. Sits below the
@@ -261,6 +322,7 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
                         source: "YouTube Music".into(),
                         synced: true,
                         instrumental: false,
+                        timing: None,
                         lines: lines
                             .into_iter()
                             .map(|l| LyricLine::simple(Some(l.time_ms), l.text))
@@ -333,6 +395,129 @@ async fn fetch(state: &AppState, mut req: LyricsRequest) -> (Option<Lyrics>, boo
     }
 
     (None, definitive)
+}
+
+// --- times of another recording -------------------------------------------------------------
+
+/// What a remix, a slowed or a sped up upload may be known as in its first recording: by whom and
+/// what. "don toliver - tiramisu (sincerely Lue. remix)" is "tiramisu" by "don toliver".
+fn originals(req: &LyricsRequest) -> Vec<(String, String)> {
+    let bare = |s: &str| {
+        let s = s.split(['(', '[', '|']).next().unwrap_or_default().to_lowercase();
+        let mut s = s.trim();
+        const TAILS: [&str; 11] = [
+            "slowed + reverb",
+            "slowed and reverb",
+            "slowed & reverb",
+            "slowed",
+            "sped up",
+            "speed up",
+            "nightcore",
+            "reverb",
+            "remix",
+            "lyrics",
+            "visualizer",
+        ];
+        while let Some(cut) = TAILS.iter().find_map(|t| s.strip_suffix(t)) {
+            s = cut.trim_end_matches([' ', '-', '+', '/', ',', '~']);
+        }
+        s.trim().to_string()
+    };
+    let who = req.artists.split([',', '&', '\u{2022}']).next().unwrap_or_default().trim();
+    let mut out = Vec::new();
+    for dash in [" - ", " \u{2013} ", " \u{2014} "] {
+        if let Some((by, name)) = req.title.split_once(dash) {
+            out.push((bare(by), bare(name)));
+        }
+    }
+    out.push((who.to_lowercase(), bare(&req.title)));
+    out.retain(|(_, name)| !name.is_empty());
+    out.dedup();
+    out
+}
+
+/// How many of `plain`'s lines are sung in `timed` too, in the same order, 0 to 1.
+fn alike(plain: &[LyricLine], timed: &[LyricLine]) -> f64 {
+    let bare = |l: &LyricLine| -> String {
+        l.text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    };
+    let timed: Vec<String> = timed.iter().map(bare).filter(|s| !s.is_empty()).collect();
+    let plain: Vec<String> = plain.iter().map(bare).filter(|s| !s.is_empty()).collect();
+    let (mut at, mut same) = (0, 0usize);
+    for p in &plain {
+        // Lines are broken differently here and there, so a part of one will do.
+        let hit = |t: &String| {
+            t == p
+                || (p.len() > 7 && t.contains(p.as_str()))
+                || (t.len() > 7 && p.contains(t.as_str()))
+        };
+        if let Some(i) = timed[at..].iter().take(12).position(hit) {
+            at += i;
+            same += 1;
+        }
+    }
+    same as f64 / plain.len().max(1) as f64
+}
+
+/// `timed` stretched so that a recording of `theirs` seconds takes `ours`.
+fn stretched(mut timed: Vec<LyricLine>, theirs: f64, ours: f64) -> Vec<LyricLine> {
+    let k = ours / theirs;
+    let to = |ms: u64| (ms as f64 * k).round() as u64;
+    for l in &mut timed {
+        l.time_ms = l.time_ms.map(to);
+        l.end_time_ms = l.end_time_ms.map(to);
+        for w in l.words.iter_mut().flatten() {
+            (w.start_ms, w.end_ms) = (to(w.start_ms), to(w.end_ms));
+        }
+    }
+    timed
+}
+
+/// Words nobody timed in this recording may be timed in the song's first one. True when it was
+/// looked for, so that what was found (or not) is kept.
+async fn borrow_times(lyrics: &mut Lyrics, req: &LyricsRequest) -> bool {
+    let Some(ours) = req.duration.filter(|d| *d > 30.0) else { return false };
+    if lyrics.synced || lyrics.instrumental || lyrics.timing.is_some() || lyrics.lines.is_empty() {
+        return false;
+    }
+    let mut best: Option<(f64, f64, Vec<LyricLine>)> = None;
+    let look = async {
+        for (by, name) in originals(req) {
+            let q = [("track_name", name.as_str()), ("artist_name", by.as_str())];
+            let list = get(format!("{LRCLIB_ROOT}/search")).query(&q).send().await?;
+            let list: Vec<LrclibTrack> = list.error_for_status()?.json().await?;
+            for t in list {
+                let Some(theirs) = t.duration.filter(|d| *d > 30.0) else { continue };
+                // Beyond this it is not the same song played slower or faster.
+                if !(0.6..=1.7).contains(&(ours / theirs)) {
+                    continue;
+                }
+                let Some(l) = lrclib_to_lyrics(&t).filter(|l| l.synced) else { continue };
+                let (same, off) = (alike(&lyrics.lines, &l.lines), (ours / theirs).ln().abs());
+                let better = best.as_ref().is_none_or(|(s, o, _)| {
+                    same > s + 0.05 || ((same - s).abs() <= 0.05 && off < *o)
+                });
+                if same >= 0.6 && better {
+                    best = Some((same, off, stretched(l.lines, theirs, ours)));
+                }
+            }
+            if best.is_some() {
+                break;
+            }
+        }
+        Ok::<_, reqwest::Error>(())
+    };
+    let asked = tokio::time::timeout(Duration::from_secs(8), look).await;
+    match best {
+        Some((_, _, lines)) => {
+            (lyrics.lines, lyrics.synced) = (lines, true);
+            lyrics.timing = Some(Timing::Borrowed);
+        }
+        None if matches!(asked, Ok(Ok(()))) => lyrics.timing = Some(Timing::Unknown),
+        // Offline or slow: another time.
+        None => return false,
+    }
+    true
 }
 
 // --- LRCLIB (https://lrclib.net/docs) -------------------------------------------------------
@@ -423,6 +608,7 @@ fn lrclib_to_lyrics(t: &LrclibTrack) -> Option<Lyrics> {
             source: "LRCLIB".into(),
             synced: false,
             instrumental: true,
+            timing: None,
             lines: Vec::new(),
         });
     }
@@ -433,6 +619,7 @@ fn lrclib_to_lyrics(t: &LrclibTrack) -> Option<Lyrics> {
                 source: "LRCLIB".into(),
                 synced: true,
                 instrumental: false,
+                timing: None,
                 lines,
             });
         }
@@ -450,6 +637,7 @@ fn plain_from_text(text: Option<&str>, source: &str) -> Option<Lyrics> {
         source: source.to_owned(),
         synced: false,
         instrumental: false,
+        timing: None,
         lines: text.lines().map(|l| LyricLine::simple(None, l.trim_end().to_owned())).collect(),
     })
 }
@@ -470,6 +658,7 @@ fn from_parsed(source: &str, lines: Vec<LyricLine>) -> Option<Lyrics> {
         // Any cue at all: an LRC with untimed credit or stanza lines is still a synced lyric.
         synced: lines.iter().any(|l| l.time_ms.is_some()),
         instrumental: false,
+        timing: None,
         lines,
     })
 }
@@ -529,7 +718,7 @@ fn parse_lrc_time(tag: &str) -> Option<u64> {
 }
 
 /// `"3:21"` / `"1:02:03"` → seconds.
-fn duration_str_secs(s: &str) -> Option<f64> {
+pub(crate) fn duration_str_secs(s: &str) -> Option<f64> {
     let mut total: u64 = 0;
     for part in s.split(':') {
         total = total * 60 + part.trim().parse::<u64>().ok()?;
@@ -1389,6 +1578,45 @@ mod tests {
         assert_eq!(words.len(), 1);
         assert_eq!(words[0].text, "歌う");
         assert_eq!(words[0].end_ms, 12500);
+    }
+
+    #[test]
+    fn a_remix_is_looked_up_as_what_it_was_made_from() {
+        let req = |title: &str, artists: &str| LyricsRequest {
+            video_id: String::new(),
+            title: title.into(),
+            artists: artists.into(),
+            album: None,
+            duration: Some(161.0),
+        };
+        let first = |t, a| originals(&req(t, a)).remove(0);
+        let is = |by: &str, name: &str| (by.to_string(), name.to_string());
+        let t = first("don toliver - tiramisu (sincerely Lue. remix)", "sincerely Lue.");
+        assert_eq!(t, is("don toliver", "tiramisu"));
+        assert_eq!(
+            first("Let It Happen (Slowed)", "Tame Impala"),
+            is("tame impala", "let it happen")
+        );
+        assert_eq!(first("Resonance slowed + reverb", "Home"), is("home", "resonance"));
+        assert_eq!(first("Sweater Weather - sped up", "X"), is("x", "sweater weather"));
+    }
+
+    #[test]
+    fn credits_are_not_sung() {
+        assert!(is_credit("作词 : Selena Gomez/Abel Tesfaye") && is_credit("曲：A"));
+        assert!(!is_credit("Listen: I'm on my 14 carats") && !is_credit("作词"));
+        assert!(!is_credit("我说:你好"));
+    }
+
+    #[test]
+    fn times_are_borrowed_only_for_the_same_words_and_stretched() {
+        let l = |at: Option<u64>, t: &str| LyricLine::simple(at, t.into());
+        let plain = [l(None, "Call me when you need it"), l(None, ""), l(None, "I'm riding")];
+        let timed =
+            [l(Some(1000), "Call me, when you need it!"), l(Some(2000), "I'm ridin' / I'm riding")];
+        assert_eq!(alike(&plain, &timed), 1.0);
+        assert_eq!(alike(&plain, &[l(Some(0), "Something else altogether")]), 0.0);
+        assert_eq!(stretched(timed.to_vec(), 100.0, 125.0)[1].time_ms, Some(2500));
     }
 
     #[test]

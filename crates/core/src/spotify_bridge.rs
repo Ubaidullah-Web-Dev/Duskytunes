@@ -338,12 +338,14 @@ pub fn lyrics_to_lyrics(lyrics: &Lyrics) -> DaemonLyrics {
             source: "Spotify".to_owned(),
             synced: true,
             instrumental: false,
+            timing: None,
             lines: lines.iter().map(synced_line).collect(),
         },
         Lyrics::Plain { text, .. } => DaemonLyrics {
             source: "Spotify".to_owned(),
             synced: false,
             instrumental: false,
+            timing: None,
             lines: text.lines().map(|line| LyricLine::simple(None, line.to_owned())).collect(),
         },
     }
