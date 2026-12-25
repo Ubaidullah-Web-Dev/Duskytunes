@@ -234,6 +234,13 @@ impl App {
         self.say("This song's video could not be played", ToastKind::Error)
     }
 
+    /// Open the video anew, in the quality now chosen.
+    pub fn film_again(&mut self) -> Task<Message> {
+        self.film.reel = None;
+        self.film.failed = 0;
+        self.film_follow()
+    }
+
     pub fn film_reply(&mut self, id: String, res: Result<Value, String>) -> Task<Message> {
         if id != self.film.id {
             return Task::none();
@@ -441,12 +448,16 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     Some(container(c).padding(2.0 + thick).style(plate).into())
 }
 
-/// The picture with the switch at its top.
+/// The picture with the switch at its top. Over a video it waits for the pointer.
 pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
     match switch(app, w) {
         Some(s) => {
             let top = if w >= 220.0 { 12.0 } else { 6.0 };
-            stack![pic.into(), container(s).center_x(Fill).padding(pad(top, 0.0, 0.0, 0.0))].into()
+            let s = container(s).center_x(Fill).padding(pad(top, 0.0, 0.0, 0.0));
+            if app.film.showing() {
+                return crate::widgets::reveal(pic, s).from(0.0, -8.0).into();
+            }
+            stack![pic.into(), s].into()
         }
         None => pic.into(),
     }

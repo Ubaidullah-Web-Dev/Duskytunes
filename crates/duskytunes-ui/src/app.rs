@@ -911,7 +911,8 @@ impl App {
         if let Some(e) = self.refused.take() {
             task = Task::batch([task, self.say(e, ToastKind::Error)]);
         }
-        Task::batch([task, self.want_now_art(), self.refresh_room(), self.refresh_statue()])
+        let card = self.card_follow();
+        Task::batch([task, card, self.want_now_art(), self.refresh_room(), self.refresh_statue()])
     }
 
     /// Whether this puts another interface, skin or tone on the whole window.
@@ -951,6 +952,11 @@ impl App {
         let id = self.gone_id;
         let wait = async { tokio::time::sleep(crate::widgets::pop::CLOSE).await };
         Some(Task::perform(wait, move |()| Message::Out(id)))
+    }
+
+    /// Whether the colours are still on their way to new ones.
+    pub fn recolouring(&self) -> bool {
+        self.wear.since.is_some()
     }
 
     /// Dress in the colours of the cover of what plays, if that is wanted.

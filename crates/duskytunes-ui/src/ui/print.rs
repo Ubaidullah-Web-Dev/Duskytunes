@@ -430,12 +430,7 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
     const U: f32 = 6.0;
     let (w, h) = (p.w, p.h);
     let night = !s.light;
-    let own = if night {
-        ["#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b", "#4a2a86", "#2b1a5e"]
-    } else {
-        ["#5bb8f0", "#7fcbf4", "#a4dcf6", "#c9ebf5", "#fbe9c0", "#ffd79a", "#6fae7a", "#3f8a5e"]
-    }
-    .map(crate::theme::hex);
+    let own = s.sky;
     let gold = s.chord[0];
     let box_h = h * 0.4;
     let ground = h - box_h * 0.62;
@@ -473,8 +468,8 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
     let px = px.floor() * U;
     let (x, y) = (((w - px) / 2.0 / U).floor() * U, 118.0);
     p.rect((x - 24.0, y - 24.0 + 10.0, px + 48.0, px + 48.0), Color { a: 0.35, ..Color::BLACK });
-    p.rect((x - 24.0, y - 24.0, px + 48.0, px + 48.0), crate::theme::hex("#5c3622"));
-    p.rect((x - 18.0, y - 18.0, px + 36.0, px + 36.0), crate::theme::hex("#a56b42"));
+    p.rect((x - 24.0, y - 24.0, px + 48.0, px + 48.0), s.wood.1);
+    p.rect((x - 18.0, y - 18.0, px + 36.0, px + 36.0), s.wood.0);
     let at = (x, y, px, px);
     p.cover(s, at, boxed(at, 0.0), 9);
     let title = p.one(&s.title.to_uppercase(), face::PRESS, 28.0, w - 120.0, Side::Middle);
@@ -687,6 +682,19 @@ mod tests {
                         _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
                     }
                     .map(crate::theme::hex),
+                    sky: if light {
+                        [
+                            "#5bb8f0", "#7fcbf4", "#a4dcf6", "#c9ebf5", "#fbe9c0", "#ffd79a",
+                            "#6fae7a", "#3f8a5e",
+                        ]
+                    } else {
+                        [
+                            "#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b",
+                            "#4a2a86", "#2b1a5e",
+                        ]
+                    }
+                    .map(crate::theme::hex),
+                    wood: (c(165, 107, 66), c(92, 54, 34)),
                     tones: ["#ecdcff", "#270058", "#ffd8e6", "#3b0720"].map(crate::theme::hex),
                 };
                 let img = paint(&spec(&["If this feeling flows both ways", "Sad to see you go"]))

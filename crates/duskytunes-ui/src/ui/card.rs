@@ -13,6 +13,7 @@ use iced::widget::image::Handle;
 use iced::widget::{column, container, image as picture, row};
 use iced::{Center, Color, ContentFit, Fill, Task};
 use image::RgbaImage;
+use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -42,6 +43,11 @@ pub struct Card {
     /// The first chosen line and how many.
     pub from: usize,
     pub n: usize,
+    /// The song it was opened for. It stays, even when the next one begins.
+    song: Value,
+    lines: Vec<(usize, String)>,
+    /// The look it was last painted in.
+    look: Option<(Face, [Color; 3])>,
     pub size: usize,
     /// The statue, when it is not the one on Home.
     pub statue: Option<usize>,
@@ -67,6 +73,8 @@ pub struct Spec {
     pub face: Face,
     pub chord: [Color; 6],
     pub tones: [Color; 4],
+    pub sky: [Color; 8],
+    pub wood: (Color, Color),
 }
 
 /// Which lines are chosen after `hit` was pressed: next to the chosen ones it joins them, at either
@@ -106,12 +114,19 @@ impl App {
                     .iter()
                     .rposition(|l| !l.text().is_empty() && l.starts().is_some_and(|t| t <= ms));
                 let first = self.card_lines()[0].0;
-                self.card = Card { from: now.unwrap_or(first), n: 1, ..Card::default() };
+                self.card = Card {
+                    from: now.unwrap_or(first),
+                    n: 1,
+                    song: self.pb.now.clone().unwrap_or_default(),
+                    lines: self.card_lines(),
+                    turn: self.card.turn,
+                    ..Card::default()
+                };
                 self.dialog = Some(Dialog::Card);
             }
             C::Line(i) => {
                 // Counted among the lines with words, so a silence between two does not part them.
-                let at: Vec<usize> = self.card_lines().into_iter().map(|l| l.0).collect();
+                let at: Vec<usize> = self.card.lines.iter().map(|l| l.0).collect();
                 let place = |i: usize| at.iter().position(|a| *a == i);
                 let (Some(from), Some(hit)) = (place(self.card.from), place(i)) else {
                     return Task::none();
@@ -137,7 +152,7 @@ impl App {
             }
             C::Save | C::Copy => {
                 let Some(img) = self.card.done.clone() else { return Task::none() };
-                let name = file_name(text(self.pb.now.as_ref().unwrap_or_default(), "title"));
+                let name = file_name(text(&self.card.song, "title"));
                 let copy = matches!(c, C::Copy);
                 let work = async move {
                     if copy {
@@ -158,9 +173,22 @@ impl App {
         self.paint_card()
     }
 
+    /// Paint the open card again when the interface or its colours changed.
+    pub fn card_follow(&mut self) -> Task<Message> {
+        let open = matches!(self.dialog, Some(Dialog::Card));
+        if !open || self.recolouring() || self.card.look == Some(self.card_look()) {
+            return Task::none();
+        }
+        self.paint_card()
+    }
+    fn card_look(&self) -> (Face, [Color; 3]) {
+        (face::now(), [self.look.p.paper, self.look.p.ink, self.look.accent])
+    }
+
     fn paint_card(&mut self) -> Task<Message> {
-        let Some(now) = &self.pb.now else { return Task::none() };
-        let lines = self.card_lines();
+        self.card.look = Some(self.card_look());
+        let now = &self.card.song;
+        let lines = self.card.lines.clone();
         let first = lines.iter().position(|l| l.0 == self.card.from).unwrap_or(0);
         let chosen = lines.into_iter().skip(first).take(self.card.n).map(|l| l.1).collect();
         let p = &self.look.p;
@@ -178,6 +206,8 @@ impl App {
             face: face::now(),
             chord: face::chord(&self.look.t, self.look.accent),
             tones: face::containers(&self.look.t, self.look.accent),
+            sky: super::faces::sky(self, 0),
+            wood: super::faces::wood(self),
         };
         self.card.turn += 1;
         let turn = self.card.turn;
@@ -518,11 +548,12 @@ pub fn view(app: &App) -> El<'_> {
             .into(),
     };
     let chosen: Vec<usize> = {
-        let all = app.card_lines();
+        let all = &c.lines;
         let first = all.iter().position(|a| a.0 == c.from).unwrap_or(0);
         all.iter().skip(first).take(c.n).map(|a| a.0).collect()
     };
-    let rows = app.card_lines().into_iter().map(|(i, t)| {
+    let rows = c.lines.iter().map(|(i, t)| {
+        let i = *i;
         let on = chosen.contains(&i);
         let ink = if on { l.on_accent(l.accent) } else { l.p.ink };
         let t = label(t).size(fs::MD).color(ink).fill();
@@ -593,6 +624,8 @@ mod tests {
             face: Face::Lithic,
             chord: [Color::WHITE; 6],
             tones: [Color::WHITE; 4],
+            sky: [Color::WHITE; 8],
+            wood: (Color::WHITE, Color::BLACK),
         };
         for (light, size) in [(false, SIZES[0].2), (true, SIZES[1].2)] {
             let img =

@@ -3,6 +3,7 @@
 //! and colours. What they have in common is here: what a page is made of, and small parts.
 
 mod arcade;
+pub use arcade::{sky, wood};
 mod comic;
 mod glass;
 mod ink;

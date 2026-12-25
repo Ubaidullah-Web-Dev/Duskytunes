@@ -337,6 +337,9 @@ impl App {
             Set::Pref(k, v) => {
                 self.prefs.set(k, v);
                 self.prefs.save();
+                if k == "videoHeight" {
+                    return self.film_again();
+                }
                 self.retheme();
             }
             Set::Drag(k, v) => self.prefs.set(k, v),
@@ -896,6 +899,9 @@ fn face_card<'a>(app: &App, f: Face, on: bool) -> El<'a> {
     .into()
 }
 
+const VIDEO: [(&str, &str); 4] =
+    [("360", "360p"), ("480", "480p"), ("720", "720p"), ("1080", "1080p")];
+
 fn chips<'a>(
     l: &Look,
     all: &[(&'static str, &str)],
@@ -1204,6 +1210,9 @@ fn playback(app: &App) -> El<'_> {
             on("official_audio"), Set::Put("official_audio", tf(!on("official_audio")))),
         flip(l, "Skip parts without music", "Jump over intros, outros and talking in music videos. Asks sponsor.ajay.app with only the start of a scrambled video id, so it cannot tell which video it is.",
             on("sponsorblock"), Set::Put("sponsorblock", tf(!on("sponsorblock")))),
+        item(l, "Video quality", "How sharp music videos are at most. Lower needs less internet and memory; sound always comes from the song.",
+            chips(l, &VIDEO, &app.film_height().to_string(),
+                |s| Set::Pref("videoHeight", json!(s.parse::<i64>().unwrap_or(720))))),
         item(l, "Crossfade", "Let the end of one song run into the start of the next. Songs of one album played in order keep their own transitions.",
             chips(l, &[("0", "Off"), ("2", "2 s"), ("4", "4 s"), ("6", "6 s"), ("8", "8 s"), ("12", "12 s")], fade,
                 |s| Set::Put("crossfade", s.into()))),

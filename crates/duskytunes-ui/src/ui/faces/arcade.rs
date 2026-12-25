@@ -43,7 +43,7 @@ fn world(app: &App, i: usize) -> usize {
     }
 }
 /// The skies of the worlds: as drawn, or in a skin from its paper to its colours.
-fn sky(app: &App, i: usize) -> [Color; 8] {
+pub fn sky(app: &App, i: usize) -> [Color; 8] {
     const PAL: [[&str; 8]; 6] = [
         ["#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b", "#4a2a86", "#2b1a5e"],
         ["#5bb8f0", "#7fcbf4", "#a4dcf6", "#c9ebf5", "#fbe9c0", "#ffd79a", "#6fae7a", "#3f8a5e"],
@@ -60,6 +60,14 @@ fn sky(app: &App, i: usize) -> [Color; 8] {
     let (from, to) = (l.p.paper, c[i % 6]);
     let at = |k: f32| mix(from, to, k);
     [at(0.0), at(0.14), at(0.3), at(0.48), at(0.68), at(0.9), at(0.36), at(0.18)]
+}
+/// A frame around a cover and its edge: wood, or in a skin its own colours.
+pub fn wood(app: &App) -> (Color, Color) {
+    let l = &app.look;
+    if l.t.skin_id.starts_with("own:") {
+        return (hex("#a56b42"), hex("#5c3622"));
+    }
+    (mix(l.accent, l.p.paper, 0.35), mix(l.accent, Color::BLACK, 0.5))
 }
 /// A landscape `px` screen pixels to each of its own.
 fn land<'a>(
@@ -341,7 +349,8 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
     ]
     .spacing(8);
     let art = if w >= 1100.0 { 250.0 } else { 180.0 };
-    let wood = plate(hex("#a56b42"), hex("#5c3622"), 0.0);
+    let (light, dark) = wood(app);
+    let wood = plate(light, dark, 0.0);
     let pic = container(playing_cover(app, spot::FRONT, &t.art, art, 0.0)).padding(16).style(wood);
     let pic = to_stage(pic, Message::Stage(true));
     let words = column![
@@ -709,7 +718,8 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let back = land(app, 0, px, (5.0, 0.0, 0.5, (s.width / px * 0.35).floor()))
         .size(Fill, pic_h)
         .live(app.playing());
-    let wood = plate(hex("#a56b42"), hex("#5c3622"), 0.0);
+    let (light, dark) = wood(app);
+    let wood = plate(light, dark, 0.0);
     let pic = container(playing_cover(app, spot::MINI, &t.art, art, 0.0)).padding(10).style(wood);
     let key = |n: &'static str, msg: Message| {
         let (ink, back) = (app.look.p.ink, app.look.p.paper);
