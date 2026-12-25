@@ -7,6 +7,9 @@ use iced::widget::column;
 
 const LINE: f32 = 6.0;
 
+/// The black the panels are drawn in, by day and by night.
+const NIB: Color = Color::from_rgb8(0x11, 0x11, 0x11);
+
 fn caps(s: &str) -> String {
     s.to_uppercase()
 }
@@ -403,7 +406,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         .live(app.hero_live());
     let word = if app.playing() { "WHAM!" } else { "PLAY\nIT!" };
     let word = shout(word, 44.0, Color::WHITE, outline(app)).thick(3.0).center();
-    let star: El = match chosen(app, 200.0) {
+    let star: El = match chosen_in(app, 200.0, (NIB, NIB)) {
         Some(p) => container(p).width(300).into(),
         None => stack![star, container(word).center(Fill)].width(300).height(236).into(),
     };

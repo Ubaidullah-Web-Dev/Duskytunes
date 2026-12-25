@@ -182,7 +182,7 @@ impl App {
     }
 
     /// V: the next look of whatever visualizer is on screen.
-    fn next_style(&mut self) -> Task<Message> {
+    pub(crate) fn next_style(&mut self) -> Task<Message> {
         use crate::app::Lab;
         use crate::ui::viz::Shape;
         let (lab_on, hero) = (self.lab_on(), self.hero_shape());

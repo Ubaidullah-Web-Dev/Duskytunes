@@ -361,7 +361,7 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
         r = r.push(container(frame(app, container(menu).padding([14, 22]))).width(270));
     }
     let front = column![nav(app), container(r).padding(pad(28.0, edge, 0.0, edge))].height(h);
-    if let Some(p) = chosen(app, 150.0) {
+    if let Some(p) = chosen_in(app, 150.0, (Color::WHITE, Color::WHITE)) {
         let p = container(p).height(h - 72.0).align_y(iced::Bottom).padding([0.0, edge]);
         return stack![front].push_under(p).push_under(back).into();
     }

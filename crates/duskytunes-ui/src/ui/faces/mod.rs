@@ -1102,7 +1102,11 @@ pub fn verses(app: &App) -> El<'_> {
 
 /// The style of the sound picture chosen instead of the interface's own, if one was.
 pub fn chosen(app: &App, h: f32) -> Option<El<'_>> {
-    let mut pic = app.viz.picture(app.hero_live(), app.look.accent, app.look.p.sun, None);
+    chosen_in(app, h, (app.look.accent, app.look.p.sun))
+}
+/// The same in another ink, where the accent would not show on what is behind it.
+pub fn chosen_in(app: &App, h: f32, (ink, hot): (Color, Color)) -> Option<El<'_>> {
+    let mut pic = app.viz.picture(app.hero_live(), ink, hot, None);
     pic.shape = app.viz.face?;
     Some(pic.view(h))
 }

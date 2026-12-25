@@ -3434,6 +3434,7 @@ impl App {
                 self.viz.focus = true;
             }
             "tint" => self.viz.tint = Tint::parse(arg),
+            "style" => return self.next_style(),
             "keys" => return self.apply(Message::OpenDialog(Dialog::Keys)),
             "together" => {
                 return self.together(if arg.is_empty() { T::Open } else { T::Host(arg == "host") })
