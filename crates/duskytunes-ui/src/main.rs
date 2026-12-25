@@ -110,14 +110,15 @@ fn frugal() {
 pub async fn tidy() {
     use duskytunes_protocol::shed;
     let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
-    wait(6).await;
+    // Once the first page stands, and again when its pictures are in.
+    wait(2).await;
     for turn in 0u32.. {
         shed::heap();
         shed::code();
         if turn % 20 == 0 {
             shed::libraries();
         }
-        wait(30).await;
+        wait(if turn == 0 { 5 } else { 30 }).await;
     }
 }
 

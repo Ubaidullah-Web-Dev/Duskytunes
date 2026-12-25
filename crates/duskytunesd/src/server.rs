@@ -16,6 +16,9 @@ use tokio::sync::mpsc;
 use crate::lifecycle::Lifecycle;
 use crate::sink::SocketSink;
 
+/// Told when a large answer went out: making it left a lot of memory to hand back.
+pub static BIG_ANSWER: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 #[async_trait::async_trait]
 pub trait Dispatch: Send + Sync + 'static {
     async fn call(
@@ -178,7 +181,11 @@ async fn handle(
                     Response { id, result: None, error: Some(e) }
                 }
             };
-            let _ = tx.send(Outgoing::Response(resp).to_line());
+            let line = Outgoing::Response(resp).to_line();
+            if line.len() > 48 * 1024 {
+                BIG_ANSWER.notify_one();
+            }
+            let _ = tx.send(line);
         });
     }
     // The client is gone: if it had subscribed, its departure may re-arm the idle-exit deadline.

@@ -238,20 +238,35 @@ pub fn build(
         let cipher = cipher.clone();
         let potoken = potoken.clone();
         rt.spawn(async move {
-            for turn in 1u32.. {
-                // Starting up leaves the most behind.
-                let wait = if turn == 1 { 5 } else { 15 };
-                tokio::time::sleep(Duration::from_secs(wait)).await;
+            // Starting up leaves the most behind.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            shed::libraries();
+            let mut tick = tokio::time::interval(Duration::from_secs(15));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let (mut turn, mut worked) = (0u32, false);
+            loop {
+                tokio::select! {
+                    // A page was put together from megabytes of someone's JSON.
+                    _ = crate::server::BIG_ANSWER.notified() => {
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        shed::heap();
+                        worked = true;
+                        continue;
+                    }
+                    _ = tick.tick() => {}
+                }
                 cipher.teardown_if_idle(WEBVIEW_IDLE).await;
                 potoken.teardown_if_idle(WEBVIEW_IDLE).await;
                 shed::heap();
-                // Once a minute what ran in it, and now and then what the libraries keep.
-                if turn % 4 == 1 {
+                // What ran to start, for a page, or in the last minute; now and then what the
+                // libraries keep.
+                if std::mem::take(&mut worked) || turn < 4 || turn % 4 == 0 {
                     shed::code();
                 }
-                if turn % 40 == 1 {
+                if turn % 40 == 39 {
                     shed::libraries();
                 }
+                turn = turn.wrapping_add(1);
             }
         });
     }
