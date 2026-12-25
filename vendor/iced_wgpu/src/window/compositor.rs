@@ -104,9 +104,24 @@ impl Compositor {
 
                 log::info!("Available formats: {formats:#?}");
 
-                let mut formats = formats.filter(|format| {
+                let formats = formats.filter(|format| {
                     format.required_features() == wgpu::Features::empty()
                 });
+
+                // Duskytunes: eight bits of alpha come first. The shapes are drawn on a texture of
+                // this format, and the two bits of a ten bit one make every soft colour a third,
+                // two thirds or nothing.
+                let mut formats = {
+                    let (even, rest): (Vec<_>, Vec<_>) =
+                        formats.partition(|format| {
+                            matches!(
+                                format.remove_srgb_suffix(),
+                                wgpu::TextureFormat::Bgra8Unorm
+                                    | wgpu::TextureFormat::Rgba8Unorm
+                            )
+                        });
+                    even.into_iter().chain(rest)
+                };
 
                 let format = if color::GAMMA_CORRECTION {
                     formats.find(wgpu::TextureFormat::is_srgb)
