@@ -38,7 +38,12 @@ pub enum StreamEvent {
     Paused(Duration),
     Position(Duration),
     EndOfTrack,
-    Unavailable,
+    /// The track could not be loaded. `denied`: Spotify refused its audio key, which it is
+    /// withdrawing from players other than its own, account by account, Premium or not. Asking
+    /// again changes nothing.
+    Unavailable {
+        denied: bool,
+    },
 }
 
 /// The librespot player and its FIFO. One per [`crate::Client`]: the sink is built once (librespot's
@@ -166,7 +171,7 @@ fn translate(event: PlayerEvent) -> Option<StreamEvent> {
             Some(StreamEvent::Position(millis(position_ms)))
         }
         PlayerEvent::EndOfTrack { .. } => Some(StreamEvent::EndOfTrack),
-        PlayerEvent::Unavailable { .. } => Some(StreamEvent::Unavailable),
+        PlayerEvent::Unavailable { denied, .. } => Some(StreamEvent::Unavailable { denied }),
         _ => None,
     }
 }
@@ -255,6 +260,14 @@ mod tests {
                 track_id: SpotifyUri::from_uri("spotify:track:4uLU6hMCjMI75M1A2tKUQC").unwrap(),
             }),
             Some(StreamEvent::EndOfTrack)
+        );
+        assert_eq!(
+            translate(PlayerEvent::Unavailable {
+                play_request_id: 0,
+                track_id: SpotifyUri::from_uri("spotify:track:4uLU6hMCjMI75M1A2tKUQC").unwrap(),
+                denied: true,
+            }),
+            Some(StreamEvent::Unavailable { denied: true })
         );
         // `Stopped` is the echo of the pipe close `next_event` issues at EndOfTrack.
         assert_eq!(

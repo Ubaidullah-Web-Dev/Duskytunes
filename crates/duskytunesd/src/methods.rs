@@ -533,6 +533,7 @@ impl Dispatch for Methods {
                         .await;
                     match result {
                         Ok(()) => {
+                            task.forget_spotify_refusals();
                             let name = spotify_name(&task).await;
                             task.emit(
                                 "spotify-auth",
