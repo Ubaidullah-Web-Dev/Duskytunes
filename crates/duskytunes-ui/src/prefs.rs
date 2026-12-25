@@ -60,6 +60,26 @@ impl Prefs {
         self.str_or("interfaceColours", "own") != "skin"
     }
 
+    /// What an interface other than Lithic is dressed in. `skin` is what was resolved for the
+    /// chosen skin: where the desktop is followed, that is the desktop's own where it can be.
+    pub fn wear(&self, skin: &crate::theme::Theme) -> crate::face::Wear {
+        use crate::face::Wear;
+        if !self.own_colours() {
+            return Wear::Skin;
+        }
+        let dark = match self.interface_tone().as_str() {
+            "light" => false,
+            "dark" => true,
+            _ if self.skin() == "system" => skin.paper_dark(),
+            _ => crate::theme::resolve("system", "system").paper_dark(),
+        };
+        Wear::Own { dark }
+    }
+    /// `system`, `light` or `dark`, for an interface in its own colours.
+    pub fn interface_tone(&self) -> String {
+        self.str_or("interfaceTone", "system")
+    }
+
     fn str_or(&self, k: &str, d: &str) -> String {
         self.raw.get(k).and_then(Value::as_str).unwrap_or(d).to_string()
     }

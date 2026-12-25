@@ -170,7 +170,8 @@ impl<M> Widget<M, Theme, Renderer> for Shout {
         let Some(clip) = b.expand(self.size * 0.2).intersection(viewport) else { return };
         let edge = self.thick + self.shadow;
         let x = match self.align {
-            text::Alignment::Center => b.x + b.width / 2.0,
+            // Text is placed by its own left edge, however its lines are aligned.
+            text::Alignment::Center => b.x + (b.width - s.para.min_bounds().width) / 2.0,
             _ => b.x + self.thick,
         };
         let at = Point::new(x, b.y + edge - self.shadow * 0.5);

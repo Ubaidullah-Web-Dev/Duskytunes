@@ -67,7 +67,7 @@ pub fn bar(app: &App) -> El<'_> {
     // On the lyrics page the ground is the container already.
     let ground = if app.stage { l.p.paper } else { pc };
     let back = if app.stage { pc } else { l.p.paper };
-    let w = (app.size.width - super::rail() - 40.0).min(1180.0);
+    let w = (app.size.width - super::rail() - 40.0).min(1320.0);
     let t = small(app);
     let words = column![
         label(t.title).font(theme::bold()).size(17.0).color(opc).fill(),
@@ -107,7 +107,8 @@ pub fn bar(app: &App) -> El<'_> {
     if w >= 640.0 {
         let on = app.pb.rating == "like";
         let look = if on { (otc, tc) } else { (tc, otc) };
-        r = r.push(solid("heart", 23.0, (60.0, 60.0), 30.0, look, None, Message::ToggleLike));
+        let sign = if on { "heart-filled" } else { "heart" };
+        r = r.push(solid(sign, 23.0, (60.0, 60.0), 30.0, look, None, Message::ToggleLike));
     }
     if w >= 980.0 {
         let small = |n: &'static str, m: Message| sign(n, 21.0, opc, l.accent, m);
@@ -115,6 +116,9 @@ pub fn bar(app: &App) -> El<'_> {
             row![small("mic", Message::Stage(!app.stage)), small("queue", Message::Panel(false))]
                 .spacing(0),
         );
+    }
+    if w >= 1240.0 {
+        r = r.push(volume(app, opc, l.accent));
     }
     let shade = iced::Shadow {
         color: Color { a: 0.18, ..Color::BLACK },
@@ -436,7 +440,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         );
         list.press(app, i, hovered_row(l, e))
     });
-    let page = beside(app, wide, 20.0, 24.0, left.into(), right);
+    let page = beside(app, &list, wide, 20.0, 24.0, left.into(), right);
     page
 }
 
@@ -513,7 +517,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(20.0, edge, 0.0, 4.0)))
         }
     };
-    column![head, answer(app, body)].into()
+    column![head, answer(app, 4.0, body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

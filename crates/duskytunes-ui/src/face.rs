@@ -186,48 +186,57 @@ impl Face {
         }
     }
 
-    /// The colours it was drawn in.
-    pub fn colours(self) -> Option<Palette> {
-        let p = |c: [&str; 7]| {
-            let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] = c.map(hex);
-            Palette {
-                paper,
-                paper_lift,
-                ink,
-                ink_dim,
-                bone,
-                ink_on_bone,
-                sun,
-                alert: hex("#d33b32"),
-            }
-        };
-        Some(match self {
+    /// Whether its picture in Settings is of the night.
+    pub fn drawn_dark(self) -> bool {
+        matches!(self, Glass | Arcade)
+    }
+    /// Its own colours, by day or by night.
+    pub fn colours(self, dark: bool) -> Option<Palette> {
+        // Paper, paper raised, ink, quiet ink, buttons, what is on them, accent.
+        let (day, night) = match self {
             Lithic => return None,
-            Minimal => {
-                p(["#f6f6f4", "#ededea", "#111111", "#73736f", "#111111", "#f6f6f4", "#111111"])
-            }
-            Material => {
-                p(["#fdf7ff", "#f3ebf8", "#1d1a20", "#4b454f", "#6b3fa0", "#ffffff", "#6b3fa0"])
-            }
-            Glass => {
-                p(["#51306b", "#5f3d7c", "#ffffff", "#ece4f5", "#ffffff", "#2a1145", "#ffffff"])
-            }
-            Magazine => {
-                p(["#ffffff", "#f5f5f3", "#0c0c0c", "#636363", "#ff2f6d", "#ffffff", "#ff2f6d"])
-            }
-            Arcade => {
-                p(["#120b3a", "#1c1252", "#ffffff", "#bdb3ee", "#ffd23f", "#120b3a", "#ffd23f"])
-            }
-            Comic => {
-                p(["#fff4d6", "#ffffff", "#111111", "#3a352b", "#ff3b2f", "#ffffff", "#ff3b2f"])
-            }
-            Ink => p(["#f2ebdd", "#fbf7ee", "#1b1917", "#6f675d", "#c5301c", "#f2ebdd", "#c5301c"]),
-        })
+            Minimal => (
+                ["#f6f6f4", "#ededea", "#111111", "#6f6f6b", "#111111", "#f6f6f4", "#111111"],
+                ["#0f0f0f", "#1b1b1a", "#f3f3f0", "#9b9b96", "#f3f3f0", "#0f0f0f", "#f3f3f0"],
+            ),
+            Material => (
+                ["#fdf7ff", "#f3ebf8", "#1d1a20", "#4b454f", "#6b3fa0", "#ffffff", "#6b3fa0"],
+                ["#141218", "#221f28", "#e9e1ee", "#cac2d0", "#d5bcff", "#3a1a6c", "#d5bcff"],
+            ),
+            Glass => (
+                ["#f1e6f7", "#faf4fd", "#24103a", "#543f6b", "#2a1145", "#ffffff", "#2a1145"],
+                ["#51306b", "#5f3d7c", "#ffffff", "#ece4f5", "#ffffff", "#2a1145", "#ffffff"],
+            ),
+            Magazine => (
+                ["#ffffff", "#f5f5f3", "#0c0c0c", "#636363", "#ff2f6d", "#ffffff", "#ff2f6d"],
+                ["#0d0c0c", "#1b1918", "#f8f4ee", "#a59f97", "#ff4a81", "#160409", "#ff4a81"],
+            ),
+            Arcade => (
+                ["#e9f5ff", "#ffffff", "#1b1147", "#4b4279", "#c4281c", "#ffffff", "#c4281c"],
+                ["#120b3a", "#1c1252", "#ffffff", "#bdb3ee", "#ffd23f", "#120b3a", "#ffd23f"],
+            ),
+            Comic => (
+                ["#fff4d6", "#ffffff", "#111111", "#3a352b", "#ff3b2f", "#ffffff", "#ff3b2f"],
+                ["#17132b", "#262043", "#ffffff", "#c9c2e2", "#ff5a4a", "#17132b", "#ff5a4a"],
+            ),
+            Ink => (
+                ["#f2ebdd", "#fbf7ee", "#1b1917", "#6f675d", "#c5301c", "#f2ebdd", "#c5301c"],
+                ["#131318", "#1e1e25", "#ece5d6", "#a49c8f", "#dc4a33", "#fff7ea", "#dc4a33"],
+            ),
+        };
+        let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
+            if dark { night } else { day }.map(hex);
+        let alert = hex(if dark { "#ff6b61" } else { "#c62f27" });
+        Some(Palette { paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun, alert })
     }
 
-    /// `t` as this interface wears it: with `own`, in the colours it was drawn in.
-    pub fn dress(self, t: Theme, own: bool) -> Theme {
-        let Some(p) = self.colours().filter(|_| own) else { return t };
+    /// `t` as this interface wears it: its own colours by day or by night, or those of the skin.
+    pub fn dress(self, t: Theme, wear: Wear) -> Theme {
+        let dark = match wear {
+            Wear::Skin => return t,
+            Wear::Own { dark } => dark,
+        };
+        let Some(p) = self.colours(dark) else { return t };
         Theme {
             p,
             accent_policy: AccentPolicy::Fixed(p.sun),
@@ -237,6 +246,13 @@ impl Face {
             ..t
         }
     }
+}
+
+/// Whose colours an interface is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wear {
+    Skin,
+    Own { dark: bool },
 }
 
 /// Six colours that go together: an interface's own, or in a skin ones built around its accent.
@@ -263,6 +279,9 @@ pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
 /// the hue beside it.
 pub fn containers(t: &Theme, accent: Color) -> [Color; 4] {
     if t.skin_id == "own:material" {
+        if t.paper_dark() {
+            return ["#46316b", "#eedfff", "#61354a", "#ffd8e6"].map(hex);
+        }
         return ["#ecdcff", "#270058", "#ffd8e6", "#3b0720"].map(hex);
     }
     let (h, s, _) = to_hsl(accent);
@@ -320,20 +339,26 @@ mod tests {
     #[test]
     fn its_own_colours_can_be_read() {
         for f in Face::ALL {
-            let Some(p) = f.colours() else { continue };
-            for back in [p.paper, p.paper_lift] {
-                assert!(contrast(p.ink, back) >= 7.0, "{} ink", f.key());
-                assert!(contrast(p.ink_dim, back) >= 4.0, "{} quiet ink", f.key());
+            for dark in [false, true] {
+                let Some(p) = f.colours(dark) else { continue };
+                assert_eq!(luma(p.paper) < luma(p.ink), dark, "{} is the wrong way round", f.key());
+                for back in [p.paper, p.paper_lift] {
+                    assert!(contrast(p.ink, back) >= 7.0, "{} {dark} ink", f.key());
+                    assert!(contrast(p.ink_dim, back) >= 4.0, "{} {dark} quiet ink", f.key());
+                }
+                assert!(contrast(p.ink_on_bone, p.bone) >= 3.0, "{} {dark} buttons", f.key());
             }
-            assert!(contrast(p.ink_on_bone, p.bone) >= 3.0, "{} buttons", f.key());
         }
     }
 
     #[test]
     fn a_skin_gives_every_interface_its_colours() {
         let t = Theme::default();
-        assert_eq!(Lithic.dress(t.clone(), true), t);
-        assert_eq!(Comic.dress(t.clone(), false).p, t.p);
-        assert_eq!(Comic.dress(t.clone(), true).p.sun, hex("#ff3b2f"));
+        let own = |dark| Wear::Own { dark };
+        assert_eq!(Lithic.dress(t.clone(), own(true)), t);
+        assert_eq!(Comic.dress(t.clone(), Wear::Skin).p, t.p);
+        assert_eq!(Comic.dress(t.clone(), own(false)).p.sun, hex("#ff3b2f"));
+        assert!(Ink.dress(t.clone(), own(true)).paper_dark());
+        assert!(!Ink.dress(t, own(false)).paper_dark());
     }
 }

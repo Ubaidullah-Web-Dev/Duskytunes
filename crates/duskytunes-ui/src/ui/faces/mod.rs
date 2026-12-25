@@ -641,10 +641,64 @@ impl<'a> List<'a> {
     }
 }
 
-/// Two columns, the left one staying while the right one scrolls; one over the other when the
-/// window is small.
+/// A list's head where there is no room for a column of it: the picture with the words beside it.
+fn short_head<'a>(app: &'a App, list: &List<'a>) -> El<'a> {
+    let l = &app.look;
+    let f = face::now();
+    let (small, large) = f.corners().unwrap_or_default();
+    let slab = matches!(f, Face::Material | Face::Glass | Face::Comic);
+    let (ground, ink) = match f {
+        Face::Material => {
+            let [a, b, ..] = face::containers(&l.t, l.accent);
+            (a, b)
+        }
+        Face::Glass => (alpha(l.p.ink, 0.1), l.p.ink),
+        Face::Comic => (l.p.paper_lift, l.p.ink),
+        _ => (Color::TRANSPARENT, l.p.ink),
+    };
+    let art = 148.0;
+    let round = match f {
+        Face::Material => face::lobes(12.0, 2.2),
+        Face::Ink => (art / 2.0).into(),
+        _ => small.into(),
+    };
+    let play_round = if matches!(f, Face::Minimal) { 0.0 } else { 26.0 };
+    let play = solid(
+        "play",
+        24.0,
+        (if f == Face::Minimal { 80.0 } else { 52.0 }, 52.0),
+        play_round,
+        (l.accent, l.on_accent(l.accent)),
+        None,
+        Message::PlayFrom(None, Some(false)),
+    );
+    let words = column![
+        big(list.title, 38.0, f.title().unwrap_or(theme::bold()), 1.06, ink, 2.0),
+        label(list.meta.clone()).size(17.0).color(alpha(ink, 0.8)).fill(),
+        row![play, list.tools(app)].spacing(12).align_y(Center),
+    ]
+    .spacing(10)
+    .width(Fill);
+    let r = row![artwork(app, list.art, art, round, "playlist"), words].spacing(24).align_y(Center);
+    let r = container(r).width(Fill);
+    let r = if slab {
+        let line = if f == Face::Comic { (l.p.ink, 4.0) } else { (Color::TRANSPARENT, 0.0) };
+        r.padding(20).style(move |_| iced::widget::container::Style {
+            background: Some(ground.into()),
+            border: iced::Border { color: line.0, width: line.1, radius: large.min(28.0).into() },
+            ..Default::default()
+        })
+    } else {
+        r
+    };
+    column![r, super::media::filter(app, "Find in it")].spacing(14).into()
+}
+
+/// Two columns, the left one staying while the right one scrolls; a short head over the songs
+/// when the window is small.
 pub fn beside<'a>(
     app: &'a App,
+    list: &List<'a>,
     left_w: f32,
     gap: f32,
     up: f32,
@@ -654,8 +708,12 @@ pub fn beside<'a>(
     let w = super::home::full_width(app);
     let edge = side(w);
     if w - 2.0 * edge < left_w + gap + 420.0 {
-        let left = container(left).max_width(left_w).width(Fill);
-        let all = column![left, right].spacing(28).padding(pad(up.min(24.0), edge, 0.0, edge));
+        let all = column![short_head(app, list), right].spacing(24).padding(pad(
+            up.min(24.0),
+            edge,
+            0.0,
+            edge,
+        ));
         return scrolled(app, all);
     }
     let right = container(right).padding(pad(up, edge, 0.0, 0.0));
@@ -721,8 +779,8 @@ pub fn ask<'a>(app: &'a App, size: f32, font: Font, hint: &str) -> El<'a> {
     field_in(&app.look, "search", hint, &app.search.query, size, font, Message::SearchQuery, enter)
 }
 /// What is under the field, with the suggestions over it while typing.
-pub fn answer<'a>(app: &'a App, body: impl Into<El<'a>>) -> El<'a> {
-    super::quick::under(app, super::quick::Place::Search, body.into())
+pub fn answer<'a>(app: &'a App, left: f32, body: impl Into<El<'a>>) -> El<'a> {
+    super::quick::under_at(app, super::quick::Place::Search, (left, 720.0), body.into())
 }
 
 /// A song found, as something to press.
@@ -765,10 +823,21 @@ pub fn here(app: &App, page: Page) -> bool {
     at == page && !(app.stage && app.pb.now.is_some())
 }
 
+/// The keys of a player are solid in these interfaces; the desktop's own icons are outlines.
+fn full(name: &'static str) -> &'static str {
+    match name {
+        "play" => "play-filled",
+        "pause" => "pause-filled",
+        "next" => "next-filled",
+        "previous" => "previous-filled",
+        n => n,
+    }
+}
+
 /// A bare sign that takes the accent under the pointer.
 pub fn sign<'a>(name: &'static str, size: f32, ink: Color, hot: Color, msg: Message) -> El<'a> {
     let pad = (40.0 - size).max(8.0) / 2.0;
-    button(icon(name, size))
+    button(icon(full(name), size))
         .padding(pad)
         .on_press(msg)
         .style(move |_, st| looks::Style {
@@ -799,7 +868,7 @@ pub fn solid<'a>(
     msg: Message,
 ) -> El<'a> {
     let radius = round.into();
-    button(iced::widget::center(icon(name, size)))
+    button(iced::widget::center(icon(full(name), size)))
         .padding(0)
         .width(w)
         .height(h)
@@ -923,7 +992,9 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     let youtube =
         pb.now.as_ref().is_some_and(|n| crate::ids::provider_of(&Track(n).id()) == "youtube");
     if w >= 760.0 && youtube {
-        r = r.push(b("heart", pb.rating == "like", "Like", Message::ToggleLike));
+        let on = pb.rating == "like";
+        let sign = if on { "heart-filled" } else { "heart" };
+        r = r.push(b(sign, on, "Like", Message::ToggleLike));
     }
     if w >= 1240.0 {
         let again = if pb.repeat == "one" { "repeat-one" } else { "repeat" };
@@ -941,6 +1012,15 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     let on = app.stage && !app.poster;
     r = r.push(b("mic", on, "Lyrics \u{b7} E", Message::Stage(!on)));
     if w >= 1380.0 {
+        r = r.push(volume(app, ink, hot));
+    }
+    r.into()
+}
+
+/// The volume: a key to mute it and a line to set it.
+pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
+    let (l, pb) = (&app.look, &app.pb);
+    {
         let v = pb.volume;
         let mute = if v <= 0.0 { "volume-mute" } else { "volume" };
         let bar = Seek {
@@ -961,9 +1041,9 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
             done: Message::VolumeDone,
         };
         let bar = container(El::from(bar)).width(84);
-        r = r.push(b(mute, false, "Mute \u{b7} M", Message::ToggleMute)).push(bar);
+        let mute = sign(mute, 18.0, ink, hot, Message::ToggleMute);
+        row![tipped_above(l, mute, "Mute \u{b7} M".to_string()), bar].align_y(Center).into()
     }
-    r.into()
 }
 
 /// The next `n` songs, each with its place in the queue.

@@ -111,11 +111,11 @@ fn tilted<'a>(app: &App, url: &str, px: f32, angle: f32) -> El<'a> {
     .into()
 }
 /// A speech bubble as large as what is said in it.
-fn bubble<'a>(app: &App, tail: (f32, f32), content: impl Into<El<'a>>) -> El<'a> {
-    let long = 42.0;
+/// A speech bubble; `flat` where there is little height for it.
+fn bubble<'a>(app: &App, tail: (f32, f32), flat: bool, content: impl Into<El<'a>>) -> El<'a> {
+    let (long, y) = if flat { (24.0, 18.0) } else { (42.0, 34.0) };
     let back = scene(Pic::Bubble, &[LINE, tail.0, long, tail.1], &[page(app), black(app)]);
-    let c =
-        container(content).width(Fill).center_x(Fill).padding(pad(34.0, 44.0, 34.0 + long, 44.0));
+    let c = container(content).width(Fill).center_x(Fill).padding(pad(y, 44.0, y + long, 44.0));
     stack![c].push_under(back).into()
 }
 fn key<'a>(
@@ -135,16 +135,17 @@ pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);
     let name =
-        bang(app, "Duskytunes!", if w >= 1000.0 { 46.0 } else { 34.0 }, colours(app)[1]).thick(3.5);
+        bang(app, "Duskytunes!", if w >= 1000.0 { 46.0 } else { 32.0 }, colours(app)[1]).thick(3.5);
+    let small = w < 860.0;
     let name = mouse_area(name)
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r = row![name, space::horizontal()].spacing(8).align_y(Center);
+    let mut r = row![name, space::horizontal()].spacing(if small { 2 } else { 8 }).align_y(Center);
     let (k, y) = (l.p.ink, colours(app)[2]);
     for (name, _, page) in PAGES {
         let on = here(app, page);
-        let b = button(label(caps(name)).font(BANG).size(27.0))
-            .padding([6, 16])
+        let b = button(label(caps(name)).font(BANG).size(if small { 23.0 } else { 27.0 }))
+            .padding([6, if small { 10 } else { 16 }])
             .on_press(go(app, page));
         let soft = alpha(y, 0.9);
         r = r.push(b.style(move |_, st| looks::Style {
@@ -366,16 +367,26 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let h = if w >= 760.0 { 560.0 } else { 400.0 };
     let art = (main_w * 0.38).clamp(120.0, 360.0);
     let when = match crate::clock::hour() {
+        5..12 if main_w < 760.0 => "That morning...",
+        12..18 if main_w < 760.0 => "That afternoon...",
+        _ if main_w < 760.0 => "That evening...",
         5..12 => "That morning, you pressed play...",
         12..18 => "That afternoon, you pressed play...",
         _ => "That evening, you pressed play...",
     };
     let by = loud(app, &t.by, 30.0);
     let by = container(by).padding([10, 18]).style(plate_line(page(app), black(app), 4.0));
+    // However many lines the title takes, they leave room for the names under them.
+    let lines = match t.title.chars().count() {
+        19.. => 3.0,
+        _ if t.title.contains(' ') => 2.0,
+        _ => 1.0,
+    };
+    let size = (main_w * 0.155).min(156.0).min((h - 190.0) / lines);
     let words = column![
         caption(app, when, c[2]),
         space::vertical(),
-        bang(app, &cry(&t.title), (main_w * 0.155).min(156.0), c[2]).shadow(9.0).within(3.0),
+        bang(app, &cry(&t.title), size, c[2]).shadow(9.0).within(3.0),
         space().height(14),
         by,
         space::vertical()
@@ -501,7 +512,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         );
         list.press(app, i, reveal(e, space()).lift(2.0))
     });
-    beside(app, left_w, 24.0, 4.0, left.into(), right)
+    beside(app, &list, left_w, 24.0, 4.0, left.into(), right)
 }
 
 pub fn search(app: &App) -> El<'_> {
@@ -523,7 +534,9 @@ pub fn search(app: &App) -> El<'_> {
         Ok(f) => f,
         Err(e) => {
             let body = container(e).padding(pad(20.0, 0.0, 0.0, 0.0)).height(Fill);
-            return column![field, answer(app, body)].padding(pad(4.0, edge, 0.0, edge)).into();
+            return column![field, answer(app, 0.0, body)]
+                .padding(pad(4.0, edge, 0.0, edge))
+                .into();
         }
     };
     let two = w >= 1000.0;
@@ -569,7 +582,7 @@ pub fn search(app: &App) -> El<'_> {
         right = right.push(table(cards.collect(), n, cell, 16.0, 16.0));
     }
     let right = scrolled(app, right.push(space().height(under(app))));
-    let right = column![field, answer(app, right)].spacing(16).width(Fill);
+    let right = column![field, answer(app, 0.0, right)].spacing(16).width(Fill);
     let body: El = match f.top.as_ref().filter(|_| two) {
         Some(t) => {
             let area = app.size.height - top() - foot() - 24.0;
@@ -627,14 +640,16 @@ pub fn lyrics(app: &App) -> El<'_> {
     let art = (high * 0.6).min(280.0);
     let main_w = w - 2.0 * edge - if two { 476.0 } else { 0.0 };
     let size = (main_w * 0.082).clamp(34.0, 86.0);
-    let talk = bubble(app, (0.2, -0.6), say(0, size, high * 0.5));
+    let talk = bubble(app, (0.2, -0.6), false, say(0, size, high * 0.5));
     let pic = container(to_stage(tilted(app, &t.art, art, -0.07), Message::Poster))
         .height(Fill)
         .align_y(iced::Bottom);
     let r = row![pic, container(talk).padding(pad(6.0, 0.0, 0.0, 0.0)).width(Fill)].spacing(6);
     let r = container(r).padding(24).height(Fill);
     let main = panel(app, c[1], Some(high), Some(rays(app, c[1], 0.5, 0.5, true)), r);
-    let quiet = |step: i32, tail: f32| bubble(app, (tail, -0.6), say(step, 31.0, 70.0));
+    let flat = low < 210.0;
+    let (size, room) = if flat { (24.0, low - 84.0) } else { (31.0, 70.0) };
+    let quiet = |step: i32, tail: f32| bubble(app, (tail, -0.6), flat, say(step, size, room));
     let mut upper = row![main].spacing(16);
     if two {
         let b = column![caption(app, "A moment ago...", c[2]), quiet(-2, 0.6), quiet(-1, 0.38)]

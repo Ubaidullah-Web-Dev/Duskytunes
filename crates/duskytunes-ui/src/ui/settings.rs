@@ -866,7 +866,8 @@ fn skin_card<'a>(
 fn face_card<'a>(app: &App, f: Face, on: bool) -> El<'a> {
     let l = &app.look;
     let (t, accent) = (l.t.clone(), l.accent);
-    let p = f.colours().unwrap_or(theme::Palette::paper_dark());
+    let dark = f.drawn_dark();
+    let p = f.colours(dark).unwrap_or(theme::Palette::paper_dark());
     let name = label(f.name()).size(fs::LG).color(l.p.ink).font(theme::bold()).fill();
     let mut head = row![name].spacing(8).align_y(Center);
     if on {
@@ -960,6 +961,12 @@ fn general(app: &App) -> El<'_> {
             chips(l, &colours, now, |k| Set::Pref("interfaceColours", json!(k))),
         ));
         if own {
+            let tones = [("system", "Follow the desktop"), ("light", "Light"), ("dark", "Dark")];
+            let tone = app.prefs.interface_tone();
+            faces = faces.push(below(
+                4.0,
+                chips(l, &tones, &tone, |k| Set::Pref("interfaceTone", json!(k))),
+            ));
             faces = faces.push(below(
                 4.0,
                 faint(l, "The skin below is not in use while the interface wears its own colours."),

@@ -315,6 +315,10 @@ pub fn palette(app: &App) -> El<'_> {
 
 /// What follows a search field, with the suggestions over it while there are any.
 pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> {
+    under_at(app, place, (0.0, 640.0), rest)
+}
+/// The same, the search page's `at` this far from the left and at most this wide.
+pub fn under_at<'a>(app: &'a App, place: Place, at: (f32, f32), rest: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let q = &app.quick;
     if q.place != Some(place) || (q.items.is_empty() && q.words.is_empty() && !q.loading) {
@@ -332,12 +336,15 @@ pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> 
         h += row_h;
         col = col.push(result(app, i, row_h, art, 8.0));
     }
+    // Lithic's field starts at the edge of the page; an interface says where its own does.
+    let (left, wide) = if place == Place::Search { at } else { (0.0, f32::INFINITY) };
     let panel = container(super::frame::vscroll(l, "suggestions", col))
         .padding(4)
         .height(h.min(484.0))
-        .max_width(if place == Place::Search { 640.0 } else { f32::INFINITY })
+        .max_width(wide)
         .style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
-    stack![rest.into(), opaque(panel)].width(Fill).into()
+    let panel = container(opaque(panel)).padding(pad(0.0, 0.0, 0.0, left));
+    stack![rest.into(), panel].width(Fill).into()
 }
 
 /// The account menu, its right edge at the button that opened it.

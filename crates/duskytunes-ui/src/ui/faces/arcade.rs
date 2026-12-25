@@ -13,10 +13,10 @@ fn caps(s: &str) -> String {
 }
 /// Letters with a hard shadow.
 fn press<'a>(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::shout::Shout {
-    shout(s, size, c, Color::BLACK)
-        .thick(0.0)
-        .shadow((size / 7.0).clamp(2.0, 5.0))
-        .font(PRESS, 1.25)
+    // Under dark letters a black shadow only smears them.
+    let under =
+        if crate::theme::luma(c) < 0.25 { mix(c, Color::WHITE, 0.62) } else { Color::BLACK };
+    shout(s, size, c, under).thick(0.0).shadow((size / 7.0).clamp(2.0, 5.0)).font(PRESS, 1.25)
 }
 fn gold(app: &App) -> Color {
     app.look.accent
@@ -35,6 +35,13 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
+/// By day the first world is the sunny one.
+fn world(app: &App, i: usize) -> usize {
+    match i % 6 {
+        i @ (0 | 1) if !app.look.paper_dark() => 1 - i,
+        i => i,
+    }
+}
 /// The skies of the worlds: as drawn, or in a skin from its paper to its colours.
 fn sky(app: &App, i: usize) -> [Color; 8] {
     const PAL: [[&str; 8]; 6] = [
@@ -47,7 +54,7 @@ fn sky(app: &App, i: usize) -> [Color; 8] {
     ];
     let l = &app.look;
     if l.t.skin_id.starts_with("own:") {
-        return PAL[i % 6].map(hex);
+        return PAL[world(app, i)].map(hex);
     }
     let c = face::chord(&l.t, l.accent);
     let (from, to) = (l.p.paper, c[i % 6]);
@@ -61,7 +68,7 @@ fn land<'a>(
     px: f32,
     (ground, sun, sun_x, run): (f32, f32, f32, f32),
 ) -> Scene {
-    let night = if i % 6 == 1 { 0.0 } else { 1.0 };
+    let night = if world(app, i) == 1 { 0.0 } else { 1.0 };
     let rain = if i % 6 == 3 { 1.0 } else { 0.0 };
     scene(Pic::Land, &[ground, sun, sun_x, run, px, night, rain, i as f32], &sky(app, i))
 }
@@ -105,12 +112,21 @@ pub fn nav(app: &App) -> El<'_> {
     let (w, edge) = wide(app);
     // On a picture it is white whatever the skin; the shadow keeps it readable.
     let ink = if nav_on_page(app) { Color::WHITE } else { l.p.ink };
-    let size = if w >= 1100.0 { 20.0 } else { 14.0 };
+    let small = w < 860.0;
+    let size = if w >= 1100.0 {
+        20.0
+    } else if small {
+        12.0
+    } else {
+        14.0
+    };
     let name = press("DUSKYTUNES", size * 1.2, gold(app));
     let name = mouse_area(name)
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r = row![name, space::horizontal()].spacing(size * 1.7).align_y(Center);
+    let mut r = row![name, space::horizontal()]
+        .spacing(size * if small { 1.2 } else { 1.7 })
+        .align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);
         let words = |c| press(format!("{}{}", if on { ">" } else { "" }, caps(name)), size, c);
@@ -375,7 +391,9 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         ]
     };
     let scroll = (app.route().media.scroll / PX).floor();
-    let head_h = top() + 118.0;
+    // In a small window the name has a line of its own.
+    let tall = if inside < 760.0 { 112.0 } else { 74.0 };
+    let head_h = top() + 44.0 + tall;
     let map = scene(Pic::Map, &[H / PX, -(head_h / PX).floor(), scroll, 0.0, PX], &inks);
     let play = |name: &str, on: bool, shuffled: bool| {
         choice(app, name, on, Message::PlayFrom(None, Some(shuffled)))
@@ -388,11 +406,12 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     if inside >= 1100.0 {
         head = head.push(container(super::super::media::filter(app, "Find")).width(220));
     }
-    let head = head
-        .push(play("Play", true, false))
-        .push(play("Shuffle", false, true))
-        .push(list.tools(app));
-    let head = frame(app, container(head).padding([0, 22]).height(74).align_y(Center));
+    let keys = row![play("Play", true, false), play("Shuffle", false, true), list.tools(app)]
+        .spacing(26)
+        .align_y(Center);
+    let head: El =
+        if inside < 760.0 { column![head, keys].spacing(6).into() } else { head.push(keys).into() };
+    let head = frame(app, container(head).padding([0, 22]).height(tall).align_y(Center));
     let n = ((inside / 236.0).floor() as usize).clamp(2, 8);
     let cell = inside / n as f32;
     let here = (0..list.len()).find(|i| list.plays(app, *i));
@@ -585,7 +604,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(0.0, 4.0, 0.0, 0.0)))
         }
     };
-    let body = answer(app, body);
+    let body = answer(app, 0.0, body);
     if two {
         row![
             column![field, board].width(Length::FillPortion(9)),
@@ -666,7 +685,7 @@ pub fn lyrics(app: &App) -> El<'_> {
 
 pub fn mini(app: &App, s: iced::Size) -> El<'_> {
     let t = small(app);
-    let pic_h = (s.height * 0.58).floor();
+    let pic_h = (s.height * 0.53).floor();
     let art = (pic_h - 106.0).max(50.0);
     let px = 2.0;
     let back = land(app, 0, px, (5.0, 0.0, 0.5, (s.width / px * 0.35).floor()))

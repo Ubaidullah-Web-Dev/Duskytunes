@@ -93,17 +93,17 @@ fn kanji(name: &str, i: usize) -> &'static str {
 
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
-    let (_, edge) = wide(app);
-    let name = row![
-        seal(app, 44.0, "\u{97f3}"),
-        label("Duskytunes").font(MINCHO_BOLD).size(27.0).color(l.p.ink)
-    ]
-    .spacing(16)
-    .align_y(Center);
+    let (w, edge) = wide(app);
+    let small = w < 860.0;
+    let name = label("Duskytunes").font(MINCHO_BOLD).size(if small { 22.0 } else { 27.0 });
+    let name = row![seal(app, 44.0, "\u{97f3}"), name.color(l.p.ink)]
+        .spacing(if small { 10 } else { 16 })
+        .align_y(Center);
     let name = mouse_area(name)
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r = row![name, space::horizontal()].spacing(38).align_y(Center);
+    let mut r =
+        row![name, space::horizontal()].spacing(if small { 18 } else { 38 }).align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);
         let word = link(
@@ -378,7 +378,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let r = column![container(r).height(53).align_y(Center), hline(alpha(l.p.ink, 0.13))];
         list.press(app, i, hovered_row(l, r))
     });
-    beside(app, left_w, 80.0, 22.0, left.into(), right)
+    beside(app, &list, left_w, 80.0, 22.0, left.into(), right)
 }
 
 pub fn search(app: &App) -> El<'_> {
@@ -440,7 +440,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(24.0, edge, 0.0, edge)))
         }
     };
-    column![head, answer(app, body)].into()
+    column![head, answer(app, edge, body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

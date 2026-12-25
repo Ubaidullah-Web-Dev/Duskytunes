@@ -295,7 +295,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     .width(art);
     let w = full - 2.0 * side(full) - art - 80.0;
     let right = list.rows(app, 54.0, |i| song(app, &list, i, w));
-    beside(app, art, 80.0, 34.0, left.into(), right)
+    beside(app, &list, art, 80.0, 34.0, left.into(), right)
 }
 
 pub fn search(app: &App) -> El<'_> {
@@ -357,7 +357,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(40.0, edge, 0.0, edge)))
         }
     };
-    column![head, answer(app, body)].into()
+    column![head, answer(app, edge, body)].into()
 }
 
 /// The year in what an album says of itself, or the end of that.

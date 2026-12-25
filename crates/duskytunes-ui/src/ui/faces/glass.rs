@@ -7,7 +7,11 @@ use iced::widget::column;
 /// The light behind everything: the skin's colours, or the ones it was drawn with.
 pub fn light(app: &App) -> Scene {
     let l = &app.look;
-    let c = face::chord(&l.t, l.accent);
+    let mut c = face::chord(&l.t, l.accent);
+    if !l.paper_dark() {
+        // By day the light is pale, so dark words stay easy to read on it.
+        c = c.map(|c| mix(c, Color::WHITE, 0.5));
+    }
     let k = if l.t.skin_id.starts_with("own:") {
         [0.9, 0.9, 0.75, 0.85, 0.8, 0.8]
     } else {
@@ -81,7 +85,7 @@ pub fn nav(app: &App) -> El<'_> {
 
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
-    let w = (app.size.width - 60.0).min(1120.0);
+    let w = (app.size.width - 60.0).min(1320.0);
     let t = small(app);
     let words = column![
         label(t.title).font(ROUND_BOLD).size(17.0).color(l.p.ink).fill(),
@@ -106,7 +110,7 @@ pub fn bar(app: &App) -> El<'_> {
     if w >= 700.0 {
         r = r.push(container(line).width(Length::FillPortion(4)));
     }
-    let r = r.push(extras(app, w));
+    let r = r.push(extras(app, app.size.width - 100.0));
     // Words pass under it, so it is thicker than the other sheets.
     let under = alpha(mix(l.p.paper, l.accent, if l.paper_dark() { 0.06 } else { 0.0 }), 0.93);
     let body = container(r).padding([0, 24]).width(w).height(96).align_y(Center);
@@ -359,7 +363,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         list.press(app, i, hovered_row(l, e))
     });
     let right = sheet(app, 38.0, container(rows).padding([16, 20]).width(Fill));
-    beside(app, wide, 34.0, 12.0, left, right)
+    beside(app, &list, wide, 34.0, 12.0, left, right)
 }
 
 pub fn search(app: &App) -> El<'_> {
@@ -415,7 +419,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.padding(pad(22.0, 0.0, 0.0, 0.0)))
         }
     };
-    column![head, answer(app, body)].into()
+    column![head, answer(app, (full - w) / 2.0, body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

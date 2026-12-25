@@ -680,7 +680,8 @@ impl App {
         let prefs = Prefs::load();
         let history = kept_searches(&prefs);
         let t = theme::resolve(&prefs.skin(), &prefs.theme_mode());
-        let t = face::now().dress(t, prefs.own_colours());
+        let wear = prefs.wear(&t);
+        let t = face::now().dress(t, wear);
         theme::set_ground(!t.paper_dark());
         let accent = t.accent("youtube", None, false);
         let (id, open) = window::open(main_window(DEFAULT_SIZE));
@@ -2002,7 +2003,8 @@ impl App {
     }
     pub fn retheme(&mut self) {
         let t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
-        self.look.t = face::now().dress(t, self.prefs.own_colours());
+        let wear = self.prefs.wear(&t);
+        self.look.t = face::now().dress(t, wear);
         // This also runs when only our own settings were saved, as every change of window does, so
         // it goes straight to what is worn now, not through the bare palette.
         let mut wear = Wear { base: self.look.t.p, since: None, ..self.wear };
@@ -3454,8 +3456,11 @@ impl App {
                 self.prefs.set("interfaceColours", arg);
                 self.retheme();
             }
+            "tone" => {
+                self.prefs.set("interfaceTone", arg);
+                self.retheme();
+            }
             "poster" => return self.apply(Message::Poster),
-            "mini" => return self.apply(Message::Mini(mini::M::Toggle)),
             "theme" => {
                 self.prefs.set("skin", arg);
                 return self.apply(Message::ThemeChanged);

@@ -28,10 +28,11 @@ fn rule<'a>(app: &App, h: f32) -> El<'a> {
 
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
-    let (_, edge) = wide(app);
-    let name = label("Duskytunes").font(DIDONE_LARGE).size(40.0);
+    let (w, edge) = wide(app);
+    let small = w < 860.0;
+    let name = label("Duskytunes").font(DIDONE_LARGE).size(if small { 32.0 } else { 40.0 });
     let mut r = row![link(name, l.p.ink, l.accent, go(app, Page::Home)), space::horizontal()]
-        .spacing(36)
+        .spacing(if small { 20 } else { 36 })
         .align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);
@@ -292,7 +293,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let e = entry(app, t.duration(), t.title(), t.artists(), list.plays(app, i), i > 0);
         list.press(app, i, hovered_row(l, e))
     });
-    beside(app, left_w, 56.0, 26.0, left.into(), right)
+    beside(app, &list, left_w, 56.0, 26.0, left.into(), right)
 }
 
 pub fn search(app: &App) -> El<'_> {
@@ -335,7 +336,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(28.0, edge, 0.0, edge)))
         }
     };
-    column![head, answer(app, body)].into()
+    column![head, answer(app, edge, body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {
