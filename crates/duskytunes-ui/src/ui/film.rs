@@ -1,0 +1,502 @@
+//! The music video of the playing song, where there is one: a switch on the cover chooses between
+//! the two. The sound stays the song's own; the picture is drawn by a helper that is started when
+//! it is wanted and gone when it is not (`widgets/film.rs`, `crates/player/src/video.rs`).
+
+use super::kit::*;
+use crate::app::{App, Message, Page, Pending};
+use crate::face::{self, Face};
+use crate::playback::{ToastKind, Track};
+use crate::theme::{alpha, fs};
+use crate::widgets::pill::pill;
+use crate::widgets::{button, cover, film, icon, label};
+use iced::widget::{button as looks, column, container, mouse_area, row, space, stack};
+use iced::{Center, Color, Fill, Task};
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Nobody has looked for this long: the helper rests, and after the second it ends.
+const REST: Duration = Duration::from_secs(2);
+const LEAVE: Duration = Duration::from_secs(90);
+
+#[derive(Debug, Clone)]
+pub enum F {
+    /// The cover (false) or the video.
+    Show(bool),
+    Toggle,
+    /// The video comes this much later, in seconds.
+    Nudge(f64),
+}
+
+#[derive(Default)]
+pub struct Film {
+    /// The song this is about.
+    id: String,
+    /// It has a video.
+    there: bool,
+    /// The video is wanted rather than the cover: kept from song to song.
+    on: bool,
+    /// Its address is asked for.
+    asking: bool,
+    parts: Vec<(f64, f64, f64)>,
+    /// How long it is, and whether the song has gone on past its end.
+    secs: Option<f64>,
+    over: bool,
+    /// Nobody knows how the two fit together; it may have to be moved by hand.
+    pub loose: bool,
+    pub nudge: f64,
+    reel: Option<Reel>,
+    failed: u8,
+}
+
+struct Reel {
+    child: Option<Child>,
+    to: Option<ChildStdin>,
+    /// Said by the reader of its stdout: it broke.
+    broke: Arc<AtomicBool>,
+    paused: Option<bool>,
+}
+impl Drop for Reel {
+    fn drop(&mut self) {
+        // It ends by itself when nobody writes any more.
+        self.to = None;
+        film::put(None);
+        let Some(mut child) = self.child.take() else { return };
+        std::thread::spawn(move || {
+            for _ in 0..20 {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        });
+    }
+}
+
+/// The daemon's program beside this one, or the installed one.
+fn helper() -> std::path::PathBuf {
+    let beside = std::env::current_exe().ok().map(|p| p.with_file_name("duskytunesd"));
+    beside.filter(|p| p.exists()).unwrap_or_else(|| "duskytunesd".into())
+}
+
+impl Reel {
+    fn start(url: &str, agent: &str, at: f64, speed: f64, high: usize) -> std::io::Result<Reel> {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        let file = dir.join(format!("duskytunes-film-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let wide = (high * 16 / 9).next_multiple_of(2);
+        let mut child = Command::new(helper())
+            .arg("video")
+            .arg(&file)
+            .args([wide.to_string(), high.to_string()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut to = child.stdin.take();
+        if let Some(to) = &mut to {
+            // The address goes this way, where no list of processes shows it.
+            let one = |s: &str| s.replace(['\n', '\r'], "");
+            writeln!(to, "{}\n{}\n{at:.3} {speed:.4}", one(agent), one(url))?;
+        }
+        let broke = Arc::new(AtomicBool::new(false));
+        if let Some(out) = child.stdout.take() {
+            let broke = broke.clone();
+            std::thread::spawn(move || {
+                for l in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                    if l == "open" {
+                        let reel = film::Reel::open(&file, wide, high);
+                        if reel.is_none() {
+                            broke.store(true, Ordering::Relaxed);
+                        }
+                        film::put(reel);
+                    }
+                    // Both have it now; without a name it goes when the last of them does.
+                    let _ = std::fs::remove_file(&file);
+                }
+                let _ = std::fs::remove_file(&file);
+                broke.store(true, Ordering::Relaxed);
+            });
+        }
+        Ok(Reel { child: Some(child), to, broke, paused: None })
+    }
+    fn say(&mut self, l: &str) {
+        if let Some(to) = &mut self.to {
+            if writeln!(to, "{l}").is_err() {
+                self.to = None;
+            }
+        }
+    }
+}
+
+/// The song's moment `t` as the video has it.
+fn at(parts: &[(f64, f64, f64)], t: f64) -> f64 {
+    let p = parts.iter().rev().find(|p| p.0 <= t).or(parts.first());
+    p.map_or(t, |p| p.1 + t - p.0).max(0.0)
+}
+
+impl Film {
+    /// The song has a video, and it is wanted.
+    fn wanted(&self) -> bool {
+        self.on && self.there
+    }
+    /// It stands where the cover would.
+    pub fn showing(&self) -> bool {
+        self.wanted() && !self.over
+    }
+    pub fn there(&self) -> bool {
+        self.there
+    }
+}
+
+impl App {
+    fn film_params(&self) -> Option<Value> {
+        let t = Track(self.pb.now.as_ref()?);
+        Some(json!({
+            "videoId": t.id(), "title": t.title(), "artists": t.artists(),
+            "duration": self.pb.duration, "height": self.film_height(),
+        }))
+    }
+    /// How many lines the picture has at most.
+    pub fn film_height(&self) -> i64 {
+        self.prefs.get("videoHeight").and_then(Value::as_i64).unwrap_or(720).clamp(240, 1080)
+    }
+
+    /// Called with everything the daemon says about the song: a new song, where it is, a pause.
+    pub fn film_follow(&mut self) -> Task<Message> {
+        let id = match &self.pb.now {
+            Some(n) if !self.soloist.on => Track(n).id(),
+            _ => String::new(),
+        };
+        // Its length tells its video from others; a station has none, nor a video.
+        if id != self.film.id && (self.pb.duration > 0.0 || id.is_empty()) {
+            self.film = Film { id: id.clone(), on: self.film.on, ..Film::default() };
+            film::put(None);
+            if let Some(p) = self.film_params().filter(|_| !id.is_empty()) {
+                self.request("has_video", p, Pending::FilmThere(id));
+            }
+            return Task::none();
+        }
+        let playing = self.playing();
+        let (t, speed) = (self.pb.shown_position(), self.pb.speed());
+        let to = at(&self.film.parts, t) - self.film.nudge;
+        let f = &mut self.film;
+        if !f.wanted() {
+            return Task::none();
+        }
+        // A short cut of a long song: the cover takes over for the rest.
+        f.over = f.secs.is_some_and(|s| to > s - 0.6);
+        let unseen = film::unseen();
+        let Some(reel) = &mut f.reel else {
+            if !f.asking && unseen < REST {
+                f.asking = true;
+                let id = f.id.clone();
+                if let Some(p) = self.film_params() {
+                    self.request("get_video", p, Pending::Film(id));
+                }
+            }
+            return Task::none();
+        };
+        if reel.broke.load(Ordering::Relaxed) || reel.to.is_none() {
+            f.reel = None;
+            return self.film_failed();
+        }
+        if unseen > LEAVE {
+            f.reel = None;
+            return Task::none();
+        }
+        let rest = !playing || unseen > REST;
+        if reel.paused != Some(rest) {
+            reel.paused = Some(rest);
+            film::moves(!rest);
+            reel.say(if rest { "pause" } else { "play" });
+        }
+        reel.say(&format!("at {:.3} {speed:.4}", to.max(0.0)));
+        Task::none()
+    }
+
+    /// Once is bad luck, an address too old perhaps; twice is enough.
+    fn film_failed(&mut self) -> Task<Message> {
+        self.film.failed += 1;
+        self.film.asking = false;
+        if self.film.failed < 2 {
+            return Task::none();
+        }
+        self.film.there = false;
+        self.say("This song's video could not be played", ToastKind::Error)
+    }
+
+    pub fn film_reply(&mut self, id: String, res: Result<Value, String>) -> Task<Message> {
+        if id != self.film.id {
+            return Task::none();
+        }
+        let v = match res {
+            Ok(v) if !v.is_null() => v,
+            _ => return self.film_failed(),
+        };
+        let nudge = self.prefs.get("videoNudge").and_then(|n| n.get(&id)).and_then(Value::as_f64);
+        let (t, speed) = (self.pb.shown_position(), self.pb.speed());
+        let lead = if self.playing() { 0.8 * speed } else { 0.0 };
+        let high = self.film_height() as usize;
+        let f = &mut self.film;
+        f.asking = false;
+        f.loose = v.get("loose").and_then(Value::as_bool).unwrap_or(false);
+        f.nudge = nudge.unwrap_or(0.0);
+        f.secs = v.get("secs").and_then(Value::as_f64);
+        let three = |p: &Value| {
+            let n = |i: usize| p.get(i).and_then(Value::as_f64);
+            Some((n(0)?, n(1)?, n(2)?))
+        };
+        f.parts = v
+            .get("parts")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(three).collect())
+            .unwrap_or_default();
+        if !f.on {
+            return Task::none();
+        }
+        let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let from = (at(&f.parts, t) - f.nudge + lead).max(0.0);
+        match Reel::start(&text("url"), &text("userAgent"), from, speed, high) {
+            Ok(r) => f.reel = Some(r),
+            Err(e) => {
+                eprintln!("the video helper did not start: {e}");
+                return self.film_failed();
+            }
+        }
+        self.film_follow()
+    }
+
+    pub fn film_there(&mut self, id: String, res: Result<Value, String>) -> Task<Message> {
+        if id == self.film.id {
+            self.film.there = res.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+            film::put(None);
+            return self.film_follow();
+        }
+        Task::none()
+    }
+
+    pub fn film(&mut self, m: F) -> Task<Message> {
+        match m {
+            F::Toggle => return self.film(F::Show(!self.film.on)),
+            F::Show(on) if !self.film.there => {
+                self.film.on = false;
+                if on {
+                    return self.say("This song has no video", ToastKind::Info);
+                }
+            }
+            F::Show(on) => {
+                self.film.on = on;
+                self.film.failed = 0;
+                if on {
+                    // It is about to be looked at.
+                    film::put(None);
+                    return self.film_follow();
+                }
+                self.film.reel = None;
+            }
+            F::Nudge(by) => {
+                self.film.nudge = if by == 0.0 { 0.0 } else { self.film.nudge + by };
+                let mut all = self
+                    .prefs
+                    .get("videoNudge")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                // A few hundred songs are remembered, not all there ever were.
+                if all.len() > 300 {
+                    all.clear();
+                }
+                all.insert(self.film.id.clone(), json!(self.film.nudge));
+                self.prefs.set("videoNudge", Value::Object(all));
+                self.prefs.save();
+                let task = self.film_follow();
+                let n = self.film.nudge;
+                let word = match n {
+                    n if n > 0.0 => format!("Video {n:.1} s later"),
+                    n if n < 0.0 => format!("Video {:.1} s earlier", -n),
+                    _ => "Video as it was".into(),
+                };
+                return Task::batch([task, self.say(word, ToastKind::Info)]);
+            }
+        }
+        Task::none()
+    }
+}
+
+// --- what is seen --------------------------------------------------------------------------------
+
+/// What a cover `px` large takes when the video stands in for it: as much room, wider.
+pub fn size(app: &App, px: f32) -> (f32, f32) {
+    if app.film.showing() {
+        ((px * 1.42).round(), (px * 1.42 * 9.0 / 16.0).round())
+    } else {
+        (px, px)
+    }
+}
+/// How its corners are cut.
+pub fn round(app: &App) -> iced::border::Radius {
+    match face::now() {
+        Face::Lithic => app.look.slab(),
+        Face::Material => 32.0,
+        Face::Glass => 28.0,
+        Face::Ink => 6.0,
+        _ => 0.0,
+    }
+    .into()
+}
+
+/// The video `w` by `h`; the cover until there is a picture.
+pub fn screen<'a>(app: &App, name: &'static str, url: &str, w: f32, h: f32) -> El<'a> {
+    let (px, radius) = (h.max(w * 0.6), round(app));
+    let handle = app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone());
+    let lift = app.look.p.paper_lift;
+    let base: El = match &handle {
+        Some(_) => space().into(),
+        None => container(artwork(app, url, px, 0.0, "music")).center(Fill).clip(true).into(),
+    };
+    let base = container(base)
+        .width(w)
+        .height(h)
+        .style(move |_| fill_style(lift, iced::Border { radius, ..Default::default() }));
+    cover::Cover {
+        name,
+        base: base.into(),
+        handle,
+        radius,
+        filter: iced::widget::image::FilterMethod::Linear,
+        flies: name != cover::MINI && w < app.size.width,
+        film: true,
+    }
+    .into()
+}
+
+/// Cover or video, for a picture `room` wide; nothing where the song has no video.
+pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
+    if !app.film.there() || room < 150.0 {
+        return None;
+    }
+    let l = &app.look;
+    let on = app.film.showing();
+    let words = room >= 220.0;
+    let r = match face::now() {
+        Face::Lithic => -8.0,
+        Face::Material | Face::Glass => 17.0,
+        Face::Ink => 5.0,
+        _ => 0.0,
+    };
+    let half = |name: &'static str, word: &'static str, mine: bool| -> El<'a> {
+        let c = if mine { l.on_accent(l.accent) } else { l.p.ink };
+        let mut w = row![icon(name, 16.0).color(c)].spacing(6).align_y(Center);
+        if words {
+            w = w.push(label(word).size(fs::SM).color(c));
+        }
+        let wide = if words { 82.0 } else { 34.0 };
+        let mark: El = if mine {
+            let edge = iced::Border { radius: r.into(), ..Default::default() };
+            pill("film", l.accent, edge).into()
+        } else {
+            // The first of a stack gives it its size.
+            space().width(Fill).height(Fill).into()
+        };
+        let b = button(container(w).center(Fill))
+            .padding(0)
+            .width(wide)
+            .height(30)
+            .on_press(Message::Film(F::Show(word == "Video")))
+            .style(move |_, _| looks::Style { text_color: c, ..looks::Style::default() });
+        container(stack![mark, b]).width(wide).height(30).into()
+    };
+    let (line, thick) = match face::now() {
+        Face::Comic | Face::Arcade => (l.p.ink, 3.0),
+        _ => (alpha(l.p.ink, 0.12), 1.0),
+    };
+    let ground = alpha(l.p.paper, 0.9);
+    let plate = move |_: &iced::Theme| {
+        let edge = iced::Border {
+            color: line,
+            width: thick,
+            radius: if r < 0.0 {
+                r - 2.0
+            } else if r > 0.0 {
+                r + 2.0
+            } else {
+                0.0
+            }
+            .into(),
+        };
+        fill_style(ground, edge)
+    };
+    let waits = on && !film::here();
+    let video = if waits { "clock" } else { "film" };
+    let c = row![half("cd", "Cover", !on), half(video, "Video", on)].spacing(2);
+    Some(container(c).padding(2.0 + thick).style(plate).into())
+}
+
+/// The picture with the switch at its top.
+pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
+    match switch(app, w) {
+        Some(s) => {
+            let top = if w >= 220.0 { 12.0 } else { 6.0 };
+            stack![pic.into(), container(s).center_x(Fill).padding(pad(top, 0.0, 0.0, 0.0))].into()
+        }
+        None => pic.into(),
+    }
+}
+
+/// Pages without the song's large picture show its video small, in the corner over the player.
+pub fn floating(app: &App) -> Option<El<'_>> {
+    let front = app.stage
+        || app.theatre
+        || app.focus
+        || (app.page() == Page::Home
+            && face::now() != Face::Lithic
+            && app.route().media.scroll < 420.0);
+    let now = app.pb.now.as_ref().filter(|_| app.film.showing() && !front)?;
+    let w = (app.size.width * 0.23).clamp(200.0, 380.0).round();
+    let h = (w * 9.0 / 16.0).round();
+    let pic = mouse_area(screen(app, cover::FLOAT, &Track(now).thumbnail(), w, h))
+        .on_press(Message::Stage(true))
+        .on_right_press(Message::NowMenu)
+        .interaction(iced::mouse::Interaction::Pointer);
+    let shut = button(container(icon("close", 16.0).color(Color::WHITE)).center(28))
+        .padding(0)
+        .on_press(Message::Film(F::Show(false)))
+        .style(|_, _| looks::Style {
+            background: Some(alpha(Color::BLACK, 0.55).into()),
+            border: iced::Border { radius: 14.0.into(), ..Default::default() },
+            ..looks::Style::default()
+        });
+    let shut = container(shut).width(Fill).align_x(iced::Right).padding(8);
+    let pic = container(stack![pic, shut]).width(w).height(h);
+    let below = match face::now() {
+        Face::Lithic => crate::theme::size::PLAYER_BAR_H + 16.0,
+        Face::Material | Face::Glass => 150.0,
+        _ => super::faces::foot() + 18.0,
+    };
+    let side = if app.panel_shown() { crate::theme::size::PANEL_W } else { 0.0 } + 20.0;
+    let c = container(pic).width(Fill).height(Fill).align_x(iced::Right).align_y(iced::Bottom);
+    Some(column![c.padding(pad(0.0, side, below, 0.0))].into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_moment_of_the_song_is_one_of_the_video() {
+        assert_eq!(at(&[], 30.0), 30.0);
+        let parts = [(0.0, 20.0, 80.0), (80.0, 110.0, 100.0)];
+        assert_eq!(at(&parts, 0.0), 20.0);
+        assert_eq!(at(&parts, 79.0), 99.0);
+        assert_eq!(at(&parts, 85.0), 115.0);
+        assert_eq!(at(&[(5.0, 0.0, 10.0)], 2.0), 0.0, "the song begins before the video");
+    }
+}

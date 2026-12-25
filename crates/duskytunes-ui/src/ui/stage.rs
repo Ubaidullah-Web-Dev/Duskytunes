@@ -5,6 +5,7 @@ use crate::app::{text, App, Message};
 use crate::face::{self, Face};
 use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs, mix, size};
+use crate::widgets::cover::FRONT;
 use crate::widgets::{button, icon, label};
 use iced::widget::canvas::{
     self, gradient::Linear, Action, Frame, Geometry, LineCap, Path, Stroke, Style,
@@ -118,14 +119,19 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
 
     let col_w = (w * 0.34).round().min(440.0);
     let art = (h - 340.0).min(col_w).max(160.0);
-    let cover = artwork(app, &t.thumbnail(), art, l.slab(), "music");
+    let cover: El = if app.film.showing() {
+        let pic = super::film::screen(app, FRONT, &t.thumbnail(), col_w, col_w * 9.0 / 16.0);
+        super::film::switched(app, pic, col_w)
+    } else {
+        playing_cover(app, FRONT, &t.thumbnail(), art, l.slab())
+    };
     let flash: El = if app.flash.is_empty() {
         space().into()
     } else {
         let disc = container(icon(app.flash, fs::XL).color(Color::WHITE))
             .center(56)
             .style(plate_bare(alpha(Color::BLACK, 0.55), -14.0));
-        container(disc).center(art).into()
+        container(disc).center(super::film::size(app, art).1).into()
     };
     let cover = mouse_area(over(cover, flash))
         .on_press(Message::CoverClick)
@@ -203,8 +209,10 @@ pub fn focus(app: &App) -> El<'_> {
     let veil = container(icon(icon_now, fs::TITLE).color(Color::WHITE))
         .center(art)
         .style(plate_bare(alpha(Color::BLACK, 0.4), l.slab()));
-    let cover = artwork(app, &t.thumbnail(), art, l.slab(), "music");
-    let cover: El = if app.flash.is_empty() {
+    let cover = playing_cover(app, FRONT, &t.thumbnail(), art, l.slab());
+    let cover: El = if app.film.showing() {
+        cover
+    } else if app.flash.is_empty() {
         crate::widgets::reveal(cover, veil).from(0.0, 14.0).into()
     } else {
         over(cover, veil)

@@ -149,7 +149,9 @@ pub fn bar(app: &App) -> El<'_> {
         label(t.by).font(PIXEL).size(24.0).color(l.p.ink).fill()
     ]
     .spacing(6);
-    let song = row![artwork(app, &t.art, 72.0, 0.0, "music"), words].spacing(26).align_y(Center);
+    let song = row![playing_cover(app, spot::BAR, &t.art, 72.0, 0.0), rolled(app, words)]
+        .spacing(26)
+        .align_y(Center);
     let c = l.p.ink;
     let mut r = row![
         container(to_stage(song, Message::Stage(!app.stage))).width(Length::FillPortion(3)),
@@ -340,7 +342,7 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
     .spacing(8);
     let art = if w >= 1100.0 { 250.0 } else { 180.0 };
     let wood = plate(hex("#a56b42"), hex("#5c3622"), 0.0);
-    let pic = container(artwork(app, &t.art, art, 0.0, "music")).padding(16).style(wood);
+    let pic = container(playing_cover(app, spot::FRONT, &t.art, art, 0.0)).padding(16).style(wood);
     let pic = to_stage(pic, Message::Stage(true));
     let words = column![
         press(format!("{}, PLAYER 1", caps(t.hello)), 17.0, gold(app)).within(2.0),
@@ -631,7 +633,7 @@ pub fn lyrics(app: &App) -> El<'_> {
     let sings = sings(app);
     let said: El = if sings {
         let near = |i| {
-            sung(app, i, 38.0, PIXEL, (alpha(Color::WHITE, 0.72), Color::WHITE))
+            sung(app, i, 27.0, PIXEL, (alpha(Color::WHITE, 0.72), Color::WHITE))
                 .leading(1.2)
                 .within(96.0)
         };
@@ -643,19 +645,33 @@ pub fn lyrics(app: &App) -> El<'_> {
         space().into()
     };
     let words: El = if sings {
+        // Every word sung is worth ten.
+        let (words, line, of) = app.lyrics.song.score(app.lyric_pos_ms());
+        let small = w < 1000.0;
+        let mut top = row![label(caps(&t.by)).font(PRESS).size(17.0).color(gold(app)).fill()]
+            .spacing(24)
+            .align_y(Center);
+        if !small {
+            let press_ = |s: String, c| label(s).font(PRESS).size(17.0).color(c);
+            top = top
+                .push(press_(format!("LINE {line}/{of}"), l.p.ink_dim))
+                .push(press_(format!("SCORE {:06}", words * 10), l.p.ink))
+                .push(lyric_tools(app, l.p.ink_dim, gold(app)));
+        }
         column![
-            label(caps(&t.by)).font(PRESS).size(17.0).color(gold(app)).fill(),
+            top,
             sung(
                 app,
                 0,
-                (w * 0.028).clamp(24.0, 44.0),
+                (w * 0.019).clamp(17.0, 30.0),
                 PRESS,
                 (l.p.ink, mix(l.p.paper_lift, l.p.ink_dim, 0.55))
             )
             .capitals()
+            .voice(Voice::Type(gold(app)))
             .leading(1.4)
             .within(box_h * 0.48),
-            sung(app, 1, 27.0, PIXEL, (l.p.ink_dim, l.p.ink_dim)).leading(1.2).within(34.0)
+            sung(app, 1, 23.0, PIXEL, (l.p.ink_dim, l.p.ink_dim)).leading(1.2).within(34.0)
         ]
         .spacing(14)
         .into()
@@ -664,7 +680,9 @@ pub fn lyrics(app: &App) -> El<'_> {
     };
     let art = (box_h - 78.0).max(60.0);
     let words = container(words).width(Fill).height(Fill).clip(true);
-    let r = row![framed(app, &t.art, art, 6.0, gold(app)), words].spacing(34);
+    let pic = playing_cover(app, spot::FRONT, &t.art, art, 0.0);
+    let pic = container(pic).padding(6).style(plate_bare(gold(app), 0.0));
+    let r = row![pic, words].spacing(34);
     let next = container(press("v", 18.0, gold(app)))
         .width(Fill)
         .height(Fill)
@@ -683,16 +701,16 @@ pub fn lyrics(app: &App) -> El<'_> {
     stack![ground, column![back], front].into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let t = small(app);
-    let pic_h = (s.height * 0.53).floor();
+    let pic_h = (s.height * 0.5).min(s.height - 244.0).floor();
     let art = (pic_h - 106.0).max(50.0);
     let px = 2.0;
     let back = land(app, 0, px, (5.0, 0.0, 0.5, (s.width / px * 0.35).floor()))
         .size(Fill, pic_h)
         .live(app.playing());
     let wood = plate(hex("#a56b42"), hex("#5c3622"), 0.0);
-    let pic = container(artwork(app, &t.art, art, 0.0, "music")).padding(10).style(wood);
+    let pic = container(playing_cover(app, spot::MINI, &t.art, art, 0.0)).padding(10).style(wood);
     let key = |n: &'static str, msg: Message| {
         let (ink, back) = (app.look.p.ink, app.look.p.paper);
         solid(n, 30.0, (72.0, 60.0), 0.0, (back, gold(app)), Some((ink, 2.0)), msg)
@@ -716,12 +734,13 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
             22.0,
             [face::chord(&app.look.t, app.look.accent)[1], c, c]
         ))
-        .padding([0, 32])
+        .padding([0, 32]),
+        tools
     ]
-    .spacing(7)
+    .spacing(5)
     .align_x(Center);
     let sky = container(pic).center_x(Fill).height(pic_h).padding(pad(22.0, 0.0, 0.0, 0.0));
-    let body = column![grip(stack![sky].push_under(back)), space().height(14), low];
+    let body = column![grip(stack![sky].push_under(back)), space().height(8), low];
     let open =
         container(enlarge(Color::WHITE, gold(app))).width(Fill).align_x(iced::Right).padding(4);
     stack![body, open].into()

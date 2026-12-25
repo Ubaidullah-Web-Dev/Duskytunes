@@ -33,8 +33,7 @@ pub fn keys() -> (&'static str, &'static str) {
 
 /// Whether a size is one a mini player was dragged to. Larger ones came from a tiling compositor.
 pub fn sane(s: Size) -> bool {
-    let tall = face::now() == Face::Lithic || (320.0..=760.0).contains(&s.height);
-    tall && (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
+    (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
 }
 const ROUND: f32 = -14.0;
 
@@ -124,6 +123,10 @@ impl App {
 fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     let l = &app.look;
     let url = app.pb.now.as_ref().map(|n| Track(n).thumbnail()).unwrap_or_default();
+    if app.film.showing() {
+        let name = crate::widgets::cover::MINI;
+        return super::film::switched(app, super::film::screen(app, name, &url, w, h), w);
+    }
     let src = crate::art::thumb(&url, w.max(h) * app.density());
     let plate = move |c: Color| {
         move |_: &iced::Theme| fill_style(c, iced::Border { radius: corners, ..Default::default() })
@@ -157,6 +160,7 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
             }
         }
     };
+    let pic = super::film::switched(app, pic, w);
     if !shade {
         return pic;
     }
@@ -380,7 +384,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     let (w, h) = (m.size.width, m.size.height);
     let round = super::faces::mini_round();
     let body = match shape(m.size) {
-        _ if face::now() != Face::Lithic && h >= 320.0 => super::faces::mini(app, m),
+        _ if face::now() != Face::Lithic => super::faces::mini(app, m),
         Shape::Card => card(app, m, w, h),
         Shape::Tall => tall(app, m, w, h),
         Shape::Bar => bar(app, w, h),

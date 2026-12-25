@@ -243,23 +243,158 @@ fn cookie(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let r = half * (1.0 - 2.0 * a + 2.0 * a * cos(s.p.x * t)) * (0.94 + 0.06 * bass());
     return over(vec4(0.0), s.ink[0], edge((length(v) - r) * 0.92));
 }
-/// The timeline as a wave: played part waves, the rest is a line, a bar stands between.
+/// The timeline as a wave: played part waves, the rest is a line, a bar stands between. The wave
+/// lies down towards both ends, so it runs into the bar instead of being cut off by it.
 fn wave(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let th = s.p.y;
-    let x1 = clamp(s.p.x * size.x, th, size.x - th);
+    let r = th * 0.5;
+    let x1 = clamp(s.p.x * size.x, r, size.x - r);
     let mid = size.y * 0.5;
-    let amp = s.p.z;
-    let turnx = at.x / 6.2 - s.q.x;
+    let gap = th * 1.3;
+    let head = r;
+    let to = x1 - gap - r;
+    let x = clamp(at.x, head, max(to, head));
+    let calm = smoothstep(0.0, 26.0, to - x) * smoothstep(0.0, 12.0, x - head);
+    let amp = s.p.z * calm;
+    let turnx = x / 6.2 - s.q.x;
     let y = mid + amp * sin(turnx);
     let slope = amp / 6.2 * cos(turnx);
-    let d = abs(at.y - y) / sqrt(1.0 + slope * slope) - th * 0.5;
-    let gap = th * 1.4;
-    let played = max(d, max(at.x - (x1 - gap), th * 0.4 - at.x));
-    var c = over(vec4(0.0), s.ink[0], edge(played));
-    let rest = box(at - vec2((x1 + gap + size.x) * 0.5, mid), vec2(max((size.x - x1 - gap) * 0.5, 0.0), th * 0.5), th * 0.5);
-    c = over(c, s.ink[1], edge(rest) * step(x1 + gap, at.x));
+    let up = (at.y - y) / sqrt(1.0 + slope * slope);
+    // Beyond its ends the line is round.
+    let played = length(vec2(at.x - x, up)) - r;
+    var c = over(vec4(0.0), s.ink[0], edge(played) * step(head, to));
+    let a = x1 + gap;
+    let rest = box(at - vec2((a + size.x) * 0.5, mid), vec2(max((size.x - a) * 0.5, 0.0), r), r);
+    c = over(c, s.ink[1], edge(rest) * step(a + th, size.x));
+    // Where the song ends.
+    c = over(c, s.ink[0], edge(length(at - vec2(size.x - r, mid)) - r * 0.62) * step(a + th * 2.0, size.x));
     let grip = box(at - vec2(x1, mid), vec2(th * 0.42, size.y * 0.5 - 1.0), th * 0.42);
     return over(c, s.ink[0], edge(grip));
+}
+
+// --- every interface ---------------------------------------------------------------------------
+
+/// Play (p.x = 0) and pause (1) as one shape: two halves of a triangle that part into two bars.
+fn toggle(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = at / size * 24.0;
+    let k = s.p.x;
+    let r = 1.3;
+    let a = four(v, mix(vec2(7.3, 5.2), vec2(6.8, 5.6), k), mix(vec2(13.4, 8.75), vec2(8.7, 5.6), k),
+                    mix(vec2(13.4, 15.25), vec2(8.7, 18.4), k), mix(vec2(7.3, 18.8), vec2(6.8, 18.4), k));
+    let b = four(v, mix(vec2(12.0, 7.93), vec2(15.3, 5.6), k), mix(vec2(18.8, 11.95), vec2(17.2, 5.6), k),
+                    mix(vec2(18.8, 12.05), vec2(17.2, 18.4), k), mix(vec2(12.0, 16.07), vec2(15.3, 18.4), k));
+    return over(vec4(0.0), s.ink[0], edge((min(a, b) - r) * size.x / 24.0));
+}
+/// The distance to a shape of four corners that bulges nowhere inwards.
+fn four(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>) -> f32 {
+    let near = min(min(reach(p, a, b), reach(p, b, c)), min(reach(p, c, d), reach(p, d, a)));
+    let out = max(max(turned(p, a, b), turned(p, b, c)), max(turned(p, c, d), turned(p, d, a)));
+    return select(near, -near, out <= 0.0);
+}
+fn reach(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let e = b - a;
+    return length(p - a - e * clamp(dot(p - a, e) / max(dot(e, e), 0.0001), 0.0, 1.0));
+}
+fn turned(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let e = b - a;
+    return (p.x - a.x) * e.y - (p.y - a.y) * e.x;
+}
+
+/// How a page is uncovered. p: how far, 0 to 1; the interface; a seed. ink: what covers it, the
+/// loud colour, the ink.
+fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let t = s.p.x;
+    let slow = 1.0 - pow(1.0 - t, 3.0);
+    let veil = s.ink[0];
+    let v = at - size * 0.5;
+    switch i32(s.p.y) {
+        case 1: {
+            // Minimal: one thin line goes across and leaves the page behind it.
+            let x = slow * (size.x + 4.0) - 2.0;
+            let c = vec4(veil.rgb, veil.a * step(x, at.x));
+            return over(c, s.ink[2], edge(abs(at.x - x) - 1.0) * (1.0 - t));
+        }
+        case 2: {
+            // Material: a scalloped hole grows from the middle, a second tone around it.
+            let far = length(size) * 0.62;
+            let lobe = 1.0 + 0.045 * cos(12.0 * (atan2(v.y, v.x) + t * 0.9));
+            let d = length(v) / lobe;
+            let r = slow * far;
+            let ring = 90.0 * (1.0 - t);
+            var c = vec4(s.ink[1].rgb, 0.42 * (1.0 - t) * edge(r - d));
+            c = over(c, veil, edge(r + ring - d));
+            return c;
+        }
+        case 3: {
+            // Glass: light runs over the sheets.
+            let u = (at.x + at.y * 0.45) / (size.x + size.y * 0.45) - (slow * 1.7 - 0.35);
+            let k = exp(-u * u * 90.0) * 0.34 + exp(-(u + 0.13) * (u + 0.13) * 900.0) * 0.2;
+            return vec4(vec3(1.0), k * (1.0 - t));
+        }
+        case 4: {
+            // Magazine: a leaf is turned, its shadow on the page under it.
+            let lean = (at.y / size.y - 0.5) * 120.0 * sin(slow * PI);
+            let x = (1.0 - slow) * (size.x + 140.0) - 70.0 + lean;
+            let d = at.x - x;
+            let fold = clamp(1.0 + d / 90.0, 0.0, 1.0);
+            let leaf = mix(veil.rgb, vec3(0.5), 0.34 * fold * fold);
+            let shadow = vec4(vec3(0.0), 0.3 * exp(-max(d, 0.0) / 46.0) * (1.0 - t));
+            return over(shadow, vec4(leaf, veil.a), edge(d));
+        }
+        case 5: {
+            // Arcade: it falls apart into large pixels.
+            let g = floor(at / 32.0);
+            let when = hash(g + s.p.z) * 0.6 + 0.4 * g.x * 32.0 / size.x;
+            if (when < t * 1.05) { return vec4(0.0); }
+            return select(veil, s.ink[1], when < t * 1.05 + 0.07 && t > 0.02);
+        }
+        case 6: {
+            // Comic: printed dots that shrink from left to right.
+            let q = turn(at, 0.42);
+            let m = fract(q / 30.0) - 0.5;
+            let k = clamp(1.75 - t * 2.6 + at.x / size.x * 0.85, 0.0, 1.0);
+            let c = mix(s.ink[1], veil, smoothstep(0.55, 0.95, k));
+            return vec4(c.rgb, c.a * edge((length(m) - k * 0.74) * 30.0));
+        }
+        case 7: {
+            // Ink: a blade goes through it, and the halves slide apart.
+            let a = -0.32 + 0.1 * sin(s.p.z);
+            let along = v.x * cos(a) + v.y * sin(a);
+            let across = v.y * cos(a) - v.x * sin(a);
+            let q = along / size.x + 0.5;
+            let apart = clamp((t - 0.24) / 0.76, 0.0, 1.0);
+            let far = apart * apart * (3.0 - 2.0 * apart) * length(size) * 0.62;
+            let rough = (noise(along * 0.045, 2.0) - 0.5) * 26.0 * min(apart * 6.0, 1.0);
+            let d = abs(across) - far - rough;
+            var c = vec4(veil.rgb, veil.a * edge(-d));
+            // The cut edge is wet.
+            c = over(c, s.ink[2], edge(abs(d - 2.0) - 2.5) * step(0.001, apart) * (1.0 - apart));
+            // The light on the blade, thin at both ends.
+            let head = t / 0.26;
+            let on = step(q, head) * smoothstep(head - 1.1, head, q);
+            let thin = 3.6 * sin(clamp(q, 0.0, 1.0) * PI) * (1.0 - smoothstep(0.24, 0.5, t));
+            c = over(c, s.ink[1], edge(abs(across) - thin * 2.2) * on * 0.8);
+            return over(c, s.ink[2], edge(abs(across) - thin * 0.8) * on);
+        }
+        default: { return vec4(0.0); }
+    }
+}
+/// The trace of a blade from the left edge to the right. p: how far, how much it falls.
+fn blade(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let t = s.p.x;
+    let q = at.x / size.x;
+    let slope = s.p.y * size.y / size.x;
+    // It is drawn in a slight curve.
+    let bend = (q - 0.5) * (q - 0.5) * size.y * 0.16;
+    let y = size.y * 0.5 + (at.x - size.x * 0.5) * slope + bend;
+    let across = (at.y - y) / sqrt(1.0 + slope * slope);
+    let head = t * 2.4;
+    let on = step(q, head) * smoothstep(head - 1.25, head - 0.1, q);
+    let thin = sin(clamp(q, 0.0, 1.0) * PI) * (1.0 - smoothstep(0.45, 1.0, t));
+    let wide = min(size.y * 0.05, 5.0) * thin;
+    var c = vec4(s.ink[1].rgb, s.ink[1].a * 0.55 * on * thin * exp(-abs(across) / (wide * 3.0 + 0.5)));
+    c = over(c, s.ink[1], edge(abs(across) - wide) * on);
+    return over(c, s.ink[0], edge(abs(across) - wide * 0.45) * on);
 }
 
 // --- arcade ------------------------------------------------------------------------------------
@@ -514,6 +649,9 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         case 14: { c = map(at, size); }
         case 15: { c = hills(at, size); }
         case 16: { c = enso(at, size); }
+        case 17: { c = toggle(at, size); }
+        case 18: { c = open(at, size); }
+        case 19: { c = blade(at, size); }
         default: { c = stroke(at, size); }
     }
     if (s.a.w > 0.0) {

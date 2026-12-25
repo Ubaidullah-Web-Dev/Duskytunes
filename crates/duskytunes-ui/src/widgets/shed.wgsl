@@ -1,0 +1,115 @@
+// The window as it looked a moment ago, going away around the place that was pressed: in a circle,
+// a scalloped disc, a star, large pixels, a brush's edge, whatever the new look is like.
+
+struct S {
+    rect: vec4<f32>,      // x, y, width, height, in screen pixels
+    a: vec4<f32>,         // the place pressed, how far along, the manner
+    rim: vec4<f32>,       // the colour of the edge
+    b: vec4<f32>,         // scale
+}
+@group(0) @binding(0) var<uniform> s: S;
+@group(1) @binding(0) var old: texture_2d<f32>;
+@group(1) @binding(1) var soft: sampler;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let c = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4(c * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+}
+
+fn hash(p: vec2<f32>) -> f32 {
+    var q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+fn noise(x: f32, row: f32) -> f32 {
+    let i = floor(x);
+    let f = x - i;
+    return mix(hash(vec2(i, row)), hash(vec2(i + 1.0, row)), f * f * (3.0 - 2.0 * f));
+}
+
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let k = s.b.x;
+    let size = s.rect.zw / k;
+    let at = (pos.xy - s.rect.xy) / k;
+    let t = s.a.z;
+    let v = at - s.a.xy;
+    let far = length(max(s.a.xy, size - s.a.xy));
+    let turn = atan2(v.y, v.x);
+    let kind = i32(s.a.w);
+    // How far outside the opening this place lies, and how wide and strong the edge is there.
+    var d = 0.0;
+    var wide = 0.0;
+    var push = 0.0;
+    var fade = 1.2;
+    switch kind {
+        // Minimal: two edges part from where it was pressed.
+        case 1: {
+            let reach = max(s.a.x, size.x - s.a.x);
+            d = abs(v.x) - reach * t * 1.02;
+            wide = 2.0;
+        }
+        // Material: a scalloped disc that turns as it grows.
+        case 2: {
+            let r = far * 1.12 * t;
+            d = length(v) - r * (1.0 + 0.045 * cos(12.0 * (turn + t * 1.4)));
+            wide = 14.0 * (1.0 - t);
+        }
+        // Glass: a drop, bending what is seen at its edge.
+        case 3: {
+            d = length(v) - far * 1.05 * t;
+            let near = clamp(1.0 - d / 90.0, 0.0, 1.0);
+            push = near * near * 46.0 * step(0.0, d);
+            fade = 10.0;
+        }
+        // Magazine: a leaf drawn across, its edge a little aslant.
+        case 4: {
+            let all = size.x + size.y * 0.18;
+            d = (size.x - at.x) + (size.y - at.y) * 0.18 - all * t;
+            wide = 3.0;
+        }
+        // Arcade: large pixels, the nearer the sooner.
+        case 5: {
+            let cell = 26.0;
+            let c = (floor(at / cell) + 0.5) * cell;
+            d = length(c - s.a.xy) + (hash(floor(at / cell)) - 0.5) * 260.0 - (far + 150.0) * t;
+            wide = 0.0;
+            fade = 0.6;
+        }
+        // Comic: a star with a black line.
+        case 6: {
+            let r = far * 1.75 * t;
+            let ray = abs(fract(turn / 6.2831853 * 14.0 + 0.5) - 0.5) * 2.0;
+            d = length(v) - r * mix(0.62, 1.0, ray);
+            d *= 0.55;
+            wide = 11.0;
+        }
+        // Ink: a wet edge that runs in fibres.
+        case 7: {
+            let run = noise(turn * 9.0 + 40.0, 1.0) * 0.6 + noise(turn * 34.0 + 90.0, 2.0) * 0.4;
+            d = length(v) - far * 1.3 * t * (0.78 + 0.22 * run)
+                - (noise(at.x * 0.22, floor(at.y * 0.5)) - 0.5) * 9.0;
+            wide = 30.0 * (0.3 + run) * (1.0 - t * 0.7);
+            fade = 2.0;
+        }
+        // Lithic: a cut stone.
+        default: {
+            let q = abs(v);
+            let cut = max(max(q.x, q.y), (q.x + q.y) * 0.72);
+            d = cut - (max(size.x, size.y) + 40.0) * t;
+            wide = 3.0;
+        }
+    }
+    let away = normalize(v + vec2(0.001, 0.0));
+    let uv = clamp((at - away * push) / size, vec2(0.0), vec2(1.0));
+    let was = textureSampleLevel(old, soft, uv, 0.0).rgb;
+    let stays = clamp(d * k / fade + 0.5, 0.0, 1.0);
+    // The edge lies on the old picture's side of the opening.
+    var line = 0.0;
+    if (wide > 0.0) {
+        line = clamp((wide - d) * k + 0.5, 0.0, 1.0) * s.rim.a;
+    }
+    let c = mix(was, s.rim.rgb, line);
+    return vec4(c * stays, stays);
+}

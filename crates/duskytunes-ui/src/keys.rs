@@ -36,6 +36,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("V  Shift V", "Visualizer style, colours"),
             ("G", "Statue"),
             ("C", "Lyric card"),
+            ("W", "Watch the video, where there is one"),
             ("X", "Sound and equalizer"),
         ],
     ),
@@ -52,6 +53,11 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
 ];
+
+/// Whether a line of the sheet means anything in the interface in use.
+pub fn listed(what: &str) -> bool {
+    what != "Statue" || face::now() == Face::Lithic
+}
 
 impl App {
     fn nudge(&mut self, by: f64) -> Task<Message> {
@@ -153,7 +159,9 @@ impl App {
             _ if typed == Key::Character("?") => Message::OpenDialog(Dialog::Keys),
             Key::Character("/") => return self.quick(Q::Palette),
             Key::Character("t") if playing => Message::Theatre(!self.theatre),
-            Key::Character("g") => Message::StatueNext,
+            // The statues are Lithic's.
+            Key::Character("g") if Face::Lithic == face::now() => Message::StatueNext,
+            Key::Character("w") if playing => Message::Film(crate::ui::film::F::Toggle),
             Key::Character("c") if playing => Message::Card(crate::ui::card::C::Open),
             Key::Character("y") if self.theatre => Message::TheatreWords,
             Key::Character("e") if self.theatre => Message::Theatre(false),

@@ -27,7 +27,13 @@ pub fn nav(app: &App) -> El<'_> {
     .align_y(Center);
     for (name, _, page) in PAGES {
         let c = if here(app, page) { l.p.ink } else { quiet(app) };
-        r = r.push(link(label(name).size(18.0), c, l.p.ink, go(app, page)));
+        let word = link(label(name).size(18.0), c, l.p.ink, go(app, page));
+        let line: El = if here(app, page) {
+            mark_of("nav", l.accent, iced::Border::default()).height(2).into()
+        } else {
+            space().width(Fill).height(2).into()
+        };
+        r = r.push(column![space().height(6), word, line].spacing(4).width(Length::Shrink));
     }
     r = r.push(corner(app, quiet(app), l.p.ink));
     container(r).padding(pad(34.0, edge - 10.0, 0.0, edge)).height(top()).align_y(Center).into()
@@ -44,7 +50,7 @@ pub fn bar(app: &App) -> El<'_> {
     ]
     .spacing(16)
     .align_y(Center);
-    let words = mouse_area(words)
+    let words = mouse_area(rolled(app, words))
         .on_press(Message::Stage(!app.stage))
         .on_right_press(Message::NowMenu)
         .interaction(iced::mouse::Interaction::Pointer);
@@ -227,7 +233,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let hello = big(t.hello, size, TIGHT, 0.95, l.p.ink, 2.0);
     let words = column![container(hello).max_width(size * 5.0), space::vertical(), song]
         .height(art.max(size * 2.0 + 170.0));
-    let pic = to_stage(artwork(app, &t.art, art, 0.0, "music"), Message::Stage(true));
+    let pic = to_stage(playing_cover(app, spot::FRONT, &t.art, art, 0.0), Message::Stage(true));
     let mut r = row![].spacing(20);
     if wide {
         r = r.push(space().width(240));
@@ -371,44 +377,52 @@ pub fn lyrics(app: &App) -> El<'_> {
     let full = super::super::home::full_width(app);
     let edge = side(full);
     let t = top_song(app);
-    let art = if full >= 1100.0 { 180.0 } else { 120.0 };
+    let art = (full * 0.26).min(app.size.height * 0.5).clamp(140.0, 480.0);
     let left = column![
-        artwork(app, &t.art, art, 0.0, "music"),
-        label(t.title).size(19.0).color(l.p.ink).fill(),
-        label(t.by).size(19.0).color(quiet(app)).fill()
+        to_stage(playing_cover(app, spot::FRONT, &t.art, art, 0.0), Message::Stage(false)),
+        space().height(12),
+        big(t.title, 24.0, TIGHT, 1.1, l.p.ink, 2.0),
+        label(t.by).size(17.0).color(quiet(app)).fill()
     ]
     .spacing(6)
-    .width(art);
-    let mut r = row![].spacing(if full >= 1100.0 { 60 } else { 20 });
+    .width(film::size(app, art).0);
+    let mut r = row![].spacing(if full >= 1100.0 { 72 } else { 28 });
     if full >= 760.0 {
-        r = r.push(left);
+        r = r.push(beside_words(left));
     }
     let r = r.push(container(verses(app)).width(Fill).height(Fill));
     container(r).padding(pad(20.0, edge, 10.0, edge)).into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
-    let art = (s.width - 60.0).min(s.height - 140.0).max(60.0);
+    let inside = s.width - 48.0;
+    let art = inside.min(s.height - 212.0).max(60.0);
     let words = column![
         label(t.title).font(TIGHT).size(25.0).color(l.p.ink).fill(),
         label(t.by).font(GROTESK).size(16.0).color(quiet(app)).fill()
     ]
     .spacing(3)
     .width(Fill);
-    let low = row![
-        grip(words),
-        sign("previous", 18.0, quiet(app), l.p.ink, call("prev_track")),
-        sign(t.icon, 26.0, l.p.ink, quiet(app), toggle_play()),
-        sign("next", 18.0, quiet(app), l.p.ink, call("next_track")),
-        enlarge(quiet(app), l.p.ink)
+    let words = row![grip(words), enlarge(quiet(app), l.p.ink)].align_y(Center);
+    let keys = row![
+        sign("previous", 20.0, l.p.ink, quiet(app), call("prev_track")),
+        sign(t.icon, 30.0, l.p.ink, quiet(app), toggle_play()),
+        sign("next", 20.0, l.p.ink, quiet(app), call("next_track")),
     ]
+    .spacing(12)
     .align_y(Center);
-    let body = column![grip(artwork(app, &t.art, art, 0.0, "music")), low.width(art)]
-        .spacing(16)
-        .align_x(Center);
+    let body = column![
+        grip(playing_cover(app, spot::MINI, &t.art, art, 0.0)),
+        space::vertical(),
+        words,
+        keys,
+        tools
+    ]
+    .spacing(6)
+    .align_x(Center);
     let line = seek(app, Rail::Line(3.0), 12.0, [l.accent, faint(app), l.p.ink]);
-    column![container(body).center_x(Fill).height(Fill).padding(pad(30.0, 0.0, 0.0, 0.0)), line]
-        .into()
+    let body = container(body).padding(pad(24.0, 24.0, 0.0, 24.0)).center_x(Fill).height(Fill);
+    column![body, line].into()
 }

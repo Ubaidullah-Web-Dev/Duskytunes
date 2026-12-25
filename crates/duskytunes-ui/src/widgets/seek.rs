@@ -2,6 +2,7 @@
 //! tube, a stroke of the brush. How it is held and dragged is the same for all of them.
 
 use super::fade::{Fade, QUICK};
+use super::glide::Glide;
 use super::scene::{scene, Kind};
 use crate::app::Message;
 use crate::theme::alpha;
@@ -9,6 +10,7 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
 use iced::{window, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Rail {
@@ -32,6 +34,8 @@ pub struct Seek<'a> {
     pub rail: Rail,
     pub max: f64,
     pub value: f64,
+    /// How much of it passes in a second; 0 at rest.
+    pub run: f64,
     pub height: f32,
     /// What is played, what is not, and the frame or the seal.
     pub inks: [Color; 3],
@@ -44,7 +48,11 @@ struct State {
     held: bool,
     hot: Fade,
     over: bool,
+    glide: Glide,
 }
+
+/// Each frame draws the whole window: as many as the eye follows, on fast displays too.
+const FRAME: Duration = Duration::from_millis(12);
 
 fn part(x: f32, b: Rectangle) -> f64 {
     ((x - b.x) / b.width.max(1.0)).clamp(0.0, 1.0) as f64
@@ -72,7 +80,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
         _: &Renderer,
         _: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let (s, b) = (tree.state.downcast_mut::<State>(), layout.bounds());
         let over = cursor.is_over(b);
@@ -100,6 +108,19 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 if s.hot.step(s.over, *now, QUICK) {
                     shell.request_redraw();
                 }
+                s.glide.step(self.value, self.run, self.max, s.held, *now);
+                if !b.intersects(viewport) {
+                    return;
+                }
+                // A wave always moves; a bar needs another frame once it has grown by a bit.
+                let px = self.max / b.width.max(1.0) as f64;
+                let waves = self.rail == Rail::Wave && s.glide.alive > 0.0;
+                if waves || s.glide.off(self.run) > px * 0.3 {
+                    shell.request_redraw_at(*now + FRAME);
+                } else if self.run > 0.0 {
+                    let next = Duration::from_secs_f64((px * 0.4 / self.run).clamp(0.012, 1.0));
+                    shell.request_redraw_at(*now + next);
+                }
             }
             _ => {}
         }
@@ -117,11 +138,12 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
         _: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let (b, k) = (layout.bounds(), tree.state.downcast_ref::<State>().hot.at);
+        let s = tree.state.downcast_ref::<State>();
+        let (b, k) = (layout.bounds(), s.hot.at);
         if !b.intersects(viewport) {
             return;
         }
-        let at = (self.value / self.max.max(0.001)).clamp(0.0, 1.0) as f32;
+        let at = (s.glide.at / self.max.max(0.001)).clamp(0.0, 1.0) as f32;
         let [on, off, third] = self.inks;
         let bar = |r: &mut Renderer,
                    x: f32,
@@ -169,9 +191,8 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 }
             }
             Rail::Wave => {
-                // It moves along with the song, not by itself: a second of music is a step.
-                let live = (3.4 + k) * if at > 0.0 { 1.0 } else { 0.0 };
-                let p = [at, 5.0, live, 0.0, self.value as f32 * 1.7];
+                // Paused, or held by the pointer, it is a straight line.
+                let p = [at, 5.0, (3.4 + k) * s.glide.alive, 0.0, s.glide.turn];
                 scene(Kind::Wave, &p, &[on, off]).paint(r, b);
             }
             Rail::Stripes => {

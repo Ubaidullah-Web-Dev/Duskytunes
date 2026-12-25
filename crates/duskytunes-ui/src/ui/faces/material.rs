@@ -21,12 +21,11 @@ pub fn rail(app: &App) -> El<'_> {
     let item = |sign: &'static str, name: &'static str, page: Page| -> El<'_> {
         let on = here(app, page);
         let (ink, tint) = (l.p.ink, l.tint10());
-        let pill = container(icon(sign, 23.0)).center_x(64).center_y(36);
+        let face = container(icon(sign, 23.0)).center_x(64).center_y(36);
         let quiet = l.p.ink_dim;
-        let b = button(pill).padding(0).on_press(go(app, page)).style(move |_, st| looks::Style {
+        let b = button(face).padding(0).on_press(go(app, page)).style(move |_, st| looks::Style {
             background: match (on, st) {
-                (true, _) => Some(pc.into()),
-                (_, looks::Status::Active) => None,
+                (true, _) | (_, looks::Status::Active) => None,
                 _ => Some(tint.into()),
             },
             text_color: if on { opc } else { quiet },
@@ -34,6 +33,11 @@ pub fn rail(app: &App) -> El<'_> {
             ..looks::Style::default()
         });
         let font = if on { theme::bold() } else { theme::ui() };
+        let mark = on.then(|| {
+            let round = iced::Border { radius: 18.0.into(), ..Default::default() };
+            mark_of("nav", pc, round)
+        });
+        let b = marked(b, mark);
         let word = label(name).size(14.0).font(font).color(if on { ink } else { quiet });
         column![b, word].spacing(5).align_x(Center).into()
     };
@@ -74,7 +78,9 @@ pub fn bar(app: &App) -> El<'_> {
         label(t.by).size(15.0).color(alpha(opc, 0.8)).fill()
     ]
     .spacing(2);
-    let song = row![artwork(app, &t.art, 64.0, 32.0, "music"), words].spacing(16).align_y(Center);
+    let song = row![playing_cover(app, spot::BAR, &t.art, 64.0, 32.0), rolled(app, words)]
+        .spacing(16)
+        .align_y(Center);
     let song = mouse_area(song)
         .on_press(Message::Stage(!app.stage))
         .on_right_press(Message::NowMenu)
@@ -87,7 +93,7 @@ pub fn bar(app: &App) -> El<'_> {
             t.icon,
             30.0,
             (110.0, 60.0),
-            22.0,
+            if app.playing() { 18.0 } else { 30.0 },
             (l.accent, l.on_accent(l.accent)),
             None,
             toggle_play()
@@ -292,11 +298,15 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let glow = scene(Pic::Cookie, &[12.0, 0.022], &[alpha(l.accent, 0.32)])
         .size(art + 44.0, art + 44.0)
         .live(app.hero_live());
-    let pic = mouse_area(artwork(app, &t.art, art, lobes(12.0, 2.2), "music"))
+    let pic = mouse_area(playing_cover(app, spot::FRONT, &t.art, art, lobes(12.0, 2.2)))
         .on_press(Message::Stage(true))
         .on_right_press(Message::NowMenu)
         .interaction(iced::mouse::Interaction::Pointer);
-    let pic = stack![glow, container(pic).center(art + 44.0)];
+    let pic: El = if app.film.showing() {
+        pic.into()
+    } else {
+        stack![glow, container(pic).center(art + 44.0)].into()
+    };
     let size = (w * 0.056).clamp(38.0, 84.0);
     let words = column![
         label(format!("{}, pick up here", t.hello)).size(20.0).color(opc).fill(),
@@ -524,18 +534,27 @@ pub fn lyrics(app: &App) -> El<'_> {
     let [_, opc, ..] = tones(app);
     let w = full(app);
     let t = top_song(app);
-    let art = (w * 0.27).min(app.size.height * 0.46).clamp(140.0, 420.0);
+    let art = (w * 0.25).min(app.size.height * 0.42).clamp(130.0, 400.0);
+    // The shape behind the cover swells with the sound, as on the first page.
+    let round = art + (art * 0.16).round();
+    let glow = scene(Pic::Cookie, &[12.0, 0.022], &[alpha(app.look.accent, 0.34)])
+        .size(round, round)
+        .live(app.playing());
+    let pic = playing_cover(app, spot::FRONT, &t.art, art, lobes(12.0, 2.2));
+    let film = app.film.showing();
+    let pic: El = if film { pic } else { stack![glow, container(pic).center(round)].into() };
+    let pic = to_stage(pic, Message::Stage(false));
     let left = column![
-        artwork(app, &t.art, art, lobes(12.0, 2.2), "music"),
-        big_middle(t.title, 52.0, FLEX_BOLD, 1.0, opc, 2.0),
-        label(t.by).size(22.0).color(opc).fill().center()
+        pic,
+        big_middle(t.title, 32.0, FLEX_BOLD, 1.0, opc, 2.0),
+        label(t.by).size(18.0).color(opc).fill().center()
     ]
     .spacing(14)
     .align_x(Center)
-    .width(art + 20.0);
+    .width(if film { film::size(app, art).0 } else { round });
     let mut r = row![].spacing(56);
     if w >= 860.0 {
-        r = r.push(left);
+        r = r.push(beside_words(left));
     }
     let float = if app.pb.now.is_some() { 120.0 } else { 20.0 };
     container(r.push(container(verses(app)).width(Fill).height(Fill)))
@@ -543,11 +562,11 @@ pub fn lyrics(app: &App) -> El<'_> {
         .into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
-    let [pc, opc, ..] = tones(app);
+    let [_, opc, ..] = tones(app);
     let t = small(app);
-    let art = (s.height - 250.0).min(s.width - 80.0).max(60.0);
+    let art = (s.height - 290.0).min(s.width - 80.0).max(60.0);
     let left = Radius { top_left: 39.0, bottom_left: 39.0, top_right: 16.0, bottom_right: 16.0 };
     let right = Radius { top_left: 16.0, bottom_left: 16.0, top_right: 39.0, bottom_right: 39.0 };
     let keys = row![
@@ -556,7 +575,7 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
             t.icon,
             38.0,
             (150.0, 78.0),
-            28.0,
+            if app.playing() { 22.0 } else { 39.0 },
             (l.accent, l.on_accent(l.accent)),
             None,
             toggle_play()
@@ -571,17 +590,18 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
     .spacing(2);
     let wave = seek(app, Rail::Wave, 34.0, [l.accent, alpha(l.accent, 0.28), opc]);
     let body = column![
-        grip(artwork(app, &t.art, art, lobes(12.0, 2.2), "music")),
+        grip(playing_cover(app, spot::MINI, &t.art, art, lobes(12.0, 2.2))),
         grip(container(words).padding([0, 24])),
         container(wave).padding([0, 32]),
-        keys
+        keys,
+        tools
     ]
     .spacing(9)
     .align_x(Center);
     let open = container(enlarge(opc, l.accent)).width(Fill).align_x(iced::Right).padding(16);
-    stack![container(body).center(Fill), open]
-        .width(Fill)
-        .height(Fill)
-        .push_under(container(space()).width(Fill).height(Fill).style(plate_bare(pc, 44.0)))
-        .into()
+    stack![container(body).center(Fill), open].width(Fill).height(Fill).into()
+}
+pub fn mini_ground(app: &App) -> El<'_> {
+    let ground = plate_bare(tones(app)[0], 44.0);
+    container(space()).width(Fill).height(Fill).style(ground).into()
 }

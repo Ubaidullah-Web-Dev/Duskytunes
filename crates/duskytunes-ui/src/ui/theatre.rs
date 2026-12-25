@@ -4,12 +4,23 @@
 use super::kit::*;
 use super::viz::Shape;
 use crate::app::{App, Message};
+use crate::face::{self, Face};
 use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs};
-use crate::widgets::{arrive, label, reveal};
+use crate::widgets::{arrive, cover, label, reveal};
 use iced::widget::{column, container, image, mouse_area, row, space, stack, text as para};
 use iced::{gradient, Center, Fill, Point, Radians};
 use serde_json::json;
+
+/// How the cover is cut in the interface in use.
+fn round(px: f32) -> iced::border::Radius {
+    match face::now() {
+        Face::Material => face::lobes(12.0, 2.2),
+        Face::Glass => 44.0.into(),
+        Face::Ink => (px / 2.0).into(),
+        _ => 0.0.into(),
+    }
+}
 
 /// How tall the statue stands here.
 pub fn statue_height(app: &App) -> f32 {
@@ -21,6 +32,9 @@ pub fn view(app: &App) -> El<'_> {
     let Some(now) = &app.pb.now else { return space().into() };
     let (t, pb) = (Track(now), &app.pb);
     let (w, h) = (app.size.width, app.size.height);
+    if app.film.showing() {
+        return watch(app, t, w, h);
+    }
     let sing = app.theatre_words && !app.lyrics.song.lines.is_empty();
     let at = w * if sing { 0.74 } else { 0.64 };
 
@@ -44,6 +58,13 @@ pub fn view(app: &App) -> El<'_> {
                 .align_y(iced::Bottom)
                 .clip(true)
                 .into()
+        }
+        // In the other interfaces the cover itself stands in the middle, cut their way.
+        None if face::now() != Face::Lithic => {
+            let px = (r * 1.12).min(w * 0.5).round();
+            let pic = playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px));
+            let (x, y) = ((at - px / 2.0).max(0.0), (h * 0.43 - px / 2.0).max(0.0));
+            container(pic).padding(pad(y, 0.0, 0.0, x)).width(Fill).height(h).clip(true).into()
         }
         None => space().into(),
     };
@@ -82,6 +103,11 @@ pub fn view(app: &App) -> El<'_> {
     };
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
+    let figure: El = if face::now() == Face::Lithic {
+        ib("statue").dia(42.0).tip("Next statue \u{b7} G").on(l, Some(Message::StatueNext))
+    } else {
+        space().into()
+    };
     let tools = row![
         ib(if pb.paused { "play" } else { "pause" })
             .size(24.0)
@@ -92,8 +118,9 @@ pub fn view(app: &App) -> El<'_> {
         ib("previous").dia(48.0).plated().on(l, call("prev_track")),
         ib("next").dia(48.0).plated().on(l, call("next_track")),
         space::horizontal(),
+        super::film::switch(app, 400.0).unwrap_or_else(|| space().into()),
         ib("mic").dia(42.0).active(sing).tip("Lyrics \u{b7} Y").on(l, Some(Message::TheatreWords)),
-        ib("statue").dia(42.0).tip("Next statue \u{b7} G").on(l, Some(Message::StatueNext)),
+        figure,
         ib("dashboard")
             .dia(42.0)
             .tip("Next visualizer \u{b7} V")
@@ -129,4 +156,79 @@ pub fn view(app: &App) -> El<'_> {
     .height(Fill)
     .style(bg(paper))
     .into()
+}
+
+/// The whole screen for the video, the words being sung under it.
+fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {
+    use super::faces::{seek, sung, volume};
+    use iced::Color;
+    let (l, pb) = (&app.look, &app.pb);
+    let white = Color::WHITE;
+    let pic = super::film::screen(app, cover::FRONT, &t.thumbnail(), w, h);
+    let dark = container(space()).width(Fill).height(Fill).style(move |_| {
+        let g = gradient::Linear::new(Radians(0.0))
+            .add_stop(0.0, alpha(Color::BLACK, 0.78))
+            .add_stop(0.42, alpha(Color::BLACK, 0.0));
+        fill_style(g, iced::Border::default())
+    });
+    let sing = app.theatre_words && !app.lyrics.song.lines.is_empty();
+    let words: El = if sing {
+        let size = (w * 0.026).clamp(20.0, 44.0);
+        let line = sung(app, 0, size, theme::display(), (white, alpha(white, 0.5)))
+            .centred()
+            .leading(1.2)
+            .within(size * 2.6);
+        container(line).center_x(Fill).padding([0.0, w * 0.12]).into()
+    } else {
+        space().into()
+    };
+    let call = |m: &'static str| Message::Call(m, json!({}));
+    let key = |n: &'static str, size: f32, msg: Message| {
+        super::faces::sign(n, size, white, l.accent, msg)
+    };
+    let mic = super::faces::sign(
+        "mic",
+        22.0,
+        if sing { l.accent } else { white },
+        l.accent,
+        Message::TheatreWords,
+    );
+    let name = column![
+        label(t.title()).size(22.0).color(white).fill(),
+        label(t.artists()).size(fs::MD).color(alpha(white, 0.75)).fill()
+    ]
+    .spacing(2)
+    .width(Fill);
+    let mut keys = row![
+        key("previous", 24.0, call("prev_track")),
+        key(if pb.paused { "play" } else { "pause" }, 34.0, call("toggle_pause")),
+        key("next", 24.0, call("next_track")),
+        space().width(8),
+        name,
+    ]
+    .spacing(10)
+    .align_y(Center);
+    if w >= 1000.0 {
+        keys = keys.push(volume(app, white, l.accent));
+    }
+    let keys = keys
+        .push(super::film::switch(app, if w >= 800.0 { 400.0 } else { 100.0 }))
+        .push(mic)
+        .push(key("close", 22.0, Message::Theatre(false)));
+    let time = |s: f64| label(fmt_time(s)).size(fs::MD).color(white);
+    let rail = crate::widgets::seek::Rail::Round(5.0);
+    let line = row![
+        time(pb.shown_position()),
+        seek(app, rail, 22.0, [l.accent, alpha(white, 0.3), white]),
+        time(pb.duration)
+    ]
+    .spacing(14)
+    .align_y(Center);
+    // At rest there is only the picture and what is sung.
+    let rest = column![space().height(82)];
+    let foot = reveal(rest, column![line, keys].spacing(10).height(82)).from(0.0, 10.0);
+    let front = column![space().height(Fill), words, foot].spacing(18);
+    let front = container(front).padding(pad(0.0, 44.0, 30.0, 44.0)).width(Fill).height(Fill);
+    let all = stack![pic, dark, front].width(Fill).height(Fill);
+    container(mouse_area(all).on_right_press(Message::NowMenu)).style(bg(Color::BLACK)).into()
 }

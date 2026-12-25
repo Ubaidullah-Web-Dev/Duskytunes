@@ -291,7 +291,7 @@ fn keys(app: &App) -> El<'_> {
     let group =
         |(name, rows): &(&'static str, &'static [(&'static str, &'static str)])| -> El<'static> {
             let mut c = column![eyebrow(name, l.ink_faint())].spacing(9).width(Fill);
-            for (k, what) in rows.iter() {
+            for (k, what) in rows.iter().filter(|r| crate::keys::listed(r.1)) {
                 let caps =
                     container(label(*k).font(crate::theme::mono()).size(fs::XS).color(l.p.ink))
                         .padding([3, 7])

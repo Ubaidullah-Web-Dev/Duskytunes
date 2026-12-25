@@ -47,7 +47,22 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
     };
     crate::widgets::press(
         app.pressed.clone(),
-        stack![frame, super::overlay::view(app), ghost(app), toast],
+        stack![
+            frame,
+            super::film::floating(app).unwrap_or_else(|| space().into()),
+            crate::widgets::cover::flights(),
+            super::overlay::view(app),
+            ghost(app),
+            toast
+        ]
+        .push(app.shed.as_ref().map(|(shot, at)| {
+            // The new look's own edge.
+            let f = face::now();
+            let ink = if l.paper_dark() && f == Face::Comic { l.p.paper } else { l.p.ink };
+            let rim = if matches!(f, Face::Comic | Face::Ink) { ink } else { l.accent };
+            let done = Message::ShedDone;
+            crate::widgets::shed::Shed { shot: shot.clone(), at: *at, face: f, rim, done }
+        })),
     )
     .into()
 }
@@ -791,6 +806,15 @@ fn player_bar(app: &App) -> El<'_> {
         );
     }
     left = left.push(super::downloads::button(app, &id));
+    if app.film.there() {
+        left = left.push(
+            ib("film")
+                .size(fs::MD)
+                .active(app.film.showing())
+                .tip("Video \u{b7} W")
+                .on(l, Some(Message::Film(super::film::F::Toggle))),
+        );
+    }
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
     let plate = |b: IconBtn, m: &'static str| b.dia(38.0).plated().on(l, call(m));

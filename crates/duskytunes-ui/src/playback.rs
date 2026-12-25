@@ -122,6 +122,11 @@ impl Playback {
         self.seek_drag.unwrap_or(self.position)
     }
 
+    /// How much of the song passes in a second.
+    pub fn speed(&self) -> f64 {
+        self.audio_fx.get("speed").and_then(Value::as_f64).filter(|s| *s > 0.0).unwrap_or(1.0)
+    }
+
     /// Seed from the subscribe reply: `{ playback, queue, settings, auth, spotify, ... }`.
     pub fn load_snapshot(&mut self, snap: &Value, soloist_active: bool) {
         if let Some(q) = snap.get("queue").filter(|_| !soloist_active) {

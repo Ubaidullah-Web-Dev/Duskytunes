@@ -295,8 +295,34 @@ async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     })
 }
 
+/// A video's picture without the black bars above and below it. A cover that is black all around
+/// is meant to be, and stays.
+fn unbarred(img: image::DynamicImage) -> image::DynamicImage {
+    use image::GenericImageView;
+    let (w, h) = img.dimensions();
+    if w < 32 || h < 32 {
+        return img;
+    }
+    let black = |x: u32, y: u32| img.get_pixel(x, y).0[..3].iter().all(|c| *c < 20);
+    let row = |y: u32| (0..w).step_by((w / 48).max(1) as usize).all(|x| black(x, y));
+    let most = h / 4;
+    let above = (0..=most).take_while(|y| row(*y)).count() as u32;
+    let below = (0..=most).take_while(|y| row(h - 1 - y)).count() as u32;
+    let bar = above.min(below);
+    if bar < (h / 90).max(1) || above.max(below) > most || above.abs_diff(below) > h / 25 {
+        return img;
+    }
+    let column = |x: u32| (bar..h - bar).step_by((h / 48).max(1) as usize).all(|y| black(x, y));
+    if column(w / 200) && column(w - 1 - w / 200) {
+        return img;
+    }
+    // A little more, for the soft edge.
+    let cut = |n: u32| n + (h / 160).max(1);
+    img.crop_imm(0, cut(above), w, h - cut(above) - cut(below))
+}
+
 fn pixels(bytes: &[u8], cap: u32) -> Result<image::RgbaImage, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let img = unbarred(image::load_from_memory(bytes).map_err(|e| e.to_string())?);
     // Covers fill their square, so the short side has to reach.
     let short = img.width().min(img.height());
     Ok(if short > cap {
@@ -347,6 +373,21 @@ fn dominant(img: &image::RgbaImage) -> Option<Color> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bars_go_and_frames_stay() {
+        use image::GenericImageView;
+        let paint = |f: &dyn Fn(u32, u32) -> bool| {
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(200, 200, |x, y| {
+                image::Rgb(if f(x, y) { [0, 0, 0] } else { [200, 90, (x % 250) as u8] })
+            }))
+        };
+        let bars = unbarred(paint(&|_, y| !(20..180).contains(&y)));
+        assert_eq!(bars.dimensions(), (200, 158));
+        let frame = unbarred(paint(&|x, y| !(20..180).contains(&y) || !(20..180).contains(&x)));
+        assert_eq!(frame.dimensions(), (200, 200), "a black frame belongs to the cover");
+        assert_eq!(unbarred(paint(&|_, y| y < 30)).dimensions(), (200, 200), "one side only");
+        assert_eq!(unbarred(paint(&|_, _| true)).dimensions(), (200, 200), "all black");
+    }
     #[test]
     fn thumb_rewrites_like_style_js() {
         assert_eq!(bucket(10.0), 64);

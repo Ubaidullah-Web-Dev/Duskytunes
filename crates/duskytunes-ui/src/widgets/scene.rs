@@ -35,6 +35,9 @@ pub enum Kind {
     Map,
     Hills,
     Enso,
+    Toggle,
+    Open,
+    Blade,
     Stroke,
 }
 
@@ -320,5 +323,12 @@ mod tests {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
         assert_eq!(FLOATS, 4 * (4 + 8 + 8));
+    }
+    /// A mistake in the shader would only show when the window opens, by closing it.
+    #[test]
+    fn the_shader_is_sound() {
+        let module = naga::front::wgsl::parse_str(include_str!("scene.wgsl")).expect("it reads");
+        let (flags, can) = (naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
+        naga::valid::Validator::new(flags, can).validate(&module).expect("it is valid");
     }
 }

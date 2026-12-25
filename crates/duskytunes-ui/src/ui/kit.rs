@@ -506,6 +506,54 @@ pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::reveal(content, glow).into()
 }
 
+/// The address a cover is known by at the size it is drawn in.
+pub fn cover_key(app: &App, url: &str, px: f32) -> String {
+    if url.starts_with("duskytunes-collage:") {
+        return String::new();
+    }
+    // In the arcade a cover is a picture in large pixels: a small one, shown as it is.
+    let coarse = crate::face::now() == crate::face::Face::Arcade && px >= 60.0;
+    crate::art::thumb(url, if coarse { 64.0 } else { px * app.density() })
+}
+fn cover_filter() -> image::FilterMethod {
+    if crate::face::now() == crate::face::Face::Arcade {
+        image::FilterMethod::Nearest
+    } else {
+        image::FilterMethod::Linear
+    }
+}
+
+/// The cover of what plays, in one of the places (`cover::FRONT`, `cover::BAR`) it travels between.
+pub fn playing_cover<'a>(
+    app: &App,
+    name: &'static str,
+    url: &str,
+    px: f32,
+    radius: impl Into<iced::border::Radius>,
+) -> El<'a> {
+    use crate::widgets::cover::BAR;
+    if app.film.showing() && name != BAR {
+        let (w, h) = super::film::size(app, px);
+        return super::film::switched(app, super::film::screen(app, name, url, w, h), w);
+    }
+    let radius = radius.into();
+    let pic = crate::widgets::cover::Cover {
+        name,
+        base: artwork(app, url, px, radius, "music"),
+        handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
+        radius,
+        filter: cover_filter(),
+        flies: name != crate::widgets::cover::MINI
+            && (app.stage || app.theatre || app.route().media.scroll < 4.0),
+        film: false,
+    };
+    if name == BAR {
+        pic.into()
+    } else {
+        super::film::switched(app, pic, px)
+    }
+}
+
 /// Artwork.qml: a rounded cover over a plate with a placeholder glyph while it loads.
 pub fn artwork<'a>(
     app: &App,
@@ -516,23 +564,13 @@ pub fn artwork<'a>(
 ) -> El<'a> {
     let l = &app.look;
     let radius = radius.into();
-    let arcade = crate::face::now() == crate::face::Face::Arcade;
-    let src = if url.starts_with("duskytunes-collage:") {
-        String::new()
-    } else {
-        // In the arcade a cover is a picture in large pixels: a small one, shown as it is.
-        crate::art::thumb(url, if arcade && px >= 60.0 { 64.0 } else { px * app.density() })
-    };
+    let src = cover_key(app, url, px);
     match app.art.get(&src) {
         Some(a) => over(
             crate::widgets::shown(
                 &a.seen,
                 image(a.handle.clone())
-                    .filter_method(if arcade {
-                        image::FilterMethod::Nearest
-                    } else {
-                        image::FilterMethod::Linear
-                    })
+                    .filter_method(cover_filter())
                     .width(px)
                     .height(px)
                     .content_fit(iced::ContentFit::Cover)

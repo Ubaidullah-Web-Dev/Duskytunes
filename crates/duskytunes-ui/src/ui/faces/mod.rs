@@ -9,12 +9,17 @@ mod ink;
 mod magazine;
 mod material;
 mod minimal;
+mod small;
 
+pub(crate) use super::film;
 pub(crate) use super::kit::*;
 pub(crate) use crate::app::{text, App, MenuFor, Message, Page};
 pub(crate) use crate::face::{self, Face};
 pub(crate) use crate::playback::{fmt_time, Track};
 pub(crate) use crate::theme::{self, alpha, fs, mix};
+pub(crate) use crate::widgets::cover as spot;
+pub(crate) use crate::widgets::flourish;
+pub(crate) use crate::widgets::pill::{pill as mark_of, Pill};
 pub(crate) use crate::widgets::scene::{scene, Kind as Pic, Scene};
 pub(crate) use crate::widgets::seek::{Rail, Seek};
 pub(crate) use crate::widgets::{arrive, button, icon, label, reveal, shout::shout};
@@ -24,10 +29,12 @@ pub(crate) use iced::widget::{
 pub(crate) use iced::{Center, Color, Fill, Font, Length};
 pub(crate) use serde_json::{json, Value};
 
-use super::mini::Mini;
-use super::verse::{Sing, Sung, Verse};
+pub(crate) use super::mini::Mini;
+pub(crate) use super::verse::Sing;
+pub(crate) use super::verse::Voice;
+use super::verse::{Sung, Verse};
 use crate::widgets::label::Label;
-use iced::Size;
+pub(crate) use iced::Size;
 
 // --- measures ------------------------------------------------------------------------------------
 
@@ -100,7 +107,7 @@ fn nav_on_page(app: &App) -> bool {
 pub fn mini_size() -> Size {
     match face::now() {
         Face::Lithic => super::mini::DEFAULT,
-        _ => Size::new(380.0, 460.0),
+        _ => Size::new(380.0, 520.0),
     }
 }
 
@@ -216,7 +223,16 @@ pub fn view(app: &App) -> El<'_> {
     } else {
         page
     };
-    let page = arrive((app.route().uid, app.stage, poster), way, veil, page);
+    let key = (app.route().uid, app.stage, poster, f as u8);
+    // The way it opens is the interface's own; the page itself only moves a little.
+    let page = arrive(key, (way.0 * 0.5, way.1 * 0.5), None, page);
+    let ground = if f == Face::Material && staged {
+        face::containers(&l.t, l.accent)[0]
+    } else {
+        veil.unwrap_or(Color::TRANSPARENT)
+    };
+    let loud = if f == Face::Comic { face::chord(&l.t, l.accent)[2] } else { l.accent };
+    let page = stack![page, flourish::opened(key, [ground, loud, l.p.ink])];
     let mut middle = row![].height(Fill);
     if f == Face::Material {
         middle = middle.push(material::rail(app));
@@ -253,7 +269,29 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         }
         _ => ground(l.p.paper).into(),
     };
-    stack![back, front].width(Fill).height(Fill).into()
+    stack![back, front].push(called(app)).width(Fill).height(Fill).into()
+}
+
+/// What an interface makes of a new song.
+fn called(app: &App) -> Option<flourish::Flourish> {
+    let l = &app.look;
+    let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
+    let c = face::chord(&l.t, l.accent);
+    Some(match face::now() {
+        Face::Comic => {
+            let ink = if l.paper_dark() { l.p.paper } else { l.p.ink };
+            let size = (app.size.width * 0.075).clamp(48.0, 120.0);
+            let word = flourish::bang_word(&song);
+            flourish::boom(&song, word, (0.6, 0.42), size, face::BANG, [c[2], c[1], ink])
+        }
+        Face::Arcade => {
+            let ground = mix(l.p.paper, Color::BLACK, if l.paper_dark() { 0.2 } else { 0.86 });
+            let word = format!("STAGE {:02}", app.pb.current_index + 1);
+            flourish::stage(&song, word, face::PRESS, [ground, c[0], Color::WHITE])
+        }
+        Face::Ink => flourish::cuts(&song, [l.p.paper, l.accent, l.p.ink]),
+        _ => return None,
+    })
 }
 
 fn nav(app: &App) -> El<'_> {
@@ -340,15 +378,7 @@ fn shared(app: &App) -> El<'_> {
 }
 
 pub fn mini<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
-    match face::now() {
-        Face::Minimal => minimal::mini(app, m.size),
-        Face::Material => material::mini(app, m.size),
-        Face::Glass => glass::mini(app, m.size),
-        Face::Magazine => magazine::mini(app, m.size),
-        Face::Arcade => arcade::mini(app, m.size),
-        Face::Comic => comic::mini(app, m.size),
-        _ => ink::mini(app, m.size),
-    }
+    small::view(app, m)
 }
 /// How the corners of that window are cut.
 pub fn mini_round() -> f32 {
@@ -826,18 +856,37 @@ pub fn here(app: &App, page: Page) -> bool {
 /// The keys of a player are solid in these interfaces; the desktop's own icons are outlines.
 fn full(name: &'static str) -> &'static str {
     match name {
-        "play" => "play-filled",
-        "pause" => "pause-filled",
         "next" => "next-filled",
         "previous" => "previous-filled",
         n => n,
     }
 }
 
+/// The sign itself; play and pause are one that turns from the one into the other.
+fn glyph<'a>(name: &'static str, size: f32) -> El<'a> {
+    match name {
+        "play" | "pause" => crate::widgets::toggle(name == "pause", size).into(),
+        n => icon(full(n), size).into(),
+    }
+}
+/// What changes with the song: the new words roll in from below.
+pub fn rolled<'a>(app: &App, words: impl Into<El<'a>>) -> El<'a> {
+    let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
+    arrive(song, (0.0, 26.0), None, words).into()
+}
+/// Something to press with the mark of the chosen one behind it.
+pub fn marked<'a>(face: impl Into<El<'a>>, mark: Option<Pill>) -> El<'a> {
+    let face = stack![face.into()];
+    match mark {
+        Some(m) => face.push_under(m).into(),
+        None => face.push_under(space()).into(),
+    }
+}
+
 /// A bare sign that takes the accent under the pointer.
 pub fn sign<'a>(name: &'static str, size: f32, ink: Color, hot: Color, msg: Message) -> El<'a> {
     let pad = (40.0 - size).max(8.0) / 2.0;
-    button(icon(full(name), size))
+    button(glyph(name, size))
         .padding(pad)
         .on_press(msg)
         .style(move |_, st| looks::Style {
@@ -868,7 +917,7 @@ pub fn solid<'a>(
     msg: Message,
 ) -> El<'a> {
     let radius = round.into();
-    button(iced::widget::center(icon(full(name), size)))
+    button(iced::widget::center(glyph(name, size)))
         .padding(0)
         .width(w)
         .height(h)
@@ -967,6 +1016,7 @@ pub fn seek<'a>(app: &'a App, rail: Rail, height: f32, inks: [Color; 3]) -> El<'
         rail,
         max: pb.duration.max(0.001),
         value: if pb.duration > 0.0 { pb.shown_position() } else { 0.0 },
+        run: if app.playing() && pb.duration > 0.0 { pb.speed() } else { 0.0 },
         height,
         inks,
         moved: Box::new(Message::Seek),
@@ -995,6 +1045,10 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
         let on = pb.rating == "like";
         let sign = if on { "heart-filled" } else { "heart" };
         r = r.push(b(sign, on, "Like", Message::ToggleLike));
+    }
+    if app.film.there() {
+        let on = app.film.showing();
+        r = r.push(b("film", on, "Video \u{b7} W", Message::Film(film::F::Toggle)));
     }
     if w >= 1240.0 {
         let again = if pb.repeat == "one" { "repeat-one" } else { "repeat" };
@@ -1032,6 +1086,7 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
             },
             max: 100.0,
             value: v,
+            run: 0.0,
             height: 20.0,
             inks: match face::now() {
                 Face::Comic => [face::chord(&l.t, l.accent)[2], hot, ink],
@@ -1071,11 +1126,11 @@ pub fn to_stage<'a>(content: impl Into<El<'a>>, msg: Message) -> El<'a> {
 pub fn corner<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     let mut r = row![].spacing(0).align_y(Center);
     if app.stack.len() > 1 {
-        r = r.push(sign("arrow-left", 20.0, ink, hot, Message::Back));
+        r = r.push(sign("arrow-left", 22.0, ink, hot, Message::Back));
     }
-    r.push(sign("minimize", 19.0, ink, hot, Message::Mini(super::mini::M::Toggle)))
-        .push(sign("account", 20.0, ink, hot, Message::AccountMenu))
-        .push(sign("more", 20.0, ink, hot, Message::OpenMenu(MenuFor::App)))
+    r.push(sign("minimize", 21.0, ink, hot, Message::Mini(super::mini::M::Toggle)))
+        .push(sign("account", 22.0, ink, hot, Message::AccountMenu))
+        .push(sign("more", 24.0, ink, hot, Message::OpenMenu(MenuFor::App)))
         .into()
 }
 
@@ -1094,6 +1149,28 @@ pub fn sung(app: &App, step: i32, size: f32, font: Font, inks: (Color, Color)) -
         Sing::Stage,
     );
     Sung::new(v, step, size, font, inks)
+}
+/// The song beside its words: in the middle of the height the words have.
+pub fn beside_words<'a>(song: impl Into<El<'a>>) -> El<'a> {
+    container(song).height(Fill).align_y(Center).into()
+}
+/// A card of these words, and earlier or later, where the words are not a list with a foot of its
+/// own.
+pub fn lyric_tools<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
+    let ly = &app.lyrics;
+    let word = |s: String| label(s).size(15.0);
+    let nudge = |s: &str, d: i64| {
+        container(link(word(s.into()), ink, hot, Message::LyricsNudge(d))).padding([6, 8])
+    };
+    let mut r = row![].spacing(6).align_y(Center);
+    if let Some(d) = ly.doubt() {
+        r = r.push(word(d.into()).color(alpha(ink, ink.a * 0.75)));
+    }
+    r.push(nudge("\u{2212}0.5", -500))
+        .push(link(word(super::lyrics::offset(ly.offset_ms)), ink, hot, Message::LyricsNudge(0)))
+        .push(nudge("+0.5", 500))
+        .push(sign("card", 21.0, ink, hot, Message::Card(super::card::C::Open)))
+        .into()
 }
 /// The scrolling lyrics, or why there are none.
 pub fn verses(app: &App) -> El<'_> {

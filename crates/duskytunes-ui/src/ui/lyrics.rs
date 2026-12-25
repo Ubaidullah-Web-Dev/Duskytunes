@@ -26,10 +26,28 @@ pub struct Lyrics {
 }
 
 impl Lyrics {
-    pub fn set(&mut self, data: Option<Value>) {
+    pub fn set(&mut self, data: Option<Value>, secs: f64) {
         self.song = Arc::new(data.as_ref().map(Song::new).unwrap_or_default());
         self.data = data;
         self.held = false;
+        self.guess(secs);
+    }
+    /// Words nobody timed are spread over the song, once its length is known.
+    pub fn guess(&mut self, secs: f64) {
+        if self.song.synced || self.song.lines.is_empty() || secs < 30.0 {
+            return;
+        }
+        if let Some(song) = self.data.as_ref().and_then(|d| Song::guessed(d, secs * 1000.0)) {
+            self.song = Arc::new(song);
+        }
+    }
+    /// What there is to say about the times, when they are not this recording's own.
+    pub fn doubt(&self) -> Option<&'static str> {
+        if self.song.guess {
+            return Some("timing is a guess");
+        }
+        let from = self.data.as_ref().map(|d| text(d, "timing")).unwrap_or_default();
+        (from == "borrowed").then_some("timed after the original song")
     }
     fn flag(&self, k: &str) -> bool {
         self.data.as_ref().and_then(|d| d.get(k)).and_then(Value::as_bool).unwrap_or(false)
@@ -124,6 +142,10 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
         s if s.starts_with("Source:") => s.to_string(),
         s => format!("Lyrics from {}", s),
     };
+    let credit = match ly.doubt() {
+        Some(d) => format!("{credit}, {d}"),
+        None => credit,
+    };
     let mut foot =
         row![label(credit).font(theme::mono()).size(fs::MICRO).color(l.ink_faint()).fill()]
             .spacing(4)
@@ -159,7 +181,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     .into()
 }
 
-fn offset(ms: i64) -> String {
+pub fn offset(ms: i64) -> String {
     match ms {
         0 => "0.0s".into(),
         _ => format!("{}{:.1}s", if ms > 0 { "+" } else { "" }, ms as f64 / 1000.0),

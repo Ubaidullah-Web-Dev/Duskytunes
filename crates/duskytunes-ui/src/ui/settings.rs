@@ -1043,7 +1043,7 @@ fn general(app: &App) -> El<'_> {
         .into_iter()
         .map(|(k, name)| chip(l, name, choice == k, Message::StatueIs(k)))
         .collect();
-    look = look.push(below(
+    let statues = below(
         12.0,
         column![
             title(l, "Statue"),
@@ -1051,7 +1051,10 @@ fn general(app: &App) -> El<'_> {
             wrapped(figures, 8.0)
         ]
         .spacing(6),
-    ));
+    );
+    if crate::face::now() == crate::face::Face::Lithic {
+        look = look.push(statues);
+    }
     let modes = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
     let history = if app.signed_in() {
         "Register completed plays in your YouTube Music history."

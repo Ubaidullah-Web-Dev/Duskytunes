@@ -1,6 +1,7 @@
 pub mod card;
 pub mod downloads;
 pub mod faces;
+pub mod film;
 pub mod frame;
 pub mod home;
 pub mod kit;

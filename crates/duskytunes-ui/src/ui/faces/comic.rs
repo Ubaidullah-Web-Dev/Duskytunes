@@ -89,6 +89,14 @@ fn caption<'a>(app: &App, s: &str, c: Color) -> El<'a> {
     stack![container(words).padding([14, 22])].push_under(back).into()
 }
 /// A cover standing crooked on the page with a hard shadow.
+/// The playing song's picture, askew; its video stands straight in a frame of its own.
+fn playing<'a>(app: &App, name: &'static str, url: &str, px: f32, angle: f32) -> El<'a> {
+    if !app.film.showing() {
+        return film::switched(app, tilted(app, url, px, angle), px);
+    }
+    let pic = playing_cover(app, name, url, px, 0.0);
+    container(pic).padding(LINE).style(plate_bare(black(app), 0.0)).into()
+}
 fn tilted<'a>(app: &App, url: &str, px: f32, angle: f32) -> El<'a> {
     let (line, fall) = ((px * 0.022).clamp(5.0, 9.0), (px * 0.038).clamp(7.0, 16.0));
     let all = px + 2.0 * line;
@@ -113,7 +121,6 @@ fn tilted<'a>(app: &App, url: &str, px: f32, angle: f32) -> El<'a> {
     ]
     .into()
 }
-/// A speech bubble as large as what is said in it.
 /// A speech bubble; `flat` where there is little height for it.
 fn bubble<'a>(app: &App, tail: (f32, f32), flat: bool, content: impl Into<El<'a>>) -> El<'a> {
     let (long, y) = if flat { (24.0, 18.0) } else { (42.0, 34.0) };
@@ -151,10 +158,9 @@ pub fn nav(app: &App) -> El<'_> {
             .padding([6, if small { 10 } else { 16 }])
             .on_press(go(app, page));
         let soft = alpha(y, 0.9);
-        r = r.push(b.style(move |_, st| looks::Style {
+        let b = b.style(move |_, st| looks::Style {
             background: match (on, st) {
-                (true, _) => Some(k.into()),
-                (_, looks::Status::Active) => None,
+                (true, _) | (_, looks::Status::Active) => None,
                 _ => Some(soft.into()),
             },
             text_color: if on {
@@ -169,7 +175,8 @@ pub fn nav(app: &App) -> El<'_> {
                 face::on(y)
             },
             ..looks::Style::default()
-        }));
+        });
+        r = r.push(marked(b, on.then(|| mark_of("nav", k, iced::Border::default()))));
     }
     let r = r.push(space().width(8)).push(corner(app, l.p.ink, l.accent));
     container(r).padding([0.0, edge]).height(top()).align_y(Center).into()
@@ -187,9 +194,10 @@ pub fn bar(app: &App) -> El<'_> {
         label(t.by).font(COMIC).size(19.0).color(ink).fill()
     ]
     .spacing(2);
-    let pic =
-        container(artwork(app, &t.art, 66.0, 0.0, "music")).padding(4).style(plate_bare(ink, 0.0));
-    let song = row![pic, words].spacing(22).align_y(Center);
+    let pic = container(playing_cover(app, spot::BAR, &t.art, 66.0, 0.0))
+        .padding(4)
+        .style(plate_bare(ink, 0.0));
+    let song = row![pic, rolled(app, words)].spacing(22).align_y(Center);
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(3)),
@@ -394,7 +402,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         by,
         space::vertical()
     ];
-    let pic = to_stage(tilted(app, &t.art, art, 0.07), Message::Poster);
+    let pic = to_stage(playing(app, spot::FRONT, &t.art, art, 0.07), Message::Poster);
     let r = row![container(words).width(Fill).height(Fill), pic].spacing(16).align_y(Center);
     let r = container(r).padding(pad(18.0, 26.0, 18.0, 26.0)).height(Fill);
     let main = panel(app, c[0], Some(h), Some(rays(app, c[0], 0.5, 0.5, true)), r);
@@ -622,7 +630,8 @@ pub fn lyrics(app: &App) -> El<'_> {
     let c = colours(app);
     if !sings(app) {
         let art = (w * 0.24).clamp(120.0, 340.0);
-        let left = container(tilted(app, &t.art, art, -0.07)).padding(20);
+        let left =
+            beside_words(container(playing(app, spot::FRONT, &t.art, art, -0.07)).padding(20));
         let r = row![left, container(verses(app)).width(Fill).height(Fill)].spacing(24);
         let r = container(r).padding(16).height(Fill);
         return container(panel(app, page(app), None, None, r))
@@ -634,7 +643,8 @@ pub fn lyrics(app: &App) -> El<'_> {
     let high = area - low - 16.0;
     let ink = l.p.ink;
     let say = |step: i32, size: f32, tall: f32| {
-        sung(app, step, size, BANG, (ink, alpha(ink, 0.3)))
+        sung(app, step, size, BANG, (ink, alpha(ink, 0.22)))
+            .voice(Voice::Slam(l.accent))
             .capitals()
             .centred()
             .leading(1.04)
@@ -643,16 +653,28 @@ pub fn lyrics(app: &App) -> El<'_> {
     let two = w >= 1050.0;
     let art = (high * 0.6).min(280.0);
     let main_w = w - 2.0 * edge - if two { 476.0 } else { 0.0 };
-    let size = (main_w * 0.082).clamp(34.0, 86.0);
+    let size = (main_w * 0.05).clamp(26.0, 56.0);
     let talk = bubble(app, (0.2, -0.6), false, say(0, size, high * 0.5));
-    let pic = container(to_stage(tilted(app, &t.art, art, -0.07), Message::Poster))
+    let pic = container(to_stage(playing(app, spot::FRONT, &t.art, art, -0.07), Message::Poster))
         .height(Fill)
         .align_y(iced::Bottom);
     let r = row![pic, container(talk).padding(pad(6.0, 0.0, 0.0, 0.0)).width(Fill)].spacing(6);
     let r = container(r).padding(24).height(Fill);
+    let tools = container(lyric_tools(app, black(app), l.p.ink)).padding([2, 10]);
+    let tools = container(tools.style(plate_bare(page(app), 0.0)))
+        .width(Fill)
+        .height(Fill)
+        .align_x(iced::Right)
+        .align_y(iced::Bottom);
+    let r = stack![r, tools];
+    // Every few lines the page has something to say itself.
+    let turn = app.lyrics.song.score(app.lyric_pos_ms()).1 / 3;
+    let word = flourish::bang_word((turn, "line"));
+    let star = [c[2], c[0], black(app)];
+    let r = r.push(flourish::boom(turn, word, (0.86, 0.2), size * 0.8, BANG, star));
     let main = panel(app, c[1], Some(high), Some(rays(app, c[1], 0.5, 0.5, true)), r);
     let flat = low < 210.0;
-    let (size, room) = if flat { (24.0, low - 84.0) } else { (31.0, 70.0) };
+    let (size, room) = if flat { (19.0, low - 84.0) } else { (23.0, 60.0) };
     let quiet = |step: i32, tail: f32| bubble(app, (tail, -0.6), flat, say(step, size, room));
     let mut upper = row![main].spacing(16);
     if two {
@@ -701,7 +723,7 @@ pub fn player(app: &App) -> El<'_> {
         by,
         space::vertical()
     ];
-    let pic = to_stage(tilted(app, &t.art, art, 0.07), Message::Stage(true));
+    let pic = to_stage(playing(app, spot::FRONT, &t.art, art, 0.07), Message::Stage(true));
     let r = row![container(words).width(Fill).height(Fill), pic].spacing(16).align_y(Center);
     let r = container(r).padding(24).height(Fill);
     let star = scene(Pic::Burst, &[16.0, 0.7, 0.0], &[alpha(c[2], 0.55), Color::TRANSPARENT])
@@ -762,16 +784,21 @@ pub fn player(app: &App) -> El<'_> {
     container(column![upper, lower].spacing(16)).padding(pad(28.0, edge, 28.0, edge)).into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let c = colours(app);
     let t = small(app);
-    let low = 112.0;
+    let low = 112.0 + small::TOOLS;
     let high = s.height - low;
     let art = (high - 104.0).min(s.width - 140.0).max(60.0);
-    let name = bang(app, &cry(&t.title), 66.0, c[2]).thick(4.5).shadow(5.0).center().within(1.0);
-    let pic =
-        container(tilted(app, &t.art, art, 0.052)).center_x(Fill).padding(pad(12.0, 0.0, 0.0, 0.0));
+    let name = bang(app, &cry(&t.title), (s.width * 0.15).clamp(30.0, 58.0), c[2])
+        .thick(4.5)
+        .shadow(5.0)
+        .center()
+        .within(1.0);
+    let pic = container(playing(app, spot::MINI, &t.art, art, 0.052))
+        .center_x(Fill)
+        .padding(pad(12.0, 0.0, 0.0, 0.0));
     let name = container(name)
         .height(high - 2.0 * LINE)
         .align_y(iced::Bottom)
@@ -786,7 +813,8 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
     .spacing(20)
     .align_y(Center);
     let line = seek(app, Rail::Stripes, 18.0, [c[2], c[1], black(app)]);
-    let keys = column![container(keys).center_x(Fill), container(line).padding([0, 16])].spacing(3);
+    let keys =
+        column![container(keys).center_x(Fill), container(line).padding([0, 16]), tools].spacing(3);
     let down =
         panel(app, page(app), Some(low + LINE), None, container(keys).height(Fill).align_y(Center));
     let open = container(enlarge(Color::WHITE, c[2])).width(Fill).align_x(iced::Right).padding(8);

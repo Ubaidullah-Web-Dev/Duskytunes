@@ -37,7 +37,13 @@ pub fn nav(app: &App) -> El<'_> {
     for (name, _, page) in PAGES {
         let on = here(app, page);
         let (font, c) = if on { (DIDONE_IT, l.accent) } else { (DIDONE, l.p.ink) };
-        r = r.push(link(label(name).font(font).size(20.0), c, l.accent, go(app, page)));
+        let word = link(label(name).font(font).size(20.0), c, l.accent, go(app, page));
+        let line: El = if on {
+            mark_of("nav", l.accent, iced::Border::default()).height(3).into()
+        } else {
+            space().width(Fill).height(3).into()
+        };
+        r = r.push(column![space().height(5), word, line].spacing(2).width(Length::Shrink));
     }
     let r = container(r.push(corner(app, l.p.ink, l.accent))).height(Fill).align_y(Center);
     container(column![r, rule(app, 2.0)]).padding(pad(14.0, edge, 0.0, edge)).height(top()).into()
@@ -53,7 +59,8 @@ pub fn bar(app: &App) -> El<'_> {
             .align_y(Center);
     let line = seek(app, Rail::Rule, 22.0, [l.accent, l.p.ink, l.p.ink]);
     let mut r = row![
-        container(to_stage(words, Message::Stage(!app.stage))).width(Length::FillPortion(3)),
+        container(to_stage(rolled(app, words), Message::Stage(!app.stage)))
+            .width(Length::FillPortion(3)),
         sign("previous", 24.0, l.p.ink, l.accent, call("prev_track")),
         disc(app, t.icon, 58.0, toggle_play()),
         sign("next", 24.0, l.p.ink, l.accent, call("next_track")),
@@ -236,7 +243,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         .align_y(Center)
     ]
     .height(art.max(330.0));
-    let pic = to_stage(artwork(app, &t.art, art, 0.0, "music"), Message::Stage(true));
+    let pic = to_stage(playing_cover(app, spot::FRONT, &t.art, art, 0.0), Message::Stage(true));
     let mut r = row![pic, container(middle).width(Fill)].spacing(44);
     let next = coming(app, 9);
     if three && !next.is_empty() {
@@ -345,28 +352,42 @@ pub fn lyrics(app: &App) -> El<'_> {
     let t = top_song(app);
     let side_w = (w * 0.21).clamp(150.0, 330.0);
     let left = column![
-        to_stage(artwork(app, &t.art, side_w, 0.0, "music"), Message::Stage(false)),
+        to_stage(playing_cover(app, spot::FRONT, &t.art, side_w, 0.0), Message::Stage(false)),
         space().height(10),
         headline(&t.title, 38.0, l.p.ink, 3.0),
         italic(t.by, 21.0, quiet(app)).fill()
     ]
     .spacing(8)
-    .width(side_w);
+    .width(film::size(app, side_w).0);
     let right: El = if sings(app) {
         let h = app.size.height - top() - foot() - 60.0;
-        let size = ((w - side_w) * 0.135).clamp(50.0, 158.0);
+        let size = ((w - side_w) * 0.07).clamp(34.0, 84.0);
         let near = |i: i32, a: f32| {
-            sung(app, i, (size * 0.24).max(22.0), DIDONE_IT, (alpha(l.p.ink, a), l.p.ink))
+            sung(app, i, (size * 0.3).max(19.0), DIDONE_IT, (alpha(l.p.ink, a), l.p.ink))
                 .leading(1.25)
-                .within(size * 0.62)
+                .within(size * 0.8)
         };
+        // Set like an interview: the page's number, a large mark, and what is said.
+        let (_, line, of) = app.lyrics.song.score(app.lyric_pos_ms());
+        let folio = row![
+            italic(format!("Line {} of {of}", line.max(1)), 20.0, quiet(app)),
+            space::horizontal(),
+            lyric_tools(app, quiet(app), l.accent)
+        ];
+        let mark = label("\u{201c}").font(DIDONE_LARGE).size(size * 1.25).line_height(0.62);
         column![
+            folio.align_y(Center),
+            hline(alpha(l.p.ink, 0.3)),
+            space().height(16),
             near(-2, 0.35),
             near(-1, 0.35),
-            space().height(20),
+            container(mark.color(l.accent))
+                .padding(pad(size * 0.2, 0.0, 0.0, 0.0))
+                .height(size * 0.62),
             sung(app, 0, size, DIDONE_LARGE, (l.p.ink, alpha(l.p.ink, 0.24)))
                 .leading(0.95)
-                .within(h * 0.52),
+                .voice(Voice::Print(l.accent))
+                .within(h * 0.5),
             space().height(26),
             near(1, 0.62),
             near(2, 0.62),
@@ -378,16 +399,17 @@ pub fn lyrics(app: &App) -> El<'_> {
     };
     let mut r = row![].spacing(56);
     if w >= 820.0 {
-        r = r.push(left);
+        r = r.push(beside_words(left));
     }
     container(r.push(container(right).width(Fill))).padding(pad(40.0, edge, 0.0, edge)).into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
-    let title = headline(&t.title, 76.0, l.p.ink, 2.0);
-    let art = (s.width - 152.0).min(s.height - 232.0).max(60.0);
+    let title =
+        headline(&t.title, (s.width * 0.15).min(s.height * 0.1).clamp(28.0, 58.0), l.p.ink, 2.0);
+    let art = (s.width - 152.0).min(s.height - 270.0).max(60.0);
     let keys = column![
         sign("previous", 22.0, l.p.ink, l.accent, call("prev_track")),
         disc(app, t.icon, 58.0, toggle_play()),
@@ -396,14 +418,18 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
     ]
     .spacing(10)
     .align_x(Center);
-    let low = row![grip(artwork(app, &t.art, art, 0.0, "music")), container(keys).center_x(Fill)]
-        .align_y(iced::Bottom);
+    let low = row![
+        grip(playing_cover(app, spot::MINI, &t.art, art, 0.0)),
+        container(keys).center_x(Fill)
+    ]
+    .align_y(iced::Bottom);
     let body = column![
         grip(column![title, italic(t.by, 18.0, quiet(app)).fill()].spacing(4)),
         space::vertical(),
         low,
-        seek(app, Rail::Rule, 20.0, [l.accent, l.p.ink, l.p.ink])
+        seek(app, Rail::Rule, 20.0, [l.accent, l.p.ink, l.p.ink]),
+        tools
     ]
     .spacing(8);
-    container(body).padding(pad(18.0, 24.0, 12.0, 24.0)).width(Fill).height(Fill).into()
+    container(body).padding(pad(18.0, 24.0, 4.0, 24.0)).width(Fill).height(Fill).into()
 }

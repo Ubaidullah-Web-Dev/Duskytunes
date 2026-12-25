@@ -58,20 +58,23 @@ pub fn nav(app: &App) -> El<'_> {
         let on = here(app, page);
         let c = l.p.ink;
         let font = if on { theme::bold() } else { theme::ui() };
-        button(label(name).size(17.0).font(font))
+        let mark = on.then(|| {
+            let round = iced::Border { radius: 18.0.into(), ..Default::default() };
+            mark_of("nav", alpha(c, 0.22), round)
+        });
+        let b = button(label(name).size(17.0).font(font))
             .padding([8, 20])
             .on_press(go(app, page))
             .style(move |_, st| looks::Style {
                 background: match (on, st) {
-                    (true, _) => Some(alpha(c, 0.22).into()),
-                    (_, looks::Status::Active) => None,
+                    (true, _) | (_, looks::Status::Active) => None,
                     _ => Some(alpha(c, 0.1).into()),
                 },
                 text_color: c,
                 border: iced::Border { radius: 18.0.into(), ..Default::default() },
                 ..looks::Style::default()
-            })
-            .into()
+            });
+        marked(b, mark)
     });
     let pill = container(row(words).spacing(6).align_y(Center)).padding([0, 8]).center_y(52);
     let pill = sheet(app, 26.0, pill);
@@ -92,7 +95,9 @@ pub fn bar(app: &App) -> El<'_> {
         label(t.by).size(15.0).color(ink(app, 0.75)).fill()
     ]
     .spacing(2);
-    let song = row![artwork(app, &t.art, 64.0, 20.0, "music"), words].spacing(16).align_y(Center);
+    let song = row![playing_cover(app, spot::BAR, &t.art, 64.0, 20.0), rolled(app, words)]
+        .spacing(16)
+        .align_y(Center);
     let song = mouse_area(song)
         .on_press(Message::Stage(!app.stage))
         .on_right_press(Message::NowMenu)
@@ -300,7 +305,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let art = if w >= 860.0 { 340.0 } else { (w * 0.34).max(130.0) };
     let from =
         if t.album.is_empty() { t.by.clone() } else { format!("{}, from {}", t.by, t.album) };
-    let pic = mouse_area(artwork(app, &t.art, art, 38.0, "music"))
+    let pic = mouse_area(playing_cover(app, spot::FRONT, &t.art, art, 38.0))
         .on_press(Message::Stage(true))
         .on_right_press(Message::NowMenu)
         .interaction(iced::mouse::Interaction::Pointer);
@@ -426,28 +431,29 @@ pub fn lyrics(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = width(app);
     let t = top_song(app);
-    let art = (w * 0.29).min(app.size.height * 0.5).clamp(140.0, 460.0);
+    let art = (w * 0.27).min(app.size.height * 0.44).clamp(140.0, 440.0);
     let left = column![
-        artwork(app, &t.art, art, 44.0, "music"),
+        to_stage(playing_cover(app, spot::FRONT, &t.art, art, 30.0), Message::Stage(false)),
         space().height(10),
-        big_middle(t.title, 46.0, ROUND_BOLD, 1.04, l.p.ink, 2.0),
-        label(t.by).size(21.0).color(ink(app, 0.75)).fill().center()
+        big_middle(t.title, 28.0, ROUND_BOLD, 1.04, l.p.ink, 2.0),
+        label(t.by).size(17.0).color(ink(app, 0.75)).fill().center()
     ]
     .spacing(10)
-    .width(art);
-    let mut r = row![].spacing(70);
+    .width(film::size(app, art).0);
+    let mut r = row![].spacing(56);
     if w >= 860.0 {
-        r = r.push(left);
+        // The song has a sheet of its own.
+        r = r.push(beside_words(sheet(app, 48.0, container(left).padding(22))));
     }
     container(r.push(container(verses(app)).width(Fill).height(Fill)))
         .padding(pad(20.0, edge, 130.0, edge))
         .into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
-    let art = (s.height - 220.0).min(s.width - 80.0).max(60.0);
+    let art = (s.height - 262.0).min(s.width - 80.0).max(60.0);
     let words = column![
         label(t.title).font(ROUND_BOLD).size(26.0).color(l.p.ink).fill().center(),
         label(t.by).size(16.0).color(ink(app, 0.8)).fill().center()
@@ -465,14 +471,17 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
     .align_y(Center);
     let keys = sheet(app, 36.0, container(keys).padding([0, 18]).height(72).align_y(Center));
     let body = column![
-        grip(container(artwork(app, &t.art, art, 34.0, "music")).center_x(Fill)),
+        grip(container(playing_cover(app, spot::MINI, &t.art, art, 34.0)).center_x(Fill)),
         grip(container(words).padding([0, 24])),
         space::vertical(),
-        container(keys).padding([0, 24])
+        container(keys).padding([0, 24]),
+        tools
     ]
-    .spacing(14);
+    .spacing(8);
     let open = container(enlarge(c, ink(app, 0.6))).width(Fill).align_x(iced::Right).padding(12);
-    let back = light(app).round(40.0);
-    stack![back, container(body).padding(pad(28.0, 0.0, 22.0, 0.0)).width(Fill).height(Fill), open]
-        .into()
+    let body = container(body).padding(pad(24.0, 0.0, 8.0, 0.0)).width(Fill).height(Fill);
+    stack![body, open].into()
+}
+pub fn mini_ground(app: &App) -> El<'_> {
+    light(app).round(40.0).into()
 }

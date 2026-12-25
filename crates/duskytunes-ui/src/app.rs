@@ -207,6 +207,9 @@ pub enum Pending {
     /// A page's own data, by route.
     Media(u64),
     Lyrics(String),
+    /// Whether that song has a video, and where it is.
+    FilmThere(String),
+    Film(String),
     /// A load of stations, and whether it adds to the list.
     Stations(u64, bool),
     Tuned(String),
@@ -308,6 +311,8 @@ pub enum Message {
     /// Something that closed is out of sight.
     Out(u64),
     Card(C),
+    /// The music video in place of the cover.
+    Film(ui::film::F),
     /// The whole screen for the visualizer.
     Theatre(bool),
     TheatreWords,
@@ -386,6 +391,9 @@ pub enum Message {
     /// Now Playing as a picture of the song.
     Poster,
     Interface(Face),
+    /// A picture of the window, and the change of look that waits for it.
+    Shed(window::Screenshot, Box<Message>),
+    ShedDone,
     /// Its type was read.
     FaceReady(Face),
     /// The volume, set in one step.
@@ -490,6 +498,9 @@ pub struct App {
     pub focus: bool,
     pub theatre: bool,
     pub theatre_words: bool,
+    pub film: ui::film::Film,
+    /// The window as it looked before its look changed, and where it was pressed.
+    pub shed: Option<(crate::widgets::shed::Shot, Point)>,
     pub card: Card,
     pub strand: strand::Strand,
     wear: Wear,
@@ -721,6 +732,8 @@ impl App {
             focus: false,
             theatre: false,
             theatre_words: false,
+            film: ui::film::Film::default(),
+            shed: None,
             card: Card::default(),
             strand: strand::Strand::default(),
             wear: Wear { base: t.p, goal: t.p, from: t.p, since: None, tint: None },
@@ -854,7 +867,11 @@ impl App {
         let scale = self.window.map_or(1.0, |w| self.scale(w));
         let pages = self.stack.len();
         let open = (self.menu.clone(), self.account, self.dialog.clone());
-        let mut task = self.apply(msg);
+        let mut task = match self.window.filter(|_| self.changes_look(&msg)) {
+            // The old look is kept to draw back from the new one.
+            Some(w) => window::screenshot(w).map(move |s| Message::Shed(s, Box::new(msg.clone()))),
+            None => self.apply(msg),
+        };
         if let Some(t) = self.see_out(open) {
             task = Task::batch([task, t]);
         }
@@ -895,6 +912,19 @@ impl App {
             task = Task::batch([task, self.say(e, ToastKind::Error)]);
         }
         Task::batch([task, self.want_now_art(), self.refresh_room(), self.refresh_statue()])
+    }
+
+    /// Whether this puts another interface, skin or tone on the whole window.
+    fn changes_look(&self, m: &Message) -> bool {
+        let new = match m {
+            Message::FaceReady(f) => *f != face::now(),
+            Message::Set(Set::Pref(k, v)) => {
+                let looks = ["skin", "themeMode", "interfaceTone", "interfaceColours"];
+                looks.contains(k) && self.prefs.get(k) != Some(v)
+            }
+            _ => false,
+        };
+        new && self.up && self.shed.is_none() && !crate::widgets::fade::still()
     }
 
     /// Keep what was open before this message, if it closed, for as long as closing takes.
@@ -983,6 +1013,11 @@ impl App {
         // Once in the new colours, not at every step on the way to them.
         let still = !self.statue_busy && self.up && self.wear.since.is_none();
         let Some(id) = self.window.filter(|_| still) else { return Task::none() };
+        if face::now() != Face::Lithic {
+            // Nobody stands on the other interfaces' pages; a figure is megabytes of picture.
+            self.statue = None;
+            return Task::none();
+        }
         let t = &self.look.t;
         let light = !t.paper_dark();
         let tall = if self.theatre {
@@ -1430,6 +1465,12 @@ impl App {
                 }
             }
             Message::Card(c) => return self.card(c),
+            Message::Shed(shot, change) => {
+                self.shed = Some((crate::widgets::shed::Shot::new(shot), self.pressed.get()));
+                return self.apply(*change);
+            }
+            Message::ShedDone => self.shed = None,
+            Message::Film(m) => return self.film(m),
             Message::Theatre(on) => return self.theatre(on),
             Message::TheatreWords => self.theatre_words = !self.theatre_words,
             Message::StatueNext => {
@@ -2004,13 +2045,20 @@ impl App {
     pub fn retheme(&mut self) {
         let t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
         let wear = self.prefs.wear(&t);
+        let seen = self.look.t.p;
         self.look.t = face::now().dress(t, wear);
         // This also runs when only our own settings were saved, as every change of window does, so
         // it goes straight to what is worn now, not through the bare palette.
+        let was = self.wear.goal;
         let mut wear = Wear { base: self.look.t.p, since: None, ..self.wear };
         wear.goal = wear.dressed();
         wear.from = wear.goal;
-        self.look.t.p = wear.goal;
+        // The desktop's colours changed, or a skin's own file: over to the new ones, unless the
+        // old look is drawing back already.
+        if wear.goal != was && self.up && self.shed.is_none() && !crate::widgets::fade::still() {
+            (wear.from, wear.since) = (seen, Some(std::time::Instant::now()));
+        }
+        self.look.t.p = wear.from;
         self.wear = wear;
         theme::set_ground(!self.look.t.paper_dark());
         if self.page() == Page::Settings {
@@ -2211,7 +2259,8 @@ impl App {
             .map(|i| text(i, "album"))
             .filter(|a| !a.is_empty());
         let mut p = json!({ "videoId": id, "title": text(now, "title"), "artists": text(now, "artists"),
-            "album": album, "duration": crate::playback::duration_to_seconds(text(now, "duration")) });
+            "album": album, "duration": crate::playback::duration_to_seconds(text(now, "duration"))
+                .or((self.pb.duration > 1.0).then_some(self.pb.duration)) });
         if let Some(o) = p.as_object_mut() {
             o.retain(|_, v| !v.is_null());
         }
@@ -2223,7 +2272,9 @@ impl App {
             return;
         }
         let id = self.pb.now.as_ref().map(|n| text(n, "videoId").to_string()).unwrap_or_default();
-        if id != self.lyrics.id {
+        if id == self.lyrics.id {
+            self.lyrics.guess(self.pb.duration);
+        } else {
             self.lyrics = Lyrics {
                 loading: !id.is_empty(),
                 id,
@@ -2343,6 +2394,17 @@ impl App {
                 if !playing {
                     add("arrow-up", "Play next", queue(vec![song.clone()], &source, None, true));
                     add("queue", "Add to queue", queue(vec![song.clone()], &source, None, false));
+                }
+                if playing && self.film.there() {
+                    use ui::film::F;
+                    let on = self.film.showing();
+                    let (glyph, name) =
+                        if on { ("cd", "Show the cover") } else { ("film", "Show the video") };
+                    add(glyph, name, Message::Film(F::Show(!on)));
+                    if on {
+                        add("arrow-left", "Video 0.5 s earlier", Message::Film(F::Nudge(-0.5)));
+                        add("arrow-right", "Video 0.5 s later", Message::Film(F::Nudge(0.5)));
+                    }
                 }
                 if catalogue {
                     add(
@@ -2836,6 +2898,9 @@ impl App {
                 let were = (on(&self.pb.auth), on(&self.pb.spotify));
                 let account = self.account_now();
                 let effect = self.pb.apply_event(&name, &data);
+                if matches!(name.as_str(), "position" | "playback-state" | "now-playing") {
+                    later = Task::batch([later, self.film_follow()]);
+                }
                 if self.account_now() != account {
                     self.account_changed(self.pb.provider == before);
                 }
@@ -2919,6 +2984,8 @@ impl App {
                     res.ok().map(|v| text(&v, "daemon").to_string()).unwrap_or_default();
             }
             (Pending::Stream, res) => self.stream = res.unwrap_or_default(),
+            (Pending::FilmThere(id), res) => return self.film_there(id, res),
+            (Pending::Film(id), res) => return self.film_reply(id, res),
             (Pending::Quiet, _) | (Pending::Report, Ok(_)) => {}
             (Pending::Report | Pending::Played(_), Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
@@ -3159,7 +3226,7 @@ impl App {
             (Pending::Lyrics(id), res) => {
                 if id == self.lyrics.id {
                     self.lyrics.loading = false;
-                    self.lyrics.set(res.ok().filter(|v| !v.is_null()));
+                    self.lyrics.set(res.ok().filter(|v| !v.is_null()), self.pb.duration);
                 }
             }
             (Pending::Stations(req, more), res) => {
@@ -3374,6 +3441,7 @@ impl App {
             "focus" => return self.apply(Message::Focus(arg == "on")),
             "theatre" => return self.apply(Message::Theatre(arg == "on")),
             "words" => self.theatre_words = arg == "on",
+            "video" => return self.film(ui::film::F::Show(arg == "on")),
             "statue" => {
                 self.prefs.set("statue", arg);
             }
@@ -3425,6 +3493,13 @@ impl App {
                     "lyrics" => self.mini(M::Tab(mini::View::Lyrics)),
                     "queue" => self.mini(M::Tab(mini::View::Queue)),
                     "now" => self.mini(M::Tab(mini::View::Now)),
+                    size if size.contains('x') => {
+                        let n: Vec<f32> = size.split('x').filter_map(|n| n.parse().ok()).collect();
+                        match (&self.mini, &n[..]) {
+                            (Some(m), [w, h]) => window::resize(m.id, Size::new(*w, *h)),
+                            _ => Task::none(),
+                        }
+                    }
                     _ => self.mini(M::Toggle),
                 }
             }
@@ -3458,8 +3533,7 @@ impl App {
                 self.retheme();
             }
             "tone" => {
-                self.prefs.set("interfaceTone", arg);
-                self.retheme();
+                return self.update(Message::Set(Set::Pref("interfaceTone", json!(arg))));
             }
             "poster" => return self.apply(Message::Poster),
             "theme" => {

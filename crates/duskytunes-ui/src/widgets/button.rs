@@ -1,15 +1,18 @@
 //! iced's button, except that it glides from one look to the next instead of switching.
 
-use super::fade::{along, QUICK};
+use super::fade::{along, Fade, QUICK};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell};
+use iced::border::Radius;
 use iced::widget::button::{Status, Style};
 use iced::{
     window, Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size,
-    Theme, Vector,
+    Theme, Transformation, Vector,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const SHAPE: Duration = Duration::from_millis(300);
 
 type Looks<'a> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
 
@@ -71,7 +74,12 @@ struct State {
     from: Style,
     since: Option<Instant>,
     shown: Style,
+    give: Fade,
 }
+
+/// How much smaller a button is while it is pressed, and how long it takes to give and come back.
+const GIVE: f32 = 0.07;
+const SOFT: Duration = Duration::from_millis(170);
 
 fn blend(a: Color, b: Color, t: f32) -> Color {
     crate::theme::mix(a, b, t)
@@ -87,6 +95,24 @@ fn fill(a: Option<Background>, b: Option<Background>, t: f32) -> Option<Backgrou
     }
 }
 
+/// Round corners turn into rounder ones; cut or scalloped ones simply change.
+fn corners(a: Radius, b: Radius, t: f32) -> Radius {
+    let part = |a: f32, b: f32| {
+        let plain = |c: f32| (0.0..1.0e4).contains(&c);
+        if plain(a) && plain(b) {
+            a + (b - a) * t
+        } else {
+            b
+        }
+    };
+    Radius {
+        top_left: part(a.top_left, b.top_left),
+        top_right: part(a.top_right, b.top_right),
+        bottom_right: part(a.bottom_right, b.bottom_right),
+        bottom_left: part(a.bottom_left, b.bottom_left),
+    }
+}
+
 fn between(a: &Style, b: &Style, t: f32) -> Style {
     // An outline that comes or goes fades as a line; it does not grow out of the edge.
     let line = |s: &Style| if s.border.width > 0.0 { s.border.color } else { Color::TRANSPARENT };
@@ -94,7 +120,11 @@ fn between(a: &Style, b: &Style, t: f32) -> Style {
     Style {
         background: fill(a.background, b.background, t),
         text_color: blend(a.text_color, b.text_color, t),
-        border: Border { color: blend(line(a), line(b), t), width, radius: b.border.radius },
+        border: Border {
+            color: blend(line(a), line(b), t),
+            width,
+            radius: corners(a.border.radius, b.border.radius, t),
+        },
         shadow: b.shadow,
         snap: b.snap,
     }
@@ -114,7 +144,9 @@ impl State {
             _ => {}
         }
         let Some(since) = self.since else { return false };
-        let t = along(since, now, QUICK);
+        // A change of shape is worth watching.
+        let shape = self.from.border.radius != goal.border.radius;
+        let t = along(since, now, if shape { SHAPE } else { QUICK });
         self.shown = if t < 1.0 { between(&self.from, &goal, t) } else { goal };
         if t >= 1.0 {
             self.since = None;
@@ -206,7 +238,8 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             state.status = Some(status);
             // The application's styles take their colours from its own palette, not iced's.
             let goal = (self.style)(&Theme::Dark, status);
-            if state.step(goal, *now) && layout.bounds().intersects(viewport) {
+            let gives = state.give.step(status == Status::Pressed, *now, SOFT);
+            if (state.step(goal, *now) || gives) && layout.bounds().intersects(viewport) {
                 shell.request_redraw();
             }
         } else if state.status.is_some_and(|s| s != status) {
@@ -228,22 +261,36 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             Some(_) => state.shown,
             None => (self.style)(theme, state.status.unwrap_or(Status::Active)),
         };
-        if s.background.is_some() || s.border.width > 0.0 || s.shadow.color.a > 0.0 {
-            r.fill_quad(
-                renderer::Quad {
-                    bounds: layout.bounds(),
-                    border: s.border,
-                    shadow: s.shadow,
-                    snap: s.snap,
-                },
-                s.background.unwrap_or(Background::Color(Color::TRANSPARENT)),
-            );
+        let mut face = |r: &mut Renderer| {
+            if s.background.is_some() || s.border.width > 0.0 || s.shadow.color.a > 0.0 {
+                r.fill_quad(
+                    renderer::Quad {
+                        bounds: layout.bounds(),
+                        border: s.border,
+                        shadow: s.shadow,
+                        snap: s.snap,
+                    },
+                    s.background.unwrap_or(Background::Color(Color::TRANSPARENT)),
+                );
+            }
+            if let Some(inner) = layout.children().next() {
+                let style = renderer::Style { text_color: s.text_color };
+                let c = self.content.as_widget();
+                c.draw(&tree.children[0], r, theme, &style, inner, cursor, viewport);
+            }
+        };
+        let k = state.give.at;
+        if k <= 0.0 {
+            return face(r);
         }
-        if let Some(inner) = layout.children().next() {
-            let style = renderer::Style { text_color: s.text_color };
-            let c = self.content.as_widget();
-            c.draw(&tree.children[0], r, theme, &style, inner, cursor, viewport);
-        }
+        // Long rows give by a few pixels, not by a part of their length.
+        let (b, most) = (layout.bounds(), 7.0);
+        let size = 1.0 - k * GIVE.min(most / b.width.max(1.0));
+        let c = b.center();
+        let to = Transformation::translate(c.x, c.y)
+            * Transformation::scale(size)
+            * Transformation::translate(-c.x, -c.y);
+        r.with_transformation(to, face);
     }
     fn mouse_interaction(
         &self,

@@ -112,11 +112,11 @@ pub fn nav(app: &App) -> El<'_> {
             l.accent,
             go(app, page),
         );
-        let line = container(space()).width(Fill).height(3).style(bg(if on {
-            l.accent
+        let line: El = if on {
+            mark_of("nav", l.accent, iced::Border::default()).height(3).into()
         } else {
-            Color::TRANSPARENT
-        }));
+            space().width(Fill).height(3).into()
+        };
         r = r.push(column![word, line].spacing(3).width(Length::Shrink));
     }
     let r = r.push(corner(app, quiet(app), l.accent));
@@ -132,7 +132,9 @@ pub fn bar(app: &App) -> El<'_> {
         label(t.by).size(18.0).color(quiet(app)).fill()
     ]
     .spacing(2);
-    let song = row![artwork(app, &t.art, 66.0, 33.0, "music"), words].spacing(24).align_y(Center);
+    let song = row![playing_cover(app, spot::BAR, &t.art, 66.0, 33.0), rolled(app, words)]
+        .spacing(24)
+        .align_y(Center);
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(3)),
@@ -316,7 +318,9 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
     let d = (w * 0.375).clamp(180.0, 540.0);
     let art = (d * 0.7).round();
     let ring = enso(app, d, d * 0.07, 6.0, 1.0).live(app.hero_live());
-    let pic = stack![ring, container(artwork(app, &t.art, art, art / 2.0, "music")).center(d)];
+    let pic = playing_cover(app, spot::FRONT, &t.art, art, art / 2.0);
+    let pic: El =
+        if app.film.showing() { pic } else { stack![ring, container(pic).center(d)].into() };
     let heart = if app.pb.rating == "like" { l.accent } else { l.p.ink };
     let mut words = column![
         label(t.hello).size(24.0).color(quiet(app)).fill(),
@@ -447,20 +451,22 @@ pub fn lyrics(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);
     let area = app.size.height - foot();
+    let gone = (app.pb.shown_position() / app.pb.duration.max(1.0)).clamp(0.0, 1.0) as f32;
     let ground = Range {
         layers: 5.0,
         seed: 8.1,
         mist: 0.0,
         fade: 1.0,
-        sun: [w * 0.83, 210.0, 90.0],
+        // The sun goes down as the song does.
+        sun: [w * 0.83, (area * (0.16 + 0.42 * gone)).max(110.0), 90.0],
         over: w,
     };
     let mut back = hills(app, ground).live(app.hero_live());
     back = back.faint(0.55);
     let words: El = if sings(app) {
-        let size = (w * 0.08).clamp(46.0, 126.0);
+        let size = (w * 0.044).clamp(32.0, 72.0);
         let near = |i: i32, a: f32| {
-            sung(app, i, (size * 0.27).max(22.0), MINCHO, (alpha(l.p.ink, a), l.p.ink))
+            sung(app, i, (size * 0.32).max(18.0), MINCHO, (alpha(l.p.ink, a), l.p.ink))
                 .leading(1.45)
                 .within(size * 0.8)
         };
@@ -469,7 +475,8 @@ pub fn lyrics(app: &App) -> El<'_> {
             near(-1, 0.5),
             space().height(20),
             sung(app, 0, size, MINCHO_BOLD, (l.p.ink, alpha(l.p.ink, 0.36)))
-                .leading(1.08)
+                .leading(1.12)
+                .voice(Voice::Brush(seal_ink(app)))
                 .within(area * 0.42),
             space().height(24),
             near(1, 0.8),
@@ -481,12 +488,17 @@ pub fn lyrics(app: &App) -> El<'_> {
         container(verses(app)).height(Fill).into()
     };
     let words = container(words).padding(pad(44.0, edge, 0.0, edge)).height(Fill);
-    let mark = container(seal(app, 80.0, "\u{6b4c}"))
-        .width(Fill)
-        .height(Fill)
-        .align_x(iced::Right)
-        .align_y(iced::Bottom);
-    stack![back, column![nav(app), words], mark.padding(pad(0.0, edge, 34.0, 0.0))].into()
+    let mut mark = column![seal(app, 80.0, "\u{6b4c}")].spacing(8).align_x(iced::Right);
+    if sings(app) {
+        mark = mark.push(lyric_tools(app, quiet(app), l.accent));
+    }
+    let mark = container(mark).width(Fill).height(Fill).align_x(iced::Right).align_y(iced::Bottom);
+    stack![
+        back,
+        column![nav(app), words],
+        mark.padding(pad(0.0, edge, if sings(app) { 14.0 } else { 60.0 }, 0.0))
+    ]
+    .into()
 }
 
 /// The song as a picture on the wall.
@@ -507,7 +519,9 @@ pub fn player(app: &App) -> El<'_> {
     let d = (inside * 0.52).min(app.size.height - top() - 60.0).clamp(200.0, 760.0);
     let art = (d * 0.684).round();
     let ring = enso(app, d, d * 0.07, 4.9, 1.0).live(app.hero_live());
-    let pic = stack![ring, container(artwork(app, &t.art, art, art / 2.0, "music")).center(d)];
+    let pic = playing_cover(app, spot::FRONT, &t.art, art, art / 2.0);
+    let pic: El =
+        if app.film.showing() { pic } else { stack![ring, container(pic).center(d)].into() };
     let pic = to_stage(pic, Message::Stage(true));
     let clock = format!("{} of {}", time(app.pb.shown_position()), time(app.pb.duration));
     let mut words = column![
@@ -541,16 +555,15 @@ pub fn player(app: &App) -> El<'_> {
     stack![back, column![nav(app), r]].into()
 }
 
-pub fn mini(app: &App, s: iced::Size) -> El<'_> {
+pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
-    let ground =
-        Range { layers: 3.0, seed: 5.2, mist: 0.0, fade: 0.0, sun: [0.0; 3], over: 1150.0 };
-    let back = column![space().height(s.height * 0.62), hills(app, ground).live(app.playing())];
-    let d = (s.height - 184.0).min(s.width - 60.0).max(80.0);
+    let d = (s.height - 228.0).min(s.width - 60.0).max(80.0);
     let art = (d * 0.69).round();
     let ring = enso(app, d, d * 0.082, 5.0, 1.0).live(app.playing());
-    let pic = stack![ring, container(artwork(app, &t.art, art, art / 2.0, "music")).center(d)];
+    let pic = playing_cover(app, spot::MINI, &t.art, art, art / 2.0);
+    let pic: El =
+        if app.film.showing() { pic } else { stack![ring, container(pic).center(d)].into() };
     let words = column![
         label(t.title).font(MINCHO_BOLD).size(31.0).color(l.p.ink).fill().center(),
         label(t.by).size(18.0).color(l.p.ink).fill().center()
@@ -565,9 +578,18 @@ pub fn mini(app: &App, s: iced::Size) -> El<'_> {
     .align_y(Center);
     let line =
         container(seek(app, Rail::Brush, 20.0, [l.accent, l.p.ink, l.accent])).padding([0, 40]);
-    let body = column![grip(pic), grip(container(words).padding([0, 20])), keys, line]
+    let body = column![grip(pic), grip(container(words).padding([0, 20])), keys, line, tools]
         .spacing(5)
         .align_x(Center);
     let open = container(enlarge(l.p.ink, l.accent)).width(Fill).align_x(iced::Right).padding(4);
-    stack![container(body).center(Fill), open].push_under(back).into()
+    stack![container(body).center(Fill), open].into()
+}
+pub fn mini_ground(app: &App, s: Size) -> El<'_> {
+    let ground =
+        Range { layers: 3.0, seed: 5.2, mist: 0.0, fade: 0.0, sun: [0.0; 3], over: 1150.0 };
+    column![
+        space().height(s.height * if s.width > 580.0 { 0.78 } else { 0.62 }),
+        hills(app, ground).live(app.playing())
+    ]
+    .into()
 }

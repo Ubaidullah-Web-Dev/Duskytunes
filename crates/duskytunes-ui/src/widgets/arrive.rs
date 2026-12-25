@@ -75,6 +75,7 @@ impl<M> Widget<M, Theme, Renderer> for Arrive<'_, M> {
         viewport: &Rectangle,
     ) {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            super::cover::tick(*now);
             let s = tree.state.downcast_mut::<State>();
             if s.at < 1.0 {
                 s.at = along(*s.since.get_or_insert(*now), *now, EASY);
