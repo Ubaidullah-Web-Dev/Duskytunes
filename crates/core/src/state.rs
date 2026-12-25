@@ -2274,11 +2274,12 @@ impl AppState {
     /// PoToken-enforced/niche videos playable — before giving up and advancing the queue.
     /// Returns true when the track was retried (so the caller can skip the error toast).
     pub async fn on_track_failed(self: &std::sync::Arc<Self>) -> bool {
-        let (video_id, client, already_retried) = {
+        let (video_id, client, already_retried, started) = {
             let q = self.queue.lock().await;
             let vid = q.items.get(q.current).map(|i| i.video_id.clone());
             let retried = vid.is_some() && vid == q.retried;
-            (vid, q.current_client.clone(), retried)
+            // The length is only known once the song itself has loaded.
+            (vid, q.current_client.clone(), retried, q.duration > 0.0)
         };
         if let (Some(vid), Some(c)) = (video_id, client) {
             // librespot has its own Unavailable event and delayed retry path. Let that watcher
@@ -2298,6 +2299,11 @@ impl AppState {
             // fallback URL can fail for the same network reason as WEB_REMIX or a cached URL. With
             // WEB_REMIX just now marked, the resolve goes to another client: worth one more.
             if !already_retried || elsewhere {
+                // The connection broke in the middle of the song: go on from there.
+                let heard = self.current_position();
+                if started && heard > 3.0 {
+                    *self.pending_seek.lock().unwrap() = Some((vid.clone(), heard));
+                }
                 {
                     let mut q = self.queue.lock().await;
                     q.retried = Some(vid.clone());
@@ -3990,7 +3996,16 @@ impl AppState {
         let position = position.max(0.0);
         // A Spotify track seeks like any other: librespot decodes the whole track into the FIFO
         // within seconds and mpv keeps it in its seekable cache.
-        self.player.seek(position).map_err(|e| e.to_string())?;
+        let sought = self.player.seek(position).map_err(|e| e.to_string());
+        if let Err(e) = sought {
+            let item = self.current_item().await.filter(|_| self.player.is_idle());
+            let Some(item) = item else { return Err(e) };
+            // Nothing is loaded yet (slow connection, or a session just restored): start here
+            // once the song is.
+            *self.pending_seek.lock().unwrap() = Some((item.video_id, position));
+            self.note_position_sample(position);
+            return Ok(());
+        }
         if self.lt.is_host().await {
             self.lt
                 .broadcast_playback(Playback::at(PlaybackKind::Seek, (position * 1000.0) as i64))

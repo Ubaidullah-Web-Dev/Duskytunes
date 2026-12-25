@@ -13,7 +13,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("mpv: {0}")]
+    #[error("{}", friendly_error(.0))]
     Mpv(#[from] libmpv2::Error),
     /// mpv refused a chain carrying the pitch filter, which means this libmpv was built without
     /// librubberband. Its own answer is `Raw(-9)`, so it needs saying in words: this one reaches
@@ -53,10 +53,12 @@ fn friendly_error(e: &libmpv2::Error) -> String {
         libmpv2::Error::Loadfile { error } => friendly_error(error),
         libmpv2::Error::Raw(code) => match *code {
             mpv_error::LoadingFailed => {
-                "Couldn't load this track: its stream link was refused".to_owned()
+                "Couldn't load this track: the connection dropped or its stream link was refused"
+                    .to_owned()
             }
             mpv_error::NothingToPlay => "This stream contains no playable audio".to_owned(),
             mpv_error::UnknownFormat => "Unrecognized audio format".to_owned(),
+            mpv_error::Command => "The song isn't ready yet, try again in a moment".to_owned(),
             mpv_error::AoInitFailed => "Couldn't start audio output".to_owned(),
             other => format!("Playback failed (mpv error {other})"),
         },
@@ -1106,6 +1108,13 @@ mod tests {
         assert_eq!(quoted(r"C:\Music\x.mp3"), r#""C:\\Music\\x.mp3""#);
         // A stream URL is unchanged apart from the wrapper.
         assert_eq!(quoted("https://x/y?a=1&b=2"), "\"https://x/y?a=1&b=2\"");
+    }
+
+    #[test]
+    fn errors_reach_the_user_in_words() {
+        let player = crate::Player::new("").unwrap();
+        let e = player.seek(30.0).unwrap_err().to_string();
+        assert!(e.contains("isn't ready yet"), "{e}");
     }
 
     #[test]
