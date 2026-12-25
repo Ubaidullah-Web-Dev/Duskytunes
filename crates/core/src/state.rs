@@ -188,6 +188,8 @@ pub struct AppState {
     spotify_stream: parking_lot::Mutex<Option<SpotifyStream>>,
     /// The YouTube Music song that stands in for a Spotify one on a free account.
     stand_ins: parking_lot::Mutex<std::collections::HashMap<String, String>>,
+    /// What Spotify would not stream to a Premium account in this run.
+    refused: parking_lot::Mutex<SpotifyRefusals>,
     /// The parts of the song playing that are not music, by its id.
     skips: parking_lot::Mutex<(String, Vec<(f64, f64)>)>,
     /// How many seconds two songs overlap; 0 plays them end to end.
@@ -262,6 +264,33 @@ impl NetworkRetryBudget {
 
     fn reset(&mut self) {
         self.used = 0;
+    }
+}
+
+/// Songs in a row Spotify must fail to stream before the rest stop asking it: one can be one song.
+const SPOTIFY_REFUSALS: u32 = 2;
+
+/// What Spotify would not stream, though the account is Premium. Those songs play from YouTube
+/// Music, as every song of a free account does.
+#[derive(Default)]
+struct SpotifyRefusals {
+    songs: std::collections::HashSet<String>,
+    in_a_row: u32,
+}
+
+impl SpotifyRefusals {
+    fn covers(&self, id: &str) -> bool {
+        self.in_a_row >= SPOTIFY_REFUSALS || self.songs.contains(id)
+    }
+
+    /// Whether this is news worth telling the listener.
+    fn add(&mut self, id: &str) -> bool {
+        self.in_a_row += 1;
+        self.songs.insert(id.to_owned()) && self.songs.len() == 1
+    }
+
+    fn streamed(&mut self) {
+        self.in_a_row = 0;
     }
 }
 
@@ -666,6 +695,7 @@ impl AppState {
             audio_fx: parking_lot::RwLock::new(live_audio_fx),
             spotify_stream: parking_lot::Mutex::new(None),
             stand_ins: Default::default(),
+            refused: Default::default(),
             skips: Default::default(),
             crossfade: AtomicU32::new(crossfade),
             sleep_until: AtomicU64::new(0),
@@ -1122,8 +1152,8 @@ impl AppState {
                     "Sign in to Spotify to play this".to_owned(),
                 ));
             };
-            if !client.premium() {
-                // Spotify gives a free account no audio outside its own app.
+            if !client.premium() || self.refused.lock().covers(video_id) {
+                // Spotify gives a free account no audio outside its own app, and some Premium ones.
                 let stand_in = self.stand_in(video_id).await?;
                 let data = Box::pin(self.resolve(&stand_in, false)).await?;
                 return Ok(PlaybackData { video_id: video_id.to_owned(), ..data });
@@ -1384,6 +1414,16 @@ impl AppState {
         }
         known.insert(id.to_owned(), song.clone());
         Ok(song)
+    }
+
+    /// Another account may stream what the last one could not.
+    pub fn forget_spotify_refusals(&self) {
+        *self.refused.lock() = Default::default();
+    }
+
+    /// Whether `id` plays through librespot's FIFO rather than from a URL.
+    fn pipes(&self, id: &str) -> bool {
+        self.spotify.pipes(id) && !self.refused.lock().covers(id)
     }
 
     /// Whether to look for the song a music video belongs to.
@@ -2363,7 +2403,14 @@ impl AppState {
                     // forever on a queue where nothing resolves. Skips stop at the tail.
                     if q.current + 1 >= q.items.len() {
                         drop(q);
-                        self.emit_error(&item.video_id, &e.to_string()); // nothing left to skip to
+                        tracing::warn!(error = %e, "the last track of the queue has no stream");
+                        let message = match &e {
+                            ResolveError::AllClientsFailed(_) => {
+                                format!("No playable stream was found for “{}”", item.title)
+                            }
+                            e => e.to_string(),
+                        };
+                        self.emit_error(&item.video_id, &message); // nothing left to skip to
                         return false;
                     }
                     // A YouTube IP ban makes every row fail. Back off and cap
@@ -2464,7 +2511,7 @@ impl AppState {
                 }
             }
         }
-        if self.spotify.pipes(&item.video_id) {
+        if self.pipes(&item.video_id) {
             // mpv can't measure a FIFO's length, so seed the duration from the queue item and push
             // it exactly like `on_duration` would (mpv's own `duration` events are ignored while a
             // Spotify track plays).
@@ -2516,7 +2563,7 @@ impl AppState {
                 // boundary is Spotify, don't prime — `on_track_ended` loads across it explicitly.
                 let boundary_spotify = [q.current, next]
                     .iter()
-                    .any(|&i| q.items.get(i).is_some_and(|it| self.spotify.pipes(&it.video_id)));
+                    .any(|&i| q.items.get(i).is_some_and(|it| self.pipes(&it.video_id)));
                 if boundary_spotify {
                     return;
                 }
@@ -3253,7 +3300,7 @@ impl AppState {
             let mut q = self.queue.lock().await;
             // A Spotify track's length is seeded from its queue item (`seed_spotify_duration`);
             // mpv reports 0/inf for a FIFO and would clobber it. Ignore mpv here for Spotify.
-            let spotify = q.items.get(q.current).is_some_and(|i| self.spotify.pipes(&i.video_id));
+            let spotify = q.items.get(q.current).is_some_and(|i| self.pipes(&i.video_id));
             if spotify {
                 return;
             }
@@ -3306,108 +3353,111 @@ impl AppState {
         mut handle: StreamHandle,
     ) {
         while let Some(event) = handle.next_event().await {
-            if event == StreamEvent::Unavailable {
-                self.skip_unavailable_spotify(&video_id).await;
-                return;
+            match event {
+                StreamEvent::Unavailable { denied } => {
+                    self.replace_unavailable_spotify(&video_id, denied).await;
+                    return;
+                }
+                StreamEvent::Playing(_) => self.refused.lock().streamed(),
+                _ => {}
             }
         }
     }
 
-    /// A Spotify track reported Unavailable: toast the error and skip past it, mirroring a failed
-    /// YouTube stream. Guarded so a stale watcher (the user already moved on) does nothing.
+    /// A Spotify track reported Unavailable. Unless Spotify refused its key outright, let librespot
+    /// reconnect and ask once more; after that the song plays from YouTube Music. Guarded so a stale
+    /// watcher (the user already moved on) does nothing.
     ///
     /// Returns a boxed future on purpose: `resolve` spawns the watcher that reaches back into
-    /// `on_track_ended` → `start_current` → `resolve`. An explicit `dyn Future + Send` return type
-    /// gives that mutual recursion a concrete type and stops the `Send`-inference cycle.
-    fn skip_unavailable_spotify<'a>(
+    /// `start_current` → `resolve`. An explicit `dyn Future + Send` return type gives that mutual
+    /// recursion a concrete type and stops the `Send`-inference cycle.
+    fn replace_unavailable_spotify<'a>(
         self: &'a Arc<Self>,
         video_id: &'a str,
+        denied: bool,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
             let scheduled_generation = self.generation.load(Ordering::SeqCst);
-            let (has_next, retry) = {
+            let again = {
                 let mut q = self.queue.lock().await;
                 if q.items.get(q.current).map(|i| i.video_id != video_id).unwrap_or(true) {
                     return; // superseded — a newer track is current
                 }
-                let retry = q.retried.as_deref() != Some(video_id);
-                if retry {
+                let again = !denied && q.retried.as_deref() != Some(video_id);
+                if again {
                     q.retried = Some(video_id.to_owned());
-                    q.spotify_retry_pending_generation = Some(scheduled_generation);
-                } else {
-                    q.spotify_retry_pending_generation = None;
                 }
-                // Strictly-forward only: never wrap here, or a repeat-all queue whose only playable
-                // path is this unavailable track would retry it forever.
-                (q.current + 1 < q.items.len(), retry)
+                q.spotify_retry_pending_generation = Some(scheduled_generation);
+                again
             };
-            if retry {
+            tracing::warn!(video_id, denied, again, "Spotify did not stream this track");
+            let wait = if again {
                 self.emit_notice("Spotify stream interrupted; retrying this track…");
-                let me = self.clone();
-                let video_id = video_id.to_owned();
-                tokio::spawn(async move {
-                    // Let librespot reconnect before replacing the FIFO. If it still reports
-                    // Unavailable, the one-shot guard below lets the normal skip path run.
-                    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-                    let gen = {
-                        let mut q = me.queue.lock().await;
-                        if !spotify_retry_is_current(
-                            me.generation.load(Ordering::SeqCst),
-                            scheduled_generation,
-                            q.items.get(q.current).map(|i| i.video_id.as_str()),
-                            &video_id,
-                        ) {
-                            if q.items.get(q.current).map(|i| i.video_id.as_str())
-                                == Some(video_id.as_str())
-                                && q.retried.as_deref() == Some(&video_id)
-                            {
-                                q.spotify_retry_pending_generation = None;
-                            }
-                            return;
-                        }
-                        let Ok(gen) = me.generation.compare_exchange(
-                            scheduled_generation,
-                            scheduled_generation + 1,
-                            Ordering::SeqCst,
-                            Ordering::SeqCst,
-                        ) else {
-                            q.spotify_retry_pending_generation = None;
-                            return;
-                        };
-                        q.spotify_retry_pending_generation = Some(gen + 1);
-                        q.lookahead_loaded = None;
-                        gen + 1
-                    };
-                    let started = me.start_current(gen).await;
-                    {
-                        let mut q = me.queue.lock().await;
-                        if me.generation.load(Ordering::SeqCst) == gen
-                            && q.items.get(q.current).map(|i| i.video_id.as_str())
-                                == Some(video_id.as_str())
+                std::time::Duration::from_millis(2500)
+            } else {
+                if self.refused.lock().add(video_id) {
+                    self.emit_notice(
+                        "Spotify won't stream to Duskytunes with this account. Playing from YouTube Music instead.",
+                    );
+                }
+                std::time::Duration::ZERO
+            };
+            let me = self.clone();
+            let video_id = video_id.to_owned();
+            // On a task of its own: starting the track replaces its watcher, which is this one.
+            tokio::spawn(async move {
+                tokio::time::sleep(wait).await;
+                let gen = {
+                    let mut q = me.queue.lock().await;
+                    if !spotify_retry_is_current(
+                        me.generation.load(Ordering::SeqCst),
+                        scheduled_generation,
+                        q.items.get(q.current).map(|i| i.video_id.as_str()),
+                        &video_id,
+                    ) {
+                        if q.items.get(q.current).map(|i| i.video_id.as_str())
+                            == Some(video_id.as_str())
+                            && q.retried.as_deref() == Some(&video_id)
                         {
                             q.spotify_retry_pending_generation = None;
                         }
+                        return;
                     }
-                    if started {
-                        me.prime_lookahead(gen).await;
+                    let Ok(gen) = me.generation.compare_exchange(
+                        scheduled_generation,
+                        scheduled_generation + 1,
+                        Ordering::SeqCst,
+                        Ordering::SeqCst,
+                    ) else {
+                        q.spotify_retry_pending_generation = None;
+                        return;
+                    };
+                    q.spotify_retry_pending_generation = Some(gen + 1);
+                    q.lookahead_loaded = None;
+                    gen + 1
+                };
+                let started = me.start_current(gen).await;
+                {
+                    let mut q = me.queue.lock().await;
+                    if me.generation.load(Ordering::SeqCst) == gen
+                        && q.items.get(q.current).map(|i| i.video_id.as_str())
+                            == Some(video_id.as_str())
+                    {
+                        q.spotify_retry_pending_generation = None;
                     }
-                });
-                return;
-            }
-            self.emit_error(video_id, "This track isn't available on Spotify.");
-            if has_next {
-                // `on_track_ended` loads the next track, whose `player.load` replaces mpv's
-                // never-filling FIFO.
-                self.on_track_ended().await;
-            } else {
-                // Nothing to advance into: release mpv from the dead FIFO and settle like an
-                // exhausted queue.
-                let _ = self.player.stop();
-                self.drop_spotify_stream();
-                self.emit("playback-state", "paused");
-                self.media_set_playing(false);
-                self.persist_queue().await;
-            }
+                }
+                if started {
+                    me.prime_lookahead(gen).await;
+                } else if me.generation.load(Ordering::SeqCst) == gen {
+                    // Nothing plays in its place: let go of the pipe that will never fill, and
+                    // settle like an exhausted queue. `start_current` has said why.
+                    let _ = me.player.stop();
+                    me.drop_spotify_stream();
+                    me.emit("playback-state", "paused");
+                    me.media_set_playing(false);
+                    me.persist_queue().await;
+                }
+            });
         })
     }
 
@@ -3688,7 +3738,7 @@ impl AppState {
     /// Force-clear everything playback remembers about how to get a stream: the SQLite URL +
     /// lyrics cache, mpv's on-disk audio bytes, the stored PoToken, and the per-video WEB_REMIX
     /// blacklist. A stale cached stream URL or a stale/missing `visitorData` both surface as mpv
-    /// 403s ("YouTube rejected the stream link") that no retry can fix on their own — this is
+    /// 403s ("its stream link was refused") that no retry can fix on their own — this is
     /// the manual lever for it.
     ///
     /// `rotate_identity` additionally drops the anonymous YouTube playback identity and
@@ -5969,6 +6019,21 @@ mod tests {
 
     // The FIFO carries raw PCM mpv can't probe; these exact options are the whole contract with
     // librespot's `pipe` backend (S16LE / 44100 / stereo). A typo would fail playback silently.
+    #[test]
+    fn songs_spotify_refuses_play_from_elsewhere() {
+        let mut refused = super::SpotifyRefusals::default();
+        assert!(!refused.covers("spotify:track:a"));
+        // One song may be refused for its own sake: only that one goes elsewhere.
+        assert!(refused.add("spotify:track:a"), "the first is told to the listener");
+        assert!(refused.covers("spotify:track:a") && !refused.covers("spotify:track:b"));
+        refused.streamed();
+        assert!(!refused.add("spotify:track:b"), "the rest are not");
+        assert!(!refused.covers("spotify:track:c"), "a song that streamed breaks the row");
+        // Two in a row is the account, so nothing more is asked of Spotify.
+        refused.add("spotify:track:c");
+        assert!(refused.covers("spotify:track:d"));
+    }
+
     #[test]
     fn spotify_mpv_options_are_the_rawaudio_demuxer_settings() {
         assert_eq!(
