@@ -2466,6 +2466,10 @@ impl App {
             }
             MenuFor::App => {
                 let on = |k: &str| self.setting(k) == "true";
+                if ui::faces::tight(self) {
+                    add("minimize", "Mini player", Message::Mini(ui::mini::M::Toggle));
+                    add("account", "Account", Message::AccountMenu);
+                }
                 add("download", "Saved songs", Message::Nav(Page::Downloads, json!({})));
                 add("sound", "Sound", Message::Sound(Snd::Open));
                 add("moon", "Sleep timer", Message::SleepMenu);

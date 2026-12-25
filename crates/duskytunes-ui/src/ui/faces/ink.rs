@@ -96,10 +96,11 @@ pub fn nav(app: &App) -> El<'_> {
     let (w, edge) = wide(app);
     let small = w < 860.0;
     let name = label("Duskytunes").font(MINCHO_BOLD).size(if small { 22.0 } else { 27.0 });
-    let name = row![seal(app, 44.0, "\u{97f3}"), name.color(l.p.ink)]
-        .spacing(if small { 10 } else { 16 })
-        .align_y(Center);
-    let name = mouse_area(name)
+    let mut brand = row![seal(app, 44.0, "\u{97f3}")].spacing(if small { 10 } else { 16 });
+    if !tight(app) {
+        brand = brand.push(name.color(l.p.ink));
+    }
+    let name = mouse_area(brand.align_y(Center))
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
     let mut r =

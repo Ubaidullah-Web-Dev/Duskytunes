@@ -5,6 +5,7 @@ use super::home::{card, cards, page_width, section_head, shelf};
 use super::kit::*;
 use super::tracks::{self, Opts};
 use crate::app::{matching, text, App, MenuFor, Message, Page};
+use crate::face::{self, Face};
 use crate::ids;
 use crate::theme::{self, fs, size};
 use crate::widgets::{icon, label};
@@ -482,8 +483,10 @@ pub fn library(app: &App) -> El<'_> {
         _ => &[],
     };
     let is_grid = matches!(tab, "playlists" | "albums" | "artists");
+    // Pixel letters are half as wide again as others.
+    let size = if face::now() == Face::Arcade { fs::TITLE * 0.7 } else { fs::TITLE };
     let mut names =
-        column![label("Library").font(theme::display()).size(fs::TITLE).color(l.p.ink)].spacing(4);
+        column![label("Library").font(theme::display()).size(size).color(l.p.ink)].spacing(4);
     if is_grid {
         let unit = tab.trim_end_matches('s');
         let n = grid_items.len();

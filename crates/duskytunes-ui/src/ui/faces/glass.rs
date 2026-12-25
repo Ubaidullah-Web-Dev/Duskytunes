@@ -82,7 +82,8 @@ pub fn nav(app: &App) -> El<'_> {
     let brand = label("Duskytunes").font(ROUND_BOLD).size(20.0).color(l.p.ink);
     let brand = link(brand, l.p.ink, ink(app, 0.7), go(app, Page::Home));
     let (_, edge) = width(app);
-    let r = row![container(brand).width(Fill), pill, tools].align_y(Center);
+    let brand: El = if tight(app) { space().into() } else { container(brand).width(Fill).into() };
+    let r = row![brand, pill, tools].align_y(Center);
     container(r).padding([0.0, edge]).height(top()).align_y(Center).into()
 }
 

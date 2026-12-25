@@ -261,7 +261,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             Some(_) => state.shown,
             None => (self.style)(theme, state.status.unwrap_or(Status::Active)),
         };
-        let mut face = |r: &mut Renderer| {
+        let face = |r: &mut Renderer| {
             if s.background.is_some() || s.border.width > 0.0 || s.shadow.color.a > 0.0 {
                 r.fill_quad(
                     renderer::Quad {

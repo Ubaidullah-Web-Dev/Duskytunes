@@ -1134,16 +1134,24 @@ pub fn to_stage<'a>(content: impl Into<El<'a>>, msg: Message) -> El<'a> {
         .into()
 }
 
+/// A window too narrow for everything in the top bar. The mini player and the account are in the
+/// menu then.
+pub fn tight(app: &App) -> bool {
+    face::now() != Face::Lithic && super::home::full_width(app) < 740.0
+}
+
 /// Back, the small player, the account and all the rest, at the end of the navigation.
 pub fn corner<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     let mut r = row![].spacing(0).align_y(Center);
     if app.stack.len() > 1 {
         r = r.push(sign("arrow-left", 22.0, ink, hot, Message::Back));
     }
-    r.push(sign("minimize", 21.0, ink, hot, Message::Mini(super::mini::M::Toggle)))
-        .push(sign("account", 22.0, ink, hot, Message::AccountMenu))
-        .push(sign("more", 24.0, ink, hot, Message::OpenMenu(MenuFor::App)))
-        .into()
+    if !tight(app) {
+        r = r
+            .push(sign("minimize", 21.0, ink, hot, Message::Mini(super::mini::M::Toggle)))
+            .push(sign("account", 22.0, ink, hot, Message::AccountMenu));
+    }
+    r.push(sign("more", 24.0, ink, hot, Message::OpenMenu(MenuFor::App))).into()
 }
 
 /// Whether there are lines to sing one at a time.

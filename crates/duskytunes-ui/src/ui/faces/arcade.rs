@@ -133,7 +133,7 @@ pub fn nav(app: &App) -> El<'_> {
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
     let mut r = row![name, space::horizontal()]
-        .spacing(size * if small { 1.2 } else { 1.7 })
+        .spacing(size * if small { 0.95 } else { 1.7 })
         .align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);

@@ -16,14 +16,14 @@ pub fn nav(app: &App) -> El<'_> {
     let edge = side(super::super::home::full_width(app));
     let mut r = row![
         link(
-            label("Duskytunes").size(18.0).font(theme::bold()),
+            label(if tight(app) { "" } else { "Duskytunes" }).size(18.0).font(theme::bold()),
             l.p.ink,
             l.accent,
             go(app, Page::Home)
         ),
         space::horizontal()
     ]
-    .spacing(36)
+    .spacing(if tight(app) { 28 } else { 36 })
     .align_y(Center);
     for (name, _, page) in PAGES {
         let c = if here(app, page) { l.p.ink } else { quiet(app) };
