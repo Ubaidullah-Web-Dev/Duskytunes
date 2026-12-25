@@ -1,6 +1,6 @@
 # Maintainer: Ubaid <ubaidullah.web.dev@gmail.com>
 pkgname=duskytunes
-pkgver=3.0.0
+pkgver=3.0.1
 pkgrel=1
 epoch=1
 pkgdesc="Music player for Dusky and Arch Linux with YouTube Music, Spotify, SoundCloud and TIDAL"
