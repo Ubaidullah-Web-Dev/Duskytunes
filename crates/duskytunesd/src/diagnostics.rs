@@ -34,6 +34,42 @@ const ROTATED_NAME: &str = "duskytunesd.log.1";
 /// ring or the file.
 const MESSAGE_MAX_CHARS: usize = 2000;
 
+/// Addresses without what follows the `?`: that can hold tokens and what was listened to, and logs
+/// are pasted into chats for help.
+pub fn without_queries(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find("://") {
+        let (before, url) = rest.split_at(at + 3);
+        out.push_str(before);
+        let end = url
+            .find(|c: char| c.is_whitespace() || c.is_control() || ")\"'<>".contains(c))
+            .unwrap_or(url.len());
+        match url[..end].split_once('?') {
+            Some((page, _)) => {
+                out.push_str(page);
+                out.push_str("?...");
+            }
+            None => out.push_str(&url[..end]),
+        }
+        rest = &url[end..];
+    }
+    out + rest
+}
+
+/// The terminal, with addresses cut the same way.
+pub struct Terminal;
+impl std::io::Write for Terminal {
+    fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+        let safe = without_queries(&String::from_utf8_lossy(line));
+        std::io::stdout().write_all(safe.as_bytes())?;
+        Ok(line.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::stdout().flush()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub ts_ms: i64,
@@ -109,7 +145,7 @@ impl Diagnostics {
     }
 
     pub fn record(&self, level: &'static str, source: &'static str, target: &str, message: &str) {
-        let message = truncate(message, MESSAGE_MAX_CHARS);
+        let message = truncate(&without_queries(message), MESSAGE_MAX_CHARS);
         let entry =
             Entry { ts_ms: now_ms(), level, source, target: truncate(target, 120), message };
         let mut shared = self.shared.lock();
@@ -439,6 +475,14 @@ mod tests {
         ));
         std::fs::create_dir_all(&path).unwrap();
         Dir(path)
+    }
+
+    #[test]
+    fn addresses_are_logged_without_their_secrets() {
+        let said = "failed (https://s.youtube.com/api/stats?cl=1&vm=SECRET) and https://a.b/c, ok?";
+        let want = "failed (https://s.youtube.com/api/stats?...) and https://a.b/c, ok?";
+        assert_eq!(super::without_queries(said), want);
+        assert_eq!(super::without_queries("no address? none"), "no address? none");
     }
 
     #[test]
