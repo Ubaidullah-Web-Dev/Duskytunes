@@ -35,6 +35,11 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
+/// Whether it wears its own colours, not those of a skin.
+fn own(app: &App) -> bool {
+    app.look.t.skin_id.starts_with("own:")
+}
+
 /// By day the first world is the sunny one.
 fn world(app: &App, i: usize) -> usize {
     match i % 6 {
@@ -77,7 +82,12 @@ fn land<'a>(
     (ground, sun, sun_x, run): (f32, f32, f32, f32),
 ) -> Scene {
     let night = if world(app, i) == 1 { 0.0 } else { 1.0 };
-    let rain = if i % 6 == 3 { 1.0 } else { 0.0 };
+    let rain = match (i % 6 == 3, own(app)) {
+        (true, true) => 1.0,
+        (false, true) => 0.0,
+        (true, false) => 2.0,
+        (false, false) => -1.0,
+    };
     scene(Pic::Land, &[ground, sun, sun_x, run, px, night, rain, i as f32], &sky(app, i))
 }
 
@@ -324,8 +334,16 @@ fn block<'a>(s: &str, c: Color, msg: Message) -> El<'a> {
 fn cartridge<'a>(app: &App, it: &Value, w: f32, on: bool) -> El<'a> {
     let (shell, inner, low) = if on {
         (gold(app), mix(gold(app), Color::BLACK, 0.38), mix(gold(app), Color::BLACK, 0.7))
-    } else {
+    } else if own(app) {
         (hex("#8d8da6"), hex("#5f5f7a"), hex("#3a3a50"))
+    } else {
+        // Dark enough for the white name, whichever of the two the paper is.
+        let p = &app.look.p;
+        let at = |dark: f32, light: f32| {
+            let grey = mix(p.paper, p.ink, if app.look.paper_dark() { dark } else { light });
+            mix(grey, app.look.accent, 0.12)
+        };
+        (at(0.42, 0.5), at(0.24, 0.66), at(0.12, 0.84))
     };
     let name = big(text(it, "title"), 20.0, PIXEL, 1.15, Color::WHITE, 2.0);
     let c = column![cover(app, it, w - 40.0, 0.0), container(name).height(48)].spacing(10);

@@ -400,7 +400,8 @@ fn blade(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 // --- arcade ------------------------------------------------------------------------------------
 
 /// A landscape in large pixels whose hills are the sound. p: ground height, sun's radius, where
-/// the sun stands, where the runner is (or -1); q: a pixel, night, rain, seed.
+/// the sun stands, where the runner is (or -1); q: a pixel, night, rain (-1 in a skin, 2 in a skin
+/// with rain), seed.
 /// ink 0..5 the sky from the top, 6 and 7 the hills; the sun wears level-free ink 5 made lighter.
 fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let px = s.q.x;
@@ -440,10 +441,16 @@ fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         if (hash(vec2(g.x, floor(fall.y / 9.0))) > 0.955 && (fall.y % 9.0 + 9.0) % 9.0 < 3.0 && g.y < floor_y) { c = mix(c, vec3(0.86, 0.9, 1.0), 0.6); }
     }
     if (g.y >= floor_y) {
-        c = vec3(0.541, 0.294, 0.227);
-        if (hash(vec2(floor(g.x / 3.0), g.y) + 5.0) > 0.93 && g.y > floor_y + 5.0) { c = vec3(0.361, 0.176, 0.173); }
-        if (g.y < floor_y + 4.0) { c = vec3(0.122, 0.604, 0.388); }
-        if (g.y < floor_y + 3.0) { c = select(vec3(0.294, 0.878, 0.541), vec3(0.545, 0.612, 0.698), s.q.z > 0.5); }
+        // In a skin the ground takes its colours from the hills and the sky.
+        let skin = s.q.z < -0.5 || s.q.z > 1.5;
+        let soil = select(vec3(0.541, 0.294, 0.227), s.ink[7].rgb * 0.6, skin);
+        let stones = select(vec3(0.361, 0.176, 0.173), s.ink[7].rgb * 0.4, skin);
+        let shade = select(vec3(0.122, 0.604, 0.388), mix(s.ink[5].rgb, s.ink[7].rgb, 0.5), skin);
+        let grass = select(vec3(0.294, 0.878, 0.541), s.ink[5].rgb, skin);
+        c = soil;
+        if (hash(vec2(floor(g.x / 3.0), g.y) + 5.0) > 0.93 && g.y > floor_y + 5.0) { c = stones; }
+        if (g.y < floor_y + 4.0) { c = shade; }
+        if (g.y < floor_y + 3.0) { c = select(grass, vec3(0.545, 0.612, 0.698), s.q.z > 0.5 && !skin); }
     }
     if (s.p.w >= 0.0) { c = life(c, g, w, floor_y); }
     return vec4(c, 1.0);
