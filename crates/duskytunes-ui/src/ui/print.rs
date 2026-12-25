@@ -1,6 +1,5 @@
-//! Lyric cards of the other interfaces, each made the way its interface is: a page of white space,
-//! a tonal card, glass in coloured light, a magazine cover, a scene of a game, a panel of a comic,
-//! a painting in ink. `card::paint` makes Lithic's; the sheet around them is the same.
+//! The lyric cards of the seven other interfaces, each drawn in its own style. `card::paint` draws
+//! Lithic's.
 
 use super::card::{blend, slab, Spec};
 use crate::face::{self, Face};
@@ -11,7 +10,6 @@ use iced::{Color, Font};
 use image::RgbaImage;
 use std::f32::consts::{PI, TAU};
 
-/// The margin all of them keep.
 const M: f32 = 84.0;
 
 struct Print<'a> {
@@ -29,13 +27,11 @@ enum Side {
     Right,
 }
 
-/// Some words set and measured, ready to be put somewhere.
 struct Block {
     buffer: ct::Buffer,
     tall: f32,
 }
 
-/// Whether a line of the song ends in a line with nothing but a short word.
 fn lonely(b: &Block) -> bool {
     let mut last = None;
     let mut found = false;
@@ -64,7 +60,7 @@ fn weight(w: Weight) -> u16 {
 
 type Rect = (f32, f32, f32, f32);
 
-/// Signed distances: below zero inside.
+/// Signed distances: negative means inside the shape.
 fn boxed((x, y, w, h): Rect, r: f32) -> impl Fn(f32, f32) -> f32 {
     move |px, py| {
         let qx = (px - x - w / 2.0).abs() - w / 2.0 + r;
@@ -81,13 +77,12 @@ fn cookie(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
         dx.hypot(dy) - r * (0.956 + 0.044 * (12.0 * dy.atan2(dx)).cos())
     }
 }
-/// Always the same number between 0 and 1 for the same place.
+/// The same place always gives the same number between 0 and 1.
 fn chance(x: i32, y: i32) -> f32 {
     let n = (x.wrapping_mul(374_761_393)).wrapping_add(y.wrapping_mul(668_265_263));
     let n = (n ^ ((n as u32) >> 13) as i32).wrapping_mul(1_274_126_177);
     ((n as u32) >> 8) as f32 / (1u32 << 24) as f32
 }
-/// A line that wanders between -1 and 1.
 fn ridge(x: f32, seed: f32) -> f32 {
     let mut v = 0.0;
     for (f, a) in [(1.0, 0.5), (2.3, 0.26), (5.1, 0.14), (11.7, 0.07), (27.0, 0.03)] {
@@ -105,7 +100,6 @@ impl Print<'_> {
             }
         }
     }
-    /// The inside of a shape, within the part of the picture that holds it.
     fn fill(&mut self, (x, y, w, h): Rect, shape: impl Fn(f32, f32) -> f32, c: Color) {
         for py in (y - 1.0) as i32..(y + h + 2.0) as i32 {
             for px in (x - 1.0) as i32..(x + w + 2.0) as i32 {
@@ -120,7 +114,6 @@ impl Print<'_> {
     fn rect(&mut self, r: Rect, c: Color) {
         slab(&mut self.img, r, c, c.a);
     }
-    /// The cover over `at`, cut to `shape`; in squares of `coarse` pixels where that is not 0.
     fn cover(&mut self, s: &Spec, at: Rect, shape: impl Fn(f32, f32) -> f32, coarse: u32) {
         let (x0, y0, w, h) = at;
         let art = s.cover.as_ref().and_then(|(w, h, px)| RgbaImage::from_raw(*w, *h, px.clone()));
@@ -179,7 +172,6 @@ impl Print<'_> {
         }
         (Block { buffer: b, tall }, wide)
     }
-    /// As large as it fits into `w` by `h`, no larger than `most`.
     fn fit(
         &mut self,
         s: &str,
@@ -193,7 +185,7 @@ impl Print<'_> {
         loop {
             let (b, wide) = self.set(s, font, size, line, w, side);
             if (b.tall <= h && wide <= w) || size < 20.0 {
-                // A little smaller, if that saves a short word from a line of its own.
+                // Go a little smaller if that avoids a single short word on its own line.
                 for k in [0.95, 0.9, 0.85, 0.8] {
                     if !lonely(&b) {
                         break;
@@ -221,7 +213,6 @@ impl Print<'_> {
             }
         });
     }
-    /// With a thick line around every letter and a shadow under them.
     fn shout(&mut self, b: &Block, x: f32, y: f32, c: Color, line: Color, thick: f32) {
         self.put(b, x + thick, y + thick * 1.4, line);
         for i in 0..20 {
@@ -231,7 +222,6 @@ impl Print<'_> {
         }
         self.put(b, x, y, c);
     }
-    /// One line of `s`, cut short where it does not fit.
     fn one(&mut self, s: &str, font: Font, size: f32, w: f32, side: Side) -> Block {
         let mut all: Vec<char> = s.chars().collect();
         let mut words = s.to_string();
@@ -317,7 +307,6 @@ fn material(p: &mut Print<'_>, s: &Spec) {
         alpha(s.accent, 0.3),
     );
     p.cover(s, (cx - r, cy - r, d, d), cookie(cx, cy, r), 0);
-    // The song on a pill at the foot.
     let pill = (M, h - M * 0.8 - 124.0, w - 2.0 * M, 124.0);
     p.plate(pill, 62.0, tc);
     p.fill(
@@ -345,7 +334,6 @@ fn glass(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let c = s.chord;
     let day = s.light;
-    // Six lamps behind the glass.
     let lamps = [
         (0.1, 0.06, 0.62),
         (0.95, 0.2, 0.6),
@@ -363,7 +351,6 @@ fn glass(p: &mut Print<'_>, s: &Spec) {
     let shape = boxed(pane, 64.0);
     let light = if day { 0.42 } else { 0.13 };
     p.fill(pane, &shape, alpha(Color::WHITE, light));
-    // Its edge catches the light at the top.
     p.fill(
         pane,
         |x, y| (shape(x, y) + 1.5).abs() - 1.5,
@@ -417,7 +404,6 @@ fn magazine(p: &mut Print<'_>, s: &Spec) {
     let t = p.one("Duskytunes", face::DIDONE_IT, 30.0, wide * 0.25, Side::Right);
     p.put(&t, m + wide * 0.75, foot + 26.0, quiet);
     let from = top + pic_h + 30.0;
-    // A mark as large as a word opens what is said.
     let mark = p.set("\u{201c}", face::DIDONE_LARGE, 210.0, 1.0, 200.0, Side::Left).0;
     p.put(&mark, m - 8.0, from - 6.0, s.accent);
     let x = m + 128.0;
@@ -439,7 +425,6 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
         let (cx, cy) = ((x / U).floor(), (y / U).floor());
         let (x, y) = (cx * U, cy * U);
         let along = (y / ground * 6.0).clamp(0.0, 5.99);
-        // Between two bands of the sky every other pixel is already of the next.
         let step = along.fract() > 0.8 && (cx + cy) as i32 % 2 == 0;
         let mut c = own[(along as usize + step as usize).min(5)];
         if night && y < ground * 0.5 && chance(cx as i32, cy as i32) > 0.9965 {
@@ -478,7 +463,6 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
         p.put(&title, 60.0 + d.0, ty + d.1, dark);
     }
     p.put(&title, 60.0, ty, white);
-    // What is sung is said in a box, as people in games talk.
     let (back, ink) = (s.paper, s.ink);
     p.rect((box_x, box_y + 12.0, box_w, box_h), Color { a: 0.45, ..Color::BLACK });
     p.rect((box_x, box_y, box_w, box_h), ink);
@@ -507,13 +491,11 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
         (if turn.rem_euclid(1.0) < 0.5 { one } else { two }, 1.0)
     });
     p.all(|x, y| {
-        // Printed dots, larger towards the edges.
         let (gx, gy) = ((x + y) / 15.0, (x - y) / 15.0);
         let near = ((gx.fract() - 0.5).abs()).hypot((gy.rem_euclid(1.0) - 0.5).abs());
         let r = 0.12 + 0.26 * ((x - cx).hypot(y - cy) / h);
         (dot, ((r - near) * 15.0 + 0.5).clamp(0.0, 1.0) * dot.a)
     });
-    // The cover on a white card, a little shadow under it.
     let px = (h * 0.36).min(w * if h > 1500.0 { 0.6 } else { 0.52 });
     let (x, y) = (w - 74.0 - px, 118.0);
     p.rect((x - 24.0 + 16.0, y - 24.0 + 18.0, px + 48.0, px + 48.0), black);
@@ -521,7 +503,6 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
     p.rect((x - 16.0, y - 16.0, px + 32.0, px + 32.0), white);
     let at = (x, y, px, px);
     p.cover(s, at, boxed(at, 0.0), 0);
-    // Who it is by, in a caption.
     let room = w - px - 74.0 - 48.0 - 60.0 - 60.0;
     let (b, _) = p.fit(
         &format!("Meanwhile, with {}...", s.artists),
@@ -534,18 +515,15 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
     p.rect((56.0, 84.0, room + 44.0, b.tall + 40.0), black);
     p.rect((62.0, 90.0, room + 32.0, b.tall + 28.0), c[2]);
     p.put(&b, 78.0, 102.0, black);
-    // What is sung, in a bubble that points at the cover.
     let title_h = 150.0;
     let top = y + px + 86.0;
     let room = (w - 120.0 - 130.0, h - title_h - 60.0 - top - 66.0);
     let most = if h > 1500.0 { 150.0 } else { 118.0 };
     let (said, _) = p.fit(&words(s).to_uppercase(), face::BANG, room, most, 1.02, Side::Middle);
-    // As large as what is said, in the middle of what is left.
     let bubble = (60.0, top, w - 120.0, (said.tall + 130.0).clamp(240.0, room.1 + 66.0));
     let body = boxed(bubble, (bubble.3 / 2.0).min(120.0));
     let (tx, ty) = (x + px * 0.42, top - 62.0);
     let tail = move |px: f32, py: f32| {
-        // A curved spike, wide where it leaves the bubble.
         let t = ((py - ty) / (top + 40.0 - ty)).clamp(0.0, 1.0);
         let mid = tx - 46.0 * t * t;
         let side = (px - mid).abs() - 44.0 * t;
@@ -566,9 +544,7 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
 
 fn ink(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
-    // Paper has a grain.
     p.all(|x, y| (s.ink, chance(x as i32 / 2, y as i32) * 0.028));
-    // Mountains, the far ones paler, each lost in mist at its foot.
     let (sun_x, sun_y, r) = (w * 0.79, h * 0.2, 104.0);
     p.fill((sun_x - r, sun_y - r, 2.0 * r, 2.0 * r), disc(sun_x, sun_y, r), s.accent);
     for n in 0..4 {
@@ -587,9 +563,7 @@ fn ink(p: &mut Print<'_>, s: &Spec) {
             (s.ink, edge * strong * (1.0 - down / (h * 0.16)).clamp(0.06, 1.0) * grain)
         });
     }
-    // Mist lies at the foot, where the names stand.
     p.all(|_, y| (s.paper, ((y / h - 0.8) / 0.09).clamp(0.0, 1.0) * 0.86));
-    // The cover in a ring drawn with one stroke.
     let d = (h * 0.25).min(330.0);
     let (cx, cy) = (M + d / 2.0 + 26.0, M + d / 2.0 + 26.0);
     let at = (cx - d / 2.0, cy - d / 2.0, d, d);
@@ -597,7 +571,6 @@ fn ink(p: &mut Print<'_>, s: &Spec) {
     let ring = d / 2.0 + 24.0;
     let stroke = |x: f32, y: f32| {
         let (dx, dy) = (x - cx, y - cy);
-        // It begins at the upper right, thick and wet, and runs dry.
         let t = (dy.atan2(dx) + PI * 0.28).rem_euclid(TAU) / TAU;
         let wide = if t > 0.93 { -4.0 } else { 15.0 * (1.0 - t * 0.72) };
         let hair = (((dx.hypot(dy) * 0.9) as i32, (t * 90.0) as i32), t);
@@ -615,7 +588,6 @@ fn ink(p: &mut Print<'_>, s: &Spec) {
     let (b, _) = p.fit(&words(s), face::MINCHO_BOLD, room, 112.0, 1.14, Side::Left);
     let y = top + (room.1 - b.tall) * 0.35;
     p.put(&b, M, y, s.ink);
-    // The seal of whoever made it.
     let q = 96.0;
     let at = (w - M - q, foot, q, q);
     p.plate(at, 16.0, s.accent);
@@ -635,7 +607,7 @@ mod tests {
     #[test]
     fn every_interface_has_a_card_of_its_own() {
         let c = |r, g, b| Color::from_rgb8(r, g, b);
-        // Set `CARD_OUT` to look at them, `CARD_ART` for a picture in place of a green square.
+        // Set `CARD_OUT` to a folder to look at the pictures, and `CARD_ART` to use a real cover.
         let art = std::env::var("CARD_ART").ok().and_then(|p| image::open(p).ok());
         let art = art
             .map(|a| a.to_rgba8())

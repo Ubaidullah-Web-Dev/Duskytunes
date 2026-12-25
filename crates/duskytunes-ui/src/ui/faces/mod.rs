@@ -1,6 +1,6 @@
-//! The other interfaces. Each has its own pages for home, a playlist, search and lyrics, its own
-//! navigation, player bar and mini player; every other page is the shared one in its type, corners
-//! and colours. What they have in common is here: what a page is made of, and small parts.
+//! The seven other interfaces. Each has its own home, playlist, search and lyrics pages, player bar
+//! and mini player. All other pages are shared and only change fonts, shapes and colours. The parts
+//! they have in common are here.
 
 mod arcade;
 pub use arcade::{sky, wood};
@@ -37,9 +37,6 @@ use super::verse::{Sung, Verse};
 use crate::widgets::label::Label;
 pub(crate) use iced::Size;
 
-// --- measures ------------------------------------------------------------------------------------
-
-/// What the navigation takes from the top of a page.
 pub fn top() -> f32 {
     match face::now() {
         Face::Lithic => theme::size::TITLE_BAR_H,
@@ -52,7 +49,6 @@ pub fn top() -> f32 {
         Face::Ink => 92.0,
     }
 }
-/// What the player takes from its foot; nothing where it floats over the page.
 pub fn foot() -> f32 {
     match face::now() {
         Face::Lithic => theme::size::PLAYER_BAR_H,
@@ -64,7 +60,6 @@ pub fn foot() -> f32 {
         Face::Ink => 110.0,
     }
 }
-/// What it takes from the left.
 pub fn rail() -> f32 {
     if face::now() == Face::Material {
         112.0
@@ -72,7 +67,7 @@ pub fn rail() -> f32 {
         0.0
     }
 }
-/// The margin beside a page `w` wide: as drawn at 1600, slimmer in a small window.
+/// Page margin for a page `w` wide. It is smaller in small windows.
 pub fn side(w: f32) -> f32 {
     let at_1600 = match face::now() {
         Face::Lithic => 40.0,
@@ -85,14 +80,12 @@ pub fn side(w: f32) -> f32 {
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
-/// Room under a page for a player that floats over it.
 fn under(app: &App) -> f32 {
     match face::now() {
         Face::Material | Face::Glass if app.pb.now.is_some() => 150.0,
         _ => 64.0,
     }
 }
-/// The navigation lies on the page's own picture and scrolls away with it.
 fn nav_on_page(app: &App) -> bool {
     let staged = app.stage && app.pb.now.is_some();
     let page = app.page();
@@ -104,7 +97,6 @@ fn nav_on_page(app: &App) -> bool {
     }
 }
 
-/// The size a mini player opens in.
 pub fn mini_size() -> Size {
     match face::now() {
         Face::Lithic => super::mini::DEFAULT,
@@ -112,7 +104,6 @@ pub fn mini_size() -> Size {
     }
 }
 
-/// What stands for an interface where one is chosen, in its own colours `p`.
 pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
     use crate::theme::hex;
     let a = p.sun;
@@ -180,8 +171,6 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
     }
 }
 
-// --- the window ----------------------------------------------------------------------------------
-
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let f = face::now();
@@ -214,9 +203,7 @@ pub fn view(app: &App) -> El<'_> {
         }
     };
     let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
-    // Where the page stands on a picture of its own there is no one colour to come out of.
     let veil = (f != Face::Glass).then_some(l.p.paper);
-    // The spectrum and scope stand over any page that has room.
     let page = if app.lab_on() && !staged && app.size.height >= 520.0 {
         let lab = super::lab::view(app, 210.0);
         let edge = side(super::home::full_width(app));
@@ -225,7 +212,6 @@ pub fn view(app: &App) -> El<'_> {
         page
     };
     let key = (app.route().uid, app.stage, poster, f as u8);
-    // The way it opens is the interface's own; the page itself only moves a little.
     let page = arrive(key, (way.0 * 0.5, way.1 * 0.5), None, page);
     let ground = if f == Face::Material && staged {
         face::containers(&l.t, l.accent)[0]
@@ -259,7 +245,6 @@ pub fn view(app: &App) -> El<'_> {
     behind(app, stack![all, float.padding(pad(0.0, 20.0, below, 20.0 + rail()))].into())
 }
 
-/// What the whole window stands on.
 fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
     let l = &app.look;
     let ground = |c: Color| container(space()).width(Fill).height(Fill).style(bg(c));
@@ -273,7 +258,6 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
     stack![back, front].push(called(app)).width(Fill).height(Fill).into()
 }
 
-/// What an interface makes of a new song.
 fn called(app: &App) -> Option<flourish::Flourish> {
     let l = &app.look;
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
@@ -358,7 +342,6 @@ fn search(app: &App) -> El<'_> {
     }
 }
 
-/// A page all interfaces share, between this one's margins.
 fn shared(app: &App) -> El<'_> {
     let page: El = match app.page() {
         Page::Artist => super::media::artist(app),
@@ -381,7 +364,6 @@ fn shared(app: &App) -> El<'_> {
 pub fn mini<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     small::view(app, m)
 }
-/// How the corners of that window are cut.
 pub fn mini_round() -> f32 {
     match face::now() {
         Face::Lithic => -14.0,
@@ -391,9 +373,6 @@ pub fn mini_round() -> f32 {
     }
 }
 
-// --- what a page is made of ----------------------------------------------------------------------
-
-/// What Home has to show, sorted into the parts these pages have.
 #[derive(Default)]
 pub struct Day {
     pub recent: Vec<Value>,
@@ -401,14 +380,12 @@ pub struct Day {
     pub fresh: (String, Vec<Value>),
     pub songs: (String, Vec<Value>),
     pub artists: Vec<Value>,
-    /// Their names and what stands for them.
     pub moods: Vec<(String, String)>,
-    /// The mood that is open.
     pub mood: String,
     pub rest: Vec<Value>,
 }
 
-/// A title for a headline: guests are left out, the line of artists below names them.
+/// Drops "(feat. ...)" from a headline. The artist line below already names the guests.
 fn plain(title: &str) -> String {
     let low = title.to_ascii_lowercase();
     let guests = ["(feat", "[feat", "(ft.", "[ft.", "(with ", "[with "];
@@ -486,7 +463,6 @@ impl Day {
         d.rest = left;
         d
     }
-    /// Its parts after the first, for a page that has nothing of its own for them.
     pub fn more<'a>(&self, app: &'a App) -> El<'a> {
         let l = &app.look;
         let mut all = column![].spacing(36).width(Fill);
@@ -525,7 +501,6 @@ impl Day {
     }
 }
 
-/// The song in front: what plays, or what played last.
 pub struct Top {
     pub hello: &'static str,
     pub title: String,
@@ -574,14 +549,12 @@ pub fn top_song(app: &App) -> Top {
     }
 }
 
-/// An open playlist or album.
 pub struct List<'a> {
     pub title: &'a str,
     pub meta: String,
     pub art: &'a str,
     pub album: bool,
     songs: Vec<&'a Value>,
-    /// Which of the collection's songs each of them is.
     at: Vec<usize>,
 }
 
@@ -620,7 +593,6 @@ impl<'a> List<'a> {
         let id = self.song(i).id();
         app.pb.now.as_ref().is_some_and(|n| text(n, "videoId") == id)
     }
-    /// The song `i` as something to press, `face` being what it looks like.
     pub fn press(&self, app: &'a App, i: usize, face: impl Into<El<'a>>) -> El<'a> {
         let menu = Message::OpenMenu(MenuFor::Track {
             song: self.songs[i].clone(),
@@ -633,13 +605,12 @@ impl<'a> List<'a> {
             .interaction(iced::mouse::Interaction::Pointer)
             .into()
     }
-    /// The same as a row that lights up under the pointer.
     pub fn row(&self, app: &'a App, i: usize, h: f32, face: impl Into<El<'a>>) -> El<'a> {
         let l = &app.look;
         let face = container(face).height(h).align_y(Center).width(Fill);
         self.press(app, i, hovered_row(l, face))
     }
-    /// All of them, `h` tall each; only those near the view are built.
+    /// Only the rows near the visible part are built.
     pub fn rows(&self, app: &'a App, h: f32, build: impl Fn(usize) -> El<'a>) -> El<'a> {
         let n = self.len();
         let shown = super::tracks::window(n, h, app.route().media.scroll, app.size.height);
@@ -662,7 +633,6 @@ impl<'a> List<'a> {
         }
         col.push(space().height(under(app))).width(Fill).into()
     }
-    /// Shuffle, keep, find, and everything else that can be done with it.
     pub fn tools(&self, app: &'a App) -> El<'a> {
         let l = &app.look;
         let b = |n: &'static str| ib(n).dia(44.0).size(20.0);
@@ -683,7 +653,6 @@ impl<'a> List<'a> {
     }
 }
 
-/// A list's head where there is no room for a column of it: the picture with the words beside it.
 fn short_head<'a>(app: &'a App, list: &List<'a>) -> El<'a> {
     let l = &app.look;
     let f = face::now();
@@ -736,8 +705,6 @@ fn short_head<'a>(app: &'a App, list: &List<'a>) -> El<'a> {
     column![r, super::media::filter(app, "Find in it")].spacing(14).into()
 }
 
-/// Two columns, the left one staying while the right one scrolls; a short head over the songs
-/// when the window is small.
 pub fn beside<'a>(
     app: &'a App,
     list: &List<'a>,
@@ -771,7 +738,6 @@ pub fn scrolled<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     super::media::scroll(app, content)
 }
 
-/// What a search found.
 pub struct Found {
     pub top: Option<Value>,
     pub songs: Vec<Value>,
@@ -780,7 +746,6 @@ pub struct Found {
     pub playlists: Vec<Value>,
 }
 
-/// The results, or what stands in their place.
 pub fn found(app: &App) -> Result<Found, El<'_>> {
     let (l, s) = (&app.look, &app.search);
     let say = |m: String, c: Color| -> El<'_> {
@@ -815,17 +780,14 @@ pub fn found(app: &App) -> Result<Found, El<'_>> {
     Ok(f)
 }
 
-/// The field to search with.
 pub fn ask<'a>(app: &'a App, size: f32, font: Font, hint: &str) -> El<'a> {
     let enter = Message::Quick(super::quick::Q::Enter);
     field_in(&app.look, "search", hint, &app.search.query, size, font, Message::SearchQuery, enter)
 }
-/// What is under the field, with the suggestions over it while typing.
 pub fn answer<'a>(app: &'a App, left: f32, body: impl Into<El<'a>>) -> El<'a> {
     super::quick::under_at(app, super::quick::Place::Search, (left, 720.0), body.into())
 }
 
-/// A song found, as something to press.
 pub fn song_press<'a>(app: &'a App, s: &Value, face: impl Into<El<'a>>) -> El<'a> {
     let menu = MenuFor::Track { song: s.clone(), source: String::new(), remove: None };
     mouse_area(hovered_row(&app.look, face))
@@ -835,15 +797,12 @@ pub fn song_press<'a>(app: &'a App, s: &Value, face: impl Into<El<'a>>) -> El<'a
         .into()
 }
 
-// --- small parts ---------------------------------------------------------------------------------
-
 pub fn call(m: &'static str) -> Message {
     Message::Call(m, json!({}))
 }
 pub fn toggle_play() -> Message {
     call("toggle_pause")
 }
-/// The way to a page: out of the lyrics too, and nowhere from the page itself.
 pub fn go(app: &App, page: Page) -> Message {
     if app.page() == page {
         return if app.stage { Message::Stage(false) } else { Message::Noop };
@@ -865,7 +824,6 @@ pub fn here(app: &App, page: Page) -> bool {
     at == page && !(app.stage && app.pb.now.is_some())
 }
 
-/// The keys of a player are solid in these interfaces; the desktop's own icons are outlines.
 fn full(name: &'static str) -> &'static str {
     match name {
         "next" => "next-filled",
@@ -874,19 +832,16 @@ fn full(name: &'static str) -> &'static str {
     }
 }
 
-/// The sign itself; play and pause are one that turns from the one into the other.
 fn glyph<'a>(name: &'static str, size: f32) -> El<'a> {
     match name {
         "play" | "pause" => crate::widgets::toggle(name == "pause", size).into(),
         n => icon(full(n), size).into(),
     }
 }
-/// What changes with the song: the new words roll in from below.
 pub fn rolled<'a>(app: &App, words: impl Into<El<'a>>) -> El<'a> {
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
     arrive(song, (0.0, 26.0), None, words).into()
 }
-/// Something to press with the mark of the chosen one behind it.
 pub fn marked<'a>(face: impl Into<El<'a>>, mark: Option<Pill>) -> El<'a> {
     let face = stack![face.into()];
     match mark {
@@ -895,7 +850,6 @@ pub fn marked<'a>(face: impl Into<El<'a>>, mark: Option<Pill>) -> El<'a> {
     }
 }
 
-/// A bare sign that takes the accent under the pointer.
 pub fn sign<'a>(name: &'static str, size: f32, ink: Color, hot: Color, msg: Message) -> El<'a> {
     let pad = (40.0 - size).max(8.0) / 2.0;
     button(glyph(name, size))
@@ -907,7 +861,6 @@ pub fn sign<'a>(name: &'static str, size: f32, ink: Color, hot: Color, msg: Mess
         })
         .into()
 }
-/// Words that take another colour under the pointer.
 pub fn link<'a>(words: Label, ink: Color, hot: Color, msg: Message) -> El<'a> {
     button(words)
         .padding(0)
@@ -918,7 +871,6 @@ pub fn link<'a>(words: Label, ink: Color, hot: Color, msg: Message) -> El<'a> {
         })
         .into()
 }
-/// A filled button with a sign on it.
 pub fn solid<'a>(
     name: &'static str,
     size: f32,
@@ -951,7 +903,6 @@ pub fn solid<'a>(
         .into()
 }
 
-/// A card to press: opens it, or plays it when it is a song. It rises a little under the pointer.
 pub fn tap<'a>(it: &Value, face: impl Into<El<'a>>) -> El<'a> {
     let base = mouse_area(face)
         .on_press(Message::OpenCard(it.clone()))
@@ -959,7 +910,6 @@ pub fn tap<'a>(it: &Value, face: impl Into<El<'a>>) -> El<'a> {
         .interaction(iced::mouse::Interaction::Pointer);
     reveal(base, space()).lift(5.0).into()
 }
-/// One of a list of songs: plays the list from there.
 pub fn tap_song<'a>(
     app: &'a App,
     all: &(String, Vec<Value>),
@@ -974,23 +924,19 @@ pub fn tap_song<'a>(
         .interaction(iced::mouse::Interaction::Pointer)
         .into()
 }
-/// Something to press that opens a mood on Home.
 pub fn mood_msg(d: &Day, i: usize) -> Message {
     let p = &d.moods[i].1;
     Message::HomeChip(if *p == d.mood { String::new() } else { p.clone() })
 }
 
-/// The covers and names of `n` cards in even columns.
 pub fn cover<'a>(app: &App, it: &Value, px: f32, round: impl Into<iced::border::Radius>) -> El<'a> {
     let glyph = if text(it, "kind") == "artist" { "user" } else { "music" };
     artwork(app, text(it, "thumbnail"), px, round, glyph)
 }
-/// How many columns at least `least` wide fit, and how wide each is.
 pub fn columns(w: f32, least: f32, gap: f32, most: usize) -> (usize, f32) {
     let n = (((w + gap) / (least + gap)).floor() as usize).clamp(1, most);
     (n, ((w - gap * (n - 1) as f32) / n as f32).floor())
 }
-/// Rows of `n`, each cell `cell` wide.
 pub fn table<'a>(cells: Vec<El<'a>>, n: usize, cell: f32, gap: f32, under: f32) -> El<'a> {
     let mut col = column![].spacing(under);
     let mut it = cells.into_iter().peekable();
@@ -1000,7 +946,6 @@ pub fn table<'a>(cells: Vec<El<'a>>, n: usize, cell: f32, gap: f32, under: f32) 
     }
     col.into()
 }
-/// Words as large as `size`, smaller where they would need more than `lines` lines.
 pub fn big<'a>(
     s: impl Into<String>,
     size: f32,
@@ -1040,11 +985,9 @@ pub fn time(s: f64) -> String {
     fmt_time(s)
 }
 
-/// The last signs of a player bar, as many as there is room for.
 pub fn extras(app: &App, w: f32) -> El<'_> {
     extras_in(app, w, app.look.p.ink, app.look.accent)
 }
-/// The same in other colours: at rest, and lit or under the pointer.
 pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     let (l, pb) = (&app.look, &app.pb);
     let b = |n: &'static str, on: bool, tip: &str, msg: Message| {
@@ -1083,7 +1026,6 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     r.into()
 }
 
-/// The volume: a key to mute it and a line to set it.
 pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
     let (l, pb) = (&app.look, &app.pb);
     {
@@ -1113,19 +1055,16 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
     }
 }
 
-/// The next `n` songs, each with its place in the queue.
 pub fn coming(app: &App, n: usize) -> Vec<(usize, &Value)> {
     let from = app.pb.current_index + usize::from(app.pb.now.is_some());
     app.pb.queue_items.iter().enumerate().skip(from).take(n).collect()
 }
-/// One of them as something to press.
 pub fn tap_next<'a>(app: &'a App, i: usize, face: impl Into<El<'a>>) -> El<'a> {
     mouse_area(hovered_row(&app.look, face))
         .on_press(Message::Call("play_index", json!({ "index": i })))
         .interaction(iced::mouse::Interaction::Pointer)
         .into()
 }
-/// The large cover or its song: the lyrics on a press, what can be done with it on a right one.
 pub fn to_stage<'a>(content: impl Into<El<'a>>, msg: Message) -> El<'a> {
     mouse_area(content)
         .on_press(msg)
@@ -1134,13 +1073,12 @@ pub fn to_stage<'a>(content: impl Into<El<'a>>, msg: Message) -> El<'a> {
         .into()
 }
 
-/// A window too narrow for everything in the top bar. The mini player and the account are in the
-/// menu then.
+/// True if the window is too narrow for the whole top bar. The mini player and account buttons then
+/// move into the menu.
 pub fn tight(app: &App) -> bool {
     face::now() != Face::Lithic && super::home::full_width(app) < 740.0
 }
 
-/// Back, the small player, the account and all the rest, at the end of the navigation.
 pub fn corner<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     let mut r = row![].spacing(0).align_y(Center);
     if app.stack.len() > 1 {
@@ -1154,11 +1092,9 @@ pub fn corner<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     r.push(sign("more", 24.0, ink, hot, Message::OpenMenu(MenuFor::App))).into()
 }
 
-/// Whether there are lines to sing one at a time.
 pub fn sings(app: &App) -> bool {
     app.lyrics.synced() && !app.lyrics.song.lines.is_empty() && !app.lyrics.loading
 }
-/// The line being sung, or one near it.
 pub fn sung(app: &App, step: i32, size: f32, font: Font, inks: (Color, Color)) -> Sung {
     let v = Verse::new(
         &app.look,
@@ -1170,12 +1106,9 @@ pub fn sung(app: &App, step: i32, size: f32, font: Font, inks: (Color, Color)) -
     );
     Sung::new(v, step, size, font, inks)
 }
-/// The song beside its words: in the middle of the height the words have.
 pub fn beside_words<'a>(song: impl Into<El<'a>>) -> El<'a> {
     container(song).height(Fill).align_y(Center).into()
 }
-/// A card of these words, and earlier or later, where the words are not a list with a foot of its
-/// own.
 pub fn lyric_tools<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     let ly = &app.lyrics;
     let word = |s: String| label(s).size(15.0);
@@ -1192,23 +1125,19 @@ pub fn lyric_tools<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
         .push(sign("card", 21.0, ink, hot, Message::Card(super::card::C::Open)))
         .into()
 }
-/// The scrolling lyrics, or why there are none.
 pub fn verses(app: &App) -> El<'_> {
     super::lyrics::view(app, Sing::Stage)
 }
 
-/// The style of the sound picture chosen instead of the interface's own, if one was.
 pub fn chosen(app: &App, h: f32) -> Option<El<'_>> {
     chosen_in(app, h, (app.look.accent, app.look.p.sun))
 }
-/// The same in another ink, where the accent would not show on what is behind it.
 pub fn chosen_in(app: &App, h: f32, (ink, hot): (Color, Color)) -> Option<El<'_>> {
     let mut pic = app.viz.picture(app.hero_live(), ink, hot, None);
     pic.shape = app.viz.face?;
     Some(pic.view(h))
 }
 
-/// The mini player's song.
 pub fn small(app: &App) -> Top {
     let mut t = top_song(app);
     if app.pb.now.is_none() {
@@ -1217,11 +1146,9 @@ pub fn small(app: &App) -> Top {
     }
     t
 }
-/// The part of a mini player that moves its window, and what a right click offers.
 pub fn grip<'a>(content: impl Into<El<'a>>) -> El<'a> {
     super::mini::draggable(content)
 }
-/// The way back to the whole window.
 pub fn enlarge<'a>(ink: Color, hot: Color) -> El<'a> {
     sign("rail-expand", 17.0, ink, hot, Message::Mini(super::mini::M::Toggle))
 }

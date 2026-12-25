@@ -1,5 +1,5 @@
-//! The timeline as the other interfaces draw it: a hair line, a wave, a row of blocks, a striped
-//! tube, a stroke of the brush. How it is held and dragged is the same for all of them.
+//! The timelines of the other interfaces: line, wave, blocks, tube and brush stroke. Dragging works
+//! the same for all.
 
 use super::fade::{Fade, QUICK};
 use super::glide::Glide;
@@ -14,19 +14,12 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Rail {
-    /// A line this thick; it grows a little under the pointer.
     Line(f32),
-    /// Played, it waves.
     Wave,
-    /// Blocks in a frame.
     Pixels,
-    /// Slanted stripes in a tube.
     Stripes,
-    /// Ink on a hair line, and a seal where it is.
     Brush,
-    /// A round bar.
     Round(f32),
-    /// A hair line, the played part heavy.
     Rule,
 }
 
@@ -34,10 +27,8 @@ pub struct Seek<'a> {
     pub rail: Rail,
     pub max: f64,
     pub value: f64,
-    /// How much of it passes in a second; 0 at rest.
     pub run: f64,
     pub height: f32,
-    /// What is played, what is not, and the frame or the seal.
     pub inks: [Color; 3],
     pub moved: Box<dyn Fn(f64) -> Message + 'a>,
     pub done: Message,
@@ -51,7 +42,7 @@ struct State {
     glide: Glide,
 }
 
-/// Each frame draws the whole window: as many as the eye follows, on fast displays too.
+/// Each frame redraws the whole window, so do not run faster than the eye can follow.
 const FRAME: Duration = Duration::from_millis(12);
 
 fn part(x: f32, b: Rectangle) -> f64 {
@@ -112,7 +103,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 if !b.intersects(viewport) {
                     return;
                 }
-                // A wave always moves; a bar needs another frame once it has grown by a bit.
                 let px = self.max / b.width.max(1.0) as f64;
                 let waves = self.rail == Rail::Wave && s.glide.alive > 0.0;
                 if waves || s.glide.off(self.run) > px * 0.3 {
@@ -183,7 +173,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let h = b.height.min(20.0);
                 bar(r, 0.0, b.width, h, 0.0, alpha(third, 0.0), Some((third, edge)));
                 let inside = b.width - 2.0 * edge;
-                // Whole blocks only.
                 let full = (inside * at / 8.0).round() * 8.0;
                 bar(r, edge, full.min(inside), h - 2.0 * edge, 0.0, on, None);
                 if k > 0.0 {
@@ -191,7 +180,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 }
             }
             Rail::Wave => {
-                // Paused, or held by the pointer, it is a straight line.
                 let p = [at, 5.0, (3.4 + k) * s.glide.alive, 0.0, s.glide.turn];
                 scene(Kind::Wave, &p, &[on, off]).paint(r, b);
             }

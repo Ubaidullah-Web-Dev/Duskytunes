@@ -1,4 +1,4 @@
-//! A picture that notes when it was last on screen, so the artwork cache knows what it may let go.
+//! Notes when a picture was last on screen, so the cover cache knows what it can drop.
 
 use crate::art::Seen;
 use iced::advanced::layout::{self, Layout};
@@ -11,7 +11,6 @@ pub struct Shown<'a, M, T, R> {
     seen: Seen,
 }
 
-/// For pictures only: nothing but size and drawing is passed on to `content`.
 pub fn shown<'a, M, T, R>(
     seen: &Seen,
     content: impl Into<Element<'a, M, T, R>>,

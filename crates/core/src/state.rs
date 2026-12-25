@@ -188,7 +188,7 @@ pub struct AppState {
     spotify_stream: parking_lot::Mutex<Option<SpotifyStream>>,
     /// The YouTube Music song that stands in for a Spotify one on a free account.
     stand_ins: parking_lot::Mutex<std::collections::HashMap<String, String>>,
-    /// What Spotify would not stream to a Premium account in this run.
+    /// Songs Spotify refused to stream even though the account is Premium. Forgotten on restart.
     refused: parking_lot::Mutex<SpotifyRefusals>,
     /// The parts of the song playing that are not music, by its id.
     skips: parking_lot::Mutex<(String, Vec<(f64, f64)>)>,
@@ -267,11 +267,11 @@ impl NetworkRetryBudget {
     }
 }
 
-/// Songs in a row Spotify must fail to stream before the rest stop asking it: one can be one song.
+/// After this many failures in a row, stop asking Spotify. A single failure may just be that song.
 const SPOTIFY_REFUSALS: u32 = 2;
 
-/// What Spotify would not stream, though the account is Premium. Those songs play from YouTube
-/// Music, as every song of a free account does.
+/// Songs that Spotify refuses even with Premium. They play from YouTube Music instead, like for a
+/// free account.
 #[derive(Default)]
 struct SpotifyRefusals {
     songs: std::collections::HashSet<String>,
@@ -283,7 +283,7 @@ impl SpotifyRefusals {
         self.in_a_row >= SPOTIFY_REFUSALS || self.songs.contains(id)
     }
 
-    /// Whether this is news worth telling the listener.
+    /// True the first time, so the listener is only told once.
     fn add(&mut self, id: &str) -> bool {
         self.in_a_row += 1;
         self.songs.insert(id.to_owned()) && self.songs.len() == 1
@@ -1192,13 +1192,13 @@ impl AppState {
                 stream_client: "spotify".to_owned(),
             });
         }
-        // A music video, where the song itself is wanted: without the intro, the talking and the
-        // sound effects, and from the album's master.
+        // Playing a music video: use the song from the album instead, without intro, talking and
+        // sound effects.
         if !is_upload && self.wants_song_for(video_id).await {
             if let Ok(song) = self.stand_in(video_id).await {
                 if song != video_id {
                     match Box::pin(self.resolve(&song, false)).await {
-                        // It is still a video to whoever shows it.
+                        // The window still has to know it is a video.
                         Ok(data) => {
                             let video_id = video_id.to_owned();
                             return Ok(PlaybackData { video_id, is_video: None, ..data });
@@ -1416,7 +1416,7 @@ impl AppState {
         Ok(song)
     }
 
-    /// Another account may stream what the last one could not.
+    /// A different account may be allowed to stream these.
     pub fn forget_spotify_refusals(&self) {
         *self.refused.lock() = Default::default();
     }
@@ -1436,7 +1436,7 @@ impl AppState {
         self.queue.lock().await.items.iter().find(|i| i.video_id == id).cloned()
     }
 
-    /// What is really coming out: the codec, its bitrate and the sample rate as mpv decodes them.
+    /// What is actually playing: codec, bitrate and sample rate, as reported by mpv.
     pub async fn stream_info(&self) -> serde_json::Value {
         let (id, client) = {
             let q = self.queue.lock().await;
@@ -1451,8 +1451,8 @@ impl AppState {
         })
     }
 
-    /// Jump over a part of a music video that is not music. Whether it did. The parts are asked
-    /// for when a song is first heard from.
+    /// Skips a part of a music video that is not music. Returns true if it did. The list is loaded
+    /// when a song first starts.
     async fn skip_over(self: &std::sync::Arc<Self>, pos: f64) -> bool {
         let Some(item) = self.current_item().await else { return false };
         let id = item.video_id;
@@ -1482,7 +1482,7 @@ impl AppState {
             let Some(i) = skips.1.iter().position(|(a, z)| pos >= *a && pos < z - 0.3) else {
                 return false;
             };
-            // Once: whoever goes back into it wants to hear it.
+            // Only skip once. Someone who goes back wants to hear it.
             skips.1.remove(i).1
         };
         if self.lt.is_guest().await || self.lt.is_host().await {
@@ -2225,7 +2225,7 @@ impl AppState {
         self.advanced("gapless").await;
     }
 
-    /// The primed track is what plays now, by itself: catch the queue and everyone else up with it.
+    /// The prepared track is playing now, so update the queue and everything else.
     async fn advanced(self: &std::sync::Arc<Self>, how: &str) {
         let gen = self.generation.load(Ordering::SeqCst);
         {
@@ -2636,7 +2636,7 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return;
         }
-        // Everyone in a room changes songs at the same moment.
+        // In a Listen Together room everyone has to change songs at the same moment.
         let in_room = self.lt.is_host().await || self.lt.is_guest().await;
         let mut q = self.queue.lock().await;
         // The queue can change under a resolve (a guest add inserts at current+1) — enqueueing
@@ -3190,7 +3190,7 @@ impl AppState {
         });
     }
 
-    /// Near enough to the end, start the next song over this one. Whether it did.
+    /// Starts the next song over this one when it is close to the end. Returns true if it did.
     async fn fade_over(self: &std::sync::Arc<Self>, pos: f64) -> bool {
         let secs = self.crossfade.load(Ordering::Relaxed) as f64;
         if secs <= 0.0 || self.stop_after_current.load(Ordering::SeqCst) {
@@ -3201,7 +3201,8 @@ impl AppState {
             let speed = self.audio_fx().speed.max(0.25);
             let left = (q.duration - pos) / speed;
             let next = next_index(q.items.len(), q.current, q.repeat);
-            // A jingle has no room for it, and at the very end mpv is about to say so itself.
+            // Very short songs have no room for a crossfade, and at the very end mpv reports it
+            // itself.
             if q.lookahead_data.is_none()
                 || next.is_none()
                 || q.lookahead_loaded != next
@@ -3213,7 +3214,8 @@ impl AppState {
             let (Some(data), Some(next)) = (q.lookahead_data.take(), next) else { return false };
             let title =
                 q.items.get(next).map(|i| media_title(&i.title, &i.artists)).unwrap_or_default();
-            // Whatever happens now, nothing is primed: a failure loads the song when this one ends.
+            // Nothing is prepared from here on. If this fails, the next song loads normally when
+            // this one ends.
             q.lookahead_loaded = None;
             if let Err(e) = self.player.crossfade(
                 &data.stream_url,
@@ -3270,7 +3272,7 @@ impl AppState {
         tokio::spawn(async move {
             let mine = || me.sleep_turn.load(Ordering::SeqCst) == turn;
             let nap = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
-            // By the clock on the wall, which goes on while the computer is asleep.
+            // Uses the real clock, which keeps running while the computer sleeps.
             while mine() && now() + FADE_MS < until {
                 nap((until - FADE_MS - now().min(until - FADE_MS)).clamp(100, 30_000)).await;
             }
@@ -3411,7 +3413,7 @@ impl AppState {
             };
             let me = self.clone();
             let video_id = video_id.to_owned();
-            // On a task of its own: starting the track replaces its watcher, which is this one.
+            // Runs as its own task, because starting the track replaces the watcher we are in.
             tokio::spawn(async move {
                 tokio::time::sleep(wait).await;
                 let gen = {
@@ -3456,8 +3458,8 @@ impl AppState {
                 if started {
                     me.prime_lookahead(gen).await;
                 } else if me.generation.load(Ordering::SeqCst) == gen {
-                    // Nothing plays in its place: let go of the pipe that will never fill, and
-                    // settle like an exhausted queue. `start_current` has said why.
+                    // Nothing else can play. Close the pipe that will never fill and act as if the
+                    // queue had ended. `start_current` already told the user why.
                     let _ = me.player.stop();
                     me.drop_spotify_stream();
                     me.emit("playback-state", "paused");
@@ -6038,13 +6040,13 @@ mod tests {
     fn songs_spotify_refuses_play_from_elsewhere() {
         let mut refused = super::SpotifyRefusals::default();
         assert!(!refused.covers("spotify:track:a"));
-        // One song may be refused for its own sake: only that one goes elsewhere.
+        // One refused song can be just that song, so only that one plays from elsewhere.
         assert!(refused.add("spotify:track:a"), "the first is told to the listener");
         assert!(refused.covers("spotify:track:a") && !refused.covers("spotify:track:b"));
         refused.streamed();
         assert!(!refused.add("spotify:track:b"), "the rest are not");
         assert!(!refused.covers("spotify:track:c"), "a song that streamed breaks the row");
-        // Two in a row is the account, so nothing more is asked of Spotify.
+        // Two in a row means it is the account, so stop asking Spotify.
         refused.add("spotify:track:c");
         assert!(refused.covers("spotify:track:d"));
     }
@@ -6205,7 +6207,7 @@ mod foreign_radio_tests {
         };
         let pick = |title, by, ms| super::pick_stand_in(title, by, ms, hits());
         assert_eq!(pick("Song (feat. Friend)", "Band, Friend", 200_000).as_deref(), Some("right"));
-        // No length to go by: the first that is the song at all.
+        // Without a length, take the first result that matches the song.
         assert_eq!(pick("Song", "Band", 0).as_deref(), Some("live"));
         assert_eq!(pick("Unheard", "Band", 200_000), None);
         assert_eq!(pick("Song", "Nobody", 200_000), None, "never somebody else's");

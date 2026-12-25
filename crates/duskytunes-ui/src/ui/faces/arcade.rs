@@ -1,5 +1,4 @@
-//! Arcade: a game from the cartridge days. Playlists are maps, mixes are worlds, and the hills are
-//! the music.
+//! Arcade: looks like an old cartridge game. Playlists are maps and the hills move with the music.
 
 use super::*;
 use crate::face::{PIXEL, PRESS};
@@ -11,9 +10,8 @@ const LINE: f32 = 4.0;
 fn caps(s: &str) -> String {
     s.to_uppercase()
 }
-/// Letters with a hard shadow.
 fn press<'a>(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::shout::Shout {
-    // Under dark letters a black shadow only smears them.
+    // A black shadow under dark letters only blurs them.
     let under =
         if crate::theme::luma(c) < 0.25 { mix(c, Color::WHITE, 0.62) } else { Color::BLACK };
     shout(s, size, c, under).thick(0.0).shadow((size / 7.0).clamp(2.0, 5.0)).font(PRESS, 1.25)
@@ -21,7 +19,6 @@ fn press<'a>(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::shout
 fn gold(app: &App) -> Color {
     app.look.accent
 }
-/// The game's darkest colour.
 fn night(app: &App) -> Color {
     let p = &app.look.p;
     if app.look.paper_dark() {
@@ -35,19 +32,18 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
-/// Whether it wears its own colours, not those of a skin.
+/// Whether it uses its own colours instead of a skin's.
 fn own(app: &App) -> bool {
     app.look.t.skin_id.starts_with("own:")
 }
 
-/// By day the first world is the sunny one.
 fn world(app: &App, i: usize) -> usize {
     match i % 6 {
         i @ (0 | 1) if !app.look.paper_dark() => 1 - i,
         i => i,
     }
 }
-/// The skies of the worlds: as drawn, or in a skin from its paper to its colours.
+/// Sky colours from top to bottom, taken from the skin if one is used.
 pub fn sky(app: &App, i: usize) -> [Color; 8] {
     const PAL: [[&str; 8]; 6] = [
         ["#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b", "#4a2a86", "#2b1a5e"],
@@ -66,7 +62,6 @@ pub fn sky(app: &App, i: usize) -> [Color; 8] {
     let at = |k: f32| mix(from, to, k);
     [at(0.0), at(0.14), at(0.3), at(0.48), at(0.68), at(0.9), at(0.36), at(0.18)]
 }
-/// A frame around a cover and its edge: wood, or in a skin its own colours.
 pub fn wood(app: &App) -> (Color, Color) {
     let l = &app.look;
     if l.t.skin_id.starts_with("own:") {
@@ -74,7 +69,6 @@ pub fn wood(app: &App) -> (Color, Color) {
     }
     (mix(l.accent, l.p.paper, 0.35), mix(l.accent, Color::BLACK, 0.5))
 }
-/// A landscape `px` screen pixels to each of its own.
 fn land<'a>(
     app: &App,
     i: usize,
@@ -91,7 +85,6 @@ fn land<'a>(
     scene(Pic::Land, &[ground, sun, sun_x, run, px, night, rain, i as f32], &sky(app, i))
 }
 
-/// A box in a white frame with a shadow under it.
 fn frame<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     let (ink, back) = (app.look.p.ink, app.look.p.paper_lift);
     let shade = iced::Shadow {
@@ -105,11 +98,9 @@ fn frame<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     });
     inner.into()
 }
-/// A cover in a coloured frame.
 fn framed<'a>(app: &App, url: &str, px: f32, line: f32, c: Color) -> El<'a> {
     container(artwork(app, url, px, 0.0, "music")).padding(line).style(plate_bare(c, 0.0)).into()
 }
-/// A line of a menu; the arrow comes with the pointer.
 fn choice<'a>(app: &App, name: &str, on: bool, msg: Message) -> El<'a> {
     let (ink, hot) = (app.look.p.ink, gold(app));
     let words = |s: String, c: Color| container(press(s, 18.0, c)).padding([6, 0]);
@@ -128,7 +119,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);
-    // On a picture it is white whatever the skin; the shadow keeps it readable.
     let ink = if nav_on_page(app) { Color::WHITE } else { l.p.ink };
     let small = w < 860.0;
     let size = if w >= 1100.0 {
@@ -189,7 +179,6 @@ pub fn bar(app: &App) -> El<'_> {
             .push(clock(app.pb.duration));
     }
     if (1200.0..1380.0).contains(&w) || w >= 1500.0 {
-        // The volume, in lives.
         let full = (app.pb.volume / 20.0).round() as usize;
         let hearts = (0..5).map(|i| {
             let red = if i < full { hex("#ff3b5c") } else { mix(night(app), c, 0.28) };
@@ -312,7 +301,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     }
 }
 
-/// A lit block with letters on it.
 fn block<'a>(s: &str, c: Color, msg: Message) -> El<'a> {
     let on = face::on(c);
     let (light, dark) = (mix(c, Color::WHITE, 0.4), mix(c, Color::BLACK, 0.28));
@@ -337,7 +325,7 @@ fn cartridge<'a>(app: &App, it: &Value, w: f32, on: bool) -> El<'a> {
     } else if own(app) {
         (hex("#8d8da6"), hex("#5f5f7a"), hex("#3a3a50"))
     } else {
-        // Dark enough for the white name, whichever of the two the paper is.
+        // Dark enough that the white name stays readable.
         let p = &app.look.p;
         let at = |dark: f32, light: f32| {
             let grey = mix(p.paper, p.ink, if app.look.paper_dark() { dark } else { light });
@@ -397,7 +385,6 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
     stack![front].push_under(back).into()
 }
 
-/// The playlist is a map: the songs are its stops, the way winds from one to the next.
 pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     const H: f32 = 252.0;
     const PX: f32 = 4.0;
@@ -420,7 +407,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         ]
     };
     let scroll = (app.route().media.scroll / PX).floor();
-    // In a small window the name has a line of its own.
+    // In a small window the name gets its own line.
     let tall = if inside < 760.0 { 112.0 } else { 74.0 };
     let head_h = top() + 44.0 + tall;
     let map = scene(Pic::Map, &[H / PX, -(head_h / PX).floor(), scroll, 0.0, PX], &inks);
@@ -452,7 +439,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     for r in shown.clone() {
         let back = r % 2 == 1;
         let way = |from: usize| if gone(from) { hex("#ffe27a") } else { hex("#f7f0d8") };
-        // The road first, the stops on it.
         let dots = |k: usize, c: Color, down: bool| -> El<'a> {
             let dot = || container(space()).width(12).height(12).style(bg(c)).into();
             if down {
@@ -467,7 +453,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         for place in 0..n {
             let k = if back { n - 1 - place } else { place };
             let i = r * n + k;
-            // Half a cell to either side of a stop, where there is a stop to go to.
             let (left, right) =
                 if back { (k + 1 < here_n, k > 0) } else { (k > 0, k + 1 < here_n) };
             let half = ((cell / 2.0 + 6.0) / 18.0).floor() as usize;
@@ -507,7 +492,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         }
         let mut under = column![space().height(46), road].width(Fill);
         if (r + 1) * n < count {
-            // Down to the next row, at the end this one runs to.
             let last = r * n + n - 1;
             let down = container(dots(11, way(last), true)).padding(pad(
                 4.0,
@@ -672,7 +656,6 @@ pub fn lyrics(app: &App) -> El<'_> {
         space().into()
     };
     let words: El = if sings {
-        // Every word sung is worth ten.
         let (words, line, of) = app.lyrics.song.score(app.lyric_pos_ms());
         let small = w < 1000.0;
         let mut top = row![label(caps(&t.by)).font(PRESS).size(17.0).color(gold(app)).fill()]

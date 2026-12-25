@@ -1,6 +1,5 @@
-//! The moving picture of a music video. A helper process (`crates/player/src/video.rs`) draws it
-//! into shared memory; from there it goes to the graphics card as it is, once for each new picture,
-//! and into whatever place asks for it. While no video is on, nothing of this exists.
+//! Shows a music video. A helper (`crates/player/src/video.rs`) writes the pictures into shared
+//! memory, and each new one is copied to the graphics card once.
 
 use iced::border::Radius;
 use iced::{Rectangle, Renderer};
@@ -12,20 +11,18 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// As the helper writes it: see `HEAD`, `MAGIC` and `PICTURES` there.
+/// Must match `HEAD`, `MAGIC` and `PICTURES` in the helper.
 const HEAD: usize = 64;
 const MAGIC: u32 = 0x4456_4944;
 const PICTURES: usize = 3;
 
-/// The shared memory, given back when nobody shows it any more.
 #[derive(Debug)]
 pub struct Reel {
     map: *mut libc::c_void,
     len: usize,
-    /// How far apart the pictures lie.
     step: usize,
 }
-// The memory is only read, and what may change meanwhile is read as atomics.
+// We only read this memory. The parts that can change meanwhile are read as atomics.
 unsafe impl Send for Reel {}
 unsafe impl Sync for Reel {}
 impl Drop for Reel {
@@ -44,7 +41,6 @@ struct Shot {
 }
 
 impl Reel {
-    /// The file the helper made for pictures of up to `w` by `h`.
     pub fn open(file: &std::path::Path, w: usize, h: usize) -> Option<Reel> {
         let f = std::fs::File::open(file).ok()?;
         let len = f.metadata().ok()?.len() as usize;
@@ -74,7 +70,7 @@ impl Reel {
             slot: self.head(4) as usize,
             count,
         };
-        // Numbers from another process are not taken on trust.
+        // These numbers come from another process, so check them.
         let fits = s.slot < PICTURES
             && (2..=4096).contains(&s.w)
             && (2..=4096).contains(&s.h)
@@ -101,7 +97,6 @@ impl Reel {
 
 static REEL: Mutex<Option<Arc<Reel>>> = Mutex::new(None);
 static MOVING: AtomicBool = AtomicBool::new(false);
-/// When a place last asked for it, in ms since the first time.
 static SEEN: AtomicU64 = AtomicU64::new(0);
 
 fn clock() -> u64 {
@@ -112,36 +107,29 @@ fn reel() -> Option<Arc<Reel>> {
     REEL.lock().ok()?.clone()
 }
 
-/// What is shown from now on.
 pub fn put(r: Option<Reel>) {
     if let Ok(mut at) = REEL.lock() {
         *at = r.map(Arc::new);
     }
     SEEN.store(clock(), Ordering::Relaxed);
 }
-/// There is a picture.
 pub fn here() -> bool {
     reel().is_some_and(|r| r.shot().is_some())
 }
-/// Whether the song plays, and with it the video.
 pub fn moves(on: bool) {
     MOVING.store(on, Ordering::Relaxed);
 }
-/// How long nobody has looked at it.
 pub fn unseen() -> Duration {
     Duration::from_millis(clock().saturating_sub(SEEN.load(Ordering::Relaxed)))
 }
-/// A place shows it: when to draw the next picture.
 pub fn beat(now: Instant) -> Instant {
     SEEN.store(clock(), Ordering::Relaxed);
     now + match reel() {
         Some(r) if MOVING.load(Ordering::Relaxed) => Duration::from_secs_f32(0.98 / r.fps()),
-        // Waiting for the first one, or for the one a seek brings.
         _ => Duration::from_millis(120),
     }
 }
 
-/// Draws the newest picture into `b`, clear by `a`; `whole` leaves black where it does not fit.
 pub fn paint(r: &mut Renderer, b: Rectangle, radius: Radius, a: f32, whole: bool) {
     if b.width < 1.0 || b.height < 1.0 {
         return;
@@ -161,10 +149,8 @@ struct Picture {
 }
 
 const BYTES: u64 = 48;
-/// More places than ever show it at once.
 const PLACES: u32 = 8;
 
-/// What a small program over one picture needs on the graphics card.
 pub struct Press {
     pipeline: wgpu::RenderPipeline,
     skin: wgpu::BindGroupLayout,
@@ -174,7 +160,6 @@ pub struct Press {
     step: u64,
 }
 
-/// How a picture's bytes are meant.
 const FORMAT: wgpu::TextureFormat = if color::GAMMA_CORRECTION {
     wgpu::TextureFormat::Rgba8UnormSrgb
 } else {
@@ -182,7 +167,6 @@ const FORMAT: wgpu::TextureFormat = if color::GAMMA_CORRECTION {
 };
 
 impl Press {
-    /// `source` finds its numbers (`bytes` of them) in group 0, the picture and its sampler in 1.
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -287,7 +271,6 @@ impl Press {
         });
         Press { pipeline, skin, soft, buffer, group, step }
     }
-    /// An empty picture of that size, and how the program gets at it.
     pub fn picture(
         &self,
         device: &wgpu::Device,
@@ -337,10 +320,9 @@ struct Screen {
     press: Press,
     used: u32,
     film: Option<(wgpu::Texture, wgpu::BindGroup, *const Reel, u32)>,
-    /// Frames since it was last drawn.
     idle: u32,
 }
-// The pointer only tells one reel from the next; it is never followed.
+// Only used to tell videos apart. This pointer is never followed.
 unsafe impl Send for Screen {}
 unsafe impl Sync for Screen {}
 

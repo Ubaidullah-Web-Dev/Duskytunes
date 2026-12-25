@@ -1,5 +1,4 @@
-//! Lettering with an outline around it, as on the cover of a comic: the words again and again in a
-//! ring, then once on top. A hard shadow is the same ring moved aside.
+//! Comic lettering with an outline: the text is drawn many times in a ring, then once on top.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _, Span};
@@ -12,7 +11,6 @@ pub struct Shout {
     words: String,
     size: f32,
     font: Font,
-    /// What the last word is set in instead.
     tail: Option<Font>,
     leading: f32,
     fill: Color,
@@ -20,7 +18,6 @@ pub struct Shout {
     thick: f32,
     shadow: f32,
     align: text::Alignment,
-    /// The most lines it may take; it is set smaller until it fits.
     lines: Option<f32>,
     width: Length,
 }
@@ -55,7 +52,6 @@ impl Shout {
         (self.font, self.leading) = (f, leading);
         self
     }
-    /// The last word in another cut, if there is more than one.
     pub fn tail(mut self, f: Font) -> Self {
         self.tail = Some(f);
         self
@@ -64,7 +60,6 @@ impl Shout {
         self.align = text::Alignment::Center;
         self
     }
-    /// As large as it can be in this many lines of the width there is.
     pub fn within(mut self, lines: f32) -> Self {
         self.lines = Some(lines);
         self.width = Length::Fill;
@@ -79,12 +74,10 @@ impl Shout {
 #[derive(Default)]
 struct State {
     para: <Renderer as text::Renderer>::Paragraph,
-    /// How large it came out.
     size: f32,
     key: (String, u32, u32),
 }
 
-/// Where the copies stand: a ring at the outline's width, and one inside a wide one.
 fn ring(thick: f32) -> impl Iterator<Item = (f32, f32)> {
     let n = if thick <= 0.0 {
         1
@@ -170,7 +163,6 @@ impl<M> Widget<M, Theme, Renderer> for Shout {
         let Some(clip) = b.expand(self.size * 0.2).intersection(viewport) else { return };
         let edge = self.thick + self.shadow;
         let x = match self.align {
-            // Text is placed by its own left edge, however its lines are aligned.
             text::Alignment::Center => b.x + (b.width - s.para.min_bounds().width) / 2.0,
             _ => b.x + self.thick,
         };

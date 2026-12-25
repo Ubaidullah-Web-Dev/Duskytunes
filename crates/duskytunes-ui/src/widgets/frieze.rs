@@ -1,9 +1,5 @@
-//! The timeline: the whole song cut into stone as a row of strokes. What has been played is inked
-//! in the accent, the strokes at the edge of now move with the sound, and those under the pointer
-//! rise and say when they are and what is sung there.
-//!
-//! It asks for frames only while the pointer brings it up; the sound moves it when a visualizer on
-//! the same page has the window redrawn anyway.
+//! Lithic's timeline: the whole song as a row of strokes. The played part is coloured, and under
+//! the pointer the strokes rise and show the time and the lyrics there.
 
 use super::fade::{Fade, QUICK};
 use crate::theme::{self, alpha, mix};
@@ -32,14 +28,11 @@ pub struct Frieze<'a, M> {
     pub value: f64,
     pub shape: Arc<Vec<f32>>,
     pub height: f32,
-    /// From one stroke to the next.
     pub pitch: f32,
     pub inks: Inks,
-    /// The strokes are mirrored in the ground they stand on.
     pub mirror: bool,
     pub moved: Box<dyn Fn(f64) -> M + 'a>,
     pub done: M,
-    /// What to say about a moment of the song.
     pub tell: Box<dyn Fn(f64) -> (String, Option<String>) + 'a>,
 }
 
@@ -49,7 +42,7 @@ struct State {
     hot: Fade,
     over: bool,
     at: f32,
-    /// What the tag says. The renderer reads a text after it was drawn, so somebody has to keep it.
+    /// The renderer reads the text after drawing, so it has to be kept somewhere.
     tag: RefCell<Option<Tag>>,
 }
 
@@ -63,7 +56,6 @@ fn value_at(x: f32, b: Rectangle, max: f64) -> f64 {
     ((x - b.x) / b.width.max(1.0)).clamp(0.0, 1.0) as f64 * max
 }
 
-/// The shape at `t`, 0 to 1 along the song, with the parts on either side let in.
 fn height_at(shape: &[f32], t: f32) -> f32 {
     if shape.is_empty() {
         return 0.3;
@@ -74,12 +66,10 @@ fn height_at(shape: &[f32], t: f32) -> f32 {
     shape[i] + (next - shape[i]) * (p - i as f32)
 }
 
-/// As much of `s` as fits, with an ellipsis for the rest.
 fn cut(s: &str, size: f32, font: iced::Font, most: f32) -> Para {
     let mut p = words(s, size, font);
     let mut n = s.chars().count();
     while p.min_width() > most && n > 1 {
-        // Close to it at once, then letter by letter.
         n = ((n as f32 * most / p.min_width()) as usize).clamp(1, n - 1);
         let some: String = s.chars().take(n).collect();
         p = words(&format!("{}\u{2026}", some.trim_end()), size, font);
@@ -186,7 +176,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Frieze<'_, M> {
             r.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, c);
         };
         let i = &self.inks;
-        // Mirrored, the ground lies at two thirds; otherwise the strokes grow both ways.
         let (up, down) = if self.mirror { (0.7, 0.26) } else { (0.5, 0.5) };
         let ground = b.y + b.height * if self.mirror { 0.71 } else { 0.5 };
         let now = (self.value / self.max) as f32 * n as f32;
@@ -194,7 +183,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Frieze<'_, M> {
         for j in 0..n {
             let mid = j as f32 + 0.5;
             let mut v = height_at(&self.shape, mid / n as f32);
-            // The strokes just played carry the sound, the lowest notes nearest to now.
             let behind = now - mid;
             if (0.0..14.0).contains(&behind) && !sound.is_empty() {
                 let band = (behind as usize * sound.len() / 14).min(sound.len() - 1);
@@ -202,7 +190,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Frieze<'_, M> {
                 v = v.max(v + (sound[band] * 1.25 - v) * near).min(1.0);
             }
             let x = b.x + j as f32 * pitch + (pitch - wide) / 2.0;
-            // Under the pointer they rise.
             let far = (x + wide / 2.0 - s.at) / (pitch * 5.0);
             let lens = k * (-far * far).exp();
             v = (v + (1.0 - v) * 0.45 * lens).clamp(0.05, 1.0);
@@ -225,7 +212,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Frieze<'_, M> {
             part(x, wide * lit, done);
             part(x + wide * lit, wide * (1.0 - lit), rest);
         }
-        // Now: a chisel's edge through the whole height.
         let edge = |x: f32| (x - 1.0).clamp(b.x, b.x + b.width - 2.0);
         let x = edge(b.x + now * pitch);
         slab(x, b.y, 2.0, b.height, i.ink);

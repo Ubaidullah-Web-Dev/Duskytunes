@@ -1,4 +1,4 @@
-//! The outline of a text box while its field has the keyboard (QML's `activeFocus` border).
+//! The outline of a text box while you type in it.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};

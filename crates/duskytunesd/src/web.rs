@@ -25,7 +25,7 @@ struct Inner {
     to: Option<mpsc::UnboundedSender<String>>,
     waiting: HashMap<u64, oneshot::Sender<What>>,
     labels: HashSet<String>,
-    /// Which process this is, so that the end of an older one says nothing about it.
+    /// Number of the current process, so a late message about an older one is ignored.
     round: u64,
 }
 
@@ -86,7 +86,7 @@ impl Web {
                 if inner.round == round {
                     inner.to = None;
                     inner.labels.clear();
-                    // Whoever still waits is told by the sender going away.
+                    // Dropping the sender tells everyone who is still waiting.
                     inner.waiting.clear();
                 }
             }
@@ -110,7 +110,7 @@ impl Web {
             inner.waiting.insert(id, tx);
             inner.labels.extend(label);
         }
-        // Whoever gives up waiting takes the entry along.
+        // If the caller gives up, remove its entry too.
         struct Forget<'a>(&'a Web, u64);
         impl Drop for Forget<'_> {
             fn drop(&mut self) {
@@ -160,7 +160,7 @@ impl JsBridge for Web {
             html: harness_html.to_owned(),
             init: init.clone(),
         };
-        // It may have been leaving just as it was asked.
+        // It may have been shutting down just as we asked, so try once more.
         if self.ask(built).await.map_err(JsError::Build)?.is_none()
             && self.ask(built).await.map_err(JsError::Build)?.is_none()
         {
@@ -218,7 +218,7 @@ impl JsSession for Session {
     }
 
     async fn call_async(&self, expr: &str, timeout: Duration) -> Result<Value, JsError> {
-        // The result is parked in the page and fetched when it is there.
+        // The page stores its result, and we fetch it when it is ready.
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         self.eval(&format!(
             "(async()=>{{try{{window.__slots['{id}']={{ok:1,v:await ({expr})}};}}\
@@ -298,7 +298,7 @@ mod tests {
         s.destroy();
         assert!(!s.exists());
         assert!(matches!(s.eval_json("1".into(), brief).await, Err(JsError::Gone(_))));
-        // It has left by now, and comes back when it is needed.
+        // It has quit by now and starts again when needed.
         tokio::time::sleep(Duration::from_secs(8)).await;
         assert!(web.inner.lock().to.is_none(), "still there with nothing to do");
         let s = web.create("t", page, "window.x=1;").await.unwrap();
@@ -310,7 +310,7 @@ mod tests {
     #[tokio::test]
     async fn a_browser_that_is_not_there_is_an_error_not_a_wait() {
         let mut web = Web::default();
-        // A process that ends at once stands for every way it can fail to come up.
+        // A process that exits at once covers every way starting it can fail.
         std::env::set_var("DUSKYTUNES_WEB", "/bin/true");
         let made = tokio::time::timeout(Duration::from_secs(5), web.create("t", "", "")).await;
         assert!(matches!(made, Ok(Err(JsError::Build(_)))), "{:?}", made.map(|m| m.err()));

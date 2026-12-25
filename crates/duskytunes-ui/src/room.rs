@@ -1,8 +1,5 @@
-//! The room behind every page: App.qml's stack of Backdrop (the blurred playing cover, faded
-//! towards the paper away from a focus point), a paper veil at 0.88 and ProviderGlow (a radial
-//! light in the room colour). QML redrew these on the GPU every frame; here they are composed once
-//! per change (size, cover, palette) at a third of the resolution, on a worker thread, and drawn as
-//! one stretched image. Gradients and blur hide the lower resolution completely.
+//! The blurred background behind the pages. It is drawn once per change (size, cover, colours) at a
+//! third of the resolution on a worker thread, then stretched. The blur hides the lower resolution.
 
 use iced::widget::image::Handle;
 use iced::Color;
@@ -16,11 +13,8 @@ pub struct Spec {
     pub h: u32,
     pub paper: Color,
     pub glow: Color,
-    /// Backdrop strength × the skin's wash.
     pub cover_strength: f32,
-    /// Where the cover shows clearest, as fractions of the window.
     pub focus: (f32, f32),
-    /// Paper laid over the cover.
     pub veil: f32,
     pub glow_strength: f32,
     pub cover: Option<Arc<(u32, u32, Vec<u8>)>>,
@@ -28,7 +22,7 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// Sizes are bucketed so a window drag does not recompose on every pixel.
+    /// Sizes are rounded, so dragging the window does not redraw this for every pixel.
     pub fn bucketed(mut self) -> Self {
         self.w = (self.w / 24 + 1) * 24;
         self.h = (self.h / 24 + 1) * 24;
@@ -47,7 +41,6 @@ pub async fn compose(spec: Spec) -> (Spec, Handle) {
 fn render(s: &Spec) -> Handle {
     let w = ((s.w as f32 * SCALE).ceil() as u32).max(2);
     let h = ((s.h as f32 * SCALE).ceil() as u32).max(2);
-    // 1. The cover, crop-filled, blurred (blurMax 64 px at full size), slightly scaled (drift 1.03).
     let cover: Option<image::RgbaImage> = s.cover.as_ref().and_then(|c| {
         let src = image::RgbaImage::from_raw(c.0, c.1, c.2.clone())?;
         let side = (w.max(h) as f32 * 1.03) as u32;
@@ -70,17 +63,14 @@ fn render(s: &Spec) -> Handle {
     for y in 0..h {
         for x in 0..w {
             let (xf, yf) = (x as f32 + 0.5, y as f32 + 0.5);
-            // Start from the window's paper.
             let mut c = [p.r, p.g, p.b];
             if let Some(img) = &cover {
                 let px = img.get_pixel(x, y);
                 let mut rgb = [px[0] as f32 / 255.0, px[1] as f32 / 255.0, px[2] as f32 / 255.0];
-                // MultiEffect saturation/brightness.
                 let l = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
                 for v in &mut rgb {
                     *v = (l + (*v - l) * (1.0 + sat) + bright).clamp(0.0, 1.0);
                 }
-                // Fade towards the paper away from the focus point.
                 let d = ((xf - fx).hypot(yf - fy) / fade_r).min(1.0);
                 let fade_a =
                     if d < 0.55 { d / 0.55 * 0.55 } else { 0.55 + (d - 0.55) / 0.45 * 0.40 };
@@ -92,11 +82,9 @@ fn render(s: &Spec) -> Handle {
                     c[i] = c[i] * (1.0 - a) + rgb[i] * a;
                 }
             }
-            // The paper veil.
             for i in 0..3 {
                 c[i] = c[i] * (1.0 - s.veil) + [p.r, p.g, p.b][i] * s.veil;
             }
-            // ProviderGlow, stops 0 -> 1, 0.35 -> 0.4, 1 -> 0.
             let d = ((xf - gx).hypot(yf - gy) / glow_r).min(1.0);
             let k = if d < 0.35 { 1.0 - d / 0.35 * 0.6 } else { 0.4 * (1.0 - (d - 0.35) / 0.65) };
             let a = s.glow_strength * k;

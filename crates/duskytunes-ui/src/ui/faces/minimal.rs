@@ -1,4 +1,4 @@
-//! Minimal: type, space and one thin line, which the music moves.
+//! Minimal: text, space and one thin line that moves with the music.
 
 use super::*;
 use crate::face::{GROTESK, TIGHT};
@@ -69,12 +69,10 @@ pub fn bar(app: &App) -> El<'_> {
             .spacing(20)
             .align_y(Center);
     let line = seek(app, Rail::Line(3.0), 15.0, [l.accent, faint(app), l.p.ink]);
-    // The line lies on the bar's upper edge.
     let body = container(body).padding([0.0, edge]).height(foot()).align_y(Center);
     stack![body, container(line).padding(pad(0.0, 0.0, 0.0, 0.0))].into()
 }
 
-/// A part of a page: what it is at the left, what is in it beside that, and a hair line over both.
 fn part<'a>(app: &App, w: f32, name: &str, content: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let name = label(name).size(18.0).color(quiet(app));
@@ -185,12 +183,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     container(all).padding(pad(if d.mood.is_empty() { 40.0 } else { 10.0 }, edge, 0.0, edge)).into()
 }
 
-/// Only the first thing it says of itself: "48 songs".
 fn short(s: &str) -> String {
     s.split([',', '\u{2022}', '\u{b7}']).next().unwrap_or_default().trim().to_string()
 }
 
-/// A name that moves aside a little under the pointer.
 fn big_row<'a>(l: &Look, face: impl Into<El<'a>>, h: f32, it: &Value) -> El<'a> {
     let (ink, hot) = (l.p.ink, l.accent);
     let b = button(container(face).height(h).align_y(Center).width(Fill))
@@ -239,7 +235,6 @@ fn hero(app: &App, w: f32) -> El<'_> {
         r = r.push(space().width(240));
     }
     let r = r.push(container(words).width(Fill)).push(pic);
-    // The line under it all is what is heard.
     let line = chosen(app, 110.0).unwrap_or_else(|| {
         scene(Pic::Thread, &[1.6], &[l.accent]).size(Fill, 110.0).live(app.hero_live()).into()
     });
@@ -366,7 +361,6 @@ pub fn search(app: &App) -> El<'_> {
     column![head, answer(app, edge, body)].into()
 }
 
-/// The year in what an album says of itself, or the end of that.
 pub fn year(s: &str) -> String {
     let y = s.split(|c: char| !c.is_ascii_digit()).find(|p| p.len() == 4);
     y.map(str::to_string).unwrap_or_default()

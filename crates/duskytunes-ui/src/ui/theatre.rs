@@ -1,5 +1,4 @@
-//! Theatre: the whole screen for the sound. The statue, the picture behind it, the song's name and
-//! its timeline; the buttons come when the pointer looks for them.
+//! Full screen for the visualizer. The buttons show when the pointer moves.
 
 use super::kit::*;
 use super::viz::Shape;
@@ -12,7 +11,6 @@ use iced::widget::{column, container, image, mouse_area, row, space, stack, text
 use iced::{gradient, Center, Fill, Point, Radians};
 use serde_json::json;
 
-/// How the cover is cut in the interface in use.
 fn round(px: f32) -> iced::border::Radius {
     match face::now() {
         Face::Material => face::lobes(12.0, 2.2),
@@ -22,7 +20,6 @@ fn round(px: f32) -> iced::border::Radius {
     }
 }
 
-/// How tall the statue stands here.
 pub fn statue_height(app: &App) -> f32 {
     (app.size.height * 0.9).round()
 }
@@ -59,7 +56,6 @@ pub fn view(app: &App) -> El<'_> {
                 .clip(true)
                 .into()
         }
-        // In the other interfaces the cover itself stands in the middle, cut their way.
         None if face::now() != Face::Lithic => {
             let px = (r * 1.12).min(w * 0.5).round();
             let pic = playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px));
@@ -133,7 +129,6 @@ pub fn view(app: &App) -> El<'_> {
     let line = row![time(pb.shown_position()), timeline(app, 64.0), time(pb.duration)]
         .spacing(16)
         .align_y(Center);
-    // At rest only the name and the line are there.
     let rest = column![name, space().height(48), line].spacing(18);
     let found = column![space().height(Fill), container(tools).height(48), space().height(64)];
     let foot = reveal(rest, found.spacing(18)).from(0.0, 10.0);
@@ -158,7 +153,6 @@ pub fn view(app: &App) -> El<'_> {
     .into()
 }
 
-/// The whole screen for the video, the words being sung under it.
 fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {
     use super::faces::{seek, sung, volume};
     use iced::Color;
@@ -224,7 +218,6 @@ fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {
     ]
     .spacing(14)
     .align_y(Center);
-    // At rest there is only the picture and what is sung.
     let rest = column![space().height(82)];
     let foot = reveal(rest, column![line, keys].spacing(10).height(82)).from(0.0, 10.0);
     let front = column![space().height(Fill), words, foot].spacing(18);

@@ -1,6 +1,6 @@
-//! The music video of the playing song, where there is one: a switch on the cover chooses between
-//! the two. The sound stays the song's own; the picture is drawn by a helper that is started when
-//! it is wanted and gone when it is not (`widgets/film.rs`, `crates/player/src/video.rs`).
+//! Music videos. A switch on the cover picks cover or video. The sound always stays the song's own.
+//! A helper program draws the picture and only runs while a video is on (`widgets/film.rs`,
+//! `crates/player/src/video.rs`).
 
 use super::kit::*;
 use crate::app::{App, Message, Page, Pending};
@@ -18,34 +18,27 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Nobody has looked for this long: the helper rests, and after the second it ends.
+/// After this many seconds without anyone watching, the helper pauses. After the second number it
+/// quits.
 const REST: Duration = Duration::from_secs(2);
 const LEAVE: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone)]
 pub enum F {
-    /// The cover (false) or the video.
     Show(bool),
     Toggle,
-    /// The video comes this much later, in seconds.
     Nudge(f64),
 }
 
 #[derive(Default)]
 pub struct Film {
-    /// The song this is about.
     id: String,
-    /// It has a video.
     there: bool,
-    /// The video is wanted rather than the cover: kept from song to song.
     on: bool,
-    /// Its address is asked for.
     asking: bool,
     parts: Vec<(f64, f64, f64)>,
-    /// How long it is, and whether the song has gone on past its end.
     secs: Option<f64>,
     over: bool,
-    /// Nobody knows how the two fit together; it may have to be moved by hand.
     pub loose: bool,
     pub nudge: f64,
     reel: Option<Reel>,
@@ -55,13 +48,11 @@ pub struct Film {
 struct Reel {
     child: Option<Child>,
     to: Option<ChildStdin>,
-    /// Said by the reader of its stdout: it broke.
     broke: Arc<AtomicBool>,
     paused: Option<bool>,
 }
 impl Drop for Reel {
     fn drop(&mut self) {
-        // It ends by itself when nobody writes any more.
         self.to = None;
         film::put(None);
         let Some(mut child) = self.child.take() else { return };
@@ -78,7 +69,6 @@ impl Drop for Reel {
     }
 }
 
-/// The daemon's program beside this one, or the installed one.
 fn helper() -> std::path::PathBuf {
     let beside = std::env::current_exe().ok().map(|p| p.with_file_name("duskytunesd"));
     beside.filter(|p| p.exists()).unwrap_or_else(|| "duskytunesd".into())
@@ -103,7 +93,7 @@ impl Reel {
             .spawn()?;
         let mut to = child.stdin.take();
         if let Some(to) = &mut to {
-            // The address goes this way, where no list of processes shows it.
+            // Sent through stdin, so the address does not show up in the process list.
             let one = |s: &str| s.replace(['\n', '\r'], "");
             writeln!(to, "{}\n{}\n{at:.3} {speed:.4}", one(agent), one(url))?;
         }
@@ -119,7 +109,8 @@ impl Reel {
                         }
                         film::put(reel);
                     }
-                    // Both have it now; without a name it goes when the last of them does.
+                    // Once both sides have it open the name can go. The memory is freed when both
+                    // are done.
                     let _ = std::fs::remove_file(&file);
                 }
                 let _ = std::fs::remove_file(&file);
@@ -137,18 +128,15 @@ impl Reel {
     }
 }
 
-/// The song's moment `t` as the video has it.
 fn at(parts: &[(f64, f64, f64)], t: f64) -> f64 {
     let p = parts.iter().rev().find(|p| p.0 <= t).or(parts.first());
     p.map_or(t, |p| p.1 + t - p.0).max(0.0)
 }
 
 impl Film {
-    /// The song has a video, and it is wanted.
     fn wanted(&self) -> bool {
         self.on && self.there
     }
-    /// It stands where the cover would.
     pub fn showing(&self) -> bool {
         self.wanted() && !self.over
     }
@@ -165,18 +153,17 @@ impl App {
             "duration": self.pb.duration, "height": self.film_height(),
         }))
     }
-    /// How many lines the picture has at most.
     pub fn film_height(&self) -> i64 {
         self.prefs.get("videoHeight").and_then(Value::as_i64).unwrap_or(720).clamp(240, 1080)
     }
 
-    /// Called with everything the daemon says about the song: a new song, where it is, a pause.
     pub fn film_follow(&mut self) -> Task<Message> {
         let id = match &self.pb.now {
             Some(n) if !self.soloist.on => Track(n).id(),
             _ => String::new(),
         };
-        // Its length tells its video from others; a station has none, nor a video.
+        // The length tells the right video from others. Radio stations and videos themselves have
+        // none.
         if id != self.film.id && (self.pb.duration > 0.0 || id.is_empty()) {
             self.film = Film { id: id.clone(), on: self.film.on, ..Film::default() };
             film::put(None);
@@ -192,7 +179,6 @@ impl App {
         if !f.wanted() {
             return Task::none();
         }
-        // A short cut of a long song: the cover takes over for the rest.
         f.over = f.secs.is_some_and(|s| to > s - 0.6);
         let unseen = film::unseen();
         let Some(reel) = &mut f.reel else {
@@ -223,7 +209,7 @@ impl App {
         Task::none()
     }
 
-    /// Once is bad luck, an address too old perhaps; twice is enough.
+    /// Failing once can be an expired address. After the second time, give up.
     fn film_failed(&mut self) -> Task<Message> {
         self.film.failed += 1;
         self.film.asking = false;
@@ -234,7 +220,6 @@ impl App {
         self.say("This song's video could not be played", ToastKind::Error)
     }
 
-    /// Open the video anew, in the quality now chosen.
     pub fn film_again(&mut self) -> Task<Message> {
         self.film.reel = None;
         self.film.failed = 0;
@@ -304,7 +289,6 @@ impl App {
                 self.film.on = on;
                 self.film.failed = 0;
                 if on {
-                    // It is about to be looked at.
                     film::put(None);
                     return self.film_follow();
                 }
@@ -318,7 +302,6 @@ impl App {
                     .and_then(Value::as_object)
                     .cloned()
                     .unwrap_or_default();
-                // A few hundred songs are remembered, not all there ever were.
                 if all.len() > 300 {
                     all.clear();
                 }
@@ -339,9 +322,6 @@ impl App {
     }
 }
 
-// --- what is seen --------------------------------------------------------------------------------
-
-/// What a cover `px` large takes when the video stands in for it: as much room, wider.
 pub fn size(app: &App, px: f32) -> (f32, f32) {
     if app.film.showing() {
         ((px * 1.42).round(), (px * 1.42 * 9.0 / 16.0).round())
@@ -349,7 +329,6 @@ pub fn size(app: &App, px: f32) -> (f32, f32) {
         (px, px)
     }
 }
-/// How its corners are cut.
 pub fn round(app: &App) -> iced::border::Radius {
     match face::now() {
         Face::Lithic => app.look.slab(),
@@ -361,7 +340,6 @@ pub fn round(app: &App) -> iced::border::Radius {
     .into()
 }
 
-/// The video `w` by `h`; the cover until there is a picture.
 pub fn screen<'a>(app: &App, name: &'static str, url: &str, w: f32, h: f32) -> El<'a> {
     let (px, radius) = (h.max(w * 0.6), round(app));
     let handle = app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone());
@@ -386,7 +364,6 @@ pub fn screen<'a>(app: &App, name: &'static str, url: &str, w: f32, h: f32) -> E
     .into()
 }
 
-/// Cover or video, for a picture `room` wide; nothing where the song has no video.
 pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     if !app.film.there() || room < 150.0 {
         return None;
@@ -411,7 +388,6 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
             let edge = iced::Border { radius: r.into(), ..Default::default() };
             pill("film", l.accent, edge).into()
         } else {
-            // The first of a stack gives it its size.
             space().width(Fill).height(Fill).into()
         };
         let b = button(container(w).center(Fill))
@@ -448,7 +424,6 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     Some(container(c).padding(2.0 + thick).style(plate).into())
 }
 
-/// The picture with the switch at its top. Over a video it waits for the pointer.
 pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
     match switch(app, w) {
         Some(s) => {
@@ -463,7 +438,6 @@ pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
     }
 }
 
-/// Pages without the song's large picture show its video small, in the corner over the player.
 pub fn floating(app: &App) -> Option<El<'_>> {
     let front = app.stage
         || app.theatre

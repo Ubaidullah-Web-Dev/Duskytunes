@@ -1,5 +1,5 @@
-//! Spotify Soloist: when chosen in Settings, Spotify's own player does the playing and this window
-//! only steers it. The daemon forwards its news as `soloist-event`; `soloist_control` commands it.
+//! Spotify Soloist: Spotify's own player makes the sound and this window only controls it. The
+//! daemon sends `soloist-event` and takes `soloist_control`.
 
 use crate::app::text;
 use crate::playback::{clamp_position, fmt_time, Playback};
@@ -12,7 +12,7 @@ pub struct Soloist {
     pub error: String,
 }
 
-/// Events of the built-in player, which would overwrite what Spotify plays.
+/// Ignore events from the built-in player, they would overwrite what Spotify plays.
 pub const OURS: [&str; 8] = [
     "now-playing",
     "position",
@@ -29,7 +29,6 @@ fn id_of(v: Option<&Value>) -> String {
     ["video_id", "videoId", "uri", "id"].into_iter().find_map(get).unwrap_or_default().into()
 }
 
-/// A playback request as Soloist's own; `None` leaves it as it is.
 pub fn route(pb: &mut Playback, method: &str, p: &Value) -> Option<Result<Value, &'static str>> {
     let track = |id: String, why| if id.starts_with("spotify:track:") { Ok(id) } else { Err(why) };
     let num = |k: &str| p.get(k).and_then(Value::as_f64).unwrap_or(0.0);
@@ -123,7 +122,6 @@ pub fn options(pb: &mut Playback, o: &Value) {
     .into();
 }
 
-/// Soloist's own queue, in Spotify's nested shape, after the playing track.
 pub fn queue(pb: &mut Playback, src: &Value) {
     let found = ["queue", "items", "tracks", "next_tracks"].iter().find_map(|k| src.get(*k));
     let rows = found.and_then(|v| {
@@ -175,7 +173,6 @@ pub fn queue(pb: &mut Playback, src: &Value) {
     pb.source_name = "Spotify".into();
 }
 
-/// True when the player should be asked again.
 pub fn event(pb: &mut Playback, e: &Value) -> bool {
     let src = e.get("source").unwrap_or(&Value::Null);
     match text(e, "kind") {

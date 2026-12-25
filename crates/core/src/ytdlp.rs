@@ -12,9 +12,9 @@ use serde::Deserialize;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 
-/// A Python start, a few page loads and YouTube's script to run: slow on a small machine.
+/// Starting Python and loading YouTube's pages is slow on small machines.
 const TIMEOUT: Duration = Duration::from_secs(45);
-/// The playing song and the one after it, never a crowd of Pythons.
+/// Only for the current and the next song, so there are never many Pythons at once.
 static RUNNING: Semaphore = Semaphore::const_new(2);
 
 #[derive(Debug, Deserialize)]
@@ -98,7 +98,7 @@ fn args(video_id: &str, high: bool) -> Vec<String> {
         format,
         "--print",
         "%(.{url,format_id,http_headers,title,duration,loudness})j",
-        // Music's own page: it also plays what youtube.com calls unavailable.
+        // YouTube Music's page also plays songs that youtube.com calls unavailable.
         &format!("https://music.youtube.com/watch?v={video_id}"),
     ]
     .map(str::to_owned)

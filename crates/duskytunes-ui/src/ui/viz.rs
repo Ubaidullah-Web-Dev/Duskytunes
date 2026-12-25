@@ -1,4 +1,4 @@
-//! The spectrum's styles. One picture for the Audio Lab and, softer, behind Focus.
+//! The visualizer styles.
 
 use crate::app::Message;
 use crate::theme::{alpha, mix};
@@ -30,7 +30,6 @@ macro_rules! choices {
         }
     };
 }
-// The first of each is what the QML client drew.
 choices! { Shape { Bars = "BARS", Curve = "CURVE", Mirror = "MIRROR", Peaks = "PEAKS", Blocks = "BLOCKS", Dots = "DOTS", Ribbon = "RIBBON", Radial = "RADIAL", Waterfall = "WATERFALL", Helios = "HELIOS", Colonnade = "COLONNADE", Lyre = "LYRE" } }
 choices! { Tint { Accent = "ACCENT", Duo = "DUO", Rainbow = "RAINBOW" } }
 choices! { Trace { Line = "LINE", Fill = "FILL", Stereo = "STEREO" } }
@@ -38,18 +37,16 @@ choices! { Phase { Dots = "DOTS", Lines = "LINES", Glow = "GLOW" } }
 
 const ROWS: usize = 90;
 
-/// How long one analysed frame lasts.
 const FRAME: f32 = 1.0 / 30.0;
 
-/// The sound as last heard. The analyser writes it from its own task and the pictures read it while
-/// they draw, so thirty frames a second never wake the application or rebuild a page.
+/// The latest sound. The analyser writes it and the visualizers read it while drawing, so the app
+/// itself does not wake up thirty times a second.
 struct Feed {
     levels: Vec<f32>,
     last: Vec<f32>,
     peaks: Vec<f32>,
     past: VecDeque<Vec<f32>>,
     at: Option<Instant>,
-    /// Loudness heard since it was last asked for: its sum, and of how many frames.
     loud: (f32, u32),
 }
 
@@ -66,30 +63,26 @@ fn feed() -> std::sync::MutexGuard<'static, Feed> {
     FEED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A new frame of levels from the analyser.
 pub fn hear(v: Vec<f32>) {
     feed().hear(v, Instant::now());
 }
 
-/// How loud it was on the whole since the last time this was asked, if anybody listened.
 pub fn loudness() -> Option<f32> {
     let (sum, n) = std::mem::take(&mut feed().loud);
     (n > 3).then(|| sum / n as f32)
 }
 
-/// The levels as they stand now, for a picture of its own.
 pub fn levels() -> Vec<f32> {
     feed().levels_at(Instant::now())
 }
 
-/// Whether the picture is what is being looked at, and not one thing on a page among others.
 static CLOSE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn close_up(on: bool) {
     CLOSE_UP.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// When a picture of the sound needs its next frame: at the display's pace in a full-screen view,
-/// about as often as there is news on a page (each frame draws the whole window), while there is something to hear, seldom while the track is silent, never once it has come to rest.
+/// When the next frame is needed. Full screen runs at the display's speed, a page only as often as
+/// there is new sound (each frame redraws the window), and it slows down and stops in silence.
 pub fn beat(live: bool, ev: &canvas::Event) -> Option<canvas::Action<Message>> {
     let canvas::Event::Window(iced::window::Event::RedrawRequested(now)) = ev else { return None };
     let f = feed();
@@ -122,13 +115,12 @@ impl Feed {
         self.last = std::mem::replace(&mut self.levels, v);
         self.at = Some(now);
     }
-    /// 1 while it is fed; sinks to 0 when the music stops.
     fn loudness(&self, now: Instant) -> f32 {
         let Some(at) = self.at else { return 0.0 };
         let idle = now.saturating_duration_since(at).as_secs_f32() - 0.15;
         (1.0 - idle.max(0.0) / 0.6).clamp(0.0, 1.0).powi(2)
     }
-    /// Between two analysed frames the bars move on evenly, so it is smooth at any refresh rate.
+    /// Move the bars evenly between two readings, so it looks smooth on any display.
     fn levels_at(&self, now: Instant) -> Vec<f32> {
         let k = self.loudness(now);
         if k <= 0.0 {
@@ -141,18 +133,14 @@ impl Feed {
     }
 }
 
-/// The styles chosen.
 #[derive(Default)]
 pub struct Viz {
     pub shape: Shape,
     pub tint: Tint,
     pub trace: Trace,
     pub phase: Phase,
-    /// The picture on Home, once one was chosen.
     pub hero: Option<Shape>,
-    /// The one shown in the other interfaces instead of their own picture of the sound.
     pub face: Option<Shape>,
-    /// Shown behind Focus.
     pub focus: bool,
 }
 
@@ -171,7 +159,6 @@ impl Viz {
     }
 }
 
-/// How a rectangle is filled: evenly, or shaded between stops from left to right or downwards.
 #[derive(Clone, Copy)]
 enum Ink {
     Flat(Color),
@@ -192,13 +179,10 @@ pub struct Chart {
     accent: Color,
     second: Color,
     grid: Option<Color>,
-    /// Where the round styles sit, and their inner radius; the middle otherwise.
     pub ring: Option<(Point, f32)>,
     pub strength: f32,
 }
 
-/// The other end of DUO: the skin's second colour, or, where a skin has only one, the accent
-/// turned to a neighbour.
 pub fn partner(accent: Color, second: Color) -> Color {
     let far =
         (accent.r - second.r).abs() + (accent.g - second.g).abs() + (accent.b - second.b).abs();
@@ -209,7 +193,6 @@ pub fn partner(accent: Color, second: Color) -> Color {
     }
 }
 
-/// The accent turned around the colour wheel, its lightness and strength kept readable.
 fn turned(c: Color, by: f32) -> Color {
     let (max, min) = (c.r.max(c.g).max(c.b), c.r.min(c.g).min(c.b));
     let d = max - min;
@@ -238,7 +221,6 @@ fn height(v: f32) -> f32 {
     v.clamp(0.0, 1.0).powf(0.78)
 }
 
-/// A smooth line through the points, continuing the path from its last point.
 fn smooth(p: &mut canvas::path::Builder, pts: &[Point]) {
     for w in pts.windows(2) {
         p.quadratic_curve_to(w[0], Point::new((w[0].x + w[1].x) / 2.0, (w[0].y + w[1].y) / 2.0));
@@ -249,7 +231,6 @@ fn smooth(p: &mut canvas::path::Builder, pts: &[Point]) {
 }
 
 impl Chart {
-    /// The colour `at` of the way from low to high notes.
     fn hue(&self, at: f32) -> Color {
         match self.tint {
             Tint::Accent => self.accent,
@@ -260,7 +241,6 @@ impl Chart {
     fn dim(&self, c: Color, a: f32) -> Color {
         alpha(c, a * self.strength)
     }
-    /// Left to right through the tint, for shapes drawn in one piece.
     fn across(&self, left: f32, right: f32, a: f32) -> Linear {
         (0..=6).fold(Linear::new(Point::new(left, 0.0), Point::new(right, 0.0)), |g, i| {
             let at = i as f32 / 6.0;
@@ -281,14 +261,12 @@ impl Chart {
     }
 }
 
-/// Where a picture may draw: a margin on the sides, more under it.
 fn field(b: Size) -> (f32, f32, f32, f32) {
     (4.0, b.width - 4.0, 8.0, b.height - 12.0)
 }
 
 impl Chart {
-    /// The picture as an element. Styles made of rectangles alone go to the renderer as boxes, which
-    /// costs a fraction of tessellating them.
+    /// Styles made only of rectangles are drawn as plain boxes, which is much cheaper.
     pub fn view<'a>(self, height: impl Into<Length>) -> Element<'a, Message> {
         let height = height.into();
         if self.shape.square() {
@@ -327,7 +305,6 @@ impl Chart {
         let w = (slot * 0.77).max(1.0);
         let part = |i: usize| i as f32 / (n - 1) as f32;
         let bar_x = |i: usize| left + i as f32 * slot + (slot - w) / 2.0;
-        // A bar's colour is stronger towards its loud end.
         let rise = |c: Color, v: f32, up: bool| {
             let (quiet, loud) = (self.dim(c, 0.28), self.dim(c, 0.28 + 0.64 * v));
             let (a, b) = if up { (loud, quiet) } else { (quiet, loud) };
@@ -375,7 +352,6 @@ impl Chart {
                 }
             }
             Shape::Waterfall => {
-                // Newest at the right edge, notes from low to high upwards.
                 let (cell_w, cell_h) = (cw / ROWS as f32, ch / n as f32);
                 for (k, row) in feed().past.iter().rev().enumerate() {
                     let x = right - (k + 1) as f32 * cell_w;
@@ -404,7 +380,6 @@ impl Chart {
     }
 }
 
-/// A chart of rectangles, drawn as the renderer's own boxes.
 struct Slabs {
     chart: Chart,
     height: Length,
@@ -455,7 +430,7 @@ impl Widget<Message, iced::Theme, Renderer> for Slabs {
         };
         self.chart.slabs(b.size(), &mut |q, ink| {
             let Some(bounds) = (q + Vector::new(b.x, b.y)).intersection(&clip) else { return };
-            // Boxes may lie between pixels: snapped, a slow movement would jerk.
+            // Do not snap to whole pixels, or slow movement looks jerky.
             let quad = renderer::Quad { bounds, snap: false, ..renderer::Quad::default() };
             match ink {
                 Ink::Flat(c) => r.fill_quad(quad, c),
@@ -506,7 +481,6 @@ impl canvas::Program<Message> for Chart {
         let w = (slot * 0.77).max(1.0);
         let part = |i: usize| i as f32 / (n - 1) as f32;
         let mid = top + ch / 2.0;
-        // A bar's colour is stronger towards its loud end.
         let rise = |c: Color, from: f32, to: f32| {
             Linear::new(Point::new(0.0, from), Point::new(0.0, to))
                 .add_stop(0.0, self.dim(c, 0.28))
@@ -589,7 +563,6 @@ impl canvas::Program<Message> for Chart {
                 ));
                 let reach =
                     if self.ring.is_some() { r0 * 0.55 } else { b.width.min(b.height) * 0.29 };
-                // Low notes at the bottom, the same up both sides.
                 let width = (PI * r0 / n as f32 * 0.55).clamp(1.5, 10.0);
                 for (i, v) in levels.iter().enumerate() {
                     let a = PI * (i as f32 + 0.5) / n as f32;
@@ -618,7 +591,6 @@ impl canvas::Program<Message> for Chart {
                 );
             }
             Shape::Lyre => self.strings(&mut f, b.size(), &levels),
-            // The rest are `slabs`.
             _ => {}
         }
         vec![f.into_geometry()]
@@ -626,33 +598,29 @@ impl canvas::Program<Message> for Chart {
 }
 
 impl Shape {
-    /// As it is written on a button.
     pub fn name(self) -> String {
         super::kit::sentence(self.key())
     }
-    /// Has a place of its own instead of standing on a grid.
     pub fn free(self) -> bool {
         use Shape::*;
         matches!(self, Radial | Waterfall | Helios | Colonnade | Lyre)
     }
-    /// Made of rectangles alone.
     fn square(self) -> bool {
         use Shape::*;
         matches!(self, Bars | Mirror | Peaks | Blocks | Waterfall | Helios | Colonnade)
     }
-    /// Something to look at even in silence.
     pub fn stands(self) -> bool {
         matches!(self, Shape::Helios | Shape::Colonnade | Shape::Lyre)
     }
 }
 
-/// Which ruins stand on the page: another song, other ruins.
+/// Each song gets its own set of ruins.
 static RUINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(5);
 pub fn ruins_of(song: &str) {
     let n = song.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
     RUINS.store(n, std::sync::atomic::Ordering::Relaxed);
 }
-/// The same number from 0 to 1 every time it is asked for.
+/// The same input always gives the same number between 0 and 1.
 fn roll(seed: u32, i: u32, k: u32) -> f32 {
     let mut h = seed ^ i.wrapping_mul(0x9E37_79B1) ^ k.wrapping_mul(0x85EB_CA77);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
@@ -675,14 +643,12 @@ fn ruin(seed: u32, i: usize) -> Ruin {
     }
 }
 
-/// The band for line `i` of `n` across a sun: the lowest notes at its equator, the highest at its poles.
 fn band_of(i: usize, n: usize) -> usize {
     let d = i as f32 + 0.5 - n as f32 / 2.0;
     let k = (d.abs() - 0.5) as usize * 2 + usize::from(d > 0.0);
     k.min(n - 1)
 }
 
-/// The level at 0..1 along the bands.
 fn level_at(levels: &[f32], t: f32) -> f32 {
     let p = (t * levels.len() as f32 - 0.5).clamp(0.0, (levels.len() - 1) as f32);
     let i = p as usize;
@@ -691,17 +657,13 @@ fn level_at(levels: &[f32], t: f32) -> f32 {
 }
 
 impl Chart {
-    /// A sun engraved in level lines, one for each band. A line shoots out on both sides as its
-    /// notes sound.
     fn sun(&self, pen: Pen<'_>, at: Point, r: f32, width: f32, levels: &[f32]) {
         let n = levels.len();
         let pitch = 2.0 * r / n as f32;
-        // The strongest ray runs right across the picture.
         let reach = at.x.max(width - at.x) * 1.05;
         for i in 0..n {
             let y = (i as f32 + 0.5) * pitch - r;
             let chord = (r * r - y * y).max(0.0).sqrt();
-            // Broad lines at the top, fine ones at the foot.
             let thick = (pitch * (0.84 - 0.5 * i as f32 / n as f32)).max(1.0);
             let band = band_of(i, n);
             let v = height(levels[band]);
@@ -725,9 +687,8 @@ impl Chart {
         }
     }
 
-    /// A colonnade in ruins. Every column stands by itself, whole, cracked, snapped off or down to
-    /// a stump, and which is which comes with the song. The sound climbs it as light, raises it a
-    /// little, and lifts the loose drums of a broken one off each other.
+    /// A row of ruined columns, a different set for each song. The sound lights them up and lifts
+    /// them a little.
     fn columns(&self, pen: Pen<'_>, b: Size, levels: &[f32]) {
         const FLUTES: usize = 5;
         let n = ((b.width / 58.0) as usize).clamp(6, 30);
@@ -742,7 +703,6 @@ impl Chart {
                 pen(rect(x, y, w, h), Ink::Flat(c));
             }
         };
-        // Two whole ones side by side may still carry their lintel, and then move as one.
         let carries = |i: usize| {
             i + 1 < n
                 && state(i) == Ruin::Whole
@@ -759,7 +719,6 @@ impl Chart {
             let first = if second { i - 1 } else { i };
             let v = if second || lintel { level(first).max(level(first + 1)) } else { level(i) };
             let c = self.hue(t);
-            // How high it stands by itself, and how much of the rest the sound adds.
             let r = chance(first, 2);
             let (stand, grow, drums) = match ruin {
                 Ruin::Whole | Ruin::Cracked => (0.52 + 0.14 * r, 0.3, 5),
@@ -767,7 +726,6 @@ impl Chart {
                 Ruin::Stump => (0.13 + 0.06 * r, 0.05, 2),
             };
             let glow = 0.5 + 0.45 * v;
-            // The foot.
             let floor = b.height;
             put(x - w * 0.68, floor - cap, w * 1.36, cap, self.dim(c, glow));
             put(
@@ -789,17 +747,14 @@ impl Chart {
             let chipped = (chance(i, 4) * drums as f32) as usize;
             for d in 0..drums {
                 let up = d as f32 / drums as f32;
-                // As they came to rest, a little beside each other.
                 let askew = if whole { 0.02 } else { 0.05 + 0.12 * up };
                 let left = x - w / 2.0 + (chance(i, 10 + d as u32) - 0.5) * w * askew * 2.0;
                 let lit = ((v * 1.25 - up) * 4.0).clamp(0.0, 1.0);
                 let last = d + 1 == drums;
                 for k in 0..FLUTES {
-                    // Lit from the left.
                     let a = (0.26 + 0.66 * lit) * (1.0 - 0.14 * k as f32);
                     let (fx, fw) = (left + k as f32 * each, (each - 1.0).max(1.0));
                     let ink = self.dim(c, a);
-                    // Where it snapped every flute ends somewhere else.
                     let lost =
                         if last && !whole { chance(i, 20 + k as u32) * tall * 0.85 } else { 0.0 };
                     let edge = k == 0 || k == FLUTES - 1;
@@ -808,13 +763,11 @@ impl Chart {
                         && ruin != Ruin::Whole
                         && (chance(i, 5) < 0.5) == (k == 0)
                     {
-                        // A piece is out of its side.
                         put(fx, y - tall * 0.3, fw, tall * 0.3, ink);
                         put(fx, y - tall, fw, tall * 0.25, ink);
                         continue;
                     }
                     if ruin == Ruin::Cracked && (d == cracked || d + 1 == cracked) {
-                        // The crack runs down across two drums in steps.
                         let part = (k as f32 + chance(i, 30 + k as u32)) / FLUTES as f32;
                         let at = y - tall * if d == cracked { part } else { 1.0 - part * 0.6 };
                         let gap = 2.2 + 2.0 * chance(i, 40 + k as u32) + 2.5 * v;
@@ -827,7 +780,6 @@ impl Chart {
                 y -= tall + if last { 0.0 } else { loose };
             }
             if whole {
-                // The capital: the cushion in two steps and its slab, which may have lost a corner.
                 let lost = if ruin == Ruin::Cracked { w * (0.2 + 0.4 * chance(i, 6)) } else { 0.0 };
                 put(
                     x - w * 0.54,
@@ -847,7 +799,6 @@ impl Chart {
                 y -= cap * 2.3 + 3.0;
             }
             if lintel {
-                // One in three has broken off on its way across.
                 let whole = chance(i, 7) < 0.67;
                 let long =
                     slot * if whole { 1.0 } else { 0.62 } + w * if whole { 1.6 } else { 0.8 };
@@ -865,7 +816,6 @@ impl Chart {
                 }
             }
             if !whole {
-                // What came down lies about, and a stump's last drum beside it.
                 let side = if chance(i, 8) < 0.5 { -1.0 } else { 1.0 };
                 for k in 0..3 {
                     let size = 2.0 + cap * chance(i, 50 + k);
@@ -892,11 +842,9 @@ impl Chart {
         }
     }
 
-    /// The strings of a lyre: each swings as wide as its notes are loud.
     fn strings(&self, f: &mut Frame, b: Size, levels: &[f32]) {
         let n = levels.len();
         let slot = b.width / n as f32;
-        // Only its place in the swing depends on the clock.
         let t = (crate::clock::now_ms() % 60_000.0) as f32 / 1000.0;
         for (i, v) in levels.iter().enumerate() {
             let at = i as f32 / (n - 1) as f32;

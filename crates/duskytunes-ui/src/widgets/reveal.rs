@@ -1,5 +1,4 @@
-//! What appears when the pointer rests on something: a card's play button, a row's tools. It slides
-//! in from the side, an outline fades up, and the thing itself may rise a little.
+//! Shows something while the pointer is over a widget, like the play button on a card.
 
 use super::fade::{Fade, QUICK};
 use iced::advanced::layout::{self, Layout};
@@ -17,7 +16,6 @@ pub struct Reveal<'a, M> {
     ring: Option<Border>,
 }
 
-/// `top` over `base` while the pointer is there.
 pub fn reveal<'a, M>(
     base: impl Into<Element<'a, M>>,
     top: impl Into<Element<'a, M>>,
@@ -26,17 +24,14 @@ pub fn reveal<'a, M>(
 }
 
 impl<M> Reveal<'_, M> {
-    /// Where the top comes from, as an offset.
     pub fn from(mut self, x: f32, y: f32) -> Self {
         self.from = Vector::new(x, y);
         self
     }
-    /// How far everything rises.
     pub fn lift(mut self, px: f32) -> Self {
         self.lift = px;
         self
     }
-    /// An outline around the top.
     pub fn ring(mut self, b: Border) -> Self {
         self.ring = Some(b);
         self
@@ -104,7 +99,7 @@ impl<M> Widget<M, Theme, Renderer> for Reveal<'_, M> {
         let shown = over || state.hot.at > 0.0;
         let mut parts = layout.children();
         let (Some(base), Some(top)) = (parts.next(), parts.next()) else { return };
-        // A button let go of outside must hear of it.
+        // A button must also hear about a release outside of it.
         let ends = matches!(
             event,
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::ButtonReleased(_))

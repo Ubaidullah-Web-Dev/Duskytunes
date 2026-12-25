@@ -1,5 +1,5 @@
-//! The client's own settings: `~/.config/duskytunes/client.json`, the same file and keys the QML
-//! client used, so switching interfaces keeps every choice. Unknown keys are preserved on save.
+//! The window's own settings, in `~/.config/duskytunes/client.json`. Keys we do not know are kept
+//! when saving.
 
 use serde_json::{Map, Value};
 use std::path::PathBuf;
@@ -21,7 +21,6 @@ pub fn path() -> PathBuf {
 
 impl Prefs {
     pub fn load() -> Self {
-        // Nor may what somebody has set decide how a test ends.
         if cfg!(test) {
             return Self::default();
         }
@@ -34,7 +33,7 @@ impl Prefs {
     }
 
     pub fn save(&self) {
-        // Tests change settings too, and must not leave them in somebody's own file.
+        // Tests change settings too, and must not touch the real file.
         if cfg!(test) {
             return;
         }
@@ -44,14 +43,13 @@ impl Prefs {
         }
         let body =
             serde_json::to_string_pretty(&Value::Object(self.raw.clone())).unwrap_or_default();
-        // Write-then-rename so a crash never leaves a half-written file behind.
+        // Write a new file and rename it, so a crash never leaves half a file.
         let tmp = p.with_extension("json.tmp");
         if std::fs::write(&tmp, body + "\n").is_ok() {
             let _ = std::fs::rename(&tmp, &p);
         }
     }
 
-    /// The interface in use, and whether it wears its own colours or the skin's.
     pub fn face(&self) -> crate::face::Face {
         let own = std::env::var("DUSKYTUNES_INTERFACE").ok().filter(|s| !s.is_empty());
         crate::face::Face::parse(&own.unwrap_or_else(|| self.str_or("interface", "lithic")))
@@ -60,8 +58,6 @@ impl Prefs {
         self.str_or("interfaceColours", "own") != "skin"
     }
 
-    /// What an interface other than Lithic is dressed in. `skin` is what was resolved for the
-    /// chosen skin: where the desktop is followed, that is the desktop's own where it can be.
     pub fn wear(&self, skin: &crate::theme::Theme) -> crate::face::Wear {
         use crate::face::Wear;
         if !self.own_colours() {
@@ -75,7 +71,6 @@ impl Prefs {
         };
         Wear::Own { dark }
     }
-    /// `system`, `light` or `dark`, for an interface in its own colours.
     pub fn interface_tone(&self) -> String {
         self.str_or("interfaceTone", "system")
     }

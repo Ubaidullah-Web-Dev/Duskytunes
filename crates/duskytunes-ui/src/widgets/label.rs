@@ -1,10 +1,6 @@
-//! `Label`: one line of text that ends in "…" when it does not fit (QML's `elide:
-//! Text.ElideRight`), with optional letter spacing (QML's `font.letterSpacing`), which iced's own
-//! text widget offers neither of.
-//!
-//! Letter spacing is drawn glyph-cluster by cluster: each character is its own paragraph laid out
-//! at its natural advance plus the spacing. It is only used on the short tracked mono labels
-//! ("NOW PLAYING", "DISCOVER"), so the cost is a handful of paragraphs.
+//! One line of text that ends in "…" if it does not fit, with optional letter spacing. iced's own
+//! text widget has neither. With spacing every letter is laid out on its own, so only use it for
+//! short labels.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse;
@@ -18,7 +14,6 @@ pub struct Label {
     content: String,
     size: f32,
     font: Font,
-    /// `None`: the surrounding text colour (a button's hover state, say).
     color: Option<Color>,
     spacing: f32,
     width: Length,
@@ -55,7 +50,6 @@ impl Label {
         self.color = Some(c);
         self
     }
-    /// Extra px between characters (QML letterSpacing).
     pub fn tracking(mut self, px: f32) -> Self {
         self.spacing = px;
         self
@@ -82,9 +76,7 @@ impl Label {
 }
 
 struct State<P: Paragraph> {
-    /// The whole line, or one paragraph per character when tracked.
     parts: Vec<Plain<P>>,
-    /// x offset of each part.
     xs: Vec<f32>,
     width: f32,
     key: (String, u32, u32, u32),
@@ -133,7 +125,6 @@ where
 
     fn layout(&mut self, tree: &mut Tree, _renderer: &R, limits: &layout::Limits) -> layout::Node {
         let st = tree.state.downcast_mut::<State<R::Paragraph>>();
-        // A fixed width bounds the text too, not only the space around it.
         let max_w = limits.width(self.width).max().width;
         let key =
             (self.content.clone(), self.size.to_bits(), max_w.to_bits(), self.spacing.to_bits());
@@ -148,7 +139,6 @@ where
             if self.spacing <= 0.0 {
                 let mut p = one(&self.content);
                 if p.min_width() > max_w + 0.5 {
-                    // Binary search the longest prefix that fits with an ellipsis.
                     let chars: Vec<(usize, char)> = self.content.char_indices().collect();
                     let (mut lo, mut hi) = (0usize, chars.len());
                     while lo < hi {

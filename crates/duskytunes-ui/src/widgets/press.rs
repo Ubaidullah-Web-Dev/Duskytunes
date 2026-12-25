@@ -1,5 +1,5 @@
-//! Remembers where the pointer last pressed, so a menu can open there. Writing to a cell instead
-//! of sending a message keeps mouse movement from waking the application.
+//! Remembers where the pointer was last pressed, so a menu can open there without sending a message
+//! for every mouse move.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};

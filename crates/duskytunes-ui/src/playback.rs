@@ -1,8 +1,5 @@
-//! What is playing: a port of `client/Playback.qml` and its reducer `client/lib/playback.js`.
-//!
-//! Tracks and queue rows stay `serde_json::Value`s, exactly as the daemon sends them (the QML
-//! held them as JS objects); [`Track`] gives typed read access over either the now-playing shape
-//! (`videoId`, camelCase) or the queue-row shape (`video_id`, snake_case).
+//! What is playing right now. Tracks stay plain JSON as the daemon sends them. [`Track`] reads both
+//! shapes: now playing (`videoId`) and queue rows (`video_id`).
 
 use serde_json::{json, Value};
 
@@ -13,7 +10,6 @@ pub enum ToastKind {
     Error,
 }
 
-/// A side effect an event asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Effect {
     pub toast: Option<(String, ToastKind)>,
@@ -33,7 +29,6 @@ pub struct Playback {
     pub paused: bool,
     pub volume: f64,
     pub stop_after_current: bool,
-    /// When the sleep timer pauses the music, in ms since 1970.
     pub sleep_until: Option<f64>,
     pub rating: String,
     pub last_error: Option<String>,
@@ -45,7 +40,6 @@ pub struct Playback {
     pub tidal: Value,
     pub lt: Value,
     pub settings: Value,
-    /// While the seek thumb is held: the shown position.
     pub seek_drag: Option<f64>,
     pub vol_drag: bool,
 }
@@ -81,7 +75,6 @@ impl Default for Playback {
     }
 }
 
-/// "2:53" -> 173.
 pub fn duration_to_seconds(d: &str) -> Option<f64> {
     if d.is_empty() {
         return None;
@@ -99,7 +92,6 @@ pub fn clamp_position(duration: f64, position: f64) -> f64 {
     p.clamp(0.0, max)
 }
 
-/// lib/style.js fmtTime: 173 -> "2:53".
 pub fn fmt_time(secs: f64) -> String {
     let s = if secs > 0.0 && secs.is_finite() { secs.floor() as u64 } else { 0 };
     format!("{}:{:02}", s / 60, s % 60)
@@ -122,27 +114,25 @@ impl Playback {
         self.seek_drag.unwrap_or(self.position)
     }
 
-    /// How much of the song passes in a second.
     pub fn speed(&self) -> f64 {
         self.audio_fx.get("speed").and_then(Value::as_f64).filter(|s| *s > 0.0).unwrap_or(1.0)
     }
 
-    /// Seed from the subscribe reply: `{ playback, queue, settings, auth, spotify, ... }`.
     pub fn load_snapshot(&mut self, snap: &Value, soloist_active: bool) {
         if let Some(q) = snap.get("queue").filter(|_| !soloist_active) {
             self.set_queue(q);
         }
         if let Some(pb) = snap.get("playback").filter(|_| !soloist_active) {
-            // The volume first: the slider is stale either way.
+            // Volume first, because the slider is out of date either way.
             self.volume = pb.get("volume").and_then(Value::as_f64).unwrap_or(self.volume);
         }
         self.sleep_until = snap.pointer("/playback/sleepTimer/until").and_then(Value::as_f64);
-        // A real now-playing event may have beaten the snapshot: keep it.
+        // A newer now-playing event may have arrived before this snapshot. Keep that one.
         if let Some(pb) = snap.get("playback").filter(|_| !soloist_active && self.now.is_none()) {
             self.now = pb.get("now").filter(|n| !n.is_null()).cloned();
             self.duration = pb.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
             if self.duration <= 0.0 {
-                // Restored but not loaded yet: the track still knows how long it is.
+                // Restored but not loaded yet. The track still knows how long it is.
                 let text =
                     self.now.as_ref().and_then(|n| n.get("duration")).and_then(Value::as_str);
                 self.duration = text.and_then(duration_to_seconds).unwrap_or(0.0);
@@ -188,7 +178,6 @@ impl Playback {
         self.source_name = str_of(q, "sourceName");
     }
 
-    /// lib/playback.js applyEvent.
     pub fn apply_event(&mut self, name: &str, data: &Value) -> Option<Effect> {
         let toast = |m: String, k: ToastKind| Some(Effect { toast: Some((m, k)), open_url: None });
         match name {
@@ -462,7 +451,6 @@ impl Playback {
     }
 }
 
-/// Typed read access to a track object in either of the daemon's shapes.
 pub struct Track<'a>(pub &'a Value);
 
 impl Track<'_> {
@@ -485,7 +473,6 @@ impl Track<'_> {
         if !a.is_empty() {
             return a;
         }
-        // Some rows carry runs only.
         self.0
             .get("artist_runs")
             .or_else(|| self.0.get("artistRuns"))

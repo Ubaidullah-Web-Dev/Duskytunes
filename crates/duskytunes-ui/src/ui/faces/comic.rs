@@ -1,4 +1,4 @@
-//! Comic: panels, captions, bubbles and loud lettering.
+//! Comic: panels, speech bubbles and loud lettering.
 
 use super::*;
 use crate::face::{BANG, COMIC};
@@ -7,7 +7,6 @@ use iced::widget::column;
 
 const LINE: f32 = 6.0;
 
-/// The black the panels are drawn in, by day and by night.
 const NIB: Color = Color::from_rgb8(0x11, 0x11, 0x11);
 
 fn caps(s: &str) -> String {
@@ -16,7 +15,6 @@ fn caps(s: &str) -> String {
 fn colours(app: &App) -> [Color; 6] {
     face::chord(&app.look.t, app.look.accent)
 }
-/// The black of the drawing. On a dark skin the lines are drawn in the skin's light ink.
 fn black(app: &App) -> Color {
     app.look.p.ink
 }
@@ -27,7 +25,7 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// What outlines letters: always dark, also where the panels' lines are light.
+/// The outline of letters is always dark, even where panels have light lines.
 fn outline(app: &App) -> Color {
     if app.look.paper_dark() {
         mix(app.look.p.paper, Color::BLACK, 0.5)
@@ -47,7 +45,6 @@ fn cry(s: &str) -> String {
     }
 }
 
-/// A panel: `under` is what is drawn on its ground.
 fn panel<'a>(
     app: &App,
     c: Color,
@@ -82,14 +79,11 @@ fn shade(app: &App, c: Color) -> Color {
     alpha(mix(c, outline(app), 0.42), 0.4)
 }
 
-/// The box a narrator speaks from, a little crooked.
 fn caption<'a>(app: &App, s: &str, c: Color) -> El<'a> {
     let words = label(caps(s)).font(BANG).size(28.0).color(face::on(c));
     let back = scene(Pic::Sheet, &[-0.021, 4.0, 0.0], &[c, black(app)]);
     stack![container(words).padding([14, 22])].push_under(back).into()
 }
-/// A cover standing crooked on the page with a hard shadow.
-/// The playing song's picture, askew; its video stands straight in a frame of its own.
 fn playing<'a>(app: &App, name: &'static str, url: &str, px: f32, angle: f32) -> El<'a> {
     if !app.film.showing() {
         return film::switched(app, tilted(app, url, px, angle), px);
@@ -121,7 +115,6 @@ fn tilted<'a>(app: &App, url: &str, px: f32, angle: f32) -> El<'a> {
     ]
     .into()
 }
-/// A speech bubble; `flat` where there is little height for it.
 fn bubble<'a>(app: &App, tail: (f32, f32), flat: bool, content: impl Into<El<'a>>) -> El<'a> {
     let (long, y) = if flat { (24.0, 18.0) } else { (42.0, 34.0) };
     let back = scene(Pic::Bubble, &[LINE, tail.0, long, tail.1], &[page(app), black(app)]);
@@ -334,7 +327,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     container(all).padding(pad(4.0, edge, 0.0, edge)).into()
 }
 
-/// A picture in a coloured panel with its name under it.
 fn card<'a>(app: &App, it: &Value, w: f32, c: Color) -> El<'a> {
     let k = black(app);
     let px = w * 0.72;
@@ -349,7 +341,6 @@ fn card<'a>(app: &App, it: &Value, w: f32, c: Color) -> El<'a> {
     let body = column![pic, line, words];
     container(tap(it, panel(app, c, None, Some(dots(shade(app, c))), body))).width(w).into()
 }
-/// A mix as an issue of its own.
 fn issue<'a>(app: &App, it: &Value, w: f32, i: usize, c: Color) -> El<'a> {
     let k = black(app);
     let line = || container(space()).width(Fill).height(5).style(bg(k));
@@ -387,7 +378,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
     };
     let by = loud(app, &t.by, 30.0);
     let by = container(by).padding([10, 18]).style(plate_line(page(app), black(app), 4.0));
-    // However many lines the title takes, they leave room for the names under them.
+    // Leave room for the names below, however long the title is.
     let lines = match t.title.chars().count() {
         19.. => 3.0,
         _ if t.title.contains(' ') => 2.0,
@@ -444,7 +435,6 @@ fn hero(app: &App, w: f32) -> El<'_> {
     row![main, column![one, two].spacing(16).width(500)].spacing(16).into()
 }
 
-/// A song in a list.
 #[allow(clippy::too_many_arguments)]
 fn strip<'a>(
     app: &App,
@@ -599,7 +589,6 @@ pub fn search(app: &App) -> El<'_> {
         Some(t) => {
             let area = app.size.height - top() - foot() - 24.0;
             let px = (area - 370.0).min(left_w * 0.6).clamp(120.0, 370.0);
-            // The glass they are seen through.
             let glass = container(cover(app, t, px, px / 2.0))
                 .padding(16)
                 .style(plate_bare(black(app), px));
@@ -667,7 +656,6 @@ pub fn lyrics(app: &App) -> El<'_> {
         .align_x(iced::Right)
         .align_y(iced::Bottom);
     let r = stack![r, tools];
-    // Every few lines the page has something to say itself.
     let turn = app.lyrics.song.score(app.lyric_pos_ms()).1 / 3;
     let word = flourish::bang_word((turn, "line"));
     let star = [c[2], c[0], black(app)];
@@ -698,7 +686,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     container(column![upper, lower].spacing(16)).padding(pad(4.0, edge, 0.0, edge)).into()
 }
 
-/// The song as a page of its own.
 pub fn player(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);

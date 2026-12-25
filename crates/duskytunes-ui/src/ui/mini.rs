@@ -1,5 +1,4 @@
-//! MiniPlayer.qml in a window of its own: drag it anywhere, resize it from any edge. It has three
-//! arrangements: the QML card, a tall one with the cover on top, and a slim bar.
+//! The mini player window. Lithic's has three layouts: wide, tall and a slim bar.
 
 use super::kit::*;
 use crate::app::{App, Message};
@@ -18,8 +17,6 @@ use serde_json::json;
 pub const DEFAULT: Size = Size::new(724.0, 356.0);
 pub const MIN: Size = Size::new(300.0, 84.0);
 
-/// The size it opens in, and where the size it was given is kept: Lithic's is wide, the others'
-/// stand.
 pub fn usual() -> Size {
     super::faces::mini_size()
 }
@@ -31,7 +28,7 @@ pub fn keys() -> (&'static str, &'static str) {
     }
 }
 
-/// Whether a size is one a mini player was dragged to. Larger ones came from a tiling compositor.
+/// Only sizes the user could have dragged it to. Larger ones came from a tiling window manager.
 pub fn sane(s: Size) -> bool {
     (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
 }
@@ -48,9 +45,8 @@ pub struct Mini {
     pub id: window::Id,
     pub size: Size,
     pub view: View,
-    /// It floats at its own size: from here on its size and place are the user's doing.
     pub settled: bool,
-    /// Where the cover was pressed: moving from here drags the window, letting go plays or pauses.
+    /// Where the cover was pressed. Moving from here drags the window, letting go plays or pauses.
     grab: Option<Option<Point>>,
 }
 
@@ -119,7 +115,6 @@ impl App {
     }
 }
 
-/// The cover, filling `w` by `h`, dark towards the bottom where words go over it.
 fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     let l = &app.look;
     let url = app.pb.now.as_ref().map(|n| Track(n).thumbnail()).unwrap_or_default();
@@ -133,7 +128,7 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     };
     let pic: El = match app.art.get(&src) {
         Some(a) => {
-            // Pictures round all four corners alike: draw past the square edge and cut there.
+            // iced can only round all four corners alike, so draw past the edge and cut it off.
             let (iw, ih) = (
                 if corners.top_right == 0.0 { w - ROUND } else { w },
                 if corners.bottom_left == 0.0 { h - ROUND } else { h },
@@ -186,7 +181,6 @@ pub fn draggable<'a>(content: impl Into<El<'a>>) -> El<'a> {
         .into()
 }
 
-/// Buttons over an area that otherwise moves the window.
 fn handle<'a>(content: impl Into<El<'a>>) -> El<'a> {
     mouse_area(content)
         .on_press(Message::Mini(M::Drag))
@@ -210,7 +204,6 @@ fn artist_line<'a>(app: &App, size: f32, c: Color) -> El<'a> {
     r.push(label(artists).size(size).color(c).fill()).into()
 }
 
-/// The same in the middle of the line.
 fn artist_middle<'a>(app: &App, size: f32, c: Color) -> El<'a> {
     let (_, artists, glyph) = words(app);
     let mut r = row![].spacing(5).align_y(Center);
@@ -220,7 +213,6 @@ fn artist_middle<'a>(app: &App, size: f32, c: Color) -> El<'a> {
     container(r.push(label(artists).size(size).color(c))).center_x(Fill).into()
 }
 
-/// `middle` in the middle, whatever stands at the right.
 fn centred<'a>(middle: El<'a>, right: El<'a>) -> El<'a> {
     let side = container(right).width(Fill).align_x(iced::Right).center_y(36);
     stack![side, container(middle).center_x(Fill).center_y(36)].into()
@@ -325,7 +317,6 @@ fn tabs(app: &App, view: View) -> El<'_> {
     .into()
 }
 
-/// What the lyrics and queue tabs show, `h` tall.
 fn panel(app: &App, view: View, h: f32) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;
@@ -397,7 +388,6 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     ));
     let menu = super::overlay::menu_only(app, m.size);
     let all = stack![base, line, edges(l), menu].width(Fill).height(Fill);
-    // It opens out of its corner, and goes back into it when the window returns.
     let back = app.window_coming();
     let all = crate::widgets::pop(all)
         .from(1.0, 1.0)
@@ -412,7 +402,6 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     .into()
 }
 
-/// MiniPlayer.qml.
 fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let l = &app.look;
     let art_w = (w * 232.0 / 724.0).round().min(h).max(180.0);
@@ -571,7 +560,6 @@ fn bar(app: &App, w: f32, h: f32) -> El<'_> {
     row![draggable(cover(app, art_w, h, left_round, false)), main].into()
 }
 
-/// Thin strips along the border that resize the window, and a mark in the corner to say so.
 fn edges<'a>(l: &Look) -> El<'a> {
     use window::Direction as D;
     const E: f32 = 6.0;

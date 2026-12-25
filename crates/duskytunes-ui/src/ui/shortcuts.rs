@@ -1,4 +1,4 @@
-//! ShortcutPicker.qml and the shortcut tiles on Home. One field takes a name or a playlist link.
+//! The shortcut tiles on Home and the dialog to add them.
 
 use super::home::page_width;
 use super::kit::*;
@@ -29,7 +29,6 @@ pub enum P {
     Open,
     Type(String),
     Look(u64),
-    /// Pin it, or unpin it when it is pinned.
     Toggle(Value),
 }
 
@@ -110,13 +109,11 @@ impl App {
     }
 }
 
-/// What a search gives that can be pinned.
 pub fn pinnable(res: &Value) -> Vec<Value> {
     let group = |k: &str| res.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
     ["top", "playlists", "albums", "artists", "songs"].iter().flat_map(|k| group(k)).collect()
 }
 
-/// A playlist read from a link, as a card.
 pub fn as_card(id: &str, pl: &Value) -> Value {
     let art = if text(pl, "cover").is_empty() { text(pl, "thumbnail") } else { text(pl, "cover") };
     json!({ "kind": "playlist", "id": id, "title": text(pl, "title"), "subtitle": text(pl, "subtitle"), "thumbnail": art })
@@ -231,13 +228,11 @@ pub fn what(it: &Value) -> String {
     };
     match text(it, "subtitle") {
         "" => kind.into(),
-        // YouTube's own subtitles often begin with the kind.
         s if s.starts_with(kind) => s.into(),
         s => format!("{kind} \u{b7} {s}"),
     }
 }
 
-/// The pinned tiles and one to add more; nothing without a shortcut.
 pub fn grid(app: &App) -> Option<El<'_>> {
     let l = &app.look;
     let mine = picks(app);

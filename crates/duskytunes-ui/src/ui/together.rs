@@ -1,4 +1,4 @@
-//! ListenTogether.qml: join or host a room, then see who is in it. The daemon keeps the room.
+//! Listen Together: join or host a room. The daemon runs the room itself.
 
 use super::kit::*;
 use crate::app::{text, App, Message, Pending};
@@ -36,10 +36,9 @@ fn make_invite(server: &str, code: &str) -> String {
     format!("DUSKY~{}", STANDARD.encode(format!("{server}|{code}")))
 }
 
-/// The server (empty when only a bare room code was given) and the code.
 fn parse_invite(raw: &str) -> Option<(String, String)> {
     let s = raw.trim();
-    // Ryotunes makes the same invites under its own name.
+    // Ryotunes uses the same invites under its own name.
     let Some(b64) = s.strip_prefix("DUSKY~").or_else(|| s.strip_prefix("RYO~")) else {
         return (!s.is_empty()).then(|| (String::new(), s.to_uppercase()));
     };

@@ -1,4 +1,4 @@
-//! The window: title bar, navigation, page area, queue panel, player bar, toast.
+//! The window around the pages: title bar, navigation, queue, player bar and notices.
 
 use super::kit::*;
 use super::{home, lab, search};
@@ -38,7 +38,6 @@ pub fn view(app: &App) -> El<'_> {
     layered(app, container(frame).width(Fill).height(Fill).style(bg(l.p.paper)).into())
 }
 
-/// Menus, dialogs and notices over the window's content.
 fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
     let l = &app.look;
     let toast: El = match &app.toast {
@@ -56,7 +55,6 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
             toast
         ]
         .push(app.shed.as_ref().map(|(shot, at)| {
-            // The new look's own edge.
             let f = face::now();
             let ink = if l.paper_dark() && f == Face::Comic { l.p.paper } else { l.p.ink };
             let rim = if matches!(f, Face::Comic | Face::Ink) { ink } else { l.accent };
@@ -67,7 +65,6 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
     .into()
 }
 
-/// The queue row under the pointer while it is dragged.
 fn ghost(app: &App) -> El<'_> {
     let l = &app.look;
     let Some(d) = &app.drag else { return space().into() };
@@ -104,7 +101,6 @@ fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
         .into()
 }
 
-/// The page itself, on bare stone; Now Playing has the cover's light behind it.
 fn page_area(app: &App) -> El<'_> {
     let strip = app.lab_on() && app.page() != Page::Home;
     let area_h = super::stage::area_height(app);
@@ -134,7 +130,6 @@ fn page_area(app: &App) -> El<'_> {
         let page = container(page).padding(pad(12.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill);
         column![container(lab::view(app, lab_h)).padding(pad(8.0, 32.0, 0.0, 32.0)), page]
     } else if app.page() == Page::Home {
-        // Its picture runs from edge to edge.
         column![page]
     } else {
         let edge = if app.size.width < 820.0 { 16.0 } else { 32.0 };
@@ -143,8 +138,6 @@ fn page_area(app: &App) -> El<'_> {
         column![page.padding(pad(20.0, edge, edge, edge))]
     };
     let body = body.width(Fill).height(Fill);
-    // A new page slides the last few pixels into place as it clears.
-    // From the right going on, from the left going back, and Now Playing from below.
     let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
     let body = arrive((app.route().uid, app.stage), way, Some(app.look.p.paper), body);
     match app.room.as_ref().filter(|_| app.stage) {
@@ -156,7 +149,6 @@ fn page_area(app: &App) -> El<'_> {
     }
 }
 
-/// How wide the navigation is.
 pub fn nav_width(app: &App) -> f32 {
     if face::now() != Face::Lithic {
         super::faces::rail()
@@ -212,7 +204,6 @@ fn title_bar(app: &App) -> El<'_> {
             .into()
     };
     r = r.push(account);
-    // A small window keeps what cannot be reached any other way.
     let w = app.size.width;
     if w >= 860.0 {
         let discord = text(&app.pb.settings, "discord_rpc") == "true";
@@ -302,9 +293,6 @@ fn providers(app: &App) -> El<'_> {
         .into()
 }
 
-// --- navigation ---------------------------------------------------------------------------------
-
-/// The way to one page: its sign and its name, on the accent while it is open.
 fn destination<'a>(app: &App, name: &'static str, title: &str, page: Page) -> El<'a> {
     let l = &app.look;
     let on = app.page() == page && !app.stage;
@@ -343,7 +331,6 @@ fn destination<'a>(app: &App, name: &'static str, title: &str, page: Page) -> El
         .into()
 }
 
-/// The initial, which opens and closes the sidebar.
 fn initial<'a>(l: &Look) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
@@ -378,7 +365,6 @@ fn compact_nav(app: &App) -> El<'_> {
     container(col).padding([10, 0]).width(size::RAIL_W).height(Fill).into()
 }
 
-/// The playlists as covers under the rail's destinations.
 fn rail_playlists(app: &App) -> El<'_> {
     let l = &app.look;
     if app.playlists.is_empty() {
@@ -420,7 +406,6 @@ fn nav_row<'a>(app: &App, name: &'static str, title: &str, page: Page) -> El<'a>
     row_btn(l, container(r).padding([0, 12]), 40.0, on.then_some(l.accent), None, msg)
 }
 
-/// SubRow: the Library's tabs, shown while it is open.
 fn library_tabs(app: &App) -> El<'_> {
     let l = &app.look;
     if app.page() != Page::Library {
@@ -509,11 +494,8 @@ fn sidebar(app: &App) -> El<'_> {
     .into()
 }
 
-// --- queue panel --------------------------------------------------------------------------------
-
 pub fn panel(app: &App) -> El<'_> {
     let l = &app.look;
-    // The open one is the title; the other waits beside it.
     let tab = |title: &'static str, on: bool, lyrics: bool| -> El<'_> {
         let (t, accent) = (l.t.clone(), l.accent);
         let word = if on {
@@ -598,7 +580,6 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
         None,
         Message::Call("play_index", json!({ "index": index })),
     );
-    // It stands in for the length, which would show through.
     let close = ib("close")
         .size(fs::SM)
         .dia(28.0)
@@ -709,7 +690,7 @@ fn queue(app: &App) -> El<'_> {
             container(label(msg).size(fs::SM).color(l.ink_muted())).padding([8, 12]).height(Fill),
         );
     } else {
-        // Only the rows near the view are built: a radio queue runs to hundreds.
+        // Only build the rows near the visible part. A radio queue can have hundreds.
         const H: f32 = crate::app::QUEUE_ROW;
         let shown = super::tracks::window(rows.len(), H, app.queue_scroll, app.size.height);
         let mut list = column![space().height(shown.start as f32 * H)];
@@ -758,9 +739,6 @@ fn queue(app: &App) -> El<'_> {
     .into()
 }
 
-// --- player bar ---------------------------------------------------------------------------------
-
-/// The least the player bar's sides take.
 const SIDE: f32 = 320.0;
 
 fn player_bar(app: &App) -> El<'_> {
@@ -772,7 +750,6 @@ fn player_bar(app: &App) -> El<'_> {
 
     let (side, width) = bar_zones(app.size.width);
     let name = label(t.title()).size(fs::MD).color(l.p.ink).fill();
-    // What does not fit is there to be read when the pointer asks.
     let fits = t.title().chars().count() as f32 * fs::MD * 0.52 < side - 190.0;
     let name: El = if fits { name.into() } else { tipped_above(l, name, t.title()) };
     let mut title = row![name].spacing(6).align_y(Center);
@@ -793,7 +770,6 @@ fn player_bar(app: &App) -> El<'_> {
     artists = artists.push(label(t.artists()).size(fs::SM).color(l.ink_muted()).fill());
     let song = row![
         artwork(app, &t.thumbnail(), 52.0, l.radius(), "music"),
-        // The next song's name comes in as the song does.
         arrive(&id, (0.0, 8.0), Some(l.p.paper), column![title, artists].spacing(3).width(Fill))
     ]
     .spacing(12)
@@ -836,8 +812,7 @@ fn player_bar(app: &App) -> El<'_> {
     .align_y(Center);
     let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::XS).color(l.ink_faint());
     if app.size.width < 940.0 {
-        // No room for three columns: the timeline runs along the top, the song and the buttons
-        // under it.
+        // Too narrow for three columns: the timeline goes on top, the song and buttons below.
         let mini = row![
             ib(if pb.paused { "play" } else { "pause" })
                 .dia(38.0)
@@ -912,8 +887,6 @@ fn player_bar(app: &App) -> El<'_> {
     column![hline(l.line_soft()), body].into()
 }
 
-/// The moon: lit and with the minutes left while the sleep timer runs.
-/// Lit while the sound is shaped, and says how; a right click offers the curves.
 fn sound_button(app: &App) -> El<'_> {
     use super::sound::Snd;
     let name = app.sound_name();
@@ -937,15 +910,13 @@ fn sleep_button(app: &App) -> El<'_> {
     }
 }
 
-/// How wide the song's name and the buttons on the right may be, and the middle between them. The
-/// middle stays in the middle; what it leaves goes to the sides.
+/// Keeps the middle part centred. The song name and the buttons share what is left.
 fn bar_zones(w: f32) -> (f32, f32) {
     let middle = (w * 0.42).clamp(300.0, 760.0);
     let side = ((w - middle) / 2.0 - 40.0).max(SIDE);
     (side, (w - 2.0 * (side + 40.0)).max(120.0))
 }
 
-/// A vertical scroll area with the client's thin bar.
 pub fn vscroll<'a>(
     l: &Look,
     id: &'static str,
@@ -961,7 +932,6 @@ pub fn vscroll<'a>(
         .style(bar_style(l))
 }
 
-/// A horizontal shelf: scrolled by wheel or drag, no bar.
 pub fn hscroll<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::near(
         scrollable(content)

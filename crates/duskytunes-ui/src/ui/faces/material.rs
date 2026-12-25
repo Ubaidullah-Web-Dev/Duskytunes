@@ -1,12 +1,10 @@
-//! Material You: soft shapes, two quiet containers in the skin's own hue, and a timeline that
-//! waves.
+//! Material You: soft shapes, two quiet colours from the skin and a wavy timeline.
 
 use super::*;
 use crate::face::{containers, lobes, FLEX_BOLD};
 use iced::border::Radius;
 use iced::widget::column;
 
-/// The colours of the two containers and the ink on each.
 fn tones(app: &App) -> [Color; 4] {
     containers(&app.look.t, app.look.accent)
 }
@@ -68,7 +66,6 @@ pub fn rail(app: &App) -> El<'_> {
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let [pc, opc, tc, otc] = tones(app);
-    // On the lyrics page the ground is the container already.
     let ground = if app.stage { l.p.paper } else { pc };
     let back = if app.stage { pc } else { l.p.paper };
     let w = (app.size.width - super::rail() - 40.0).min(1320.0);
@@ -149,7 +146,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
         .into()
 }
 
-/// The shape the `i`th cover of a row is cut in.
 fn shape(i: usize, px: f32) -> Radius {
     match i % 6 {
         0 => lobes(12.0, 2.2),
@@ -294,7 +290,6 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let t = top_song(app);
     let second = w >= 1080.0 && !d.mixes.1.is_empty();
     let art = if w >= 860.0 { 300.0 } else { (w * 0.3).max(130.0) };
-    // The shape behind the cover swells with the sound.
     let glow = scene(Pic::Cookie, &[12.0, 0.022], &[alpha(l.accent, 0.32)])
         .size(art + 44.0, art + 44.0)
         .live(app.hero_live());
@@ -357,7 +352,6 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     row![main, tap(m, card.style(plate_bare(tc, 48.0)))].spacing(20).into()
 }
 
-/// A row in a list: the first and last of a group are rounder at their outer corners.
 #[allow(clippy::too_many_arguments)]
 fn entry<'a>(
     app: &App,
@@ -535,7 +529,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let w = full(app);
     let t = top_song(app);
     let art = (w * 0.25).min(app.size.height * 0.42).clamp(130.0, 400.0);
-    // The shape behind the cover swells with the sound, as on the first page.
     let round = art + (art * 0.16).round();
     let glow = scene(Pic::Cookie, &[12.0, 0.022], &[alpha(app.look.accent, 0.34)])
         .size(round, round)

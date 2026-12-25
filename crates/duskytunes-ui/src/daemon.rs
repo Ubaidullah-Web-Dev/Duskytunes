@@ -1,9 +1,6 @@
-//! The duskytunesd socket: one JSON object per line in both directions (`crates/protocol`).
-//!
-//! [`connection`] is an iced subscription that keeps a connection open, reconnecting every two
-//! seconds while the daemon is away. It reports [`Event::Connected`] with a [`Link`] the app sends
-//! requests through; replies and daemon events arrive as further [`Event`]s. Request ids and what
-//! to do with each reply are the app's business (see `app::Pending`).
+//! The connection to duskytunesd: one JSON object per line, both ways (see `crates/protocol`). It
+//! reconnects every two seconds while the daemon is away. What to do with each reply is up to the
+//! app, see `app::Pending`.
 
 use futures::channel::mpsc;
 use futures::{SinkExt, StreamExt};
@@ -11,7 +8,6 @@ use iced::Subscription;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// Sends request lines to the connected daemon.
 #[derive(Debug, Clone)]
 pub struct Link(mpsc::UnboundedSender<String>);
 
@@ -30,9 +26,7 @@ impl Link {
 pub enum Event {
     Connected(Link),
     Disconnected,
-    /// A pushed daemon event: `{ "event": name, "data": ... }`.
     Push(String, Value),
-    /// A reply: `{ "id", "result" }` or `{ "id", "error": { code, message } }`.
     Reply(u64, Result<Value, String>),
 }
 
@@ -63,7 +57,6 @@ fn run() -> impl futures::Stream<Item = Event> {
                                 l.push('\n');
                                 if wr.write_all(l.as_bytes()).await.is_err() { break; }
                             }
-                            // Every Link is gone: nobody is listening any more.
                             None => break,
                         },
                     }

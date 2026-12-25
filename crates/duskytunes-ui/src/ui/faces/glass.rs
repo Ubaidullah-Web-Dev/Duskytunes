@@ -1,15 +1,14 @@
-//! Glass: clear sheets over coloured light.
+//! Glass: see-through sheets over coloured light.
 
 use super::*;
 use crate::face::ROUND_BOLD;
 use iced::widget::column;
 
-/// The light behind everything: the skin's colours, or the ones it was drawn with.
 pub fn light(app: &App) -> Scene {
     let l = &app.look;
     let mut c = face::chord(&l.t, l.accent);
     if !l.paper_dark() {
-        // By day the light is pale, so dark words stay easy to read on it.
+        // Paler in light mode, so dark text stays readable.
         c = c.map(|c| mix(c, Color::WHITE, 0.5));
     }
     let k = if l.t.skin_id.starts_with("own:") {
@@ -22,7 +21,6 @@ pub fn light(app: &App) -> Scene {
     scene(Pic::Light, &[1.3], &[wall, i(0), i(1), i(2), i(3), i(4), i(5)])
 }
 
-/// A sheet with `content` on it.
 fn sheet<'a>(app: &App, round: f32, content: impl Into<El<'a>>) -> El<'a> {
     pane(app, round, [0.26, 0.07, 0.125], Color::TRANSPARENT, content)
 }
@@ -117,7 +115,7 @@ pub fn bar(app: &App) -> El<'_> {
         r = r.push(container(line).width(Length::FillPortion(4)));
     }
     let r = r.push(extras(app, app.size.width - 100.0));
-    // Words pass under it, so it is thicker than the other sheets.
+    // Text scrolls under this one, so it is less see-through than the others.
     let under = alpha(mix(l.p.paper, l.accent, if l.paper_dark() { 0.06 } else { 0.0 }), 0.93);
     let body = container(r).padding([0, 24]).width(w).height(96).align_y(Center);
     container(pane(app, 48.0, [0.32, 0.16, 0.2], under, body)).width(w).height(96).into()
@@ -127,7 +125,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(ROUND_BOLD).size(27.0).color(app.look.p.ink).fill().into()
 }
 
-/// One song as a row on a sheet.
 fn line<'a>(app: &App, art: &str, name: String, by: String, long: String, on: bool) -> El<'a> {
     let l = &app.look;
     let words = column![
@@ -443,7 +440,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     .width(film::size(app, art).0);
     let mut r = row![].spacing(56);
     if w >= 860.0 {
-        // The song has a sheet of its own.
         r = r.push(beside_words(sheet(app, 48.0, container(left).padding(22))));
     }
     container(r.push(container(verses(app)).width(Fill).height(Fill)))
@@ -456,7 +452,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let t = small(app);
     let film = app.film.showing();
     let mut art = (s.height - 262.0).min(s.width - 80.0).max(60.0);
-    // A video is wider than a cover: it stays below the button in the corner.
+    // A video is wider than a cover, so keep it below the button in the corner.
     art *= ((s.width - 48.0) / super::super::film::size(app, art).0).min(1.0);
     let top = if film { 50.0 } else { 24.0 };
     let words = column![

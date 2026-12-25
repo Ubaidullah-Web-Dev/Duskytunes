@@ -1,6 +1,6 @@
-//! The cover of what plays. It melts into the next song's cover, and when a page shows it in
-//! another place it travels there: the page says only where it stands (`Cover`), and one layer above
-//! all pages (`flights`) draws it on its way.
+//! The cover of the playing song. It fades into the next cover, and when another page shows it
+//! elsewhere it travels there. Pages only mark its place (`Cover`), one layer on top draws the
+//! flight (`flights`).
 
 use super::fade::{along, still};
 use super::film;
@@ -47,13 +47,12 @@ thread_local! {
 }
 
 impl Sky {
-    /// Every widget of a frame is told the same moment, so a new one is a new frame.
+    /// iced gives every widget in a frame the same time, so a new time means a new frame.
     fn tick(&mut self, now: Instant) {
         if self.now != Some(now) {
             (self.now, self.frame) = (Some(now), self.frame + 1);
         }
     }
-    /// Where the cover stood a frame ago, in the same place or in the bar.
     fn before(&self, name: &'static str) -> Option<Spot> {
         let at = |n: &str| self.spots.get(n).filter(|s| s.frame + 1 >= self.frame).cloned();
         at(name).or_else(|| match name {
@@ -63,30 +62,23 @@ impl Sky {
         })
     }
 }
-/// Counts the frames; called from what is on every page.
 pub fn tick(now: Instant) {
     SKY.with_borrow_mut(|s| s.tick(now));
 }
 
-/// The large cover of a page.
 pub const FRONT: &str = "front";
-/// The small one in the player bar.
 pub const BAR: &str = "bar";
-/// The small picture of a video over the pages that have no cover.
 pub const FLOAT: &str = "float";
-/// The one of the mini player.
 pub const MINI: &str = "mini";
 
 pub struct Cover<'a, M> {
     pub name: &'static str,
-    /// The plain picture, or what stands in for it while it loads.
     pub base: Element<'a, M>,
     pub handle: Option<Handle>,
     pub radius: Radius,
     pub filter: FilterMethod,
-    /// It may travel here: not when the page is scrolled, its place is another one then.
+    /// Do not animate while the page scrolls, because the place moves then too.
     pub flies: bool,
-    /// The song's video shows here once there is a picture of it; until then its cover.
     pub film: bool,
 }
 
@@ -97,7 +89,6 @@ struct State {
     since: Option<Instant>,
     at: f32,
     there: bool,
-    /// Whether it was a video's place last time, since when there is a picture, and how clear.
     film: bool,
     lit_since: Option<Instant>,
     lit: f32,
@@ -110,7 +101,6 @@ fn draw(r: &mut Renderer, h: &Handle, f: FilterMethod, b: Rectangle, radius: Rad
     if w <= 0.0 || h_ <= 0.0 {
         return;
     }
-    // It fills its place, what does not fit is cut.
     let k = (b.width / w).max(b.height / h_);
     let all = Size::new(w * k, h_ * k);
     let place = Rectangle::new(
@@ -147,7 +137,6 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
             (s.since, s.at) = (None, if s.last.is_some() && !still() { 0.0 } else { 1.0 });
         }
         if s.film != self.film {
-            // The other shape is another place: it travels there.
             (s.film, s.there, s.lit, s.lit_since) = (self.film, false, 0.0, None);
         }
         tree.diff_children(std::slice::from_ref(&self.base));
@@ -204,7 +193,7 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                             (a.x - b.x).abs() + (a.y - b.y).abs() + (a.width - b.width).abs() > 6.0
                         }
                     });
-                    // Not read yet in this size, the one it was shown in does for the way.
+                    // If this size is not loaded yet, use the old one until it is.
                     let handle = s.shown.clone().or(from.as_ref().and_then(|f| f.handle.clone()));
                     if let (Some(from), Some(handle)) = (from, handle) {
                         s.shown.get_or_insert(handle.clone());
@@ -269,7 +258,7 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
             }
             return;
         }
-        // Until the next song's picture is there the last one stays.
+        // Keep the old cover until the next one has loaded.
         let old = if self.handle.is_none() { &s.shown } else { &s.last };
         let k = if self.handle.is_none() { 0.0 } else { s.at };
         if k < 1.0 {
@@ -277,7 +266,6 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                 draw(r, h, self.filter, b, self.radius, 1.0);
                 if let Some(h) = self.handle.as_ref().filter(|_| k > 0.0) {
                     r.with_layer(b, |r| {
-                        // It comes a little nearer as it clears.
                         let size = 1.0 + 0.07 * (1.0 - k);
                         let c = b.center();
                         let to = Transformation::translate(c.x, c.y)
@@ -321,7 +309,6 @@ impl<'a, M: 'a> From<Cover<'a, M>> for Element<'a, M> {
     }
 }
 
-/// Slow, quick, slow, with the last bit a touch too far and back.
 fn swing(t: f32) -> f32 {
     let c = 1.12;
     let u = t - 1.0;
@@ -330,8 +317,7 @@ fn swing(t: f32) -> f32 {
 fn part(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
 }
-/// Corners between two. Those of a cut or a scalloped cover have no in-between: they change over
-/// while it is quickest.
+/// Cut and scalloped corners cannot be blended, so they switch where the movement is fastest.
 fn corners(a: Radius, b: Radius, k: f32) -> Radius {
     let plain = |r: &Radius| {
         [r.top_left, r.top_right, r.bottom_right, r.bottom_left]
@@ -349,7 +335,6 @@ fn corners(a: Radius, b: Radius, k: f32) -> Radius {
     }
 }
 
-/// The layer the travelling cover is drawn in.
 pub struct Flights;
 pub fn flights() -> Flights {
     Flights
@@ -376,7 +361,6 @@ impl<M> Widget<M, Theme, Renderer> for Flights {
         let Event::Window(window::Event::RedrawRequested(now)) = event else { return };
         SKY.with_borrow_mut(|s| {
             s.tick(*now);
-            // A page left halfway takes its cover with it.
             let (frame, spots) = (s.frame, &s.spots);
             if let Some(f) = &mut s.flight {
                 let t = now.saturating_duration_since(*f.since.get_or_insert(*now));

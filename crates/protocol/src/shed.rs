@@ -1,11 +1,9 @@
-//! Memory a program is done with, handed back. Used by the daemon and by the window.
-//!
-//! Starting up runs a lot of code once (every library's own start, the graphics driver's, the
-//! first page), and all of it stays mapped. libmpv alone brings two hundred libraries of which
-//! playing music needs a handful, one of them with 7 MB of tables for compiling shaders.
+//! Gives memory back to the system once the program is done with it. Used by the daemon and the
+//! window. Starting up runs a lot of code only once, and all of it would stay in memory. libmpv
+//! alone loads two hundred libraries, and music needs only a few of them.
 
-/// Let go of program code and constants. They are unchanged copies of files, so whatever is needed
-/// again is simply mapped again, sixteen pages at a time.
+/// Releases program code and constants. They are unchanged copies of files, so the system reads
+/// them again when needed.
 pub fn code() {
     each(|segment, start, len| {
         if segment.p_flags & libc::PF_W == 0 {
@@ -15,8 +13,8 @@ pub fn code() {
     });
 }
 
-/// Have the libraries' own data, most of it only written while they were loaded, moved to the swap,
-/// which on most desktops is compressed memory. Nothing is lost, and without a swap nothing happens.
+/// Moves the libraries' data to swap, which is compressed memory on most desktops. Nothing is lost,
+/// and without swap nothing happens.
 pub fn libraries() {
     each(|segment, start, len| {
         if segment.p_flags & libc::PF_W != 0 {
@@ -26,8 +24,8 @@ pub fn libraries() {
     });
 }
 
-/// Every loaded segment of this program and its libraries, in whole pages. No library can come or
-/// go meanwhile: the loader is locked.
+/// Goes through every loaded part of this program and its libraries. None can come or go meanwhile,
+/// because the loader is locked.
 fn each(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize)) {
     type Each<'a> = &'a mut dyn FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize);
     unsafe extern "C" fn one(
@@ -59,7 +57,7 @@ fn each(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize)) {
     unsafe { libc::dl_iterate_phdr(Some(one), (&raw mut f).cast()) };
 }
 
-/// What was freed but kept for later goes back to the system.
+/// Hands freed memory back to the system instead of keeping it for later.
 pub fn heap() {
     #[cfg(target_env = "gnu")]
     // SAFETY: only releases memory that is free; it has no preconditions.

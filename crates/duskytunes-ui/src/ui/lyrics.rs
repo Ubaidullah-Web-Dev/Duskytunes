@@ -1,4 +1,4 @@
-//! LyricsPanel.qml: what surrounds the words of the song (`verse.rs` sings them).
+//! The lyrics panel. `verse.rs` draws the words themselves.
 
 use super::kit::*;
 use super::verse::{Sing, Song, Verse};
@@ -13,15 +13,13 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub struct Lyrics {
-    /// The track these are for.
     pub id: String,
     pub data: Option<Value>,
     pub song: Arc<Song>,
     pub loading: bool,
     pub offset_ms: i64,
-    /// When the daemon last said where playback is.
     pub heard: Option<Instant>,
-    /// Scrolled by hand: the view waits before it follows the song again.
+    /// After scrolling by hand, wait a bit before following the song again.
     pub held: bool,
 }
 
@@ -32,7 +30,6 @@ impl Lyrics {
         self.held = false;
         self.guess(secs);
     }
-    /// Words nobody timed are spread over the song, once its length is known.
     pub fn guess(&mut self, secs: f64) {
         if self.song.synced || self.song.lines.is_empty() || secs < 30.0 {
             return;
@@ -41,7 +38,6 @@ impl Lyrics {
             self.song = Arc::new(song);
         }
     }
-    /// What there is to say about the times, when they are not this recording's own.
     pub fn doubt(&self) -> Option<&'static str> {
         if self.song.guess {
             return Some("timing is a guess");
@@ -57,7 +53,6 @@ impl Lyrics {
     }
 }
 
-/// The words of what plays, or why there are none. Only the panel and Now Playing have a footer.
 pub fn view(app: &App, sing: Sing) -> El<'_> {
     let l = &app.look;
     let ly = &app.lyrics;

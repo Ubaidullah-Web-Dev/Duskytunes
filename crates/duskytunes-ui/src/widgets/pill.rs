@@ -1,5 +1,4 @@
-//! What marks the chosen one of a few: a pill, a line, a slab. There is one for the whole row, and
-//! when another is chosen it slides over, stretching on the way like a drop.
+//! The marker behind the chosen item in a row. It slides over when another is chosen.
 
 use super::fade::still;
 use iced::advanced::layout::{self, Layout};
@@ -11,7 +10,6 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 thread_local! {
-    /// Where each was last seen, and in which frame.
     static WAS: RefCell<HashMap<&'static str, (Rectangle, Instant)>> = RefCell::default();
 }
 
@@ -23,7 +21,6 @@ pub struct Pill {
     height: Length,
 }
 
-/// It fills its place; `name` tells one row's mark from another's.
 pub fn pill(name: &'static str, ground: impl Into<Background>, border: Border) -> Pill {
     Pill { name, ground: ground.into(), border, width: Length::Fill, height: Length::Fill }
 }
@@ -35,7 +32,6 @@ impl Pill {
     }
 }
 
-/// The four edges, each on a spring of its own: the leading ones are stiffer, so it stretches.
 #[derive(Default)]
 struct State {
     edges: Option<[Spring; 4]>,
@@ -48,7 +44,7 @@ struct Spring {
 }
 impl Spring {
     fn step(&mut self, to: f32, stiff: f32, dt: f32) {
-        // Small steps, so that a late frame does not throw it.
+        // Small steps, so one late frame does not make it overshoot.
         let n = (dt / 0.004).ceil().max(1.0);
         let h = dt / n;
         for _ in 0..n as usize {
@@ -96,7 +92,6 @@ impl<M> Widget<M, Theme, Renderer> for Pill {
         let set = |b: Rectangle| edges(b).map(|at| Spring { at, speed: 0.0 });
         let e = s.edges.get_or_insert_with(|| {
             let was = WAS.with_borrow(|w| w.get(self.name).map(|w| w.0));
-            // Another size of window has another row.
             let near = was.filter(|w| (w.y - b.y).abs() < 2.0 || (w.x - b.x).abs() < 2.0);
             set(near.filter(|_| !still()).unwrap_or(b))
         });

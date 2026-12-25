@@ -1,5 +1,4 @@
-//! Something that opens over the page and closes again: a menu, a dialog, a whole window's content.
-//! It grows out of the point it belongs to and clears from a veil; closing, it goes back there.
+//! Opens menus and dialogs out of the point they belong to, and closes them back into it.
 
 use super::fade::along;
 use iced::advanced::layout::{self, Layout};
@@ -17,7 +16,6 @@ pub const CLOSE: Duration = Duration::from_millis(130);
 
 pub struct Pop<'a, M> {
     content: Element<'a, M>,
-    /// Where it grows from, as parts of its width and height.
     from: (f32, f32),
     small: f32,
     veil: Option<(Color, Radius)>,
@@ -41,7 +39,6 @@ impl<M> Pop<'_, M> {
         self.from = (x, y);
         self
     }
-    /// How large it is before it has opened.
     pub fn small(mut self, k: f32) -> Self {
         self.small = k;
         self
@@ -50,7 +47,6 @@ impl<M> Pop<'_, M> {
         self.veil = Some((c, radius.into()));
         self
     }
-    /// On its way out: it is only looked at from now on.
     pub fn closing(mut self, on: bool) -> Self {
         self.closing = on;
         self.over = if on { CLOSE } else { self.over };
@@ -65,7 +61,6 @@ impl<M> Pop<'_, M> {
 struct State {
     closing: bool,
     since: Option<Instant>,
-    /// 0 gone, 1 there.
     at: f32,
 }
 
@@ -205,7 +200,6 @@ impl<'a, M: 'a> From<Pop<'a, M>> for Element<'a, M> {
     }
 }
 
-/// A flat colour over everything that comes and goes with what it is behind.
 pub struct Shade {
     color: Color,
     closing: bool,

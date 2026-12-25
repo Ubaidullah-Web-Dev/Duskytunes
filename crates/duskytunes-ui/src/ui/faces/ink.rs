@@ -1,4 +1,4 @@
-//! Ink: a brush, washed mountains and a red sun. The mountains rise with the music.
+//! Ink: brush strokes, washed mountains and a red sun. The mountains rise with the music.
 
 use super::*;
 use crate::face::{BRUSH, MINCHO, MINCHO_BOLD};
@@ -15,7 +15,6 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 fn brush(app: &App) -> [Color; 3] {
-    // Light ink on dark paper needs less of it.
     let ink = alpha(app.look.p.ink, if app.look.paper_dark() { 0.55 } else { 1.0 });
     [ink, app.look.p.paper, seal_ink(app)]
 }
@@ -25,7 +24,6 @@ struct Range {
     mist: f32,
     fade: f32,
     sun: [f32; 3],
-    /// How wide a window the ranges are drawn for.
     over: f32,
 }
 fn hills(app: &App, r: Range) -> Scene {
@@ -53,7 +51,7 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(MINCHO_BOLD).size(40.0).color(app.look.p.ink).fill().into()
 }
 
-/// The character that stands for a list: for what its name says, or one of the seasons.
+/// The character shown for a list, picked by its name, or else one of the seasons.
 fn kanji(name: &str, i: usize) -> &'static str {
     const SAID: [(&[&str], &str); 24] = [
         (&["night", "late", "midnight", "sleep"], "\u{591c}"),
@@ -157,7 +155,6 @@ pub fn bar(app: &App) -> El<'_> {
     container(column![hline(alpha(l.p.ink, 0.2)), r]).height(foot()).style(bg(l.p.paper)).into()
 }
 
-/// A sheet of paper with a soft shadow.
 fn paper(app: &App) -> impl Fn(&iced::Theme) -> container::Style {
     let c = app.look.p.paper_lift;
     let shade = Color { a: 0.13, ..Color::BLACK };
@@ -170,7 +167,6 @@ fn paper(app: &App) -> impl Fn(&iced::Theme) -> container::Style {
         ..fill_style(c, border(Color::TRANSPARENT, 0.0, 0.0))
     }
 }
-/// A hanging scroll, `w` by `h`, with a character over mountains.
 fn scroll<'a>(
     app: &App,
     sign: &str,
@@ -458,7 +454,6 @@ pub fn lyrics(app: &App) -> El<'_> {
         seed: 8.1,
         mist: 0.0,
         fade: 1.0,
-        // The sun goes down as the song does.
         sun: [w * 0.83, (area * (0.16 + 0.42 * gone)).max(110.0), 90.0],
         over: w,
     };
@@ -502,7 +497,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     .into()
 }
 
-/// The song as a picture on the wall.
 pub fn player(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);

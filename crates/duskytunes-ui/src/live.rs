@@ -1,4 +1,5 @@
-//! Live feeds that are not the daemon: palette files changing, the spectrum, the dev socket.
+//! Live input that does not come from the daemon: theme files, the sound spectrum and the test
+//! socket.
 
 use futures::channel::mpsc::Sender;
 use futures::SinkExt;
@@ -6,8 +7,8 @@ use iced::Subscription;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-/// Yields whenever a file the theme depends on appears, changes or goes away. Four `stat`s a
-/// second; the app itself only wakes on a change.
+/// Reports when a file the theme uses changes. It checks four times a second, and the app only
+/// wakes up when something did.
 pub fn theme_changes() -> Subscription<()> {
     Subscription::run(|| {
         iced::stream::channel(4, async |mut out: Sender<()>| {
@@ -30,9 +31,8 @@ pub fn theme_changes() -> Subscription<()> {
     })
 }
 
-/// Hears the music for the visualisers, thirty times a second, without sending a message for it
-/// (`ui::viz::hear`). Subscribe only while one is on screen and music plays: dropping the
-/// subscription ends the recording.
+/// Listens to the music for the visualizers, thirty times a second, without waking the app.
+/// Dropping the subscription stops the recording.
 pub fn spectrum() -> Subscription<()> {
     const FPS: usize = 30;
     Subscription::run(|| {
@@ -48,11 +48,9 @@ pub fn spectrum() -> Subscription<()> {
     })
 }
 
-/// One picture of the sound for the oscilloscope and vectorscope, 25 a second.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Scope {
     pub wave: Vec<f32>,
-    /// Left and right, sample by sample.
     pub xy: Vec<(f32, f32)>,
     pub rms: f32,
 }
@@ -62,8 +60,7 @@ const FRAMES: usize = RATE / 25;
 const TRACE: usize = 180;
 const DOTS: usize = 240;
 
-/// tools/audio_scope_bridge.py analyse(): scaled so a quiet master still shows, and started at a
-/// rising zero crossing so a steady tone stands still.
+/// Scaled so quiet songs still show. It starts at a zero crossing so a steady tone stands still.
 pub fn analyse(audio: &[(f32, f32)], scale: &mut f32) -> Scope {
     let n = audio.len();
     let peak = audio.iter().fold(0f32, |m, (l, r)| m.max(l.abs()).max(r.abs()));
@@ -90,8 +87,8 @@ pub fn analyse(audio: &[(f32, f32)], scale: &mut f32) -> Scope {
     }
 }
 
-/// The default output's own sound, as PipeWire plays it, `frames` at a time. Nothing is written
-/// anywhere. Returns only when there is no pw-record.
+/// Records what the default output plays, through PipeWire. Nothing is saved. Only returns if
+/// pw-record is missing.
 async fn listen<T>(
     name: &str,
     frames: usize,
@@ -99,7 +96,7 @@ async fn listen<T>(
     mut turn: impl FnMut(Vec<(f32, f32)>) -> Option<T>,
 ) {
     use tokio::io::AsyncReadExt;
-    // Older pw-record has no --raw; there "-" is raw already.
+    // Older versions of pw-record have no --raw, there "-" already means raw.
     let mut raw = true;
     loop {
         let mut cmd = tokio::process::Command::new("pw-record");
@@ -145,8 +142,7 @@ pub fn scope() -> Subscription<Result<Scope, String>> {
     })
 }
 
-/// `$DUSKYTUNES_CTL`: a socket that takes `nav home`, `sidebar on`... for screenshot tests, as
-/// the QML client's did.
+/// `$DUSKYTUNES_CTL`: a socket that takes commands like `nav home`, for screenshot tests.
 pub fn ctl() -> Subscription<String> {
     if std::env::var_os("DUSKYTUNES_CTL").is_none() {
         return Subscription::none();

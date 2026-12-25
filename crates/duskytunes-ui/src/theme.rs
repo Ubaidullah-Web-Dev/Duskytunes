@@ -1,10 +1,6 @@
-//! Colours, type and metrics: a port of the QML client's Dusky `Tokens`, `Skin` and `Style`.
-//!
-//! A [`Theme`] is resolved from the user's skin choice (`client.json` `skin`/`themeMode`), the
-//! skin manifests on disk and, for the `system` and `matugen` skins, Dusky's live wallpaper palette
-//! (`~/.cache/dusky/colors.json`, then `~/.config/matugen/generated/dusky.json`). Every colour the
-//! interface paints is derived here, with the same formulas the QML used, so a wallpaper change
-//! repaints the Rust client exactly as it did the old one.
+//! Colours, fonts and sizes. Everything comes from the chosen skin, and for the `system` and
+//! `matugen` skins from Dusky's wallpaper colours (`~/.cache/dusky/colors.json`, then
+//! `~/.config/matugen/generated/dusky.json`).
 
 use crate::face;
 use iced::font::Weight;
@@ -13,28 +9,21 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-// --- fonts ----------------------------------------------------------------------------------
-
-/// Lithic's body type.
 pub const UI: Font = Font::with_name("Geologica");
-/// Body type.
 pub fn ui() -> Font {
     face::now().text().unwrap_or(UI)
 }
-/// Figures and small notes, which used to be a typewriter face.
 pub fn mono() -> Font {
     ui()
 }
 pub fn bold() -> Font {
     face::now().strong().unwrap_or(Font { weight: Weight::Semibold, ..UI })
 }
-/// Titles on dark stone, and on light.
 const GOTHIC: Font = Font { weight: Weight::Semibold, ..Font::with_name("Grenze Gotisch") };
 const CARVED: Font = Font::with_name("Forum");
 
 static LIGHT: AtomicBool = AtomicBool::new(false);
 
-/// Titles: blackletter on a dark ground, inscriptional capitals on a light one.
 pub fn display() -> Font {
     if let Some(f) = face::now().title() {
         f
@@ -44,12 +33,10 @@ pub fn display() -> Font {
         GOTHIC
     }
 }
-/// The ground the titles are now set on.
 pub fn set_ground(light: bool) {
     LIGHT.store(light, Ordering::Relaxed);
 }
 
-/// A face's natural line height (ascent + descent over em).
 pub fn natural_line(f: Font) -> f32 {
     if f.family == GOTHIC.family {
         1.22
@@ -65,7 +52,6 @@ pub fn natural_line(f: Font) -> f32 {
         1.25
     }
 }
-/// The average width of a letter in it, over em.
 pub fn letter(f: Font) -> f32 {
     if f.family == GOTHIC.family {
         0.42
@@ -80,7 +66,6 @@ pub fn letter(f: Font) -> f32 {
     }
 }
 
-/// Lithic's faces (SIL OFL), loaded into the text system at start-up.
 pub const FONT_BYTES: [&[u8]; 4] = [
     include_bytes!("../../../fonts/Geologica-Regular.ttf"),
     include_bytes!("../../../fonts/Geologica-SemiBold.ttf"),
@@ -88,9 +73,7 @@ pub const FONT_BYTES: [&[u8]; 4] = [
     include_bytes!("../../../fonts/Forum-Regular.ttf"),
 ];
 
-// --- the palette ----------------------------------------------------------------------------
-
-/// The eight roles a skin (or the wallpaper) provides. Everything else is derived.
+/// The eight colours a skin or the wallpaper provides. All others are worked out from them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
     pub paper: Color,
@@ -104,7 +87,6 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// Skin.qml's built-in Paper, dark.
     pub fn paper_dark() -> Self {
         Self {
             paper: hex("#050505"),
@@ -130,12 +112,10 @@ impl Palette {
         }
     }
 
-    /// This palette in the colour of a cover: every role keeps how light it is, which keeps it as
-    /// readable as it was, and takes the cover's hue.
+    /// These colours tinted like a cover. Each keeps its brightness, so text stays readable.
     pub fn worn(&self, c: Color) -> Palette {
         let (h, s, _) = to_hsl(c);
         let dark = luma(self.paper) < 0.5;
-        // A dull cover makes a dull room.
         let k = (s / 0.55).clamp(0.45, 1.0);
         let tone = |c: Color, sat: f32| from_hsl(h, sat * k, to_hsl(c).2);
         Palette {
@@ -163,7 +143,7 @@ impl Palette {
         }
     }
 
-    /// A skin manifest's `modes.<mode>` object over a base palette (missing keys keep the base).
+    /// Reads one mode of a skin file. Missing colours are taken from `base`.
     fn from_mode(obj: &Value, base: Palette) -> Palette {
         let get =
             |k: &str, d: Color| obj.get(k).and_then(Value::as_str).and_then(parse_hex).unwrap_or(d);
@@ -179,10 +159,8 @@ impl Palette {
         }
     }
 
-    /// Dusky's material roles (colors.json) or its dusky.json, as Tokens.duskyRoles maps them.
     fn from_dusky(d: &Value) -> Option<Palette> {
         let s = |k: &str| d.get(k).and_then(Value::as_str).and_then(parse_hex);
-        // colors.json carries Material role names.
         if let Some(surface) = s("surface").filter(|_| d.get("onSurface").is_some()) {
             let primary = s("primary")?;
             return Some(Palette {
@@ -212,7 +190,6 @@ impl Palette {
     }
 }
 
-/// Skin geometry and motion (`shape`, `motion` in a manifest).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shape {
     pub radius: f32,
@@ -227,7 +204,6 @@ pub enum AccentPolicy {
     Fixed(Color),
 }
 
-/// The resolved look: palette + derived roles + the skin's choices.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Theme {
     pub skin_id: String,
@@ -235,7 +211,6 @@ pub struct Theme {
     pub shape: Shape,
     pub accent_policy: AccentPolicy,
     pub wash: f32,
-    /// `system` or `matugen`: the room wears the wallpaper's primary.
     pub wallpaper_theme: bool,
     pub ui_scale: f32,
 }
@@ -255,7 +230,6 @@ impl Default for Theme {
 }
 
 impl Theme {
-    // Tokens' derived roles.
     pub fn ink_muted(&self) -> Color {
         alpha(self.p.ink_dim, 0.88)
     }
@@ -280,27 +254,22 @@ impl Theme {
             a,
         )
     }
-    /// Surface hover.
     pub fn tint5(&self) -> Color {
         self.tint(0.3, 0.07)
     }
-    /// Control hover.
     pub fn tint10(&self) -> Color {
         self.tint(0.4, 0.12)
     }
-    /// Pressed.
     pub fn tint16(&self) -> Color {
         self.tint(0.5, 0.18)
     }
     pub fn paper_dark(&self) -> bool {
         (self.p.paper.r + self.p.paper.g + self.p.paper.b) / 3.0 < 0.5
     }
-    /// Dialog backdrops: near-black tinted by the paper.
     pub fn scrim(&self) -> Color {
         Color::from_rgb(self.p.paper.r * 0.3, self.p.paper.g * 0.3, self.p.paper.b * 0.3)
     }
 
-    /// Style.accent: the one saturated colour the chrome borrows.
     pub fn accent(&self, provider: &str, art: Option<Color>, playing: bool) -> Color {
         if self.wallpaper_theme {
             return self.p.sun;
@@ -321,7 +290,6 @@ impl Theme {
     pub fn accent_soft(accent: Color) -> Color {
         alpha(accent, 0.16)
     }
-    /// The room's light: the wallpaper's primary for wallpaper themes, else the catalogue's colour.
     pub fn room_color(&self, accent: Color, provider: &str) -> Color {
         if self.wallpaper_theme {
             accent
@@ -330,29 +298,25 @@ impl Theme {
         }
     }
 
-    // Corners are cut, not rounded: a negative radius (see vendor/iced_wgpu).
-    /// The cut of buttons, rows and covers.
+    // A negative radius means the corner is cut, not rounded (see vendor/iced_wgpu).
     pub fn radius(&self) -> f32 {
         if let Some((r, _)) = face::now().corners() {
             return r;
         }
         -(self.shape.radius * 0.9 * self.ui_scale).round()
     }
-    /// The cut of what sits inside such a box.
     pub fn inner(&self) -> f32 {
         if let Some((r, _)) = face::now().corners() {
             return (r - 3.0).max(0.0);
         }
         (self.radius() + 2.0).min(0.0)
     }
-    /// The cut of large slabs.
     pub fn slab(&self) -> f32 {
         if let Some((_, r)) = face::now().corners() {
             return r;
         }
         -(self.shape.radius_card * self.ui_scale).round()
     }
-    /// The ink on something filled with the accent.
     pub fn on_accent(&self, accent: Color) -> Color {
         if accent == self.p.bone {
             self.p.ink_on_bone
@@ -364,7 +328,6 @@ impl Theme {
     }
 }
 
-/// Style.fs: the type roles, px at scale 1.
 pub mod fs {
     pub const MICRO: f32 = 11.0;
     pub const XS: f32 = 11.5;
@@ -376,14 +339,12 @@ pub mod fs {
     pub const HERO: f32 = 54.0;
 }
 
-/// Style's fixed sizes (px at scale 1).
 pub mod size {
     pub const ROW_H: f32 = 52.0;
     pub const CTL_H: f32 = 36.0;
     pub const HERO_ART: f32 = 168.0;
     pub const CARD_W: f32 = 168.0;
     pub const SIDEBAR_W: f32 = 248.0;
-    /// The rail of destinations when the sidebar is closed.
     pub const RAIL_W: f32 = 88.0;
     pub const PANEL_W: f32 = 340.0;
     pub const TITLE_BAR_H: f32 = 44.0;
@@ -398,8 +359,6 @@ pub fn provider_color(p: &str) -> Color {
         _ => hex("#ff2d2d"),
     }
 }
-
-// --- resolving the theme from disk -------------------------------------------------------------
 
 pub fn state_home() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
@@ -420,14 +379,13 @@ pub fn cache_home() -> PathBuf {
 pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
 }
-/// Where the packaged data lives (skins, fonts): `/usr/share/duskytunes`, or a dev override.
+/// Where skins and fonts are installed: `/usr/share/duskytunes`, or a folder set for development.
 pub fn share_dir() -> PathBuf {
     std::env::var_os("DUSKYTUNES_SHARE")
         .map(PathBuf::from)
         .unwrap_or_else(|| "/usr/share/duskytunes".into())
 }
 
-/// The files a theme depends on; the app watches these and re-resolves on change.
 pub fn watched_files() -> Vec<PathBuf> {
     vec![
         cache_home().join("dusky/colors.json"),
@@ -441,7 +399,6 @@ fn read_json(p: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
 }
 
-/// One installed skin manifest.
 #[derive(Debug, Clone)]
 pub struct SkinFile {
     pub id: String,
@@ -450,12 +407,11 @@ pub struct SkinFile {
     pub manifest: Value,
 }
 
-/// Every skin on disk, first directory wins: dev dirs, user, store, shipped.
+/// If two skins share a name the first folder wins: development, user, store, built in.
 pub fn list_skins() -> Vec<SkinFile> {
     scan_skins().0
 }
 
-/// The skins, and what is wrong with a file that should have been one.
 pub fn scan_skins() -> (Vec<SkinFile>, String) {
     let mut bad = String::new();
     let mut dirs: Vec<(PathBuf, &'static str)> = std::env::var("DUSKYTUNES_SKIN_DIRS")
@@ -516,8 +472,8 @@ fn mode_json(p: &Palette) -> Value {
     })
 }
 
-/// Skin.withLive: the Matugen skin wears the wallpaper's palette, and exists even where no template
-/// has written its file.
+/// The Matugen skin uses the wallpaper's colours and exists even if no template has written its
+/// file.
 fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
     let Some(p) = live else { return skins };
     let (mode, other) = if luma(p.paper) > 0.5 { ("light", "dark") } else { ("dark", "light") };
@@ -528,7 +484,8 @@ fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
     });
     let mut modes = serde_json::json!({});
     modes[mode] = mode_json(&p);
-    // The file's other mode belongs to this wallpaper only while its own primary still matches.
+    // The other mode in the file may still be from an older wallpaper. Only use it if the main
+    // colour matches.
     let old = m.get("modes").cloned().unwrap_or(Value::Null);
     let sun = old.get(mode).and_then(|o| o.get("sun")).and_then(Value::as_str).unwrap_or_default();
     if sun.eq_ignore_ascii_case(&css(p.sun)) {
@@ -537,11 +494,10 @@ fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
         }
     }
     if modes.get(other).is_none() {
-        // A wallpaper is read in one mode. The other is made from its hue, so that both can be had.
+        // A wallpaper is only read as light or dark. The other mode is made from its hue.
         let base = if other == "light" { Palette::paper_light() } else { Palette::paper_dark() };
         let mut made = base.worn(p.sun);
         if other == "light" {
-            // Paper with a breath of the hue, not a coloured wall.
             let h = to_hsl(p.sun).0;
             (made.paper, made.paper_lift) = (from_hsl(h, 0.42, 0.925), from_hsl(h, 0.5, 0.965));
         }
@@ -565,7 +521,6 @@ pub fn luma(c: Color) -> f32 {
 }
 
 impl SkinFile {
-    /// Its own colours, as a card shows them: the wallpaper's for the generated skin.
     pub fn palette(&self) -> Palette {
         manifest_palette(
             &self.manifest,
@@ -581,7 +536,7 @@ pub fn skins_dir() -> PathBuf {
     config_home().join("duskytunes/skins")
 }
 
-/// Skin.forkCurrent: a new skin in the user's folder that looks like `t`. Never writes over one.
+/// Copies `t` into a new skin in the user's folder. Never overwrites one.
 pub fn fork(t: &Theme, id: &str) -> Result<PathBuf, String> {
     let dir = skins_dir().join(id);
     if dir.exists() {
@@ -613,7 +568,6 @@ pub fn fork(t: &Theme, id: &str) -> Result<PathBuf, String> {
     Ok(file)
 }
 
-/// The palette Dusky wrote for the current wallpaper.
 fn live_palette() -> Option<Palette> {
     if let Some(p) =
         read_json(&cache_home().join("dusky/colors.json")).and_then(|d| Palette::from_dusky(&d))
@@ -628,8 +582,7 @@ fn live_palette() -> Option<Palette> {
     None
 }
 
-/// Dusky's live wallpaper palette: colors.json first, then dusky.json, then the generated
-/// matugen skin (Tokens.refreshWall's order).
+/// Looks for colors.json first, then dusky.json, then the generated matugen skin.
 pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
     if let Some(p) = live_palette() {
         return Some(p);
@@ -644,7 +597,6 @@ pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
     Some(Palette::from_mode(mode, Palette::paper_dark()))
 }
 
-/// How well one can be read on the other (WCAG).
 #[cfg(test)]
 pub fn contrast(a: Color, b: Color) -> f32 {
     let light = |c: Color| {
@@ -655,7 +607,6 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     a.max(b) / a.min(b)
 }
 
-/// Resolve the theme for `skin` ("system" or an id) and `mode` ("system" | "light" | "dark").
 pub fn resolve(skin: &str, mode: &str) -> Theme {
     let skin =
         std::env::var("DUSKYTUNES_SKIN").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| {
@@ -702,7 +653,7 @@ pub fn resolve(skin: &str, mode: &str) -> Theme {
 
     let light_pref = mode == "light";
     let p = if follow_system || skin == "matugen" {
-        // The live wallpaper palette wins; a pinned light/dark mode picks the manifest's mode.
+        // Wallpaper colours win. If light or dark is fixed, that part of the skin is used.
         match (mode.as_str(), wallpaper_palette(light_pref)) {
             ("system", Some(p)) => p,
             (_, Some(p)) if skin == "matugen" || follow_system => {
@@ -746,13 +697,11 @@ fn manifest_palette(manifest: &Value, mode: &str) -> Palette {
     }
 }
 
-// --- colour helpers ------------------------------------------------------------------------
-
 pub fn hex(s: &str) -> Color {
     parse_hex(s).unwrap_or(Color::BLACK)
 }
 
-/// `#rrggbb` or `#rrggbbaa` (CSS order) or Qt's `#aarrggbb`? Skins and Dusky use `#rrggbb`.
+/// Skins and Dusky write `#rrggbb` or `#rrggbbaa`. Qt files write `#aarrggbb`.
 pub fn parse_hex(s: &str) -> Option<Color> {
     let h = s.strip_prefix('#')?;
     let byte = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
@@ -843,11 +792,11 @@ mod tests {
         assert!(with_live(Vec::new(), None).is_empty());
         let made = with_live(Vec::new(), Some(p));
         assert_eq!((made[0].id.as_str(), made[0].palette()), ("matugen", p));
-        // Read from a dark wallpaper, it can still be light, in the same hue and readable.
+        // A dark wallpaper also gives a light version, readable and in the same hue.
         let day = manifest_palette(&made[0].manifest, "light");
         assert!(luma(day.paper) > 0.6 && luma(day.ink) < 0.25, "{day:?}");
         assert!((to_hsl(day.sun).0 - to_hsl(p.sun).0).abs() < 0.02);
-        // A template file from another wallpaper keeps its shape but not its colours.
+        // A template from an older wallpaper keeps its shape but not its colours.
         let old = SkinFile {
             id: "matugen".into(),
             name: "Matugen".into(),
@@ -860,7 +809,6 @@ mod tests {
             (s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palette()),
             (Some(3), true, p)
         );
-        // Its light colours are this wallpaper's, not the old one's green.
         assert_eq!(s.manifest["modes"]["light"], made[0].manifest["modes"]["light"]);
     }
 

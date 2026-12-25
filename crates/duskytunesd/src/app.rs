@@ -231,9 +231,8 @@ pub fn build(
         });
     }
 
-    // The hidden webviews are two browser processes of over 100 MB each, needed for a few seconds
-    // per song at most (and the next song is prepared while this one plays): let go of them soon,
-    // and of the memory freed along the way.
+    // The hidden browser pages use over 100 MB each and are only needed for a few seconds, so
+    // close them soon and give the memory back.
     {
         let cipher = cipher.clone();
         let potoken = potoken.clone();
@@ -246,7 +245,7 @@ pub fn build(
             let (mut turn, mut worked) = (0u32, false);
             loop {
                 tokio::select! {
-                    // A page was put together from megabytes of someone's JSON.
+                    // Building a page goes through megabytes of JSON.
                     _ = crate::server::BIG_ANSWER.notified() => {
                         tokio::time::sleep(Duration::from_millis(400)).await;
                         shed::heap();
@@ -258,8 +257,8 @@ pub fn build(
                 cipher.teardown_if_idle(WEBVIEW_IDLE).await;
                 potoken.teardown_if_idle(WEBVIEW_IDLE).await;
                 shed::heap();
-                // What ran to start, for a page, or in the last minute; now and then what the
-                // libraries keep.
+                // Release code that only ran at startup or for a page, and now and then the
+                // libraries' data too.
                 if std::mem::take(&mut worked) || turn < 4 || turn % 4 == 0 {
                     shed::code();
                 }

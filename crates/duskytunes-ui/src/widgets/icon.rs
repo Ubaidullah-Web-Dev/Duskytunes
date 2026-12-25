@@ -1,7 +1,5 @@
-//! The client's icon set (Hugeicons, MIT), baked from the QML glyph table into
-//! `assets/icons/*.svg`. Icons are white strokes recoloured at draw time, like QML's Icon.qml.
-//! An icon without a colour of its own takes the surrounding text colour, so it follows a
-//! button's hover and pressed states.
+//! The icons (Hugeicons, MIT) from `assets/icons`. They take the colour of the text around them
+//! unless given one.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::svg::{self, Handle, Svg};
@@ -24,7 +22,6 @@ pub struct Icon {
     color: Option<Color>,
 }
 
-/// An icon `size` px square; an unknown name draws nothing (QML's behaviour).
 pub fn icon(name: &str, size: f32) -> Icon {
     Icon { handle: handles().get(name).cloned(), size, color: None }
 }
@@ -65,7 +62,7 @@ impl<Message, Theme, R: svg::Renderer> Widget<Message, Theme, R> for Icon {
                 rotation: Radians(0.0),
                 opacity: 1.0,
             };
-            // On half a pixel a thin straight stroke can fall between two rows and vanish.
+            // Between two pixels a thin line can disappear, so use whole ones.
             let b = layout.bounds();
             renderer.draw_svg(svg, Rectangle { x: b.x.round(), y: b.y.round(), ..b }, *viewport);
         }

@@ -1,30 +1,25 @@
-//! Where a song is, between the few times a second that the player says so. The place moves on by
-//! itself, takes a correction without a jump, and travels there when the song is another one.
+//! Smooth playback position. The player only reports it a few times a second, so this keeps moving
+//! in between and corrects itself without jumping.
 
 use super::fade::still;
 use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Glide {
-    /// Where it is shown.
     pub at: f64,
-    /// 1 while it runs, 0 at rest: how high the wave stands.
     pub alive: f32,
-    /// How far the wave has moved, in radians.
     pub turn: f32,
     told: f64,
     since: Option<Instant>,
     last: Option<Instant>,
 }
 
-/// How much of the way is left after `dt`, going `k` times quicker than a second.
 fn left(dt: f64, k: f64) -> f64 {
     (-dt * k).exp()
 }
 
 impl Glide {
-    /// One frame. `told` is the last word on the place, `run` how many of its units pass in a
-    /// second, `span` how many there are.
+    /// `told` is the last reported position, `run` how much passes per second, `span` the total.
     pub fn step(&mut self, told: f64, run: f64, span: f64, held: bool, now: Instant) {
         let first = self.last.is_none();
         let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f64());
@@ -32,17 +27,17 @@ impl Glide {
         if told != self.told || self.since.is_none() || run == 0.0 {
             (self.told, self.since) = (told, Some(now));
         }
-        // It may be late, but not by long: then the player has stopped to load.
+        // A report can be late. If it is very late the player is probably loading.
         let age = self.since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f64());
         let goal = (told + run * age.min(0.6)).min(span);
         let up = if run > 0.0 && !held { 1.0 } else { 0.0 };
-        // After a rest of the window it is simply there.
+        // After the window was idle, go straight to the right place.
         if first || held || still() || dt > 1.0 {
             self.at = goal;
             self.alive = if first || dt > 1.0 || still() { up } else { self.alive };
         } else {
             let to = goal - self.at - run * dt;
-            // A small error is let run out unseen; a leap is travelled.
+            // Small errors are corrected slowly, big jumps are animated.
             let k = if to.abs() > span * 0.004 { 9.0 } else { 2.5 };
             self.at += run * dt + to * (1.0 - left(dt, k));
         }
@@ -55,10 +50,8 @@ impl Glide {
             self.turn = (self.turn + dt.min(0.1) as f32 * 2.3 * self.alive) % std::f32::consts::TAU;
         }
     }
-    /// How far it still has to travel to where it was told to be.
     pub fn off(&self, run: f64) -> f64 {
         if run > 0.0 {
-            // Running, it is never told again exactly where it is.
             ((self.told - self.at).abs() - run * 0.6).max(0.0)
         } else {
             (self.told - self.at).abs()
@@ -78,7 +71,6 @@ mod tests {
         let (mut was, mut told) = (None, 10.0);
         for i in 0..180u64 {
             let ms = i * 16;
-            // The player speaks four times a second, a little late now and then.
             if ms % 256 < 16 {
                 told = 10.0 + ms as f64 / 1000.0 - if ms % 512 < 16 { 0.03 } else { 0.0 };
             }

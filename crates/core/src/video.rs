@@ -1,5 +1,5 @@
-//! The music video of the playing song. Sound always comes from the song itself; this only finds a
-//! picture for it and says which moment of the one belongs to which of the other.
+//! Finds the music video of the playing song and works out which moment of the video matches which
+//! moment of the song. The sound always comes from the song.
 
 use crate::state::AppState;
 use parking_lot::Mutex;
@@ -20,7 +20,7 @@ pub struct Film {
     pub parts: Vec<Part>,
     /// How long the video is, where that is known.
     pub secs: Option<f64>,
-    /// The times are only presumed to be the same: the lengths differ and nobody said how.
+    /// The lengths differ and nobody told us how the times match, so this is a guess.
     pub loose: bool,
 }
 
@@ -34,7 +34,7 @@ pub struct Wanted {
     pub height: i32,
 }
 
-/// A film that is known to exist, before anybody asked for its address.
+/// A video we know exists, before its address was needed.
 #[derive(Debug, Clone, PartialEq)]
 struct Known {
     video_id: String,
@@ -42,15 +42,15 @@ struct Known {
     secs: Option<f64>,
     loose: bool,
 }
-/// The last few answers: a song is asked about when it begins, and again when its film is wanted.
+/// Recent answers. Each song is looked up when it starts, and again when its video is wanted.
 static ASKED: Mutex<VecDeque<(String, Option<Known>)>> = Mutex::new(VecDeque::new());
 
-/// Whether there is a film to `w`.
+/// Whether `w` has a video.
 pub async fn exists(state: &AppState, w: &Wanted) -> bool {
     known(state, w).await.is_some()
 }
 
-/// The film to `w`, or nothing where there is none.
+/// The video for `w`, if there is one.
 pub async fn find(state: &AppState, w: &Wanted) -> Option<Film> {
     let k = known(state, w).await?;
     let (url, user_agent) = state.orchestrator.picture(&k.video_id, w.height).await?;
@@ -62,7 +62,7 @@ async fn known(state: &AppState, w: &Wanted) -> Option<Known> {
     if let Some((_, k)) = ASKED.lock().iter().find(|(id, _)| *id == w.video_id) {
         return k.clone();
     }
-    // An error is no answer: only what was looked up is kept.
+    // Do not remember errors, only real answers.
     let k = look(state, w).await.ok()?;
     let mut asked = ASKED.lock();
     asked.push_front((w.video_id.clone(), k.clone()));
@@ -114,8 +114,8 @@ struct Row<'a> {
     secs: Option<f64>,
 }
 
-/// The row that is a video of this very song: its title says so, somebody known made it, and the
-/// nearer its length the better.
+/// Picks the search result that is really this song's video: the title matches, the channel is
+/// known, and the length is closest.
 fn pick<'a>(
     rows: impl Iterator<Item = Row<'a>>,
     title: &str,
@@ -155,7 +155,7 @@ fn pick<'a>(
         }
         if let (Some(ours), Some(theirs)) = (secs, r.secs) {
             let off = (ours - theirs).abs();
-            // An hour's loop of it is no video of it.
+            // An hour-long loop is not the music video.
             if off > 240.0 {
                 continue;
             }
@@ -168,8 +168,8 @@ fn pick<'a>(
     best.map(|b| b.1)
 }
 
-/// What is left of a video `all` seconds long without the parts that are not music, as the song
-/// plays it: one after the other.
+/// The parts of a video that are music, one after the other, the way the song plays them. `all` is
+/// its length in seconds.
 fn music_only(skip: &[(f64, f64)], all: f64) -> Vec<Part> {
     let (mut song, mut at, mut out) = (0.0, 0.0, Vec::new());
     for (from, to) in skip.iter().copied().chain([(all, all)]) {

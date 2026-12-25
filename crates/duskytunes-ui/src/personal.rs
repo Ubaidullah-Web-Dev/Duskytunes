@@ -1,5 +1,5 @@
-//! lib/personal.js: what was played, the shortcuts and the favourite artists. The daemon only
-//! stores this blob; the interface keeps it, so every function here changes a plain JSON value.
+//! Play history, shortcuts and favourite artists. The daemon only stores this as JSON, the window
+//! does the rest.
 
 use crate::app::text;
 use serde_json::{json, Map, Value};
@@ -14,7 +14,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Any stored value, made whole: a broken or older one loses only what cannot be read.
+/// Repairs old or broken data. Only what cannot be read is lost.
 pub fn hydrate(raw: &Value) -> Value {
     let mut v = raw.as_object().cloned().unwrap_or_default();
     for k in ["picks", "saved", "pins", "dismissedSeeds"] {
@@ -27,7 +27,7 @@ pub fn hydrate(raw: &Value) -> Value {
             v.insert(k.into(), json!({}));
         }
     }
-    // `manual: false` marks tiles an old version added by itself.
+    // `manual: false` marks tiles that an old version added on its own.
     if let Some(p) = v.get_mut("picks").and_then(Value::as_array_mut) {
         p.retain(|t| {
             t.get("id").is_some_and(Value::is_string) && t.get("manual") != Some(&json!(false))
@@ -49,8 +49,8 @@ fn num(v: &Value, k: &str) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
-/// Keep the hundred entries with the highest `by`, and always `new`: ranked by plays alone, a new
-/// artist could never enter a full list.
+/// Keeps the top hundred, and always the new one. Otherwise a new artist could never get into a
+/// full list.
 fn cap(m: &mut Map<String, Value>, by: &str, new: &str) {
     if m.len() > MAX_KEPT {
         let mut all: Vec<(String, f64)> = m
@@ -75,7 +75,6 @@ pub fn note_recent(p: &mut Value, item: &Value, now: u64) {
     }
 }
 
-/// The lead artist of a joined credit.
 pub fn first_artist(s: &str) -> &str {
     let lower = s.to_ascii_lowercase();
     let word = [" feat.", " feat ", " ft.", " ft "].iter().filter_map(|w| lower.find(w));
@@ -83,7 +82,6 @@ pub fn first_artist(s: &str) -> &str {
     s[..end].trim()
 }
 
-/// A song began: the event's `videoId`, `title`, `artists`, `artistId`, `thumbnail`.
 pub fn note_play(p: &mut Value, n: &Value, now: u64) {
     let (id, artists, artist_id) = (text(n, "videoId"), text(n, "artists"), text(n, "artistId"));
     let mut song = json!({ "kind": "song", "id": id, "title": text(n, "title"), "subtitle": artists, "thumbnail": text(n, "thumbnail") });
@@ -106,7 +104,6 @@ pub fn note_play(p: &mut Value, n: &Value, now: u64) {
     }
 }
 
-/// The YouTube artists played most.
 pub fn top_artists(p: &Value, most: usize) -> Vec<String> {
     let all = p.get("artists").and_then(Value::as_object);
     let mut v: Vec<(&String, f64)> = all
@@ -127,7 +124,7 @@ pub fn touch_pick(p: &mut Value, id: &str, now: u64) -> bool {
     true
 }
 
-/// False when it was a shortcut already. A full grid drops the one unused the longest.
+/// False if it was already a shortcut. A full grid drops the one unused for longest.
 pub fn add_pick(p: &mut Value, item: &Value, now: u64) -> bool {
     if touch_pick(p, text(item, "id"), now) {
         return false;
@@ -156,7 +153,7 @@ pub fn remove_pick(p: &mut Value, id: &str) {
     }
 }
 
-/// After signing out: drop what only that account could open. Songs stay.
+/// After signing out, remove what only that account could open. Songs stay.
 pub fn forget(p: &mut Value, spotify: bool) {
     if let Some(r) = map(p, "recent") {
         r.retain(|id, v| {

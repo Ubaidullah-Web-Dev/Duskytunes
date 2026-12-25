@@ -1,4 +1,4 @@
-//! LocalMusic.qml, ListeningInsights.qml and SpotifyGate.qml.
+//! Local music, listening insights and the Spotify sign-in page.
 
 use super::kit::*;
 use super::media::{centred, collection, filter, grid, loaded, scroll};
@@ -15,7 +15,7 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// The daemon's local library in the shape of a playlist, so the same table plays it.
+/// Local music in the shape of a playlist, so the same table can show it.
 pub fn as_collection(mut lib: Value) -> Value {
     let songs = lib.get_mut("songs").map(Value::take).unwrap_or_default();
     if let Some(o) = lib.as_object_mut() {
@@ -153,7 +153,6 @@ pub fn insights(app: &App) -> El<'_> {
                 words =
                     words.push(label(text(r, "artists")).size(fs::SM).color(l.ink_muted()).fill());
             }
-            // How each compares with the most played.
             let part = ((plays / most * 1000.0) as u16).max(1);
             let bar = row![
                 container(space()).width(iced::FillPortion(part)).height(2).style(bg(l.accent)),
@@ -186,7 +185,6 @@ pub fn insights(app: &App) -> El<'_> {
     scroll(app, column![chips, totals, lists].spacing(24).padding(pad(16.0, 10.0, 80.0, 0.0)))
 }
 
-/// Spotify is chosen and nobody is signed in to it.
 pub fn gated(app: &App) -> bool {
     app.pb.provider == "spotify"
         && !app.pb.spotify.get("signedIn").and_then(Value::as_bool).unwrap_or(false)

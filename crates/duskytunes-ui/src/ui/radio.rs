@@ -1,4 +1,4 @@
-//! RadioPage.qml: live stations from the Radio Browser directory.
+//! The radio page, with stations from the Radio Browser directory.
 
 use super::frame::vscroll;
 use super::home::page_width;
@@ -17,7 +17,7 @@ const CELL: f32 = 296.0;
 
 #[derive(Default)]
 pub struct Radio {
-    /// Which load the page is waiting for; an older one's reply is dropped.
+    /// Which request the page waits for. Replies to older ones are ignored.
     pub request: u64,
     pub input: String,
     pub query: String,
@@ -26,11 +26,9 @@ pub struct Radio {
     pub loading_more: bool,
     pub has_more: bool,
     pub error: String,
-    /// The station being tuned in to.
     pub tuning: String,
 }
 
-/// "DE · MP3 · 128 kbps".
 fn detail(s: &Value) -> String {
     let place =
         if text(s, "countryCode").is_empty() { text(s, "country") } else { text(s, "countryCode") };

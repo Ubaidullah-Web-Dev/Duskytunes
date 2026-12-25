@@ -1,4 +1,4 @@
-//! Every key. Letters count only while no text field has the keyboard.
+//! All keyboard shortcuts. Letters only count while no text field is in use.
 
 use crate::app::{App, Dialog, Message, Page, Pending};
 use crate::face::{self, Face};
@@ -8,7 +8,6 @@ use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::Task;
 use serde_json::json;
 
-/// The sheet behind "?".
 pub const SHEET: &[(&str, &[(&str, &str)])] = &[
     (
         "Playback",
@@ -54,7 +53,6 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-/// Whether a line of the sheet means anything in the interface in use.
 pub fn listed(what: &str) -> bool {
     what != "Statue" || face::now() == Face::Lithic
 }
@@ -77,7 +75,6 @@ impl App {
         Task::batch([step, say])
     }
 
-    /// `key` as printed on the cap, `typed` with Shift applied. `held` repeats while held down.
     pub fn shortcut(
         &mut self,
         key: Key<&str>,
@@ -85,7 +82,6 @@ impl App {
         mods: Modifiers,
         held: bool,
     ) -> Task<Message> {
-        // The mini player answers to playback keys and to being closed.
         let small = self.mini.is_some();
         let busy = self.quick_open()
             || self.menu.is_some()
@@ -128,7 +124,7 @@ impl App {
             Key::Named(Named::ArrowRight) => return self.nudge(far),
             Key::Named(Named::ArrowUp) => return self.louder(5.0),
             Key::Named(Named::ArrowDown) => return self.louder(-5.0),
-            // Held keys repeat; the rest are switches and act once.
+            // Holding a key repeats these. All others fire once.
             _ if held => return Task::none(),
             _ => {}
         }
@@ -159,7 +155,6 @@ impl App {
             _ if typed == Key::Character("?") => Message::OpenDialog(Dialog::Keys),
             Key::Character("/") => return self.quick(Q::Palette),
             Key::Character("t") if playing => Message::Theatre(!self.theatre),
-            // The statues are Lithic's.
             Key::Character("g") if Face::Lithic == face::now() => Message::StatueNext,
             Key::Character("w") if playing => Message::Film(crate::ui::film::F::Toggle),
             Key::Character("c") if playing => Message::Card(crate::ui::card::C::Open),
@@ -189,7 +184,6 @@ impl App {
         self.update(msg)
     }
 
-    /// V: the next look of whatever visualizer is on screen.
     pub(crate) fn next_style(&mut self) -> Task<Message> {
         use crate::app::Lab;
         use crate::ui::viz::Shape;
@@ -197,7 +191,6 @@ impl App {
         let on_home = self.page() == crate::app::Page::Home && !self.stage;
         let v = &mut self.viz;
         let name = if self.focus && !self.theatre {
-            // Off, then every style, then off again.
             if !v.focus {
                 (v.focus, v.shape) = (true, Shape::default());
             } else if v.shape.next() == Shape::default() {
@@ -211,7 +204,6 @@ impl App {
                 "OFF"
             }
         } else if (on_home || self.stage) && !self.theatre && face::now() != Face::Lithic {
-            // The interface's own picture, then every style, then its own again.
             v.face = match v.face {
                 None => Some(Shape::default()),
                 Some(s) if s.next() == Shape::default() => None,
@@ -244,17 +236,16 @@ impl App {
         self.say(format!("Visualizer: {}", name.to_lowercase()), ToastKind::Info)
     }
 
-    /// Record a play that began from a playlist, album or artist, once the daemon took it.
     pub fn played(&mut self, item: serde_json::Value) {
         self.with_personal(|p, now| crate::personal::note_recent(p, &item, now));
     }
 
-    /// Change the stored personal data and hand it back to the daemon.
     pub fn with_personal<R>(
         &mut self,
         change: impl FnOnce(&mut serde_json::Value, u64) -> R,
     ) -> Option<R> {
-        // Nothing is written before it was read, or an empty store would replace the real one.
+        // Never write before the stored data was read, or an empty store would replace the real
+        // one.
         if !self.personal.is_object() {
             return None;
         }

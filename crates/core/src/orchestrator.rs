@@ -480,7 +480,7 @@ impl Orchestrator {
             let Some(client) = self.clients.get(key).filter(|c| !c.login_required) else {
                 continue;
             };
-            // The web clients' links want a token that is only made for sound.
+            // Links from web clients need a token that we can only make for audio.
             if client.use_web_po_tokens || NEEDS_N_TRANSFORM.contains(&key) {
                 continue;
             }

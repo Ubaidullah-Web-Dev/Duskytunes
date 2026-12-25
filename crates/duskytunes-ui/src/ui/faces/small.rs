@@ -1,19 +1,15 @@
-//! The mini player of the other interfaces. Each draws its own front (the song as it sees it) and
-//! ground; the arrangement around it follows the window: one column with the front, the words or
-//! the queue in turn; two when it is wide; a slim bar when it is low.
+//! The mini players of the other interfaces. The layout follows the window: one column, two columns
+//! when wide, and a slim bar when low.
 
 use super::*;
 use crate::ui::mini::{View, M};
 use iced::widget::column;
 
-/// Under this the song takes a line, not a picture.
+/// Below this height the song gets a line instead of a picture.
 const LOW: f32 = 300.0;
-/// From this on the words stand beside the song.
 const WIDE: f32 = 580.0;
-/// The height of the row of small keys.
 pub const TOOLS: f32 = 40.0;
 
-/// Ink, what lights up, and what is quiet, on the ground of a mini player.
 fn inks(app: &App) -> [Color; 3] {
     let l = &app.look;
     let ink = match face::now() {
@@ -23,7 +19,6 @@ fn inks(app: &App) -> [Color; 3] {
     [ink, l.accent, alpha(ink, 0.62)]
 }
 
-/// The way each draws the line of time.
 fn line(app: &App, h: f32) -> El<'_> {
     let [ink, hot, _] = inks(app);
     let c = face::chord(&app.look.t, app.look.accent);
@@ -39,8 +34,7 @@ fn line(app: &App, h: f32) -> El<'_> {
     seek(app, rail, h, inks)
 }
 
-/// Like, shuffle, repeat, words, queue and sound, as many as fit in `w`. A bar has no `view` to
-/// change; there the video has its key among them.
+/// The small buttons, as many as fit in `w`.
 pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
     let [ink, hot, quiet] = inks(app);
     let pb = &app.pb;
@@ -80,7 +74,6 @@ pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
     container(r).center_x(Fill).height(TOOLS).into()
 }
 
-/// The three keys, plain.
 fn keys<'a>(app: &App, big: f32) -> El<'a> {
     let [ink, hot, _] = inks(app);
     let ground = (hot, app.look.on_accent(hot));
@@ -105,7 +98,6 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
     .into()
 }
 
-/// How a small cover is cut.
 fn cut(px: f32) -> iced::border::Radius {
     match face::now() {
         Face::Material => face::lobes(12.0, 2.2),
@@ -121,7 +113,6 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
     let f = face::now();
     let title =
         if matches!(f, Face::Arcade | Face::Comic) { t.title.to_uppercase() } else { t.title };
-    // A few of the types are drawn much larger or smaller than the rest.
     let k = match f {
         Face::Arcade => 0.72,
         Face::Comic => 1.1,
@@ -136,7 +127,6 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
     column![title, label(t.by).size(by).color(quiet).fill()].spacing(3).width(Fill).into()
 }
 
-/// The songs to come, and the one that plays.
 fn queue(app: &App, h: f32) -> El<'_> {
     const H: f32 = 54.0;
     let l = &app.look;
@@ -196,7 +186,6 @@ fn page(app: &App, view: View, h: f32) -> El<'_> {
     }
 }
 
-/// What the whole window stands on.
 fn ground(app: &App, s: Size) -> El<'_> {
     match face::now() {
         Face::Material => material::mini_ground(app),
@@ -229,7 +218,6 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
         let song = front(app, song, tools(app, Some(side), left - 20.0));
         let page_ = page(app, side, s.height - 40.0);
         let page_ = container(page_).padding(pad(20.0, edge, 18.0, 6.0)).width(Fill).height(Fill);
-        // The words stand on the paper, where the front has a ground of its own.
         row![container(song).width(left).height(Fill), page_].into()
     } else if m.view == View::Now {
         front(app, s, tools(app, Some(m.view), s.width - 20.0))
@@ -253,13 +241,11 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
             .padding(pad(14.0, edge, 6.0, edge))
             .into()
     };
-    // Another view comes in as the last one leaves.
     let shape = (m.view as u8, s.height < LOW, s.width >= WIDE);
     let body = arrive(shape, (0.0, 14.0), None, body);
     stack![ground(app, s), body].width(Fill).height(Fill).into()
 }
 
-/// A bar: the cover, the name, the keys, and the line of time under them.
 fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
     let (w, h) = (m.size.width, m.size.height);
     let [ink, hot, _] = inks(app);

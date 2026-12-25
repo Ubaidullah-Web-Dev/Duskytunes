@@ -1,4 +1,4 @@
-//! PlaylistPage, AlbumPage, ArtistPage, ListPage and LibraryPage.
+//! Playlist, album, artist, list and Library pages.
 
 use super::frame::{hscroll, vscroll};
 use super::home::{card, cards, page_width, section_head, shelf};
@@ -44,7 +44,6 @@ pub fn centred<'a>(app: &App, s: &str, retry: bool) -> El<'a> {
     container(c).center(Fill).into()
 }
 
-/// The page's data, or what to show instead of it.
 pub fn loaded<'a>(app: &'a App, what: &str) -> Result<&'a Value, El<'a>> {
     let m = &app.route().media;
     match &m.data {
@@ -63,7 +62,6 @@ pub struct Hero<'a> {
     pub round: bool,
     pub glyph: &'static str,
     pub saved: Option<bool>,
-    /// The main button, when it is not Play.
     pub primary: Option<(&'static str, Message)>,
     pub more: bool,
 }
@@ -83,7 +81,6 @@ impl Default for Hero<'_> {
     }
 }
 
-/// PageHero.qml.
 pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     let l = &app.look;
     let art = size::HERO_ART;
@@ -161,7 +158,6 @@ pub fn filter<'a>(app: &'a App, hint: &'a str) -> El<'a> {
     typed(l, b)
 }
 
-/// Two lines of a description, and MORE.
 fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
     let l = &app.look;
     let s = text(d, "description");
@@ -182,7 +178,6 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
     Some(if s.len() > 120 { column![body, more].spacing(2).into() } else { body.into() })
 }
 
-/// Header, controls, the track table and what follows it: a playlist or an album.
 pub fn collection<'a>(
     app: &'a App,
     d: &'a Value,
@@ -417,7 +412,6 @@ fn is_video_shelf(title: &str) -> bool {
     t.contains("music video") || t.contains("musicvideo") || t.contains("video for you")
 }
 
-/// Style.fmtCount: 1234567 -> "1.2M".
 pub fn fmt_count(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
@@ -426,12 +420,11 @@ pub fn fmt_count(n: u64) -> String {
     }
 }
 
-/// CardGrid.qml: as many columns as fit, each card as wide as its column allows.
 pub fn grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     let w = page_width(app);
     let cols = ((w / (size::CARD_W + 16.0)).floor() as usize).max(2);
     let cell = (w / cols as f32).floor();
-    // As with tracks: only the rows of cards near the view.
+    // Only the rows of cards near the visible part are built.
     let rows: Vec<&[Value]> = items.chunks(cols).collect();
     let h = cell + 64.0;
     let shown = tracks::window(rows.len(), h, app.route().media.scroll, app.size.height);
@@ -483,7 +476,7 @@ pub fn library(app: &App) -> El<'_> {
         _ => &[],
     };
     let is_grid = matches!(tab, "playlists" | "albums" | "artists");
-    // Pixel letters are half as wide again as others.
+    // Pixel letters are much wider than normal ones.
     let size = if face::now() == Face::Arcade { fs::TITLE * 0.7 } else { fs::TITLE };
     let mut names =
         column![label("Library").font(theme::display()).size(size).color(l.p.ink)].spacing(4);

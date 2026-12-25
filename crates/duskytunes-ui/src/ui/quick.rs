@@ -1,5 +1,4 @@
-//! CommandPalette.qml and SearchSuggest.qml: results while you type, over the window (Ctrl+K) or
-//! under the search fields of Home and Search. And the account menu of App.qml.
+//! Search results while typing (Ctrl+K and the search fields), and the account menu.
 
 use super::kit::*;
 use crate::app::{text, App, Message, Modal, Page, Pending};
@@ -26,10 +25,8 @@ pub enum Place {
 #[derive(Default)]
 pub struct Quick {
     pub place: Option<Place>,
-    /// What the palette's own field holds.
     pub query: String,
     items: Vec<Value>,
-    /// How what is typed could go on.
     pub words: Vec<String>,
     loading: bool,
     active: usize,
@@ -39,10 +36,8 @@ pub struct Quick {
 
 #[derive(Debug, Clone)]
 pub enum Q {
-    /// Ctrl+K: open the palette, or close it.
     Palette,
     Type(String),
-    /// 150 ms went by since this keystroke.
     Look(u64),
     Hover(usize),
     Step(i32),
@@ -55,7 +50,6 @@ fn tidy(q: &str) -> String {
     q.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// lib/search.js previewMix: the top results, then songs, artists, albums and playlists in turn.
 fn preview_mix(res: &Value, limit: usize) -> Vec<Value> {
     let group =
         |k: &str| res.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -84,7 +78,6 @@ impl App {
             None => "",
         }
     }
-    /// A keystroke in one of the fields.
     pub fn quick_typed(&mut self, place: Place) -> Task<Message> {
         self.quick.place = Some(place);
         self.quick.seq += 1;
@@ -130,7 +123,6 @@ impl App {
         }
         self.quick = Quick { seq: self.quick.seq + 1, ..Quick::default() };
     }
-    /// The palette ends with "All results for …".
     fn quick_rows(&self) -> usize {
         let all = self.quick.place == Some(Place::Palette)
             && tidy(&self.quick.query).chars().count() >= 2;
@@ -209,7 +201,6 @@ impl App {
     }
 }
 
-/// One result: cover, title over subtitle, and what it is.
 fn result<'a>(app: &'a App, i: usize, h: f32, art: f32, side: f32) -> El<'a> {
     let l = &app.look;
     let it = &app.quick.items[i];
@@ -242,7 +233,6 @@ fn choice<'a>(l: &Look, content: impl Into<El<'a>>, h: f32, on: bool, i: usize) 
         .into()
 }
 
-/// The suggested searches in one line: those that do not fit go to a second one, out of sight.
 fn words(app: &App) -> El<'_> {
     let l = &app.look;
     let all = app.quick.words.iter().map(|w| chip(l, w, false, Message::SearchFor(w.clone())));
@@ -313,11 +303,9 @@ pub fn palette(app: &App) -> El<'_> {
     super::overlay::modal(app, 0.45, Message::Quick(Q::Close), card)
 }
 
-/// What follows a search field, with the suggestions over it while there are any.
 pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> {
     under_at(app, place, (0.0, 640.0), rest)
 }
-/// The same, the search page's `at` this far from the left and at most this wide.
 pub fn under_at<'a>(app: &'a App, place: Place, at: (f32, f32), rest: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let q = &app.quick;
@@ -336,7 +324,6 @@ pub fn under_at<'a>(app: &'a App, place: Place, at: (f32, f32), rest: impl Into<
         h += row_h;
         col = col.push(result(app, i, row_h, art, 8.0));
     }
-    // Lithic's field starts at the edge of the page; an interface says where its own does.
     let (left, wide) = if place == Place::Search { at } else { (0.0, f32::INFINITY) };
     let panel = container(super::frame::vscroll(l, "suggestions", col))
         .padding(4)
@@ -347,7 +334,6 @@ pub fn under_at<'a>(app: &'a App, place: Place, at: (f32, f32), rest: impl Into<
     stack![rest.into(), panel].width(Fill).into()
 }
 
-/// The account menu, its right edge at the button that opened it.
 pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;

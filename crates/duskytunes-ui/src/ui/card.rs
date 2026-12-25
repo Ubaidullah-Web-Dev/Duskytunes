@@ -1,5 +1,5 @@
-//! A lyric card: a few lines of the song cut into a picture with its cover and a statue, to be
-//! saved or copied. `paint` makes the picture, on a worker thread; the rest is the sheet around it.
+//! The lyric card dialog: pick a few lines and save or copy them as a picture. `paint` draws the
+//! picture on a worker thread.
 
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message};
@@ -17,7 +17,6 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// The most lines a card takes.
 const MOST: usize = 5;
 pub const SIZES: [(&str, &str, (u32, u32)); 3] = [
     ("portrait", "Portrait", (1080, 1350)),
@@ -28,7 +27,6 @@ pub const SIZES: [(&str, &str, (u32, u32)); 3] = [
 #[derive(Debug, Clone)]
 pub enum C {
     Open,
-    /// A line of the song was chosen, or let go of.
     Line(usize),
     Size(&'static str),
     Statue,
@@ -40,23 +38,19 @@ pub enum C {
 
 #[derive(Default)]
 pub struct Card {
-    /// The first chosen line and how many.
     pub from: usize,
     pub n: usize,
-    /// The song it was opened for. It stays, even when the next one begins.
+    /// The card keeps its own song, even when the next one starts.
     song: Value,
     lines: Vec<(usize, String)>,
-    /// The look it was last painted in.
     look: Option<(Face, [Color; 3])>,
     pub size: usize,
-    /// The statue, when it is not the one on Home.
     pub statue: Option<usize>,
     turn: u64,
     pub shown: Option<Handle>,
     done: Option<Arc<RgbaImage>>,
 }
 
-/// Everything a picture is made from.
 #[derive(Debug, Clone)]
 pub struct Spec {
     pub size: (u32, u32),
@@ -69,7 +63,6 @@ pub struct Spec {
     pub paper: Color,
     pub ink: Color,
     pub accent: Color,
-    /// Whose card it is, with the other colours it has.
     pub face: Face,
     pub chord: [Color; 6],
     pub tones: [Color; 4],
@@ -77,8 +70,8 @@ pub struct Spec {
     pub wood: (Color, Color),
 }
 
-/// Which lines are chosen after `hit` was pressed: next to the chosen ones it joins them, at either
-/// end it leaves them, anywhere else a new choice begins.
+/// A line next to the selection is added, one at either end is removed, and any other starts a new
+/// selection.
 fn choose(from: usize, n: usize, hit: usize) -> (usize, usize) {
     let end = from + n;
     if n > 0 && hit + 1 == from && n < MOST {
@@ -95,7 +88,6 @@ fn choose(from: usize, n: usize, hit: usize) -> (usize, usize) {
 }
 
 impl App {
-    /// The song's lines that have words, by their place in it.
     pub fn card_lines(&self) -> Vec<(usize, String)> {
         let all = self.lyrics.song.lines.iter().map(|l| l.text()).enumerate();
         all.filter(|(_, t)| !t.is_empty()).collect()
@@ -107,7 +99,6 @@ impl App {
                 if self.pb.now.is_none() || self.card_lines().is_empty() {
                     return self.say("This song has no lyrics to put on a card", ToastKind::Info);
                 }
-                // It begins with what is being sung.
                 let ms = self.lyric_pos_ms();
                 let lines = &self.lyrics.song.lines;
                 let now = lines
@@ -125,7 +116,7 @@ impl App {
                 self.dialog = Some(Dialog::Card);
             }
             C::Line(i) => {
-                // Counted among the lines with words, so a silence between two does not part them.
+                // Only count lines with words, so an empty line does not split the selection.
                 let at: Vec<usize> = self.card.lines.iter().map(|l| l.0).collect();
                 let place = |i: usize| at.iter().position(|a| *a == i);
                 let (Some(from), Some(hit)) = (place(self.card.from), place(i)) else {
@@ -173,7 +164,6 @@ impl App {
         self.paint_card()
     }
 
-    /// Paint the open card again when the interface or its colours changed.
     pub fn card_follow(&mut self) -> Task<Message> {
         let open = matches!(self.dialog, Some(Dialog::Card));
         if !open || self.recolouring() || self.card.look == Some(self.card_look()) {
@@ -246,7 +236,7 @@ fn png(img: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
-/// Where pictures go: what the desktop calls Pictures, whatever its language.
+/// The Pictures folder, whatever it is called in the user's language.
 fn pictures() -> PathBuf {
     let dirs = std::fs::read_to_string(theme::config_home().join("user-dirs.dirs"));
     let own = dirs.ok().and_then(|t| {
@@ -288,15 +278,13 @@ async fn copied(img: Arc<RgbaImage>) -> Result<String, String> {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(&bytes).await;
         }
-        // It hands the picture to whoever pastes it, from a process of its own.
+        // wl-copy keeps running in the background to hand the picture over when it is pasted.
         if child.wait().await.is_ok_and(|s| s.success()) {
             return Ok("Card copied".into());
         }
     }
     Err("Copying a picture needs wl-clipboard".into())
 }
-
-// --- the picture --------------------------------------------------------------------------------
 
 pub fn blend(img: &mut RgbaImage, x: i32, y: i32, c: Color, a: f32) {
     if a <= 0.0 || x < 0 || y < 0 || x >= img.width() as i32 || y >= img.height() as i32 {
@@ -318,7 +306,6 @@ pub fn slab(img: &mut RgbaImage, (x, y, w, h): (f32, f32, f32, f32), c: Color, a
     }
 }
 
-/// `s` set `size` px high in `w`: its lines laid out, and how tall and wide that is.
 fn set(
     fonts: &mut ct::FontSystem,
     s: &str,
@@ -356,7 +343,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
     ]);
     let mut img = RgbaImage::from_pixel(w, h, ground);
 
-    // The sun, cut in level lines, and its light on the wall.
     let (sx, sy, r) = (wf * 0.62, hf * 0.36, wf * 0.31);
     for y in 0..h {
         for x in 0..w {
@@ -373,7 +359,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         slab(&mut img, (sx - half, sy + y - thick / 2.0, half * 2.0, thick), s.accent, 0.9);
     }
 
-    // The statue stands before it, as large as leaves the words their room.
     let body = if s.light {
         mix(s.paper, Color::WHITE, 0.35)
     } else {
@@ -394,7 +379,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         blend(&mut img, left + x, top + y, c, p[3] as f32 / 255.0);
     }
 
-    // What is written stands on quieter ground.
     let margin = wf * 0.085;
     for y in 0..h {
         let v = (y as f32 / hf - 0.34).max(0.0) / 0.4;
@@ -404,7 +388,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
             blend(&mut img, x as i32, y as i32, s.paper, a);
         }
     }
-    // A frame of two cut lines.
     for (d, t, a) in [(30.0, 3.0, 0.55), (42.0, 1.5, 0.3)] {
         let cut = 26.0;
         let (x0, y0, x1, y1) = (d, d, wf - d, hf - d);
@@ -447,7 +430,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
     let titles = theme::display();
     let line = if s.light { 1.12 } else { 0.98 };
 
-    // The song at the foot, its cover beside it.
     let cover = 124.0;
     let foot = hf - margin - cover;
     let mut x = margin;
@@ -463,7 +445,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
                 image::imageops::FilterType::CatmullRom,
             );
             for (px, py, p) in c.enumerate_pixels() {
-                // Its corners are cut like everything else's.
                 let (a, b) = (px.min(to - 1 - px), py.min(to - 1 - py));
                 if a + b >= 12 {
                     let col = Color::from_rgb8(p[0], p[1], p[2]);
@@ -493,7 +474,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
     write(&mut img, fonts, &name, x, y, s.ink);
     write(&mut img, fonts, &by, x, y + th + 6.0, mix(s.ink, s.paper, 0.3));
 
-    // The words, as large as they fit.
     let words = s.lines.join("\n");
     let wide = wf - margin * 2.0;
     let tall = hf * 0.5;
@@ -514,8 +494,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
     Some(img)
 }
 
-// --- the sheet ----------------------------------------------------------------------------------
-
 pub const SHEET_W: f32 = 940.0;
 
 pub fn view(app: &App) -> El<'_> {
@@ -526,14 +504,12 @@ pub fn view(app: &App) -> El<'_> {
         ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
     ]
     .align_y(Center);
-    // What the sheet has inside its margins.
     let room = SHEET_W.min(app.size.width - 48.0) - 48.0;
     let all = (app.size.height - 190.0).max(260.0);
     let (_, _, (cw, ch)) = SIZES[c.size];
     let aspect = cw as f32 / ch as f32;
     let side_by_side = room >= 600.0;
     let tall = if side_by_side { all.min(620.0) } else { (all * 0.5).clamp(170.0, 420.0) };
-    // The picture takes what is left of the lines, or of the height.
     let most = if side_by_side { (room - 24.0 - 330.0).min(room * 0.54) } else { room };
     let wide = (tall * aspect).min(most).floor();
     let shown: El = match &c.shown {
@@ -572,7 +548,6 @@ pub fn view(app: &App) -> El<'_> {
     }
     tools.push(btn(l, Some("queue"), "Copy", false, Message::Card(C::Copy)));
     tools.push(btn(l, Some("download"), "Save", true, Message::Card(C::Save)));
-    // What does not fit in a line goes on in the next.
     let line = |of: Vec<El<'static>>| row(of).spacing(8).wrap().vertical_spacing(8);
     let tools = column![line(sizes), line(tools)].spacing(12);
     let hint =

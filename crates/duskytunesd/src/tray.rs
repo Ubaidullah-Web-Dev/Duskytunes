@@ -112,7 +112,7 @@ pub fn show(sink: &Arc<SocketSink>) {
         sink.emit("show", Value::Null);
         return;
     }
-    // A window already on its way subscribes in a moment: launching twice must not open two.
+    // A window that is still opening connects in a moment. Launching twice must not open two.
     static OPENING: Mutex<Option<Instant>> = Mutex::new(None);
     let mut opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if opening.is_some_and(|since| since.elapsed() < Duration::from_secs(10)) {
@@ -121,7 +121,7 @@ pub fn show(sink: &Arc<SocketSink>) {
     match std::process::Command::new("duskytunes-ui").spawn() {
         Ok(mut child) => {
             *opening = Some(Instant::now());
-            // Waited for, so a closed window leaves no zombie behind the daemon.
+            // Wait for it, so a closed window does not stay behind as a zombie process.
             std::thread::spawn(move || {
                 let _ = child.wait();
                 *OPENING.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -147,7 +147,7 @@ pub fn spawn(state: Arc<AppState>, quit: UnboundedSender<()>, sink: Arc<SocketSi
     });
 }
 
-/// Draw the mark anew when the wallpaper's palette was written.
+/// Redraws the tray icon when the wallpaper colours change.
 async fn follow_palette() {
     let mut seen = tray_icon::written();
     loop {
@@ -157,7 +157,7 @@ async fn follow_palette() {
             continue;
         }
         let tint = tray_icon::colour();
-        // Half-written files read as none: look again before giving up the colour.
+        // A half-written file looks empty, so check again before giving up on the colour.
         if tint.is_none() && now.iter().any(Option::is_some) {
             continue;
         }

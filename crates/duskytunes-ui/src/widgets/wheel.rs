@@ -1,5 +1,5 @@
-//! WheelScroller.qml for everything inside it: the user's scroll factor, and a short glide per
-//! notch instead of a jump. A touchpad already moves smoothly and is only scaled.
+//! Smooth mouse wheel scrolling with the user's scroll speed. Touchpads are already smooth and are
+//! only scaled.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
@@ -8,9 +8,7 @@ use iced::mouse::ScrollDelta;
 use iced::{window, Element, Event, Length, Rectangle, Size, Vector};
 use std::time::Instant;
 
-/// Pixels a notch moves at factor 1.
 const NOTCH: f32 = 75.0;
-/// The glide's time constant, in seconds: most of the way within 120 ms.
 const EASE: f32 = 0.035;
 
 pub struct Wheel<'a, M, T, R> {
@@ -33,13 +31,12 @@ struct Glide {
 
 impl Glide {
     fn push(&mut self, by: Vector) {
-        // Turning the wheel back stops the glide instead of fighting it.
+        // Turning the wheel the other way stops the glide at once.
         if self.left.y * by.y < 0.0 || self.left.x * by.x < 0.0 {
             self.left = Vector::ZERO;
         }
         self.left = self.left + by;
     }
-    /// How far to move this frame.
     fn step(&mut self, now: Instant) -> Vector {
         let dt = self
             .last

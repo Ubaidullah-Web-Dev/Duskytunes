@@ -13,30 +13,32 @@ use std::io::{BufRead, Write};
 use std::time::Duration;
 use webkit2gtk::{gio, WebView, WebViewExt};
 
-/// How long it stays with nothing to do.
+/// How long to stay open with nothing to do.
 const LINGER: Duration = Duration::from_secs(6);
 
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
     static LOGINS: Cell<usize> = const { Cell::new(0) };
-    /// Counts what was asked, to tell whether anything came while lingering.
+    /// Counts requests, to notice new ones while waiting to quit.
     static ASKED: Cell<u64> = const { Cell::new(0) };
 }
 
 fn main() {
     unsafe {
-        // Never outlive the daemon, whichever way that ends.
+        // Always quit together with the daemon, however it ended.
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
-    // The hidden pages never paint. Asking for a GL context would load the graphics driver, and
-    // aborts the process where there is none to be had. (Nothing else runs yet.)
+    // The hidden pages are never drawn. Without this the graphics driver would load for nothing,
+    // and crash the process where there is none. Nothing else runs yet, so this is safe.
     std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
     std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     std::env::set_var("GDK_GL", "disable");
-    // Not seen, so not read out either; the bridge crashes where the session's bus is stale.
+    // Nobody sees these pages, so screen readers do not need them. The accessibility bridge can
+    // also crash.
     std::env::set_var("NO_AT_BRIDGE", "1");
-    // The browser used to live in the daemon: its Google session is kept under that name.
+    // The browser used to be part of the daemon, and the Google sign-in is still stored under that
+    // name.
     glib::set_prgname(Some("duskytunesd"));
     if let Err(e) = gtk::init() {
         eprintln!("duskytunes-web: no display: {e}");
@@ -72,7 +74,7 @@ pub fn tell(id: u64, what: What) {
     }
 }
 
-/// Go, unless something is open or is asked for in the meantime.
+/// Quits, unless a page is open or something new was asked.
 fn linger() {
     let asked = ASKED.get();
     glib::timeout_add_local_once(LINGER, move || {
@@ -133,7 +135,7 @@ fn value(res: Result<javascriptcore::Value, glib::Error>) -> What {
     }
 }
 
-/// A page nobody sees, with `init` run in it before anything else.
+/// A hidden page that runs `init` before anything else.
 fn page(html: &str, init: &str) -> WebView {
     use webkit2gtk::{
         UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript,

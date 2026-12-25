@@ -1,4 +1,4 @@
-//! The Audio Lab strip: AudioLabWorkbench.qml and its spectrum.
+//! The Audio Lab on Home, with its spectrum.
 
 use super::kit::*;
 use super::viz::{Phase, Shape, Tint, Trace};
@@ -35,7 +35,6 @@ fn note<'a>(l: &Look, s: &str) -> El<'a> {
     container(label(s).font(theme::mono()).size(fs::SM).color(l.ink_muted())).center(Fill).into()
 }
 
-/// AudioStereoScope.qml.
 fn scope(app: &App) -> El<'_> {
     let l = &app.look;
     let live = app.playing();
@@ -184,7 +183,6 @@ impl canvas::Program<Message> for Plot {
     }
 }
 
-/// Choices as plain words, a hairline between them.
 fn picks<'a, T: Copy + PartialEq + 'a>(
     l: &Look,
     all: &[T],
@@ -215,7 +213,6 @@ fn spectrum(app: &App) -> El<'_> {
     let chart = v.picture(live, l.accent, l.p.sun, Some(alpha(l.ink_faint(), 0.13))).view(Fill);
     let tints = picks(l, Tint::ALL, v.tint, Tint::key, Message::LabTint);
     let shapes = picks(l, Shape::ALL, v.shape, Shape::key, Message::LabShape);
-    // Side by side where there is room for all their names.
     let choices: El = if super::home::full_width(app) < 1000.0 {
         column![tints, super::frame::hscroll(l, shapes)].spacing(8).into()
     } else {

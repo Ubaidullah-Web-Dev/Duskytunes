@@ -114,10 +114,10 @@ pub struct AudioFx {
     /// Output level in dB, −12..+12, on top of the automatic headroom.
     #[serde(default)]
     pub preamp: f64,
-    /// Make room for the boosts before they are applied, so they do not run into the ceiling.
+    /// Lower the level before boosting, so loud parts do not clip.
     #[serde(default = "yes")]
     pub headroom: bool,
-    /// 0..1: how much of each side the other ear hears, as from speakers. For headphones.
+    /// For headphones, 0 to 1: how much of each side the other ear hears, like with speakers.
     #[serde(default)]
     pub crossfeed: f64,
 }
@@ -142,9 +142,8 @@ impl AudioFx {
             })
             .fold(0.0, f64::max)
     }
-    /// The level the whole chain starts from. Music seldom peaks where it is boosted, so most of
-    /// the boost is set aside and the limiter takes the few peaks left: all of it would only make
-    /// everything quieter.
+    /// The level everything starts from. Most of a boost is taken off here and the limiter handles
+    /// the few peaks left. Taking all of it off would just make the music quieter.
     pub fn level(&self) -> f64 {
         self.preamp - if self.headroom { self.boost() * HEADROOM } else { 0.0 }
     }
@@ -246,7 +245,7 @@ pub struct Player {
 struct Level {
     /// `(slider as mpv's volume, how much of it the sleep timer leaves)`.
     set: parking_lot::Mutex<(f64, f64)>,
-    /// Counts up to call off a running crossfade.
+    /// Goes up by one to cancel a running crossfade.
     fade: AtomicU64,
     /// A crossfade is setting the volumes, step by step.
     fading: AtomicBool,
@@ -295,8 +294,8 @@ impl Player {
             libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
         }
 
-        // The scripts mpv ships are for its own window: each is a Lua state and a thread. An
-        // option this mpv is too old to know is no reason not to play.
+        // mpv's own scripts are for its window, and each costs memory and a thread. If this mpv
+        // does not know an option, play anyway.
         let mpv = Mpv::with_initializer(|init| {
             for (name, value) in [
                 ("load-scripts", "no"),
@@ -314,7 +313,7 @@ impl Player {
                 ("demuxer-max-back-bytes", "8MiB"),
                 // mpv sets 4 MiB aside for the download alone. A song needs far less.
                 ("curl-buffer-size", "512KiB"),
-                // A weak connection deserves more than the usual five tries.
+                // Weak connections need more than the usual five tries.
                 ("curl-max-retries", "12"),
             ] {
                 let _ = init.set_option(name, value);
@@ -404,7 +403,8 @@ impl Player {
         let spawned = std::thread::Builder::new().name("crossfade".into()).spawn(move || {
             let mine = || level.fade.load(Ordering::Acquire) == turn;
             let step = std::time::Duration::from_millis(30);
-            // The new song may still be opening. Until it is heard the old one keeps its level.
+            // The new song may still be loading. Keep the old one at its level until it can be
+            // heard.
             let asked = std::time::Instant::now();
             while mine()
                 && asked.elapsed().as_secs() < 4
@@ -423,7 +423,7 @@ impl Player {
                 }
                 std::thread::sleep(step);
             }
-            // Called off, both decks are in someone else's hands already.
+            // It was cancelled, so something else controls both players now.
             if mine() {
                 level.fading.store(false, Ordering::Release);
                 let _ = from.command("stop", &[]);
@@ -672,7 +672,7 @@ impl Player {
 /// just that one filter.
 fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
     let mut chain = Vec::new();
-    // Two decimals: a level that differs by less is not worth a new filter.
+    // Rounded to two decimals, so tiny changes do not rebuild the filter.
     let level = (fx.level() * 100.0).round() / 100.0;
     let start = gain_db.unwrap_or(0.0) + level;
     if gain_db.is_some() || level != 0.0 {
@@ -712,18 +712,18 @@ fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
         chain.push(format!("lavfi=[bass=g={}:f={BASS_HZ}:w={BASS_Q}]", fx.bass_db));
     }
     if fx.width > 0.0 {
-        // More of what differs between the sides, up to twice. No delays: what is the same on both
-        // sides, the voice above all, stays untouched, and so does the sound in mono.
+        // Widens only what differs between left and right. Voices in the middle and mono sound
+        // stay as they are.
         chain.push(format!("lavfi=[extrastereo=m={}:c=0]", 1.0 + fx.width));
     }
     if fx.crossfeed > 0.0 {
         chain.push(format!("lavfi=[crossfeed=strength={}:level_in=1]", 0.6 * fx.crossfeed));
     }
     if level > 0.0 || fx.boost() > 0.0 || fx.width > 0.0 {
-        // The last few peaks, rounded off instead of cut off.
+        // A limiter for the last few peaks.
         chain.push("lavfi=[alimiter=limit=0.97:attack=5:release=80:level=0:latency=1]".into());
     }
-    // ffmpeg would start a thread per core for every one of them, for work that takes microseconds.
+    // Otherwise ffmpeg starts one thread per core for each filter, for almost no work.
     for f in chain.iter_mut().filter(|f| f.starts_with("lavfi=[")) {
         f.push_str(ONE_THREAD);
     }
@@ -804,7 +804,7 @@ fn event_loop(
                     },
                     _ => None,
                 };
-                // Off the air there is nothing to tell: the song fading out ends unheard.
+                // The song that is fading out reports nothing.
                 let heard = on_air.load(Ordering::Acquire) == me;
                 if let Some(e) = out.filter(|_| heard) {
                     // Receiver dropped ⇒ player gone ⇒ stop the thread.

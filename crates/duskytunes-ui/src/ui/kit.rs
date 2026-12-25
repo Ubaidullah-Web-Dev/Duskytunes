@@ -1,4 +1,4 @@
-//! Shared pieces: IconButton, Btn, Chip, Artwork, Slider, hairlines, headings (client/components).
+//! Shared building blocks: buttons, chips, covers, sliders, lines and headings.
 
 use crate::app::{App, Message};
 use crate::theme::{self, alpha, fs, Theme};
@@ -10,7 +10,7 @@ use iced::{Background, Border, Color, Element, Fill, Length, Padding, Shadow};
 
 pub type El<'a> = Element<'a, Message>;
 
-/// The colours a view needs, copied out of the app so style closures can own them.
+/// A copy of the colours a view needs, so style closures can own them.
 #[derive(Debug, Clone)]
 pub struct Look {
     pub t: Theme,
@@ -25,7 +25,6 @@ impl std::ops::Deref for Look {
 }
 
 pub fn border(color: Color, width: f32, radius: impl Into<iced::border::Radius>) -> Border {
-    // The ordinary line is as heavy as the interface draws its lines.
     let width = if width == 1.0 { crate::face::now().line() } else { width };
     Border { color, width, radius: radius.into() }
 }
@@ -34,7 +33,6 @@ pub fn fill_style(bg: impl Into<Background>, b: Border) -> container::Style {
     container::Style { background: Some(bg.into()), border: b, ..Default::default() }
 }
 
-/// A filled, bordered box style.
 pub fn plate(
     bg: Color,
     line: Color,
@@ -44,7 +42,6 @@ pub fn plate(
     move |_| fill_style(bg, border(line, 1.0, radius))
 }
 
-/// A filled box without a border.
 pub fn plate_bare(
     bg: Color,
     radius: impl Into<iced::border::Radius>,
@@ -68,7 +65,6 @@ fn lighter(c: Color, k: f32) -> Color {
     Color { r: (c.r * k).min(1.0), g: (c.g * k).min(1.0), b: (c.b * k).min(1.0), a: c.a }
 }
 
-/// IconButton.qml.
 pub struct IconBtn {
     pub icon: &'static str,
     pub size: f32,
@@ -77,11 +73,8 @@ pub struct IconBtn {
     pub primary: bool,
     pub outlined: bool,
     pub color: Option<Color>,
-    /// A primary button's own fill (a card's play button wears the accent).
     pub fill: Option<Color>,
-    /// On a plate of its own even at rest.
     pub plated: bool,
-    /// Wider than it is high.
     pub width: Option<f32>,
     pub tip: &'static str,
 }
@@ -131,12 +124,10 @@ impl IconBtn {
         self.outlined = true;
         self
     }
-    /// Shown after the pointer rests on it.
     pub fn tip(mut self, s: &'static str) -> Self {
         self.tip = s;
         self
     }
-    /// `None` disables the button.
     pub fn on<'a>(self, l: &Look, msg: Option<Message>) -> El<'a> {
         let (t, accent) = (l.t.clone(), l.accent);
         let (active, primary, outlined, plated, fixed) =
@@ -201,12 +192,10 @@ impl IconBtn {
     }
 }
 
-/// A text box that lights its edge while it is typed in.
 pub fn typed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::ring(l.line_strong(), l.radius(), content).into()
 }
 
-/// What an icon button does, with its key where it has one.
 fn usual_tip(icon: &str) -> &'static str {
     match icon {
         "shuffle" => "Shuffle \u{b7} S",
@@ -226,7 +215,6 @@ fn usual_tip(icon: &str) -> &'static str {
     }
 }
 
-/// A few words under the thing the pointer rests on.
 pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: impl Into<String>) -> El<'a> {
     use iced::widget::tooltip;
     let words = container(label(tip).size(fs::XS).color(l.p.ink)).padding([4, 8]).style(plate(
@@ -240,7 +228,6 @@ pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: impl Into<String>) -> 
         .into()
 }
 
-/// The same above it, for what sits at the window's foot.
 pub fn tipped_above<'a>(l: &Look, what: impl Into<El<'a>>, tip: String) -> El<'a> {
     use iced::widget::tooltip;
     let words = container(label(tip).size(fs::SM).color(l.p.ink)).padding([6, 10]).style(plate(
@@ -254,7 +241,6 @@ pub fn tipped_above<'a>(l: &Look, what: impl Into<El<'a>>, tip: String) -> El<'a
         .into()
 }
 
-/// Btn.qml: a 36 px text button, bone-filled when primary.
 pub fn btn<'a>(
     l: &Look,
     name: Option<&'static str>,
@@ -264,7 +250,6 @@ pub fn btn<'a>(
 ) -> El<'a> {
     sized_btn(l, name, text, primary, Some(msg), Length::Shrink)
 }
-/// The same, as wide as its column.
 pub fn wide_btn<'a>(
     l: &Look,
     name: Option<&'static str>,
@@ -274,7 +259,6 @@ pub fn wide_btn<'a>(
 ) -> El<'a> {
     sized_btn(l, name, text, primary, Some(msg), Fill)
 }
-/// A plain button that `None` greys out.
 pub fn maybe_btn<'a>(
     l: &Look,
     name: Option<&'static str>,
@@ -283,7 +267,6 @@ pub fn maybe_btn<'a>(
 ) -> El<'a> {
     sized_btn(l, name, text, false, msg, Length::Shrink)
 }
-/// A bone button that `None` greys out.
 pub fn maybe_primary<'a>(
     l: &Look,
     name: Option<&'static str>,
@@ -344,7 +327,6 @@ fn sized_btn<'a>(
         .into()
 }
 
-/// Toggle.qml.
 pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
     use crate::widgets::switch::{Look as Face, Switch};
     let t = &l.t;
@@ -358,7 +340,6 @@ pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
     .into()
 }
 
-/// Pill.qml: 40 px, small text, faded when disabled.
 pub fn pill<'a>(
     l: &Look,
     name: Option<&'static str>,
@@ -368,7 +349,6 @@ pub fn pill<'a>(
 ) -> El<'a> {
     sized_pill(l, name, text, primary, msg, 20.0)
 }
-/// The same for a card, where two must share a narrow row.
 pub fn tight_pill<'a>(
     l: &Look,
     name: Option<&'static str>,
@@ -431,7 +411,6 @@ fn sized_pill<'a>(
         .into()
 }
 
-/// Chip.qml.
 pub fn chip<'a>(l: &Look, text: &str, active: bool, msg: Message) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
@@ -460,7 +439,6 @@ pub fn chip<'a>(l: &Look, text: &str, active: bool, msg: Message) -> El<'a> {
         .into()
 }
 
-/// A row-shaped button: transparent until hovered.
 pub fn row_btn<'a>(
     l: &Look,
     content: impl Into<El<'a>>,
@@ -492,7 +470,6 @@ pub fn row_btn<'a>(
         .into()
 }
 
-/// Content that lights up under the pointer without being a button itself.
 pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     let t = l.t.clone();
     let glow =
@@ -506,12 +483,11 @@ pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::reveal(content, glow).into()
 }
 
-/// The address a cover is known by at the size it is drawn in.
 pub fn cover_key(app: &App, url: &str, px: f32) -> String {
     if url.starts_with("duskytunes-collage:") {
         return String::new();
     }
-    // In the arcade a cover is a picture in large pixels: a small one, shown as it is.
+    // Arcade shows covers as large pixels, by drawing a tiny version without smoothing.
     let coarse = crate::face::now() == crate::face::Face::Arcade && px >= 60.0;
     crate::art::thumb(url, if coarse { 64.0 } else { px * app.density() })
 }
@@ -523,7 +499,6 @@ fn cover_filter() -> image::FilterMethod {
     }
 }
 
-/// The cover of what plays, in one of the places (`cover::FRONT`, `cover::BAR`) it travels between.
 pub fn playing_cover<'a>(
     app: &App,
     name: &'static str,
@@ -554,7 +529,6 @@ pub fn playing_cover<'a>(
     }
 }
 
-/// Artwork.qml: a rounded cover over a plate with a placeholder glyph while it loads.
 pub fn artwork<'a>(
     app: &App,
     url: &str,
@@ -589,7 +563,7 @@ pub fn artwork<'a>(
             if src.is_empty() {
                 return plate.into();
             }
-            // Fetched when it scrolls into view (or is about to).
+            // Only fetched when it is on screen or about to be.
             let want = src.clone();
             sensor(plate)
                 .key(src)
@@ -600,7 +574,6 @@ pub fn artwork<'a>(
     }
 }
 
-/// The seek and volume bar.
 pub fn track<'a>(
     l: &Look,
     max: f64,
@@ -611,7 +584,6 @@ pub fn track<'a>(
     track_from(l, max, 0.0, value, moved, done)
 }
 
-/// A value that goes both ways from where it rests.
 pub fn track_from<'a>(
     l: &Look,
     max: f64,
@@ -624,11 +596,9 @@ pub fn track_from<'a>(
     crate::widgets::blade(max, value, moved, done, (l.accent, rail, l.p.ink)).rest(rest).into()
 }
 
-/// The timeline of what plays, `height` tall. Tall ones stand on a ground that mirrors them.
 pub fn timeline(app: &App, height: f32) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;
-    // A station has no end.
     if pb.duration <= 0.0 {
         return track(l, 1.0, 0.0, Message::Seek, Message::SeekDone);
     }
@@ -656,7 +626,6 @@ pub fn timeline(app: &App, height: f32) -> El<'_> {
     .into()
 }
 
-/// A bare text field; the caller draws the box.
 pub fn field<'a>(
     l: &Look,
     id: &'static str,
@@ -668,7 +637,6 @@ pub fn field<'a>(
 ) -> El<'a> {
     field_in(l, id, hint, value, size, theme::ui(), on, submit)
 }
-/// The same in type of its own.
 #[allow(clippy::too_many_arguments)]
 pub fn field_in<'a>(
     l: &Look,
@@ -700,7 +668,6 @@ pub fn field_in<'a>(
         .into()
 }
 
-/// "NOW PLAYING" as "Now playing": capitals all through are for names only.
 pub fn sentence(s: &str) -> String {
     if s.chars().any(char::is_lowercase) {
         return s.to_string();
@@ -709,12 +676,10 @@ pub fn sentence(s: &str) -> String {
     c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
 }
 
-/// A small quiet line over or beside something.
 pub fn eyebrow<'a>(s: &str, c: Color) -> El<'a> {
     label(s).size(fs::XS).color(c).into()
 }
 
-/// A shelf's title.
 pub fn heading<'a>(l: &Look, name: Option<&str>, title: &str) -> El<'a> {
     let mut r = row![].spacing(10).align_y(iced::Center);
     if let Some(n) = name {
@@ -723,7 +688,6 @@ pub fn heading<'a>(l: &Look, name: Option<&str>, title: &str) -> El<'a> {
     r.push(label(title).font(theme::display()).size(fs::XL + 2.0).color(l.p.ink).fill()).into()
 }
 
-/// The small "E" box on explicit tracks.
 pub fn explicit<'a>(l: &Look) -> El<'a> {
     container(label("E").size(fs::XS).line_height(1.0).color(l.ink_muted()))
         .center(16)
@@ -735,7 +699,6 @@ pub fn pad(top: f32, right: f32, bottom: f32, left: f32) -> Padding {
     Padding { top, right, bottom, left }
 }
 
-/// `base` with a 2nd element pinned over it.
 pub fn over<'a>(base: impl Into<El<'a>>, top: impl Into<El<'a>>) -> El<'a> {
     stack![base.into(), top.into()].into()
 }

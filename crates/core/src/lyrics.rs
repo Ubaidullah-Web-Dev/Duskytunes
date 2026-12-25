@@ -66,7 +66,7 @@ pub struct Lyrics {
     #[serde(default)]
     pub instrumental: bool,
     pub lines: Vec<LyricLine>,
-    /// Where the times are from when they are not this recording's own.
+    /// Where the timing comes from, if it is not from this exact recording.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
 }
@@ -74,9 +74,9 @@ pub struct Lyrics {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Timing {
-    /// Of another recording of the song, stretched to the length of this one.
+    /// Taken from another recording and stretched to this one's length.
     Borrowed,
-    /// Looked for, and there were none.
+    /// We looked, but found none.
     Unknown,
 }
 
@@ -99,7 +99,7 @@ fn forced_provider() -> Option<String> {
     std::env::var("DUSKYTUNES_LYRICS_ONLY").ok().filter(|s| !s.is_empty())
 }
 
-/// Whether a line names who wrote or recorded the song: some sources time those like the words.
+/// True for credit lines (writer, producer). Some sources time them like lyrics.
 fn is_credit(line: &str) -> bool {
     const ROLES: [&str; 25] = [
         "作词",
@@ -162,7 +162,7 @@ async fn known_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyrics
             return Some(lyrics);
         }
     }
-    // Where only the lines have times, one more place may know the words' too.
+    // Only the lines are timed, so ask one more source for word timing.
     let mut wish = req;
     let (mut lyrics, cacheable) = fetch(state, &mut wish).await;
     if forced.is_none() && state.db.get_setting("lyrics_boidu").as_deref() != Some("false") {
@@ -399,8 +399,8 @@ async fn fetch(state: &AppState, req: &mut LyricsRequest) -> (Option<Lyrics>, bo
 
 // --- times of another recording -------------------------------------------------------------
 
-/// What a remix, a slowed or a sped up upload may be known as in its first recording: by whom and
-/// what. "don toliver - tiramisu (sincerely Lue. remix)" is "tiramisu" by "don toliver".
+/// Guesses the original song behind a remix, slowed or sped up upload. "don toliver - tiramisu
+/// (sincerely Lue. remix)" becomes "tiramisu" by "don toliver".
 fn originals(req: &LyricsRequest) -> Vec<(String, String)> {
     let bare = |s: &str| {
         let s = s.split(['(', '[', '|']).next().unwrap_or_default().to_lowercase();
@@ -445,7 +445,7 @@ fn alike(plain: &[LyricLine], timed: &[LyricLine]) -> f64 {
     let plain: Vec<String> = plain.iter().map(bare).filter(|s| !s.is_empty()).collect();
     let (mut at, mut same) = (0, 0usize);
     for p in &plain {
-        // Lines are broken differently here and there, so a part of one will do.
+        // Sources split lines differently, so a partial match is enough.
         let hit = |t: &String| {
             t == p
                 || (p.len() > 7 && t.contains(p.as_str()))
@@ -473,8 +473,8 @@ fn stretched(mut timed: Vec<LyricLine>, theirs: f64, ours: f64) -> Vec<LyricLine
     timed
 }
 
-/// Words nobody timed in this recording may be timed in the song's first one. True when it was
-/// looked for, so that what was found (or not) is kept.
+/// If this recording has no timed lyrics, try those of the original song. Returns true once we
+/// looked, so the result can be cached.
 async fn borrow_times(lyrics: &mut Lyrics, req: &LyricsRequest) -> bool {
     let Some(ours) = req.duration.filter(|d| *d > 30.0) else { return false };
     if lyrics.synced || lyrics.instrumental || lyrics.timing.is_some() || lyrics.lines.is_empty() {
@@ -488,7 +488,7 @@ async fn borrow_times(lyrics: &mut Lyrics, req: &LyricsRequest) -> bool {
             let list: Vec<LrclibTrack> = list.error_for_status()?.json().await?;
             for t in list {
                 let Some(theirs) = t.duration.filter(|d| *d > 30.0) else { continue };
-                // Beyond this it is not the same song played slower or faster.
+                // A bigger difference means it is another version, not just another speed.
                 if !(0.6..=1.7).contains(&(ours / theirs)) {
                     continue;
                 }
@@ -514,7 +514,7 @@ async fn borrow_times(lyrics: &mut Lyrics, req: &LyricsRequest) -> bool {
             lyrics.timing = Some(Timing::Borrowed);
         }
         None if matches!(asked, Ok(Ok(()))) => lyrics.timing = Some(Timing::Unknown),
-        // Offline or slow: another time.
+        // Offline or too slow. Try again another time.
         None => return false,
     }
     true
@@ -965,7 +965,7 @@ async fn qqmusic_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Err
 }
 
 /// Kugou provider
-/// The request with the extras of its title and all but the first artist left out.
+/// The same request without the title's extras and with only the first artist.
 fn plainer(req: &LyricsRequest) -> LyricsRequest {
     let title = req.title.split(['(', '[']).next().unwrap_or_default().trim();
     let artist = req.artists.split([',', '&', '\u{2022}']).next().unwrap_or_default().trim();
@@ -1026,9 +1026,9 @@ fn parse_krc(text: &str) -> Vec<LyricLine> {
     text.lines().filter_map(line).filter(|l| !l.text.is_empty()).collect()
 }
 
-/// Give `lines` the word times of the same words in `sung`; how many lines got them. The two were
-/// timed by different people, so `sung` is first moved by what they usually differ. A recording
-/// that differs by more, or shares few lines, is another cut: its times are worth nothing here.
+/// Copies word timing from `sung` into `lines` and returns how many lines got it. The usual offset
+/// between the two is removed first. If they differ too much it is another version of the song, and
+/// its timing is useless here.
 fn lend_words(lines: &mut [LyricLine], sung: &[LyricLine]) -> usize {
     const APART: i64 = 2500;
     let bare = |s: &str| -> String {
@@ -1064,7 +1064,7 @@ fn lend_words(lines: &mut [LyricLine], sung: &[LyricLine]) -> usize {
             w.start_ms = w.start_ms.saturating_add_signed(shift);
             w.end_ms = w.end_ms.saturating_add_signed(shift);
         }
-        // Our own spelling, where the words are the same ones.
+        // The words match, so keep our spelling.
         let ours: Vec<&str> = line.text.split_whitespace().collect();
         if ours.len() == words.len() {
             for (w, o) in words.iter_mut().zip(&ours) {

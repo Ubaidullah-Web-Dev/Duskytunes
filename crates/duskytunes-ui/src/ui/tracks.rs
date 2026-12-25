@@ -1,5 +1,4 @@
-//! TrackList.qml: the track table. Only the rows near the view are built, so a list of thousands
-//! costs the same as a list of forty.
+//! The track table. Only rows near the visible part are built, so long lists stay fast.
 
 use super::home::page_width;
 use super::kit::*;
@@ -17,10 +16,8 @@ use std::ops::Range;
 pub struct Opts {
     pub thumbs: bool,
     pub album: bool,
-    /// Where these came from ("from" in the queue), and whether rows can be removed.
     pub source: String,
     pub removable: bool,
-    /// Build only the rows around this scroll offset; `None` builds all.
     pub scroll: Option<f32>,
 }
 
@@ -30,8 +27,8 @@ impl Default for Opts {
     }
 }
 
-/// The rows to build for a scroll offset: the visible ones and a generous margin, which also
-/// covers the page header above the table.
+/// The rows to build: the visible ones plus some extra, which also covers the page header above the
+/// table.
 pub fn window(n: usize, row_h: f32, scroll: f32, view_h: f32) -> Range<usize> {
     let first = ((scroll - 600.0) / row_h).floor().max(0.0) as usize;
     let count = ((view_h + 1200.0) / row_h).ceil() as usize;
@@ -181,7 +178,6 @@ mod tests {
         assert_eq!(window(10, 52.0, 0.0, 900.0), 0..10);
         let r = window(5000, 52.0, 52.0 * 1000.0, 900.0);
         assert!(r.len() < 50 && r.start < 1000 && r.end > 1018, "{r:?}");
-        // Whatever the offset, the visible rows are inside, header or not (0..400 px of header).
         for y in (0..260_000).step_by(777) {
             let r = window(5000, 52.0, y as f32, 900.0);
             let first_visible = ((y as f32 - 400.0) / 52.0).max(0.0) as usize;

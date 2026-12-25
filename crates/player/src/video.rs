@@ -42,7 +42,8 @@ fn fitted((w, h): (i64, i64), most: (usize, usize)) -> (usize, usize) {
     (even(w, most.0), even(h, most.1))
 }
 
-/// What brings the picture back to the song: nothing, a little faster or slower, or a jump.
+/// How to get the picture back in step with the song: nothing, slightly faster or slower, or a
+/// jump.
 #[derive(Debug, PartialEq)]
 enum Follow {
     Speed(f64),
@@ -193,7 +194,7 @@ fn show(args: &[String]) -> Result<(), String> {
         return Err(unsafe { CStr::from_ptr(mpv::mpv_error_string(r)) }.to_string_lossy().into());
     }
     let (to, from) = channel();
-    // Both live as long as the process.
+    // Both live until the process ends.
     let waker: &'static Sender<Say> = Box::leak(Box::new(to.clone()));
     unsafe {
         let to = waker as *const Sender<Say> as *mut c_void;
@@ -216,7 +217,7 @@ fn show(args: &[String]) -> Result<(), String> {
     let (mut shown, mut paused, mut jumped) = (0u32, false, std::time::Instant::now());
     let mut size = (0usize, 0usize);
     loop {
-        // mpv's own news are drained now and then; only a broken stream matters.
+        // Empty mpv's event queue now and then. Only a broken stream matters here.
         let say = from.recv_timeout(Duration::from_millis(500));
         loop {
             let e = unsafe { &*mpv::mpv_wait_event(core.0, 0.0) };
@@ -252,7 +253,7 @@ fn show(args: &[String]) -> Result<(), String> {
                         speed = n.next().filter(|n| (0.1..=4.0).contains(n)).unwrap_or(speed);
                         let Some(here) = core.number("time-pos") else { continue };
                         match follow(song.max(0.0), here, speed) {
-                            // A jump takes a moment to arrive, and is asked for once.
+                            // A jump takes a moment, so only ask for it once.
                             Follow::Jump if jumped.elapsed() > Duration::from_millis(1500) => {
                                 jumped = std::time::Instant::now();
                                 let ahead = if paused { 0.0 } else { 0.25 * speed };
@@ -316,7 +317,7 @@ fn show(args: &[String]) -> Result<(), String> {
             }
         }
     }
-    // The kernel takes the rest.
+    // The system frees everything else when the process ends.
     unsafe { mpv::mpv_render_context_free(ctx) };
     let _ = std::fs::remove_file(file);
     Ok(())

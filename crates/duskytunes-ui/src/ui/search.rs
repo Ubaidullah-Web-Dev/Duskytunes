@@ -1,4 +1,4 @@
-//! SearchPage.qml.
+//! The search page.
 
 use super::frame::vscroll;
 use super::home::{card, cards, page_width, section_head};
@@ -66,7 +66,6 @@ pub fn view(app: &App) -> El<'_> {
     column![column![head, typed(l, bar)].spacing(16), body].spacing(4).height(Fill).into()
 }
 
-/// A recent search: press it to search again, or its cross to forget it.
 fn kept<'a>(l: &Look, q: &'a str) -> El<'a> {
     let t = l.t.clone();
     let words = row![icon("clock", fs::SM).color(l.ink_faint()), label(short(q)).size(fs::MD)]
@@ -91,7 +90,6 @@ fn kept<'a>(l: &Look, q: &'a str) -> El<'a> {
         .into()
 }
 
-/// So that one long search does not take the whole line.
 fn short(q: &str) -> String {
     match q.char_indices().nth(40) {
         Some((i, _)) => format!("{}\u{2026}", q[..i].trim_end()),
@@ -99,8 +97,8 @@ fn short(q: &str) -> String {
     }
 }
 
-/// What could be searched for: the artists played most, then those of what was played last, then
-/// whoever is on the shelves of Home. Never what was just searched.
+/// Suggestions: favourite artists, then recent ones, then artists from Home. Never what was just
+/// searched.
 fn ideas(personal: &Value, shelves: &[Value], searched: &[String], most: usize) -> Vec<String> {
     let count = |a: &Value| a.get("count").and_then(Value::as_f64).unwrap_or(0.0);
     let mut played: Vec<&Value> = personal
@@ -135,7 +133,6 @@ fn ideas(personal: &Value, shelves: &[Value], searched: &[String], most: usize) 
     out
 }
 
-/// The page before anything is searched.
 pub fn landing(app: &App) -> El<'_> {
     let l = &app.look;
     let h = &app.home;

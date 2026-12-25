@@ -1,4 +1,4 @@
-//! Duskytunes' interface, in Rust. The daemon (`duskytunesd`) does the music; this draws it.
+//! The Duskytunes window. The daemon (`duskytunesd`) plays the music, this draws it.
 
 mod app;
 mod art;
@@ -47,7 +47,6 @@ fn main() -> iced::Result {
         .subscription(App::subscription)
         .scale_factor(App::scale)
         .style(|a: &App, _| iced::theme::Style {
-            // The mini player's corners are round; the main window paints itself whole.
             background_color: if a.mini.is_some() {
                 iced::Color::TRANSPARENT
             } else {
@@ -59,7 +58,7 @@ fn main() -> iced::Result {
     for f in theme::FONT_BYTES {
         app = app.font(f);
     }
-    // The other interfaces bring their own type; only the one in use is read.
+    // Only the font of the interface in use is loaded.
     let face = prefs::Prefs::load().face();
     face::put_on(face);
     for f in face.fonts() {
@@ -69,18 +68,17 @@ fn main() -> iced::Result {
     if let Err(e) = &end {
         note(&format!("the window system ended it: {e}"));
     } else if !app::left() {
-        // iced does not tell a lost display from a wish to quit, so this is the only trace.
+        // iced does not tell a lost display from a normal quit, so leave a trace here.
         note("the connection to the display was lost");
         reopen(started.elapsed());
     }
     end
 }
 
-/// Set in the window that took over from one that lost the display.
 pub const REOPENED: &str = "DUSKYTUNES_REOPENED";
 
-/// Take the place of this process. Not when it had hardly started: then the display itself is gone,
-/// as at the end of a session.
+/// Starts the window again after the display was lost. Not if it had only just started: then the
+/// session is probably over.
 fn reopen(ran: std::time::Duration) {
     use std::os::unix::process::CommandExt;
     if ran < std::time::Duration::from_secs(15) {
@@ -95,8 +93,8 @@ fn reopen(ran: std::time::Duration) {
     }
 }
 
-/// glibc keeps an arena for every thread and what was freed in all of them, which for pictures that
-/// come and go adds up to more than is in use. Two arenas, and large pieces go straight back.
+/// By default glibc keeps freed memory for every thread, which adds up with many pictures. Use two
+/// arenas and give large blocks straight back.
 fn frugal() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
@@ -106,11 +104,10 @@ fn frugal() {
     }
 }
 
-/// Now and then, hand back what opening the window and its pages has left behind.
+/// Now and then, give back the memory that opening windows and pages left behind.
 pub async fn tidy() {
     use duskytunes_protocol::shed;
     let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
-    // Once the first page stands, and again when its pictures are in.
     wait(2).await;
     for turn in 0u32.. {
         shed::heap();
@@ -122,7 +119,7 @@ pub async fn tidy() {
     }
 }
 
-/// Two workers are plenty for a socket and some pictures; the default is one per core.
+/// Two workers are enough for a socket and some pictures. The default is one per core.
 struct Few(tokio::runtime::Runtime);
 impl iced::Executor for Few {
     fn new() -> Result<Self, std::io::Error> {
@@ -147,13 +144,12 @@ impl iced::Executor for Few {
     }
 }
 
-/// Where a crash leaves its reason: `~/.local/state/duskytunes/ui-crash.log`.
+/// Crash reports go to `~/.local/state/duskytunes/ui-crash.log`.
 fn note(what: &str) {
     use std::io::Write;
     let dir = theme::state_home().join("duskytunes");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("ui-crash.log");
-    // Only the latest few matter.
     let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 64 * 1024);
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -167,7 +163,7 @@ fn note(what: &str) {
     }
 }
 
-/// Started from a menu there is no terminal to read a panic in, so it is kept in a file as well.
+/// Started from a menu there is no terminal to show a panic, so save it to a file.
 fn note_crashes() {
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -176,8 +172,8 @@ fn note_crashes() {
     }));
 }
 
-/// wgpu opens every graphics driver it knows before choosing one, and the OpenGL stack (Mesa's
-/// gallium, LLVM) then stays in memory unused. Where a Vulkan driver is installed, ask for Vulkan.
+/// wgpu loads every graphics driver before it picks one, and OpenGL then stays in memory unused.
+/// Ask for Vulkan directly when it is installed.
 fn prefer_vulkan() {
     let installed = ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
         .iter()
@@ -185,8 +181,8 @@ fn prefer_vulkan() {
     if installed && std::env::var_os("WGPU_BACKEND").is_none() {
         std::env::set_var("WGPU_BACKEND", "vulkan");
     }
-    // Mesa's Vulkan vsync may time the first frame after a rest up to two seconds late. The
-    // compositor paces our redraws already, so hand it each frame at once; mailbox never tears.
+    // Mesa can delay the first frame after a pause by up to two seconds. Mailbox shows each frame
+    // at once and does not tear.
     let vulkan = std::env::var("WGPU_BACKEND").is_ok_and(|b| b == "vulkan");
     if vulkan
         && std::env::var_os("WAYLAND_DISPLAY").is_some()

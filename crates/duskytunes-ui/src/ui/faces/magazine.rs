@@ -1,4 +1,4 @@
-//! Magazine: headlines as large as the page, thin rules, one colour.
+//! Magazine: big headlines, thin lines, one colour.
 
 use super::*;
 use crate::face::{DIDONE, DIDONE_IT, DIDONE_LARGE, DIDONE_LARGE_IT};
@@ -7,7 +7,6 @@ use iced::widget::column;
 fn quiet(app: &App) -> Color {
     app.look.p.ink_dim
 }
-/// A headline: its last word in italics.
 fn headline<'a>(s: &str, size: f32, c: Color, lines: f32) -> crate::widgets::shout::Shout {
     shout(s, size, c, c).thick(0.0).font(DIDONE_LARGE, 0.92).tail(DIDONE_LARGE_IT).within(lines)
 }
@@ -77,7 +76,6 @@ pub fn bar(app: &App) -> El<'_> {
     column![rule(app, 2.0), r].height(foot()).into()
 }
 
-/// A picture with its caption under it.
 fn figure<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let size = if w > 400.0 { 44.0 } else { 26.0 };
@@ -259,7 +257,6 @@ fn hero(app: &App, w: f32) -> El<'_> {
     column![title, space().height(30), r].into()
 }
 
-/// A line of a list: how long, what, and by whom.
 fn entry<'a>(app: &App, long: String, name: String, by: String, on: bool, line: bool) -> El<'a> {
     let l = &app.look;
     let c = if on { l.accent } else { l.p.ink };
@@ -367,7 +364,6 @@ pub fn lyrics(app: &App) -> El<'_> {
                 .leading(1.25)
                 .within(size * 0.8)
         };
-        // Set like an interview: the page's number, a large mark, and what is said.
         let (_, line, of) = app.lyrics.song.score(app.lyric_pos_ms());
         let folio = row![
             italic(format!("Line {} of {of}", line.max(1)), 20.0, quiet(app)),
@@ -410,7 +406,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let title =
         headline(&t.title, (s.width * 0.15).min(s.height * 0.1).clamp(28.0, 58.0), l.p.ink, 2.0);
     let mut art = (s.width - 152.0).min(s.height - 270.0).max(60.0);
-    // A video is wider than a cover, and the keys beside it keep their place.
+    // A video is wider than a cover, so leave room for the buttons beside it.
     let wide = super::super::film::size(app, art).0;
     art *= ((s.width - 138.0) / wide).min(1.0);
     let keys = column![

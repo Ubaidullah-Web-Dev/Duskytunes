@@ -1,5 +1,5 @@
-//! lib/recommendations.js: "Picked for you", ranked on this computer from the provider's own feed and
-//! what was played here. Relevance first, then variety: each pick is weighed against those before.
+//! "Picked for you", worked out on this computer from the provider's feed and the play history. It
+//! balances good matches against variety.
 
 use crate::app::text;
 use crate::ids::provider_of;
@@ -57,7 +57,6 @@ pub fn provider_name(p: &str) -> &'static str {
     }
 }
 
-/// The picks and a line saying where they came from.
 pub fn build(
     sections: &[Value],
     personal: &Value,

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 const SERVICE: &str = "https://sponsor.ajay.app/api/skipSegments";
 const KINDS: &str = r#"["music_offtopic","sponsor","selfpromo","interaction","intro","outro"]"#;
-/// Shorter ones are not worth the jump.
+/// Too short to be worth a jump.
 const SHORTEST: f64 = 1.5;
 
 #[derive(serde::Deserialize)]
@@ -50,7 +50,7 @@ fn prefix(id: &str) -> String {
     Sha256::digest(id.as_bytes()).iter().take(2).map(|b| format!("{b:02x}")).collect()
 }
 
-/// This video's parts, those that touch made one.
+/// The parts to skip in this video, with touching ones merged.
 fn of(videos: Vec<Video>, id: &str) -> Vec<(f64, f64)> {
     let mut parts: Vec<(f64, f64)> = videos
         .into_iter()

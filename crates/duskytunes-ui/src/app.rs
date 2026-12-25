@@ -1,4 +1,4 @@
-//! The application: state, messages and what each does. Views live in `ui/`.
+//! The app itself: its state, its messages and what each message does. The views live in `ui/`.
 
 use crate::daemon::{self, Link};
 use crate::face::{self, Face};
@@ -62,7 +62,7 @@ impl Page {
     }
 }
 
-/// A visited page. It keeps what it loaded, so Back is instant and lands where you were.
+/// A visited page keeps what it loaded, so Back is instant.
 #[derive(Debug, Clone)]
 pub struct Route {
     pub uid: u64,
@@ -93,19 +93,12 @@ pub const SORTS: [(&str, &str); 6] = [
     ("album", "Album"),
 ];
 
-/// What a context menu is about.
 #[derive(Debug, Clone)]
 pub enum MenuFor {
-    Track {
-        song: Value,
-        source: String,
-        remove: Option<usize>,
-    },
+    Track { song: Value, source: String, remove: Option<usize> },
     Card(Value),
-    /// The open playlist, album or artist.
     Page,
     Sort,
-    /// All that has no button of its own in the other interfaces.
     App,
 }
 
@@ -125,7 +118,6 @@ pub struct Menu {
 
 #[derive(Debug, Clone)]
 pub enum Dialog {
-    /// `songs` go into the playlist once it exists.
     NewPlaylist {
         name: String,
         songs: Vec<Value>,
@@ -136,23 +128,19 @@ pub enum Dialog {
     AddTo {
         songs: Vec<Value>,
     },
-    /// What each key does.
     Keys,
-    /// A playlist's name and whether it is public; its description is `App::desc`. A playlist kept
-    /// on this device has only a name.
+    /// A playlist kept on this device only has a name. The description being edited is in
+    /// `App::desc`.
     EditPlaylist {
         id: String,
         name: String,
         public: bool,
         device: bool,
     },
-    /// Add tiles to Home.
     Shortcuts,
-    /// Lines of the song as a picture; what is chosen is in `App::card`.
     Card,
 }
 
-/// Songs on their way into a playlist, one request at a time.
 struct Adding {
     id: String,
     title: String,
@@ -161,7 +149,6 @@ struct Adding {
     added: usize,
 }
 
-/// An album or playlist whose every page is being read so it can be downloaded.
 struct Collecting {
     kind: &'static str,
     title: String,
@@ -171,7 +158,6 @@ struct Collecting {
     seen: HashSet<String>,
 }
 
-/// Dialogs that blur the window behind them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modal {
     Sound,
@@ -185,15 +171,12 @@ pub enum Lab {
     Vectorscope,
 }
 
-/// What to do with a reply.
+/// What to do with a reply from the daemon.
 #[derive(Debug, Clone)]
 pub enum Pending {
-    /// Say so when it fails.
     Report,
     Quiet,
-    /// How a search being typed could go on.
     Words(String),
-    /// What the current stream is made of.
     Stream,
     Snapshot,
     Home(u64),
@@ -204,13 +187,10 @@ pub enum Pending {
     ExpandedMore(String),
     Library,
     Personal,
-    /// A page's own data, by route.
     Media(u64),
     Lyrics(String),
-    /// Whether that song has a video, and where it is.
     FilmThere(String),
     Film(String),
-    /// A load of stations, and whether it adds to the list.
     Stations(u64, bool),
     Tuned(String),
     Downloads,
@@ -220,32 +200,26 @@ pub enum Pending {
     Batch,
     Hello,
     PersonalSaved,
-    /// A play from this card; remembered once it worked.
     Played(Value),
     Quick(String),
     Wave(String),
     Set(Got),
     MediaMore(u64),
-    /// Done quietly except for this toast.
     Say(&'static str),
     Created(String, Vec<Value>),
     Added,
-    /// The Listen Together sheet waits; the next request goes out when this one worked.
     Room(Option<(&'static str, Value)>),
     PinSearch(u64),
     PinLink(u64, String),
     Familiar(String),
-    /// The open playlist's title and cover again, without touching its tracks.
     Meta(u64),
     Edited(u64),
     Cover(u64),
     Deleted(String),
     SoloNow,
     SoloQueue,
-    /// The built-in player's own state, after Soloist.
     OwnPlayback,
     OwnQueue,
-    /// An album or playlist fetched in order to be played.
     PlayMedia(Value),
 }
 
@@ -266,24 +240,19 @@ pub enum Message {
     MiniOpened(window::Id),
     MiniSettled(window::Id),
     MiniLeft(hypr::Left),
-    /// The compositor asked to close this window.
     CloseWindow(window::Id),
     Parked(u64),
-    /// A queue row's grip was pressed.
     Grab(usize),
     Dragging(Point),
     Drop,
-    /// The playing track's own menu.
     NowMenu,
 
     Nav(Page, Value),
     Back,
     ToggleSidebar,
     TogglePanel,
-    /// Open the side panel on the queue (false) or the lyrics (true); again closes it.
     Panel(bool),
     LyricsRetry,
-    /// Scrolled by hand (true), or back with the song.
     LyricsHold(bool),
     LyricsSeek(f64),
     LyricsNudge(i64),
@@ -293,12 +262,10 @@ pub enum Message {
     LabTint(Tint),
     LabTrace(Trace),
     LabPhase(Phase),
-    /// A daemon method whose only visible answer is an error.
     Call(&'static str, Value),
     SetProvider(&'static str),
     Together(T),
     Pins(P),
-    /// One of the familiar artists.
     Familiar(usize),
     LocalView(&'static str),
     Period(&'static str),
@@ -308,24 +275,19 @@ pub enum Message {
     PickCover,
     LibraryAgain(u64),
     LibraryRetry,
-    /// Something that closed is out of sight.
     Out(u64),
     Card(C),
-    /// The music video in place of the cover.
     Film(ui::film::F),
-    /// The whole screen for the visualizer.
     Theatre(bool),
     TheatreWords,
     StatueNext,
     StatueIs(&'static str),
-    /// The palette is on its way to another cover's colours.
     Wearing,
     SleepMenu,
     Sleep(Option<u64>),
     SoloTick,
     SoloPoll,
     Statue(Option<stone::Statue>),
-    /// How many screen pixels the monitor gives one of ours.
     Rescaled(window::Id, f32),
     HeroStyle(Shape),
 
@@ -339,18 +301,14 @@ pub enum Message {
     ToggleMute,
     CycleRepeat,
     ToggleLike,
-    /// Like or unlike a track in a list.
     Rate(String, bool),
 
     QueueQuery(String),
     HeroQuery(String),
     HeroSubmit,
     HomeChip(String),
-    /// One of the moods, from another page than Home.
     Mood(String),
-    /// Take one search out of the recent ones, or all of them.
     ForgetSearch(Option<String>),
-    /// The page scrolled: its offset, and how much is left below.
     Scrolled(f32, f32),
     QueueScrolled(f32),
     SearchQuery(String),
@@ -362,44 +320,31 @@ pub enum Message {
     Reload,
     MediaQuery(String),
     MediaExpand,
-    /// Play the open collection from a row, or all of it (shuffled or not).
     PlayFrom(Option<usize>, Option<bool>),
     ToggleSaved,
     ToggleSub,
     SortBy(&'static str),
     StartRadio(&'static str, String, String),
-    Enqueue {
-        items: Vec<Value>,
-        from: String,
-        continuation: Option<String>,
-        next: bool,
-    },
+    Enqueue { items: Vec<Value>, from: String, continuation: Option<String>, next: bool },
     RemoveRow(usize),
     CopyLink(String),
 
     Set(Set),
     Sound(Snd),
     Quick(Q),
-    /// The window as it looked before a dialog, or nothing when that took too long.
     ModalShot(Modal, Option<window::Screenshot>),
     Blurred(Handle),
     AccountMenu,
     AccountPick(&'static str),
     Scope(Result<live::Scope, String>),
-    /// Now Playing over the page.
     Stage(bool),
-    /// Now Playing as a picture of the song.
     Poster,
     Interface(Face),
-    /// A picture of the window, and the change of look that waits for it.
     Shed(window::Screenshot, Box<Message>),
     ShedDone,
-    /// Its type was read.
     FaceReady(Face),
-    /// The volume, set in one step.
     Hearts(f64),
     Focus(bool),
-    /// Play or pause from the big cover, which shows what it did.
     CoverClick,
     FlashGone(u64),
 
@@ -407,12 +352,9 @@ pub enum Message {
     RadioSearch,
     RadioTop,
     RadioMore,
-    /// A station's id and name.
     RadioPlay(String, String),
 
-    /// The button beside the heart: save the playing track, or see to its download.
     Download,
-    /// Save the open album or playlist.
     DownloadOpen(&'static str),
     CancelDownloads(Vec<String>),
     ClearDownloads,
@@ -442,16 +384,14 @@ pub struct Home {
     pub query: String,
     pub picked: Vec<Value>,
     pub why: String,
-    /// "Listen again" and the forgotten favourites, taken out of the shelves for their own look.
     pub again: Option<Value>,
     pub forgotten: Option<Value>,
-    /// The artists played most, as their pages describe them.
     pub familiar: Vec<Value>,
     familiar_ids: Vec<String>,
     pub familiar_at: usize,
 }
 
-/// Playlists made or deleted here, until YouTube's own list shows it.
+/// Shown until YouTube's own list catches up, which takes a few seconds.
 #[derive(Default)]
 struct Edits {
     created: Vec<Value>,
@@ -484,9 +424,7 @@ pub struct App {
     pub stack: Vec<Route>,
     pub sidebar_open: bool,
     pub panel_open: bool,
-    /// Now Playing shows the song as a picture instead of its lyrics, where an interface has one.
     pub poster: bool,
-    /// The interfaces whose type was read already, a bit each.
     faces_read: u8,
     pub panel_lyrics: bool,
     pub lyrics: Lyrics,
@@ -499,7 +437,6 @@ pub struct App {
     pub theatre: bool,
     pub theatre_words: bool,
     pub film: ui::film::Film,
-    /// The window as it looked before its look changed, and where it was pressed.
     pub shed: Option<(crate::widgets::shed::Shot, Point)>,
     pub card: Card,
     pub strand: strand::Strand,
@@ -508,32 +445,24 @@ pub struct App {
     pub flash: &'static str,
     flash_id: u64,
     pub sound: Option<Sound>,
-    /// Codec, bitrate and origin of what plays, as last asked.
     pub stream: Value,
     pub quick: Quick,
-    /// The account menu's right edge while it is open.
     pub account: Option<f32>,
     pub scope: Result<live::Scope, String>,
-    /// The blurred window behind a dialog.
     pub backdrop: Option<Handle>,
-    /// SoundCloud waveforms by track; empty for one that has none.
     pub waves: HashMap<String, Vec<f32>>,
     pub queue_query: String,
     pub playlists: Vec<Value>,
-    /// Ratings given in this session, over what the lists came with.
     pub ratings: HashMap<String, String>,
     pub personal: Value,
     pub home: Home,
     pub search: Search,
     pub menu: Option<Menu>,
-    /// What closed last, until it is out of sight.
     pub gone: Option<ui::overlay::Gone>,
     gone_id: u64,
-    /// The way the last page came from: 1 forward, -1 back.
     pub way: f32,
     pub dialog: Option<Dialog>,
     pub queue_scroll: f32,
-    /// Where the pointer last pressed.
     pub pressed: Rc<Cell<Point>>,
     adding: Option<Adding>,
     collecting: Option<Collecting>,
@@ -541,26 +470,22 @@ pub struct App {
     pub lab: Lab,
     pub viz: Viz,
     pub mini: Option<Mini>,
-    /// A queue row being dragged.
     pub drag: Option<Drag>,
     pub personal_saves: usize,
     last_play: String,
     hidden: u64,
     placed: bool,
-    /// The main window is there, not only asked for.
+    /// True once the window is really open, not just asked for.
     up: bool,
-    /// Windows to close once the one that takes over is there.
     leaving: Vec<window::Id>,
     pub together: Together,
     pub pins: Pins,
     pub soloist: Soloist,
-    /// Why the last request could not even be made.
     refused: Option<&'static str>,
     pub desc: text_editor::Content,
     pub local_view: &'static str,
     pub period: &'static str,
     edits: Edits,
-    /// The engraving on Home, and whether another is being made.
     pub statue: Option<stone::Statue>,
     statue_busy: bool,
     monitor_scale: f32,
@@ -578,14 +503,13 @@ pub struct App {
 
 pub const DEFAULT_SIZE: Size = Size::new(1600.0, 886.0);
 
-/// The palette while the window wears the colours of a cover: what it is without, where it is going
-/// and since when.
+/// Colours while the window follows the cover: the original ones, the target, and when the change
+/// began.
 struct Wear {
     base: theme::Palette,
     from: theme::Palette,
     goal: theme::Palette,
     since: Option<std::time::Instant>,
-    /// The colour taken from the cover, kept while the next one loads.
     tint: Option<iced::Color>,
 }
 
@@ -595,12 +519,10 @@ impl Wear {
     }
 }
 
-/// How long the room takes to change into another cover's colours.
 const CHANGE: Duration = Duration::from_millis(900);
 
 static LEFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The end that was meant, unlike a lost display.
 pub fn leave_app() -> Task<Message> {
     LEFT.store(true, std::sync::atomic::Ordering::Relaxed);
     iced::exit()
@@ -609,7 +531,6 @@ pub fn left() -> bool {
     LEFT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// How many searches are remembered.
 const SEARCHES: usize = 12;
 
 fn kept_searches(prefs: &Prefs) -> Vec<String> {
@@ -622,7 +543,6 @@ fn kept_searches(prefs: &Prefs) -> Vec<String> {
         .collect()
 }
 
-/// A queue row on its way to another place, `from` and `to` counted in the whole queue.
 #[derive(Debug, Clone)]
 pub struct Drag {
     pub from: usize,
@@ -637,7 +557,6 @@ pub const QUEUE_ROW: f32 = 60.0;
 fn window_of(id: &str, size: Size, min: Size) -> window::Settings {
     window::Settings {
         size,
-        // The app draws its own title bar, as the QML one did.
         decorations: false,
         min_size: Some(min),
         exit_on_close_request: false,
@@ -652,7 +571,6 @@ fn main_window(size: Size) -> window::Settings {
     window_of("duskytunes", size, Size::new(600.0, 480.0))
 }
 
-/// App.qml's opening size for a screen.
 pub fn window_size(screen: Size) -> Size {
     Size::new(
         (screen.width * 0.86).round().clamp(900.0, 1600.0),
@@ -673,7 +591,6 @@ fn token(v: &Value) -> Option<String> {
 }
 
 impl Edits {
-    /// The account's playlists with what was just made or deleted here; what it caught up with is let go.
     fn over(&mut self, list: Vec<Value>) -> Vec<Value> {
         let seen: HashSet<&str> = list.iter().map(|p| text(p, "id")).collect();
         self.created.retain(|c| !seen.contains(text(c, "id")));
@@ -868,7 +785,6 @@ impl App {
         let pages = self.stack.len();
         let open = (self.menu.clone(), self.account, self.dialog.clone());
         let mut task = match self.window.filter(|_| self.changes_look(&msg)) {
-            // The old look is kept to draw back from the new one.
             Some(w) => window::screenshot(w).map(move |s| Message::Shed(s, Box::new(msg.clone()))),
             None => self.apply(msg),
         };
@@ -880,12 +796,10 @@ impl App {
         }
         let now = self.window.map_or(scale, |w| self.scale(w));
         if now != scale {
-            // The window stays as it is; only what fits in it changes.
             self.size = Size::new(self.size.width * scale / now, self.size.height * scale / now);
         }
         crate::widgets::fade::set_still(self.setting("low_resource_mode") == "true");
         if self.route().uid != before {
-            // Every page shares one scroll area: put it where this page was left.
             let y = self.route().media.scroll;
             task = Task::batch([
                 task,
@@ -915,7 +829,6 @@ impl App {
         Task::batch([task, card, self.want_now_art(), self.refresh_room(), self.refresh_statue()])
     }
 
-    /// Whether this puts another interface, skin or tone on the whole window.
     fn changes_look(&self, m: &Message) -> bool {
         let new = match m {
             Message::FaceReady(f) => *f != face::now(),
@@ -928,7 +841,6 @@ impl App {
         new && self.up && self.shed.is_none() && !crate::widgets::fade::still()
     }
 
-    /// Keep what was open before this message, if it closed, for as long as closing takes.
     fn see_out(
         &mut self,
         was: (Option<Menu>, Option<f32>, Option<Dialog>),
@@ -954,18 +866,15 @@ impl App {
         Some(Task::perform(wait, move |()| Message::Out(id)))
     }
 
-    /// Whether the colours are still on their way to new ones.
     pub fn recolouring(&self) -> bool {
         self.wear.since.is_some()
     }
 
-    /// Dress in the colours of the cover of what plays, if that is wanted.
     fn sync_wear(&mut self) {
         let on = self.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
         self.wear.tint = match self.now_art() {
             _ if !on || self.pb.now.is_none() => None,
             Some(a) => a.accent,
-            // The cover is not here yet: stay as it is.
             None => self.wear.tint,
         };
         let goal = self.wear.dressed();
@@ -987,7 +896,6 @@ impl App {
         }
     }
 
-    /// The timeline's picture of the song.
     fn sync_strand(&mut self) {
         let id = self.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
         ui::viz::ruins_of(id);
@@ -1008,19 +916,17 @@ impl App {
     pub fn statue_choice(&self) -> &str {
         self.prefs.get("statue").and_then(Value::as_str).unwrap_or_default()
     }
-    /// Which figure stands on Home.
     pub fn statue_now(&self) -> usize {
         let id = self.pb.now.as_ref().map(|n| text(n, "videoId")).unwrap_or_default();
         stone::figure(self.statue_choice(), id, !self.look.t.paper_dark())
     }
 
-    /// Inks the statue again when the colours, the light or the size of Home changed.
     fn refresh_statue(&mut self) -> Task<Message> {
-        // Once in the new colours, not at every step on the way to them.
+        // Wait for the final colours, not every step on the way there.
         let still = !self.statue_busy && self.up && self.wear.since.is_none();
         let Some(id) = self.window.filter(|_| still) else { return Task::none() };
         if face::now() != Face::Lithic {
-            // Nobody stands on the other interfaces' pages; a figure is megabytes of picture.
+            // Only Lithic shows statues. Skip them elsewhere, they take megabytes.
             self.statue = None;
             return Task::none();
         }
@@ -1046,13 +952,11 @@ impl App {
         Task::perform(stone::carve(spec), Message::Statue)
     }
 
-    /// Home's picture of the sound: a sun behind the Muse, columns behind the marble head.
     pub fn hero_shape(&self) -> Shape {
         let own = if self.look.paper_dark() { Shape::Helios } else { Shape::Colonnade };
         self.viz.hero.unwrap_or(own)
     }
 
-    /// Home's picture of the sound is on screen and there is something to hear.
     pub fn hero_live(&self) -> bool {
         let page = if self.stage {
             face::now() != Face::Lithic
@@ -1062,13 +966,12 @@ impl App {
         page && !self.focus && !self.theatre && self.playing()
     }
 
-    /// The screen's own pixels to one of ours: what a picture has to be decoded at to be sharp.
+    /// Pictures are decoded at real screen pixels, otherwise they look blurry on scaled displays.
     pub fn density(&self) -> f32 {
         let ui = self.window.map_or(1.0, |w| self.scale(w));
         (self.monitor_scale * ui).clamp(1.0, 3.0)
     }
 
-    /// The playing song's cover, small: the window takes its colour from it.
     fn want_now_art(&mut self) -> Task<Message> {
         let Some(now) = &self.pb.now else { return Task::none() };
         let url = art::thumb(text(now, "thumbnail"), 96.0);
@@ -1088,10 +991,8 @@ impl App {
         self.look.t.accent(&self.pb.provider, art, self.pb.now.is_some())
     }
 
-    /// Recompose the backdrop when anything it depends on changed.
     fn refresh_room(&mut self) -> Task<Message> {
         if !self.focus && (!self.stage || face::now() != Face::Lithic) {
-            // Every other page is bare stone.
             (self.room, self.room_spec) = (None, None);
             return Task::none();
         }
@@ -1100,7 +1001,6 @@ impl App {
         }
         let t = &self.look.t;
         let dark = t.paper_dark();
-        // Backdrop's strength, focus point, the paper over it and the provider's glow.
         let (strength, focus, veil, glow_strength) = if self.focus {
             (0.3, (0.28, 0.36), if dark { 0.28 } else { 0.5 }, 0.0)
         } else {
@@ -1147,7 +1047,6 @@ impl App {
                     }
                     self.backdrop = None;
                 }
-                // A late picture still shows the window from before the dialog.
                 let Some(s) = shot.filter(|_| self.backdrop.is_none()) else { return focus };
                 let work = async {
                     tokio::task::spawn_blocking(move || ui::overlay::soften(s)).await.ok().flatten()
@@ -1166,7 +1065,6 @@ impl App {
                     if self.account.is_some() { None } else { Some(self.pressed.get().x + 16.0) };
             }
             Message::AccountPick(method) => {
-                // TIDAL's sign-in shows its code right here.
                 if method != "tidal_sign_in" {
                     self.account = None;
                 }
@@ -1211,7 +1109,7 @@ impl App {
             Message::Opened(id) => {
                 self.up = true;
                 let left = self.leave();
-                // Only the first time: later it opens as large as it was.
+                // Only the first time. Later it opens at the size it was left.
                 let again = iced::widget::operation::scroll_to(
                     "page",
                     iced::widget::scrollable::AbsoluteOffset {
@@ -1249,8 +1147,7 @@ impl App {
                     return Task::batch([settle, left]);
                 }
             }
-            // It opens with one fixed size, which makes tiling compositors float it, and is free to
-            // be resized only once it does.
+            // Opens with a fixed size so tiling window managers float it, then becomes resizable.
             Message::MiniSettled(id) if self.is_mini(id) => {
                 if let Some(m) = &mut self.mini {
                     m.settled = true;
@@ -1269,7 +1166,7 @@ impl App {
                     self.prefs.set("miniBottom", bottom);
                     self.prefs.save();
                 }
-                // Read where it was first, only then close it.
+                // Read the position before closing, it is gone afterwards.
                 if let Some(m) = self.mini.take() {
                     if settled && at != hypr::Left::Tiled && mini::sane(m.size) {
                         let (kw, kh) = mini::keys();
@@ -1289,7 +1186,6 @@ impl App {
                 if self.is_mini(id) {
                     return Task::perform(hypr::mini_corner(), Message::MiniLeft);
                 }
-                // A window another one has already taken over from.
                 if self.window != Some(id) {
                     return window::close(id);
                 }
@@ -1339,7 +1235,6 @@ impl App {
                 }
             }
             Message::ArtLoaded(url, art) => {
-                // Its colour is in use even where the cover itself is not on screen.
                 if let Some(a) = self.now_art() {
                     a.seen.touch();
                 }
@@ -1488,7 +1383,6 @@ impl App {
                 self.prefs.set("statue", k);
                 self.prefs.save();
             }
-            // `update` moves the colours on.
             Message::Wearing => {}
             Message::SleepMenu => {
                 let at = self.pressed.get();
@@ -1575,7 +1469,6 @@ impl App {
             Message::QueueQuery(q) => self.queue_query = q,
             Message::HeroQuery(q) => {
                 self.home.query = q;
-                // The title bar's small field uses the same words but shows no suggestions.
                 if self.page() == Page::Home {
                     return self.quick_typed(Place::Home);
                 }
@@ -1754,7 +1647,8 @@ impl App {
                 let Some(now) = self.pb.now.clone() else { return Task::none() };
                 let id = text(&now, "videoId");
                 if let Some(job) = self.downloads.job_for(id) {
-                    // Finished and running ones are on the page; the rest are tried again.
+                    // Finished and running downloads are already listed, so only the rest are
+                    // retried.
                     if matches!(text(job, "status"), "completed" | "downloading" | "queued") {
                         self.navigate(Page::Downloads, json!({}));
                     } else {
@@ -1885,7 +1779,7 @@ impl App {
             Modal::Palette => self.quick.place == Some(Place::Palette),
         }
     }
-    /// Take the window's picture, then open: it must not show the dialog itself.
+    /// Take the picture first, so the dialog is not in it.
     pub fn open_modal(&mut self, m: Modal) -> Task<Message> {
         if self.modal_open(m) {
             return Task::none();
@@ -1904,11 +1798,9 @@ impl App {
     pub fn is_mini(&self, id: window::Id) -> bool {
         self.mini.as_ref().is_some_and(|m| m.id == id)
     }
-    /// The main window is opening in the mini player's place.
     pub fn window_coming(&self) -> bool {
         self.window.is_some() && self.mini.is_some()
     }
-    /// The main window, brought to where you are: closed and opened anew, as the QML client did.
     pub fn present(&mut self) -> Task<Message> {
         let (id, open) = window::open(main_window(self.size));
         self.leaving.extend(self.window.replace(id));
@@ -1921,13 +1813,11 @@ impl App {
         self.lyrics.held = false;
         Task::batch([open.map(Message::Opened), small])
     }
-    /// Close the windows another one took over from, now that it is there. Closing one that is
-    /// still opening does nothing, so those are closed when they report in; and with no window
-    /// left at all the renderer would be torn down and built again.
+    /// Closing a window that is still opening does nothing, so those are closed once they report
+    /// in. One window always has to stay, or the renderer is torn down and rebuilt.
     fn leave(&mut self) -> Task<Message> {
         Task::batch(self.leaving.drain(..).map(window::close))
     }
-    /// The mini player in place of the main window.
     pub fn shrink(&mut self) -> Task<Message> {
         let num =
             |k: &str, d: f32| self.prefs.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32);
@@ -1952,7 +1842,7 @@ impl App {
         self.leaving.extend(self.window.take());
         Task::future(hypr::prepare()).discard().chain(open.map(Message::MiniOpened))
     }
-    /// Without a window: stay while music plays, leave a minute after it stops.
+    /// With no window open, keep running while music plays and quit a minute after it stops.
     fn park(&mut self) -> Task<Message> {
         self.hidden += 1;
         let n = self.hidden;
@@ -1982,7 +1872,6 @@ impl App {
         d.at = p;
         let rows = ((p.y - d.start.y + scroll - d.scroll) / QUEUE_ROW).round() as i64;
         d.to = (d.from as i64 + rows).clamp(first as i64, last.max(first) as i64) as usize;
-        // Near the list's ends it scrolls along.
         let by = if p.y < 250.0 {
             -10.0
         } else if p.y > height - theme::size::PLAYER_BAR_H - 80.0 {
@@ -1995,8 +1884,8 @@ impl App {
             iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: by },
         )
     }
-    /// A track began: remember it. The same track said again (new details, a reconnection) is not
-    /// another play.
+    /// The daemon can announce the same track twice (new details, a reconnect). That is not a
+    /// second play.
     fn note_play(&mut self, n: &Value) {
         let id = text(n, "videoId");
         if id.is_empty() || ids::is_radio(id) {
@@ -2008,7 +1897,6 @@ impl App {
         }
     }
 
-    /// Minutes until the sleep timer ends the music.
     pub fn sleep_left(&self) -> Option<u64> {
         let left = self.pb.sleep_until? - crate::clock::now_ms();
         (left > 0.0).then(|| (left / 60_000.0).ceil() as u64)
@@ -2031,7 +1919,7 @@ impl App {
         all
     }
 
-    /// Put another interface on: its type is read first, so nothing is ever set in the wrong one.
+    /// The font has to load before the interface changes, or text shows in the wrong one.
     fn change_face(&mut self, f: Face) -> Task<Message> {
         self.prefs.set("interface", f.key());
         self.prefs.save();
@@ -2053,14 +1941,12 @@ impl App {
         let wear = self.prefs.wear(&t);
         let seen = self.look.t.p;
         self.look.t = face::now().dress(t, wear);
-        // This also runs when only our own settings were saved, as every change of window does, so
-        // it goes straight to what is worn now, not through the bare palette.
+        // This also runs after our own settings change, so use the final look directly to avoid a
+        // flash.
         let was = self.wear.goal;
         let mut wear = Wear { base: self.look.t.p, since: None, ..self.wear };
         wear.goal = wear.dressed();
         wear.from = wear.goal;
-        // The desktop's colours changed, or a skin's own file: over to the new ones, unless the
-        // old look is drawing back already.
         if wear.goal != was && self.up && self.shed.is_none() && !crate::widgets::fade::still() {
             (wear.from, wear.since) = (seen, Some(std::time::Instant::now()));
         }
@@ -2074,7 +1960,7 @@ impl App {
 
     fn set_volume(&mut self, v: f64) {
         self.pb.volume = v.clamp(0.0, 100.0).round();
-        // A whole number on the wire: the daemon refuses `50.0`.
+        // The daemon only accepts whole numbers here and refuses `50.0`.
         self.request("set_volume", json!({ "volume": self.pb.volume as i64 }), Pending::Quiet);
     }
     fn save_volume(&mut self) {
@@ -2084,13 +1970,13 @@ impl App {
 
     fn navigate(&mut self, page: Page, params: Value) {
         let q = text(&params, "q").to_string();
-        // Whatever page was asked for must not open behind Now Playing.
+        // Close Now Playing, or the new page would open behind it.
         self.stage = false;
         self.quick_close();
         self.home.query.clear();
         self.next_uid += 1;
         let route = Route { uid: self.next_uid, page, params, media: Media::default() };
-        // Changing a tab stays on the page: Back leaves the Library, not the tab.
+        // Switching tabs is not a new page, so Back leaves the Library.
         if page == Page::Library && self.page() == Page::Library {
             self.stack.pop();
         }
@@ -2111,7 +1997,6 @@ impl App {
     pub fn signed_in(&self) -> bool {
         self.pb.auth.get("signedIn").and_then(Value::as_bool).unwrap_or(false)
     }
-    /// What the open page loaded.
     fn open_data(&self) -> Option<&Value> {
         self.route().media.data.as_ref()
     }
@@ -2129,7 +2014,6 @@ impl App {
             t => t,
         }
     }
-    /// LibrarySongs.qml: the account's songs, or the likes kept on this device.
     pub fn library_songs(&self) -> (&'static str, &'static str) {
         if self.signed_in() {
             ("FEmusic_liked_videos", "Your songs")
@@ -2147,7 +2031,6 @@ impl App {
                 .unwrap_or(false)
     }
 
-    /// Ask for the open page's data.
     fn load_page(&mut self) {
         match self.page() {
             Page::Settings => return self.open_settings(),
@@ -2202,7 +2085,6 @@ impl App {
         self.request("radio_stations", p, Pending::Stations(req, more));
     }
 
-    /// Take a page of the collection being downloaded; ask for the next, or send them all.
     fn collect(&mut self, page: &Value) -> Task<Message> {
         let Some(c) = &mut self.collecting else { return Task::none() };
         c.songs.extend(list(page, "items"));
@@ -2238,11 +2120,10 @@ impl App {
                 || (self.panel_shown() && self.panel_lyrics),
         )
     }
-    /// The timeline shows where somebody sings, so the words are of use even unseen.
     fn lyrics_wanted(&self) -> bool {
         self.lyrics_shown() || (self.window.is_some() && !crate::widgets::fade::still())
     }
-    /// Playback position by the clock since the daemon's last word on it, less the user's offset.
+    /// The position now: the last one from the daemon plus the time since, minus the lyrics offset.
     pub fn lyric_pos_ms(&self) -> f64 {
         let since = self
             .lyrics
@@ -2272,7 +2153,6 @@ impl App {
         }
         self.request("get_lyrics", p, Pending::Lyrics(id));
     }
-    /// Fetch lyrics for a new track.
     fn sync_lyrics(&mut self) {
         if !self.lyrics_wanted() || self.link.is_none() {
             return;
@@ -2315,7 +2195,6 @@ impl App {
         }
     }
 
-    /// Play the open playlist, album, artist or library list.
     fn play_open(&mut self, start: Option<usize>, shuffle: Option<bool>) {
         let Some(d) = self.open_data() else { return };
         let id = text(&self.route().params, "id").to_string();
@@ -2361,7 +2240,6 @@ impl App {
         self.request("play_playlist", p, then);
     }
 
-    /// Menu.qml, ItemMenu.qml and the pages' own menus.
     fn menu_items(&self, about: MenuFor) -> Vec<MenuItem> {
         let mut out = Vec::new();
         let mut add = |icon, label: &str, msg| {
@@ -2627,7 +2505,6 @@ impl App {
         out
     }
 
-    /// Take "Listen again" and the forgotten favourites out of the shelves.
     fn arrange_home(&mut self, first: bool) {
         let h = &mut self.home;
         if first {
@@ -2659,7 +2536,6 @@ impl App {
         (h.picked, h.why) =
             recommend::build(&all, &self.personal, &self.pb.provider, crate::clock::now_ms());
     }
-    /// The six artists played most, once at least three are known.
     fn find_familiar(&mut self) {
         let ids = personal::top_artists(&self.personal, 6);
         if ids.len() < 3 || !self.home.familiar_ids.is_empty() {
@@ -2670,8 +2546,7 @@ impl App {
             self.request("get_artist", json!({ "id": id }), Pending::Familiar(id));
         }
     }
-    /// Settings → Interface scale; 110 % is the size everything was drawn for. The mini player has its
-    /// own size already.
+    /// 110 % is the size everything was designed at. The mini player has its own size.
     pub fn scale(&self, id: window::Id) -> f32 {
         let n: f32 = self.setting("ui_scale").parse().unwrap_or(110.0);
         if self.is_mini(id) {
@@ -2684,7 +2559,7 @@ impl App {
         let (id, uid) = (text(&self.route().params, "id").to_string(), self.route().uid);
         self.request("get_playlist", json!({ "id": id }), Pending::Meta(uid));
     }
-    /// YouTube lists a new playlist some seconds late: show it now and ask again until it does.
+    /// YouTube lists a new playlist a few seconds late. Show it now and keep asking.
     fn library_soon(&mut self) -> Task<Message> {
         self.edits.seq += 1;
         self.edits.tries = 0;
@@ -2707,7 +2582,7 @@ impl App {
             self.send("soloist_queue", json!({ "limit": 20 }), Pending::SoloQueue);
         }
     }
-    /// Only one player sounds: the one left behind is paused.
+    /// Pause the player we are leaving, so two never play at once.
     fn sync_soloist(&mut self) {
         let on = self.pb.provider == "spotify" && self.prefs.soloist_bridge();
         if on == self.soloist.on || self.link.is_none() {
@@ -2758,7 +2633,6 @@ impl App {
         }
     }
 
-    /// MediaCard.playNow.
     fn play_card(&mut self, item: Value) {
         let id = text(&item, "id").to_string();
         match text(&item, "kind") {
@@ -2769,7 +2643,6 @@ impl App {
             "artist" => {
                 self.navigate(Page::Artist, json!({ "id": id, "title": text(&item, "title") }))
             }
-            // A card says "song"; a search or queue row is a song already.
             "song" => self.request("play", json!({ "item": ids::as_song(&item) }), Pending::Report),
             _ => self.request("play", json!({ "item": item }), Pending::Report),
         }
@@ -2883,7 +2756,7 @@ impl App {
                         return Task::none();
                     }
                     n if self.soloist.on && soloist::OURS.contains(&n) => return Task::none(),
-                    // Our own saves come back too; only somebody else's change is news.
+                    // Our own saves come back as events too. Only react to changes made elsewhere.
                     "personal-changed" if self.personal_saves == 0 => {
                         self.request("get_personal", json!({}), Pending::Personal)
                     }
@@ -2894,7 +2767,6 @@ impl App {
                         self.note_play(&data);
                         self.stream = Value::Null;
                         if self.stream_shown() {
-                            // The player knows its codec once it has begun.
                             let wait =
                                 async { tokio::time::sleep(Duration::from_millis(1800)).await };
                             later =
@@ -2922,7 +2794,6 @@ impl App {
                     }
                 }
                 if self.pb.provider != before {
-                    // Moods belong to the catalogue they came from.
                     self.home.chips.clear();
                     self.load_home(String::new());
                     if !self.search.searched.is_empty() {
@@ -2942,7 +2813,7 @@ impl App {
             }
             daemon::Event::Reply(id, res) => {
                 if let Some(p) = self.pending.remove(&id) {
-                    // Not everything is worth a message on screen, but nothing fails in silence.
+                    // Not every error needs a message on screen, but all of them are logged.
                     if let Err(e) = &res {
                         eprintln!("the daemon refused {p:?}: {e}");
                     }
@@ -2953,17 +2824,14 @@ impl App {
         later
     }
 
-    /// Whose library this is: the catalogue and the accounts signed in.
     fn account_now(&self) -> (String, [Value; 4]) {
         let pb = &self.pb;
-        // Not everything a provider says about itself: how far a sign-in has come is no change.
         let who = |v: &Value| {
             let get = |k: &str| v.get(k).cloned().unwrap_or(Value::Null);
             json!([get("signedIn"), get("name"), get("handle"), get("channelId"), get("id")])
         };
         (pb.provider.clone(), [&pb.auth, &pb.spotify, &pb.soundcloud, &pb.tidal].map(who))
     }
-    /// Another account has other playlists, another Home and another library.
     fn account_changed(&mut self, home: bool) {
         self.library_tries = 0;
         self.load_library();
@@ -3078,7 +2946,7 @@ impl App {
                     }
                 }
             }
-            // The network may not be up yet, or a sign-in still being restored.
+            // The network may not be up yet, or the sign-in may still be loading.
             (Pending::Library, Err(_)) if self.library_tries < 6 => {
                 self.library_tries += 1;
                 let wait = Duration::from_secs(1 << self.library_tries.min(5));
@@ -3209,7 +3077,7 @@ impl App {
             (Pending::Library | Pending::Personal, Err(_)) => {}
             (Pending::Say(done), Ok(_)) => return self.say(done, ToastKind::Success),
             (Pending::Say(_), Err(e)) => {
-                // The page may show a change that did not happen.
+                // Reload, because the page may show a change that failed.
                 self.load_page();
                 return self.say(e, ToastKind::Error);
             }
@@ -3408,7 +3276,7 @@ impl App {
         }
     }
 
-    /// One line of `$DUSKYTUNES_CTL`.
+    /// Runs one command from `$DUSKYTUNES_CTL` (used for screenshots and tests).
     fn ctl(&mut self, line: &str) -> Task<Message> {
         let (cmd, arg) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
         match cmd {
@@ -3438,7 +3306,6 @@ impl App {
                     iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
                 );
             }
-            // Screenshots and tests of what a click would open.
             "menu" => {
                 self.pressed.set(Point::new(700.0, 400.0));
                 return self.apply(Message::OpenMenu(MenuFor::Page));
@@ -3470,7 +3337,6 @@ impl App {
                     _ => self.apply(Message::Sound(Snd::Open)),
                 }
             }
-            // `gain 3 6.5`: what dragging a fader does.
             "gain" => {
                 let (i, v) = arg.split_once(' ').unwrap_or(("0", "0"));
                 let i = i.parse::<usize>().unwrap_or(0).min(19);
@@ -3524,7 +3390,6 @@ impl App {
             "together" => {
                 return self.together(if arg.is_empty() { T::Open } else { T::Host(arg == "host") })
             }
-            // Show a room without a sync server.
             "lt" => self.pb.lt = serde_json::from_str(arg).unwrap_or_default(),
             "pins" => return self.pins(P::Open),
             "pin" => return self.pins(P::Type(arg.into())),
@@ -3559,7 +3424,6 @@ impl App {
         if let Some(m) = self.mini.as_ref().filter(|m| m.id == id) {
             return ui::mini::view(self, m);
         }
-        // The mini player has taken over: what is left of the window draws back towards it.
         let leaving = self.window != Some(id);
         if leaving && !self.leaving.contains(&id) {
             return iced::widget::space().into();
@@ -3585,7 +3449,7 @@ impl App {
                 iced::Event::Window(window::Event::Rescaled(s)) => Some(Message::Rescaled(id, s)),
                 _ => None,
             }),
-            // Escape and Ctrl+K also count while a text field has the keyboard, which keeps them.
+            // Text fields swallow Escape and Ctrl+K, so listen for them separately.
             iced::event::listen_with(|ev, status, _| match ev {
                 iced::Event::Keyboard(ev) => {
                     let ours = matches!(&ev, keyboard::Event::KeyPressed { key, modifiers, .. }
@@ -3595,7 +3459,7 @@ impl App {
                 _ => None,
             }),
         ];
-        // The analyser runs only while its picture is on screen and there is sound to draw.
+        // The analyser only runs while a visualizer is visible and music plays.
         let covered =
             self.focus || self.theatre || self.sound.is_some() || self.modal_open(Modal::Palette);
         let open = self.window.is_some();
@@ -3612,7 +3476,6 @@ impl App {
             subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::Wearing));
         }
         if self.pb.sleep_until.is_some() && open {
-            // The minutes left.
             subs.push(iced::time::every(Duration::from_secs(20)).map(|_| Message::Noop));
         }
         if self.drag.is_some() {
@@ -3628,7 +3491,6 @@ impl App {
         }
         let hero = open && !covered && self.hero_live();
         let equal = open && self.sound.is_some();
-        // Two of the small players have a picture that moves.
         let small = self.mini.is_some() && matches!(face::now(), Face::Arcade | Face::Ink);
         if (small || lab || wave || hero || equal) && self.playing() {
             subs.push(live::spectrum().map(|()| Message::Noop));
@@ -3648,7 +3510,6 @@ impl App {
     }
 }
 
-/// The rows whose title, artists or album contain `q`, by index.
 pub fn matching(items: &[Value], q: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
     let hit = |t: &Value| {
@@ -3657,7 +3518,6 @@ pub fn matching(items: &[Value], q: &str) -> Vec<usize> {
     (0..items.len()).filter(|i| q.is_empty() || hit(&items[*i])).collect()
 }
 
-/// The songs of a search page: `{ items: [...] }` or a bare list, without videos.
 fn tracks(v: &Value) -> Vec<Value> {
     let items = v.get("items").unwrap_or(v).as_array().cloned().unwrap_or_default();
     items
@@ -3696,7 +3556,6 @@ mod tests {
         let _ = a.apply(Message::Opened(first));
         let _ = a.shrink();
         assert!(a.window.is_none() && a.leaving == [first]);
-        // Back again before the mini player has even opened.
         let small = a.mini.as_ref().unwrap().id;
         let _ = a.present();
         let _ = a.apply(Message::MiniLeft(hypr::Left::Unknown));
@@ -3766,7 +3625,6 @@ mod tests {
             (&json!(2), &json!(6.0))
         );
         assert_eq!(a.pb.audio_fx["speed"], 1.25);
-        // A long drag is heard on the way, and closing loses nothing.
         std::thread::sleep(Duration::from_millis(80));
         let _ = a.apply(Message::Sound(Snd::Gain(3, 5.0)));
         let _ = a.apply(Message::Sound(Snd::Gain(3, 4.0)));
@@ -3774,7 +3632,6 @@ mod tests {
         let _ = a.apply(Message::Sound(Snd::Close));
         assert_eq!(fx(&mut rx)[0]["params"]["eq"]["bands"][3]["gain"], json!(4.0));
         assert_eq!(a.sound_name().as_deref(), Some("Custom"));
-        // From the menu, with the window shut.
         let _ = a.apply(Message::Sound(Snd::Preset(1)));
         assert!(a.sound.is_none() && a.sound_name().as_deref() == Some("Bass"));
         assert_eq!(fx(&mut rx).len(), 1);
@@ -3856,7 +3713,6 @@ mod tests {
         let out = sent(&mut rx);
         let said: Vec<_> = out
             .iter()
-            // The timeline wants to know where somebody sings.
             .filter(|m| m["method"] != "get_lyrics")
             .map(|m| (m["method"].as_str().unwrap(), m["params"]["position"].as_f64()))
             .collect();
@@ -4011,7 +3867,7 @@ mod tests {
         );
         let _ = a.apply(Message::Scrolled(420.0, 9999.0));
         a.navigate(Page::Album, json!({ "id": "MPRE" }));
-        // A page of the playlist lands while the album is open: it belongs to the playlist.
+        // This page belongs to the playlist, even if an album is open by now.
         let _ = a.reply(Pending::MediaMore(uid), Ok(json!({ "items": [{ "video_id": "9" }] })));
         let _ = a.apply(Message::Back);
         assert_eq!((a.route().uid, a.route().media.scroll), (uid, 420.0));
@@ -4070,7 +3926,7 @@ mod tests {
             (Some("t"), Some("own"))
         );
         assert_eq!((e[1]["videoId"].as_str(), e[1]["collection"].as_str()), (Some("b"), Some("P")));
-        // A list that loops back on itself is given up rather than read forever.
+        // Stop if a list loops back on itself, instead of reading forever.
         let _ = a.reply(Pending::Batch, Ok(json!({ "added": 2 })));
         let _ = a.apply(Message::DownloadOpen("playlist"));
         let _ = a.reply(Pending::Collected, Ok(json!({ "items": [], "continuation": "2" })));
@@ -4138,7 +3994,6 @@ mod tests {
         a.retheme();
         let worn = a.look.t.p.paper;
         assert_ne!(worn, a.wear.base.paper);
-        // The cover is not loaded yet, as in a window just opened.
         a.sync_wear();
         assert_eq!((a.look.t.p.paper, a.wear.since), (worn, None));
         a.prefs.set("albumColors", false);
@@ -4247,7 +4102,7 @@ mod tests {
         assert!(methods(&mut rx).is_empty(), "nothing new, nothing asked");
         auth(&mut a, json!({ "signedIn": true, "name": "Two", "channelId": "b" }));
         assert!(methods(&mut rx).contains(&"get_library".into()), "the other channel");
-        // Not reached at first: asked again later, but not for ever.
+        // Try again later, but not forever.
         for i in 0..8 {
             let _ = a.reply(Pending::Library, Err("offline".into()));
             assert_eq!(a.library_tries, (i + 1).min(6));
@@ -4269,7 +4124,6 @@ mod tests {
         let _ = a.apply(Message::Sound(Snd::Name(Some("Car".into()))));
         let _ = a.apply(Message::Sound(Snd::Save));
         assert_eq!((names(&a), a.sound_name().as_deref()), (vec!["Car".to_string()], Some("Car")));
-        // From elsewhere, and put on at once.
         let apo = "Filter 1: ON PK Fc 1000 Hz Gain -5 dB Q 1.0";
         let _ = a.apply(Message::Sound(Snd::Got(Some((apo.into(), "HD 600".into())))));
         assert_eq!(a.sound_name().as_deref(), Some("HD 600"));

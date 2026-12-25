@@ -1,6 +1,5 @@
-//! The window as it looked before its interface, skin or colours changed, lying over the new look
-//! and drawing back from the place that was pressed (`shed.wgsl`). It exists for as long as that
-//! takes: a picture of the window is a few megabytes.
+//! The transition when the interface, skin or colours change. A picture of the old look is pulled
+//! away from where you clicked (`shed.wgsl`). It takes a few megabytes, only while it runs.
 
 use super::film::Press;
 use crate::face::Face;
@@ -16,7 +15,7 @@ use std::time::{Duration, Instant};
 
 const LASTS: Duration = Duration::from_millis(820);
 
-/// The old picture. Its bytes go to the graphics card once, and are not kept here.
+/// The picture is handed to the graphics card once and not kept here.
 #[derive(Debug, Clone)]
 pub struct Shot {
     bytes: Arc<Mutex<Option<window::Screenshot>>>,
@@ -43,7 +42,6 @@ struct State {
     said: bool,
 }
 
-/// Slow to start, quick, slow to end.
 fn eased(t: f32) -> f32 {
     if t < 0.5 {
         4.0 * t * t * t

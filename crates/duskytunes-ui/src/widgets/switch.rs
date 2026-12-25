@@ -1,4 +1,4 @@
-//! On or off. The knob slides over, stretching on its way, while the ground takes the colour.
+//! An on/off switch with a sliding knob.
 
 use super::fade::Fade;
 use crate::theme::mix;
@@ -13,7 +13,6 @@ const W: f32 = 46.0;
 const H: f32 = 26.0;
 const KNOB: f32 = 18.0;
 
-/// The ground, its line and the knob.
 #[derive(Clone, Copy)]
 pub struct Look {
     pub ground: Color,
@@ -41,7 +40,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Switch<M> {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        // As it is when the page opens; only a change moves.
         tree::State::new(State {
             slide: Fade::resting(self.on),
             hot: Fade::default(),
@@ -110,7 +108,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Switch<M> {
         let border = Border { color: line, width: 1.0, radius: self.radius.into() };
         let q = renderer::Quad { bounds: b, border, ..renderer::Quad::default() };
         r.fill_quad(q, mix(a.ground, z.ground, k));
-        // Halfway it is longest and lowest.
         let mid = 1.0 - (2.0 * k - 1.0).powi(2);
         let (w, h) = (KNOB + 9.0 * mid, KNOB - 4.0 * mid);
         let room = W - 8.0 - w;

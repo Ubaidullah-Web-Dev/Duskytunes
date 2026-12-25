@@ -1,7 +1,5 @@
-//! What an interface does with a change, in its own manner. `opened` lies over a page and uncovers
-//! it: Ink cuts it open, Comic lets printed dots shrink away, Magazine turns a leaf. `moment` calls
-//! out a new song: a burst with a loud word, the next stage, two strokes of a blade. Both draw only
-//! while they last and take no part in anything else.
+//! Each interface's own animations. `opened` uncovers a new page (Ink cuts it open, Comic uses
+//! shrinking dots, Magazine turns a page). `moment` announces a new song.
 
 use super::fade::still;
 use super::scene::{scene, Kind};
@@ -27,32 +25,20 @@ fn key_of(k: impl Hash) -> u64 {
 #[derive(Debug, Clone)]
 enum Act {
     Page,
-    /// A loud word on a star; where in the area its middle is, and how large it is set.
-    Boom {
-        word: String,
-        at: (f32, f32),
-        size: f32,
-        font: Font,
-    },
-    Stage {
-        word: String,
-        font: Font,
-    },
+    Boom { word: String, at: (f32, f32), size: f32, font: Font },
+    Stage { word: String, font: Font },
     Cuts,
 }
 
 pub struct Flourish {
     key: u64,
     act: Act,
-    /// What it covers the page with, the loud colour, the ink.
     inks: [Color; 3],
 }
 
-/// Over a page that `key` names.
 pub fn opened(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Page, inks }
 }
-/// A word on a star, whenever `key` becomes another.
 pub fn boom(
     key: impl Hash,
     word: impl Into<String>,
@@ -70,7 +56,7 @@ pub fn cuts(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Cuts, inks }
 }
 
-/// The word a song is greeted with: always the same one for the same song.
+/// The same song always gets the same word.
 pub fn bang_word(key: impl Hash) -> &'static str {
     const WORDS: [&str; 9] =
         ["KABOOM!", "POW!", "WHAM!", "BAM!", "ZAP!", "BOOM!", "KRAK!", "THWACK!", "SMASH!"];
@@ -96,7 +82,6 @@ impl Flourish {
 struct State {
     key: u64,
     since: Option<Instant>,
-    /// 0 to 1; 1 at rest.
     t: f32,
 }
 
@@ -105,7 +90,7 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        // What is there from the start is no change.
+        // Do not animate what was there from the start.
         tree::State::new(State { key: self.key, since: None, t: 1.0 })
     }
     fn diff(&self, tree: &mut Tree) {
@@ -185,7 +170,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 });
             }
             Act::Stage { word, font } => {
-                // The band opens in steps, waits, and closes.
                 let open = ((s.t * 9.0).min((1.0 - s.t) * 9.0).min(1.0) * 6.0).floor() / 6.0;
                 let tall = 150.0 * open;
                 let y = b.y + b.height * 0.42;
@@ -211,7 +195,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 });
             }
             Act::Cuts => {
-                // Down one way, back the other.
                 for (from, tilt) in [(0.0, 0.62), (0.3, -0.5)] {
                     let t = (s.t - from) / 0.7;
                     if (0.0..1.0).contains(&t) {
@@ -223,8 +206,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
     }
 }
 
-/// The trace of a blade through `b`: its light, then what it leaves. `tilt` is how far it falls
-/// from side to side, as a part of the height.
 pub fn blade(r: &mut Renderer, b: Rectangle, t: f32, tilt: f32, [core, glow]: [Color; 2]) {
     scene(Kind::Blade, &[t, tilt], &[core, glow]).paint(r, b);
 }
@@ -232,8 +213,6 @@ pub fn blade(r: &mut Renderer, b: Rectangle, t: f32, tilt: f32, [core, glow]: [C
 fn fade(c: Color, a: f32) -> Color {
     Color { a: c.a * a, ..c }
 }
-/// How large the star is: it jumps out, a little too far, trembles, and is gone at once. In steps,
-/// so that its letters are cut at a few sizes only.
 fn pop(t: f32) -> f32 {
     let k = if t < 0.16 {
         1.22 * (t / 0.16).powf(0.6)
@@ -257,7 +236,6 @@ fn words(s: &str, size: f32, font: Font) -> text::Text<String, Font> {
         wrapping: text::Wrapping::None,
     }
 }
-/// A small word that rises from `at` and goes out, `t` from 0 to 1.
 pub fn rises(r: &mut Renderer, s: &str, at: Point, size: f32, font: Font, c: Color, t: f32) {
     if (0.0..1.0).contains(&t) {
         let at = at - Vector::new(0.0, size * 1.6 * (1.0 - (1.0 - t).powi(2)));

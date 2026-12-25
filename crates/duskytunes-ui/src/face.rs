@@ -1,6 +1,5 @@
-//! The interfaces. A face is how the window is laid out and what it is set in; a skin is which
-//! colours it wears. Lithic is the first and the default; the others (`ui/faces`) have pages of
-//! their own and lend the shared ones their type, corners and lines.
+//! The interfaces. An interface decides layout, fonts and shapes, a skin decides colours. Lithic is
+//! the default. The others live in `ui/faces`.
 
 use crate::theme::{from_hsl, hex, luma, mix, to_hsl, AccentPolicy, Palette, Shape, Theme};
 use iced::font::{Style, Weight};
@@ -24,9 +23,8 @@ use Face::*;
 
 static NOW: AtomicU8 = AtomicU8::new(0);
 
-/// The interface in use.
 pub fn now() -> Face {
-    // No other test may see the one a test puts on.
+    // Per thread in tests, so they cannot disturb each other.
     #[cfg(test)]
     return tests::WORN.with(|w| w.get());
     #[cfg(not(test))]
@@ -111,7 +109,6 @@ impl Face {
         Face::ALL.into_iter().find(|f| f.key() == s).unwrap_or_default()
     }
 
-    /// The type it brings; Lithic's is always there.
     pub fn fonts(self) -> &'static [&'static [u8]] {
         match self {
             Lithic => &[],
@@ -129,7 +126,6 @@ impl Face {
             Ink => cut!("DtMincho-Regular", "DtMincho-ExtraBold", "DtBrush-Regular"),
         }
     }
-    /// What it is written in, or nothing for Lithic, which has its own.
     pub fn text(self) -> Option<Font> {
         Some(match self {
             Lithic => return None,
@@ -167,7 +163,8 @@ impl Face {
         })
     }
 
-    /// The corner of buttons and covers, and of large slabs; below zero it is cut.
+    /// Corner radius for buttons and covers, then for large boxes. Negative means the corner is
+    /// cut.
     pub fn corners(self) -> Option<(f32, f32)> {
         Some(match self {
             Lithic => return None,
@@ -177,7 +174,6 @@ impl Face {
             Ink => (5.0, 8.0),
         })
     }
-    /// How heavy its lines are.
     pub fn line(self) -> f32 {
         match self {
             Comic => 3.0,
@@ -186,13 +182,12 @@ impl Face {
         }
     }
 
-    /// Whether its picture in Settings is of the night.
     pub fn drawn_dark(self) -> bool {
         matches!(self, Glass | Arcade)
     }
-    /// Its own colours, by day or by night.
     pub fn colours(self, dark: bool) -> Option<Palette> {
-        // Paper, paper raised, ink, quiet ink, buttons, what is on them, accent.
+        // In order: background, raised background, text, quiet text, buttons, text on buttons,
+        // accent.
         let (day, night) = match self {
             Lithic => return None,
             Minimal => (
@@ -230,7 +225,6 @@ impl Face {
         Some(Palette { paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun, alert })
     }
 
-    /// `t` as this interface wears it: its own colours by day or by night, or those of the skin.
     pub fn dress(self, t: Theme, wear: Wear) -> Theme {
         let dark = match wear {
             Wear::Skin => return t,
@@ -248,14 +242,12 @@ impl Face {
     }
 }
 
-/// Whose colours an interface is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wear {
     Skin,
     Own { dark: bool },
 }
 
-/// Six colours that go together: an interface's own, or in a skin ones built around its accent.
 pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
     if t.skin_id.starts_with("own:") {
         return match now() {
@@ -267,7 +259,6 @@ pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
         .map(hex);
     }
     let (h, s, l) = to_hsl(accent);
-    // A grey accent still makes a set: of greys, warmed a little.
     let s = if s < 0.08 { s } else { s.clamp(0.42, 0.92) };
     let l = l.clamp(0.46, 0.66);
     [0.0, 0.09, 0.42, 0.55, 0.92, 0.75].map(|by| {
@@ -275,8 +266,6 @@ pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
     })
 }
 
-/// Material's containers: a quiet ground in the accent's hue and the ink on it, then the same for
-/// the hue beside it.
 pub fn containers(t: &Theme, accent: Color) -> [Color; 4] {
     if t.skin_id == "own:material" {
         if t.paper_dark() {
@@ -295,7 +284,6 @@ pub fn containers(t: &Theme, accent: Color) -> [Color; 4] {
     ]
 }
 
-/// Ink that can be read on `c`.
 pub fn on(c: Color) -> Color {
     if luma(c) > 0.46 {
         hex("#111111")
@@ -304,8 +292,8 @@ pub fn on(c: Color) -> Color {
     }
 }
 
-/// A radius that the picture and box shaders read as a scalloped disc of `n` lobes, `deep` percent
-/// deep (see vendor/iced_wgpu's `rounded_box_sdf`). Told by ratios, so it may be scaled.
+/// A radius our box shader draws as a scalloped circle with `n` waves, `deep` percent deep. See
+/// `rounded_box_sdf` in vendor/iced_wgpu.
 pub fn lobes(n: f32, deep: f32) -> iced::border::Radius {
     const FLAG: f32 = 1.0e6;
     iced::border::Radius {

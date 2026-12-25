@@ -77,7 +77,7 @@ impl InnerTube {
     pub fn new(session: Session, proxy: Option<&str>) -> Result<Self, Error> {
         let mut builder = reqwest::Client::builder()
             .no_brotli()
-            // On a weak connection a new try gets through sooner than a long wait.
+            // On a weak connection, trying again works better than waiting long.
             .connect_timeout(Duration::from_secs(12))
             .timeout(Duration::from_secs(60))
             .pool_idle_timeout(Duration::from_secs(90))

@@ -1,5 +1,5 @@
-//! The numbers behind the equaliser: what its filters do to every frequency, ready-made curves, and
-//! curves from elsewhere (AutoEq, Equalizer APO, ArchiveTune) fitted to its bands.
+//! The maths of the equalizer, the presets, and importing curves (AutoEq, Equalizer APO,
+//! ArchiveTune).
 
 use super::{Band, Eq, Fx, BANDS};
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,6 @@ use std::sync::OnceLock;
 const RATE: f64 = 48_000.0;
 pub const MOST: f64 = 12.0;
 
-/// |H| in dB of a two-pole filter at `hz`.
 fn response(b: [f64; 3], a: [f64; 3], hz: f64) -> f64 {
     let w = std::f64::consts::TAU * hz.min(RATE * 0.49) / RATE;
     let size = |c: [f64; 3]| {
@@ -26,7 +25,7 @@ enum Kind {
     Low,
     High,
 }
-/// One filter of the usual cookbook, as the daemon runs them.
+/// The usual cookbook filters, the same ones the daemon runs.
 fn filter(kind: Kind, f: f64, gain: f64, q: f64, hz: f64) -> f64 {
     if gain == 0.0 {
         return 0.0;
@@ -37,7 +36,6 @@ fn filter(kind: Kind, f: f64, gain: f64, q: f64, hz: f64) -> f64 {
         let b = [1.0 + k * amp, -2.0 * c, 1.0 - k * amp];
         return response(b, [1.0 + k / amp, -2.0 * c, 1.0 - k / amp], hz);
     }
-    // The high shelf is the low one seen from the other end.
     let (c, turn) = if kind == Kind::Low { (c, 1.0) } else { (-c, -1.0) };
     let (up, down, k) = (amp + 1.0, amp - 1.0, 2.0 * amp.sqrt() * k);
     let b =
@@ -46,17 +44,14 @@ fn filter(kind: Kind, f: f64, gain: f64, q: f64, hz: f64) -> f64 {
     response(b, a, hz)
 }
 
-/// What the bands add up to at a frequency.
 pub fn db_at(bands: &[Band], hz: f64) -> f64 {
     bands.iter().map(|b| filter(Kind::Peak, b.frequency, b.gain, b.q, hz)).sum()
 }
 
-/// Everything that is boosted: the bands while they are on, and the bass.
 pub fn whole(fx: &Fx, hz: f64) -> f64 {
     let eq = if fx.eq.enabled { db_at(&fx.eq.bands, hz) } else { 0.0 };
     eq + filter(Kind::Low, 110.0, fx.bass, 0.6, hz)
 }
-/// What the daemon sets aside for it, in dB.
 pub fn headroom(fx: &Fx) -> f64 {
     let at = |i: i32| 20.0 * 1000f64.powf(i as f64 / 240.0);
     let most = (0..=240).map(|i| whole(fx, at(i))).fold(0.0, f64::max);
@@ -67,9 +62,8 @@ pub fn headroom(fx: &Fx) -> f64 {
     }
 }
 
-/// Turn the bands' gains until together they follow `goal`. Neighbours overlap, so it goes round
-/// them, each correcting what the others leave at its place; a little is let go so that they do
-/// not work against each other.
+/// Adjusts the bands until together they match `goal`. Neighbours overlap, so it goes round several
+/// times. The small pull towards zero stops them from working against each other.
 fn fit(bands: &mut [Band], goal: impl Fn(f64) -> f64) {
     let goal: Vec<f64> = bands.iter().map(|b| goal(b.frequency)).collect();
     for _ in 0..12 {
@@ -87,14 +81,12 @@ fn fit(bands: &mut [Band], goal: impl Fn(f64) -> f64) {
     }
 }
 
-/// Fresh bands that follow `goal`: narrower than flat ones, to follow it closely.
 fn drawn(goal: impl Fn(f64) -> f64) -> Eq {
     let mut bands = BANDS.map(|frequency| Band { frequency, gain: 0.0, q: 1.8 }).to_vec();
     fit(&mut bands, goal);
     Eq { enabled: true, bands }
 }
 
-/// Between points given as frequency and dB, straight on the musical scale.
 fn through(points: &[(f64, f64)], hz: f64) -> f64 {
     let i = points.partition_point(|p| p.0 < hz);
     match (i.checked_sub(1).and_then(|i| points.get(i)), points.get(i)) {
@@ -149,7 +141,6 @@ pub fn alike(a: &Eq, b: &Eq) -> bool {
         })
 }
 
-/// Bass, middle and treble: how much of a frequency belongs to each.
 pub fn share(tone: usize, hz: f64) -> f64 {
     let rise = |from: f64, to: f64| {
         let t = ((hz / from).ln() / (to / from).ln()).clamp(0.0, 1.0);
@@ -169,20 +160,19 @@ pub fn tone(bands: &[Band], tone: usize) -> f64 {
         0.0
     }
 }
-/// Bring one of the three to `to`, keeping the shape of the curve within it.
 pub fn set_tone(bands: &mut [Band], which: usize, to: f64) {
     let shares: Vec<f64> = bands.iter().map(|b| share(which, b.frequency)).collect();
     let (one, two): (f64, f64) = shares.iter().fold((0.0, 0.0), |(a, b), k| (a + k, b + k * k));
     let more = (to - tone(bands, which)) * if two > 0.0 { one / two } else { 0.0 };
     if bands.iter().all(|b| b.gain == 0.0 && b.q == 1.0) {
-        // Untouched: the narrower ones follow a curve without working against each other.
+        // The bands have not been touched, so use narrower ones. They follow a curve better.
         bands.iter_mut().for_each(|b| b.q = 1.8);
     }
     let was = bands.to_vec();
     fit(bands, |hz| db_at(&was, hz) + more * share(which, hz));
 }
 
-/// A sound somebody kept: the equaliser and what goes with it, but not tempo, pitch or reverb.
+/// A saved sound: the equalizer and its effects, but not tempo, pitch or reverb.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
@@ -193,7 +183,6 @@ impl Profile {
         let keep = Fx { speed: 1.0, semitones: 0, reverb: 0.0, ..fx.clone() };
         Profile { name: name.trim().chars().take(40).collect(), fx: keep }
     }
-    /// Over what is set now.
     pub fn put_on(&self, fx: &mut Fx) {
         *fx = Fx { speed: fx.speed, semitones: fx.semitones, reverb: fx.reverb, ..self.fx.clone() };
         fx.eq.enabled = true;
@@ -208,8 +197,8 @@ impl Profile {
     }
 }
 
-/// Profiles as ArchiveTune writes them, which therefore can read ours; what it has no word for
-/// goes along under our own name.
+/// Saved the way ArchiveTune does it, so it can read our files. Anything it does not know goes
+/// under our own name.
 pub fn export(all: &[Profile]) -> String {
     let all: Vec<Value> = all
         .iter()
@@ -235,7 +224,6 @@ pub fn export(all: &[Profile]) -> String {
     serde_json::to_string_pretty(&json!({ "profiles": all })).unwrap_or_default()
 }
 
-/// Curves written by this app, ArchiveTune, AutoEq or Equalizer APO. Empty if it is none of them.
 pub fn import(text: &str, name: &str) -> Vec<Profile> {
     if let Ok(v) = serde_json::from_str::<Value>(text.trim()) {
         let one = [v.clone()];
@@ -259,7 +247,7 @@ pub fn import(text: &str, name: &str) -> Vec<Profile> {
         if points.len() < 2 {
             return Vec::new();
         }
-        // Such curves are written downwards from their highest point; the room is made for us.
+        // Such curves are written relative to their highest point. Turn that into real boosts.
         let mid = through(&points, 1000.0);
         return made(drawn(|hz| through(&points, hz) - mid));
     }
@@ -270,7 +258,6 @@ pub fn import(text: &str, name: &str) -> Vec<Profile> {
     made(drawn(|hz| filters.iter().map(|(k, f, g, q)| filter(*k, *f, *g, *q, hz)).sum()))
 }
 
-/// `Filter 1: ON PK Fc 105 Hz Gain -2.2 dB Q 0.70`
 fn apo(line: &str) -> Option<(Kind, f64, f64, f64)> {
     let words: Vec<&str> = line.trim().strip_prefix("Filter")?.split_whitespace().collect();
     if !words.contains(&"ON") {
@@ -348,7 +335,6 @@ mod tests {
                 assert!((got - want).abs() < 1.0, "{name} at {hz}: {got} for {want}");
             }
         }
-        // And are told apart.
         let all = presets();
         for (i, a) in all.iter().enumerate() {
             assert_eq!(all.iter().position(|b| alike(&a.1, &b.1)), Some(i));
@@ -405,7 +391,7 @@ mod tests {
         assert!(!p.is_on(&now));
         p.put_on(&mut now);
         assert!(p.is_on(&now) && now.speed == 0.8);
-        // What the daemon would refuse is not taken in.
+        // Leave out anything the daemon would refuse.
         let wild = export(&[p]).replace("\"bass\": 4.0", "\"bass\": 400.0");
         assert_eq!(import(&wild, "")[0].fx.bass, MOST);
     }

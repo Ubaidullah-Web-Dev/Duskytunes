@@ -1,4 +1,4 @@
-//! Local time without a date library: the C library knows the time zone.
+//! Local time without a date library, using the C library's time zone.
 pub fn now_ms() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -18,7 +18,6 @@ pub fn hour() -> u32 {
     local(now_ms()).tm_hour as u32
 }
 
-/// "12-23 11:48:36".
 pub fn stamp(ms: f64) -> String {
     let t = local(ms);
     format!("{:02}-{:02} {:02}:{:02}:{:02}", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)

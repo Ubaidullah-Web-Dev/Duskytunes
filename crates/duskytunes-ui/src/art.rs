@@ -1,6 +1,6 @@
-//! Artwork: fetched off the UI thread, cached on disk (`~/.cache/duskytunes/art`) and in memory,
-//! decoded to RGBA once. The view asks for a URL; a miss is recorded and fetched on the next tick,
-//! so covers load lazily as they scroll into view, the way QML's asynchronous `Image` did.
+//! Cover art: downloaded in the background, cached on disk (`~/.cache/duskytunes/art`) and in
+//! memory. A view asks for a URL, and a missing one is fetched on the next tick, so covers load as
+//! they scroll into view.
 
 use iced::widget::image::Handle;
 use iced::Color;
@@ -15,7 +15,6 @@ use tokio::sync::Semaphore;
 const BUCKETS: [u32; 16] =
     [64, 96, 120, 128, 160, 226, 256, 300, 320, 384, 512, 544, 640, 800, 1024, 1200];
 
-/// lib/style.js bucket().
 pub fn bucket(px: f32) -> u32 {
     if !px.is_finite() || px <= 64.0 {
         return 64;
@@ -23,11 +22,11 @@ pub fn bucket(px: f32) -> u32 {
     BUCKETS.iter().copied().find(|b| *b as f32 >= px).unwrap_or(1200)
 }
 
-/// Ends the address of a cover whose server has no sizes: the size it is decoded at.
+/// Added to a cover's address when its server has no sizes, to say what size to decode it at.
 const AT: &str = "#cover=";
 
-/// lib/style.js thumb(): ask Google's image servers for the size we draw at. Any other cover is
-/// scaled down to that size once here, or a screenful of full-size ones would not fit in memory.
+/// Ask Google's servers for the size we draw. Other covers are scaled down here, because a screen
+/// full of full-size covers would use far too much memory.
 pub fn thumb(url: &str, px: f32) -> String {
     if url.is_empty() {
         return String::new();
@@ -46,7 +45,6 @@ pub fn thumb(url: &str, px: f32) -> String {
     format!("{url}{AT}{b}")
 }
 
-/// The span of the first `=w<digits>-h<digits>`.
 fn find_wh(url: &str) -> Option<(usize, usize)> {
     let bytes = url.as_bytes();
     let mut i = 0;
@@ -89,16 +87,14 @@ fn find_s(url: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Milliseconds since the app started; never 0.
+/// Milliseconds since the app started, never 0 (0 means "not drawn yet").
 fn now() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
-/// When any cover was last drawn: whatever was drawn along with it is what is on screen.
 static LAST_DRAWN: AtomicU64 = AtomicU64::new(0);
 
-/// When a cover was last drawn; 0 until it is.
 #[derive(Debug, Clone, Default)]
 pub struct Seen(Arc<AtomicU64>);
 
@@ -114,31 +110,26 @@ impl Seen {
 pub struct Art {
     pub handle: Handle,
     pub seen: Seen,
-    /// The cover's dominant saturated colour (for the "artwork" accent policy).
     pub accent: Option<Color>,
-    /// A small RGBA copy for the room backdrop.
     pub small: Arc<(u32, u32, Vec<u8>)>,
 }
 
 #[derive(Default)]
 pub struct Cache {
-    /// With when each arrived.
     ready: HashMap<String, (Art, u64)>,
     loaded: usize,
     inflight: HashSet<String>,
     failed: HashSet<String>,
 }
 
-/// Covers known at once. Each is only a colour and a few pixels here; the picture itself is held
-/// by the renderer, once. More are kept when more are on screen: evicting those would only load them
-/// again, over and over.
+/// How many covers to remember. If more than this are on screen they are all kept, otherwise they
+/// would be dropped and reloaded again and again.
 const MOST: usize = 240;
 
 impl Cache {
     pub fn get(&self, url: &str) -> Option<&Art> {
         self.ready.get(url).map(|(a, _)| a)
     }
-    /// Whether `url` should be fetched now; marks it in flight.
     pub fn begin(&mut self, url: &str) -> bool {
         !url.is_empty()
             && !self.ready.contains_key(url)
@@ -157,7 +148,6 @@ impl Cache {
             self.trim(now(), LAST_DRAWN.load(Relaxed));
         }
     }
-    /// Let go of the covers unseen for longest, but of none on screen or just arrived.
     fn trim(&mut self, now: u64, last_drawn: u64) {
         let mut old: Vec<(u64, String)> = self
             .ready
@@ -171,11 +161,9 @@ impl Cache {
             self.ready.remove(&u);
         }
     }
-    /// For tests: how many covers are held, and how many were ever loaded.
     pub fn report(&self) -> String {
         format!("{} covers, {} loaded", self.ready.len(), self.loaded)
     }
-    /// The daemon or the network came back: failed covers may load now.
     pub fn retry_failed(&mut self) {
         self.failed.clear();
     }
@@ -205,13 +193,11 @@ fn cache_path(url: &str) -> std::path::PathBuf {
     crate::theme::cache_home().join("duskytunes/art").join(format!("{:016x}", h.finish()))
 }
 
-/// Fetch (or read from disk) and decode one image.
 pub async fn load(url: String) -> (String, Result<Art, String>) {
     let res = load_inner(&url).await;
     (url, res)
 }
 
-/// The address itself, and the size its short side is decoded at.
 fn parts(key: &str) -> (&str, u32) {
     match key.rsplit_once(AT) {
         Some((u, n)) => (u, n.parse().unwrap_or(640)),
@@ -219,9 +205,8 @@ fn parts(key: &str) -> (&str, u32) {
     }
 }
 
-/// Decoded covers on their way to the renderer, which takes each as it first draws it.
 static FRESH: Mutex<VecDeque<(PathBuf, Pixels)>> = Mutex::new(VecDeque::new());
-/// Those nobody drew are let go beyond this many bytes; they can be decoded again.
+/// Unused covers are dropped above this many bytes. They can always be decoded again.
 const FRESH_BYTES: usize = 6 * 1024 * 1024;
 
 fn hand_over(key: &str, px: Pixels) -> Handle {
@@ -233,7 +218,7 @@ fn hand_over(key: &str, px: Pixels) -> Handle {
     Handle::from_path(key)
 }
 
-/// The renderer keeps the only copy of a cover, and asks here for its pixels.
+/// Only the renderer keeps the picture itself, and it asks here for the pixels.
 pub fn hold_pictures_once() {
     iced_wgpu::pictures::source(iced_wgpu::pictures::Source {
         fresh: |key| {
@@ -256,7 +241,6 @@ fn raw(img: image::RgbaImage) -> Pixels {
     (img.width(), img.height(), img.into_raw())
 }
 
-/// A cover's pixels, for painting with.
 pub async fn picture(key: String) -> Option<Pixels> {
     let (url, cap) = parts(&key);
     let bytes = fetch(url).await.ok()?;
@@ -296,8 +280,7 @@ async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     })
 }
 
-/// A video's picture without the black bars above and below it. A cover that is black all around
-/// is meant to be, and stays.
+/// Cuts the black bars off a video thumbnail. A cover that is black all around is left alone.
 fn unbarred(img: image::DynamicImage) -> image::DynamicImage {
     use image::GenericImageView;
     let (w, h) = img.dimensions();
@@ -317,14 +300,12 @@ fn unbarred(img: image::DynamicImage) -> image::DynamicImage {
     if column(w / 200) && column(w - 1 - w / 200) {
         return img;
     }
-    // A little more, for the soft edge.
     let cut = |n: u32| n + (h / 160).max(1);
     img.crop_imm(0, cut(above), w, h - cut(above) - cut(below))
 }
 
 fn pixels(bytes: &[u8], cap: u32) -> Result<image::RgbaImage, String> {
     let img = unbarred(image::load_from_memory(bytes).map_err(|e| e.to_string())?);
-    // Covers fill their square, so the short side has to reach.
     let short = img.width().min(img.height());
     Ok(if short > cap {
         let to = |n: u32| (n as u64 * cap as u64 / short as u64) as u32;
@@ -340,7 +321,6 @@ fn decode(key: &str, bytes: &[u8], cap: u32) -> Result<Art, String> {
     let img = pixels(bytes, cap)?;
     let small = resize(&img, 64, 64, Triangle);
     let accent = dominant(&small);
-    // It is only ever blurred across the whole window.
     let small = resize(&small, 40, 40, Triangle);
     Ok(Art {
         handle: hand_over(key, raw(img)),
@@ -350,7 +330,6 @@ fn decode(key: &str, bytes: &[u8], cap: u32) -> Result<Art, String> {
     })
 }
 
-/// The most common saturated hue, weighted by saturation (ArtAccent.qml's sampling, simplified).
 fn dominant(img: &image::RgbaImage) -> Option<Color> {
     let mut bins = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 24];
     for p in img.pixels() {
@@ -430,11 +409,9 @@ mod tests {
             *came = 1;
             a.seen.0.store(if u.starts_with("screen") { 60_000 } else { 5_000 }, Relaxed);
         }
-        // Nothing was redrawn for a minute since: what was drawn last is still what is on screen.
         c.trim(120_000, 60_010);
         assert_eq!(c.ready.len(), MOST + 10, "over the limit rather than flickering");
         assert!(c.ready.keys().all(|u| u.starts_with("screen")));
-        // Scrolled away, they go, the longest unseen first.
         c.ready["screen3"].0.seen.0.store(70_000, Relaxed);
         c.trim(130_000, 90_000);
         assert_eq!(c.ready.len(), MOST);

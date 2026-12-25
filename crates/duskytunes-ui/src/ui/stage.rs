@@ -1,4 +1,4 @@
-//! NowPlaying.qml and FocusMode.qml: the big cover with its lyrics, in the page or over everything.
+//! Now Playing and Focus: the big cover with its lyrics.
 
 use super::kit::*;
 use crate::app::{text, App, Message};
@@ -16,7 +16,6 @@ use iced::widget::{
 use iced::{mouse, Center, Color, Fill, Point, Rectangle, Renderer, Shadow, Size};
 use serde_json::{json, Value};
 
-/// A count from the daemon: a number, or words already.
 fn count(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) => s.clone(),
@@ -74,9 +73,8 @@ fn stage_pill<'a>(
         .into()
 }
 
-/// The largest of a few sizes at which `s` takes two lines of `w`, cut short if even that fails.
 pub fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
-    // Breaking between words leaves some of each line; Chinese and Japanese are twice as wide.
+    // Chinese and Japanese letters are twice as wide.
     let em = theme::letter(theme::display());
     let room = |size: f32| (2.0 * w / (size * em) * 0.84) as usize;
     let n: usize = s.chars().map(|c| if c as u32 >= 0x2e80 { 2 } else { 1 }).sum();
@@ -101,7 +99,6 @@ fn title_lines<'a>(s: String, size: f32, w: f32, c: Color, centred: bool) -> El<
     if centred { t.center() } else { t }.into()
 }
 
-/// The page while Now Playing is open, `w` by `h`.
 pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     let l = &app.look;
     let Some(now) = &app.pb.now else { return space().into() };
@@ -194,7 +191,6 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
         .into()
 }
 
-/// FocusMode.qml: nothing but the music.
 pub fn focus(app: &App) -> El<'_> {
     let l = &app.look;
     let Some(now) = &app.pb.now else { return space().into() };
@@ -297,7 +293,6 @@ pub fn focus(app: &App) -> El<'_> {
         pic.strength = 0.5;
         let round = app.viz.shape == super::viz::Shape::Radial;
         if round {
-            // Around the cover.
             let left_w = (w * 0.39).round().max(art);
             let top = 24.0 + 36.0 + 20.0 + 1.0 + 20.0 + (h * 0.05).round().clamp(8.0, 64.0) + 12.0;
             pic.ring = Some((Point::new(40.0 + left_w / 2.0, top + art / 2.0), art * 0.74));
@@ -310,7 +305,6 @@ pub fn focus(app: &App) -> El<'_> {
     container(stack![behind, seen, front]).width(Fill).height(Fill).style(bg(l.p.paper)).into()
 }
 
-/// How tall the content area is under the title bar, above the player bar.
 pub fn area_height(app: &App) -> f32 {
     if face::now() != Face::Lithic {
         let bar = if app.pb.now.is_some() { super::faces::foot() } else { 0.0 };
@@ -320,7 +314,6 @@ pub fn area_height(app: &App) -> f32 {
     (app.size.height - size::TITLE_BAR_H - bar).max(0.0)
 }
 
-/// The spectrum as one lit ribbon about a middle line, melting away at both ends.
 struct Wave {
     live: bool,
     from: Color,
@@ -328,7 +321,6 @@ struct Wave {
     strength: f32,
 }
 
-/// The level at 0..1 along the bands, eased from one to the next.
 fn level_at(levels: &[f32], t: f32) -> f32 {
     if levels.is_empty() {
         return 0.0;
@@ -385,7 +377,6 @@ impl canvas::Program<Message> for Wave {
             (0..=steps).rev().for_each(|i| p.line_to(at(i, 1.0)));
             p.close();
         });
-        // The glow, widest first.
         for (width, a) in [(14.0, 0.05), (8.0, 0.09), (4.0, 0.16)] {
             f.stroke(
                 &area,
@@ -402,7 +393,6 @@ impl canvas::Program<Message> for Wave {
     }
 }
 
-/// Waveform.qml: SoundCloud's own picture of the track, which is also the seek bar.
 struct Bars {
     samples: Vec<f32>,
     at: f64,

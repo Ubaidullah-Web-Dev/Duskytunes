@@ -1,13 +1,12 @@
-//! The statues on Home: Terpsichore with her lyre where it is dark, a goddess's marble head where it
-//! is light. Each is one engraving, its lines and its body apart, so it is inked in the wallpaper's
-//! own colours, cut to the exact pixels it will cover, once, on a worker thread.
+//! The statues on Home. Each is an engraving with lines and body stored apart, so it can be drawn
+//! in the wallpaper's colours at the exact size needed.
 
 use iced::widget::image::Handle;
 use iced::Color;
 use image::imageops::{resize, FilterType};
 
-/// One engraving. Its lines are where the light falls on the figure, or, `light`, where the
-/// shadows do: such a one is meant for a light ground. On the other ground the two change places.
+/// The lines show where light falls, or with `light` where the shadows are. On the opposite
+/// background the two are swapped.
 pub struct Figure {
     pub key: &'static str,
     pub name: &'static str,
@@ -39,8 +38,6 @@ figures! {
     "lion" "Lion" false,
 }
 
-/// The figure for a choice: one by name, a new one with each song (`each`), or, not chosen, the
-/// Muse in the dark and the goddess where it is light.
 pub fn figure(choice: &str, song: &str, light: bool) -> usize {
     if let Some(i) = FIGURES.iter().position(|f| f.key == choice) {
         return i;
@@ -52,7 +49,6 @@ pub fn figure(choice: &str, song: &str, light: bool) -> usize {
     usize::from(light)
 }
 
-/// The choice after `now`, round and round: by itself, one with each song, then every figure.
 pub fn next(now: &str) -> &'static str {
     match FIGURES.iter().position(|f| f.key == now) {
         Some(i) => FIGURES.get(i + 1).map_or("", |f| f.key),
@@ -70,13 +66,10 @@ pub fn name(choice: &str) -> &'static str {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spec {
-    /// Which of [`FIGURES`].
     pub who: usize,
     pub light: bool,
-    /// The lines, and what is between them.
     pub ink: Color,
     pub body: Color,
-    /// In the screen's own pixels.
     pub height: u32,
 }
 
@@ -84,7 +77,6 @@ pub struct Spec {
 pub struct Statue {
     pub spec: Spec,
     pub handle: Handle,
-    /// Width over height.
     pub aspect: f32,
 }
 
@@ -97,7 +89,6 @@ pub fn render(spec: Spec) -> Option<Statue> {
     Some(Statue { spec, handle: Handle::from_rgba(w, h, px), aspect })
 }
 
-/// The figure in its colours, as pixels, and its width over its height.
 pub fn ink(spec: &Spec) -> Option<(u32, u32, Vec<u8>, f32)> {
     let f = FIGURES.get(spec.who)?;
     let raw = image::load_from_memory(f.webp).ok()?.to_rgba8();
@@ -109,7 +100,6 @@ pub fn ink(spec: &Spec) -> Option<(u32, u32, Vec<u8>, f32)> {
     for (_, y, px) in img.enumerate_pixels_mut() {
         let line = px[0] as f32 / 255.0;
         let line = if f.light == spec.light { line } else { 1.0 - line };
-        // It sinks into the ground at its foot.
         let left = (h - y) as f32 / (h as f32 * 0.24);
         let a = px[3] as f32 * left.min(1.0).powi(2) * spec.ink.a;
         let (i, b) = (spec.ink, spec.body);

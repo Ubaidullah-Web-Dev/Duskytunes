@@ -1,5 +1,5 @@
-//! A Wayland window can neither place itself nor stay on top. Under Hyprland its control socket can
-//! do both for the mini player; anywhere else the mini player is an ordinary floating window.
+//! Wayland windows cannot place themselves or stay on top. On Hyprland we ask its control socket to
+//! do that for the mini player. Elsewhere it is a normal floating window.
 
 use serde_json::Value;
 use std::time::Duration;
@@ -18,7 +18,7 @@ async fn ask(cmd: &str) -> Option<String> {
     Some(out)
 }
 
-/// Hyprland takes Lua calls since its Lua configuration, and plain words before that.
+/// Newer Hyprland versions take Lua calls, older ones plain words.
 async fn act(lua: &str, words: &str) {
     if ask(&format!("dispatch {lua}")).await.is_some_and(|r| r.trim() != "ok") {
         let _ = ask(&format!("dispatch {words}")).await;
@@ -33,10 +33,8 @@ fn num(v: &Value, k: &str) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
-/// `(x, y, width, height)` of the window and of its screen, in the same coordinates.
 type Rect = (f64, f64, f64, f64);
 
-/// The mini player, its screen, and whether it floats.
 fn find(clients: &Value, monitors: &Value) -> Option<(Rect, Rect, bool)> {
     let c = clients.as_array()?.iter().find(|c| c["class"] == MINI)?;
     let m = monitors.as_array()?.iter().find(|m| m["id"] == c["monitor"])?;
@@ -53,15 +51,14 @@ fn find(clients: &Value, monitors: &Value) -> Option<(Rect, Rect, bool)> {
     Some(((x, y, w, h), (num(m, "x"), num(m, "y"), mw / scale, mh / scale), floats))
 }
 
-/// The window's top left when its gaps to the right and bottom edges are these.
 fn corner(win: Rect, mon: Rect, right: f64, bottom: f64) -> (i64, i64) {
     let x = (mon.0 + mon.2 - win.2 - right).clamp(mon.0, (mon.0 + mon.2 - win.2).max(mon.0));
     let y = (mon.1 + mon.3 - win.3 - bottom).clamp(mon.1, (mon.1 + mon.3 - win.3).max(mon.1));
     (x.round() as i64, y.round() as i64)
 }
 
-/// Tell Hyprland, for this session only, that the mini player floats: before it opens, or it is
-/// tiled first and shows at the size of the screen. Hyprland without Lua is left to [`settle`].
+/// Tells Hyprland to float the mini player before it opens, or it would be tiled first and flash up
+/// at full size. Lasts for this session only.
 pub async fn prepare() {
     let _ = ask(&format!(
         "eval hl.window_rule({{ name = '{MINI}', match = {{ class = '^({MINI})$' }}, \
@@ -70,9 +67,8 @@ pub async fn prepare() {
     .await;
 }
 
-/// Float the mini player over every workspace at `size`, `right` and `bottom` from the screen's
-/// corner. A busy desktop can take a while to show it, or tile it first and hand it that size, so
-/// this looks again until it is as asked.
+/// Floats the mini player on every workspace. A busy desktop can take a while, so this checks again
+/// until it worked.
 pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
     let w = format!("class:^({MINI})$");
     let (sw, sh) = (size.width.round() as f64, size.height.round() as f64);
@@ -80,7 +76,7 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
     let since = std::time::Instant::now();
     while since.elapsed() < Duration::from_secs(15) {
         let (Some(c), Some(m)) = (json("clients").await, json("monitors").await) else {
-            // Not Hyprland: give the compositor time to take the fixed size in.
+            // Not on Hyprland: give the compositor time to accept the fixed size.
             return tokio::time::sleep(Duration::from_millis(400)).await;
         };
         let Some((win, mon, floats)) = find(&c, &m) else {
@@ -114,13 +110,12 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
         .await;
         if !dressed {
             dressed = true;
-            // `pin` toggles where there is no Lua: only once, on a window just opened.
+            // Without Lua, `pin` is a toggle, so only use it once on a new window.
             act(
                 &format!("hl.dsp.window.pin({{ action = 'enable', window = '{w}' }})"),
                 &format!("pin {w}"),
             )
             .await;
-            // The card draws its own round corners and border.
             for (prop, v) in [("rounding", "16"), ("border_size", "0")] {
                 act(
                     &format!(
@@ -135,14 +130,11 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
     }
 }
 
-/// How the mini player was left.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Left {
-    /// Its gaps to the screen's right and bottom edges.
     At(f32, f32),
-    /// Tiled: its size and place are the compositor's, not the user's.
+    /// When tiled, size and place are not the user's choice, so do not save them.
     Tiled,
-    /// The compositor does not say.
     Unknown,
 }
 

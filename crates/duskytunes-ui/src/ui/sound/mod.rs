@@ -1,5 +1,4 @@
-//! The Sound window: an equaliser drawn over the music it shapes, simple or band by band, with
-//! ready-made curves and one's own, and the effects beside it.
+//! The Sound window: equalizer, presets and effects.
 
 mod curve;
 
@@ -39,24 +38,20 @@ impl Default for Eq {
         }
     }
 }
-/// What `set_audio_fx` takes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fx {
     pub speed: f64,
-    /// Whole semitones: the daemon refuses a fraction.
+    /// Whole semitones only, the daemon refuses fractions.
     pub semitones: i64,
     pub reverb: f64,
     pub bass: f64,
     pub width: f64,
     #[serde(default)]
     pub eq: Eq,
-    /// Output level in dB.
     #[serde(default)]
     pub preamp: f64,
-    /// The daemon makes room for what is boosted.
     #[serde(default = "yes")]
     pub headroom: bool,
-    /// How much of each side the other ear hears.
     #[serde(default)]
     pub crossfeed: f64,
 }
@@ -79,7 +74,6 @@ impl Default for Fx {
     }
 }
 
-/// Tempo, pitch and reverb together.
 const TRICKS: [(&str, [f64; 3]); 4] = [
     ("As recorded", [1.0, 0.0, 0.0]),
     ("Slowed + Reverb", [0.85, 0.0, 0.6]),
@@ -124,7 +118,6 @@ impl Fx {
         [self.speed, self.reverb] = [p[0], p[2]];
         self.semitones = p[1] as i64;
     }
-    /// Within what the daemon takes; nothing if it is not numbers at all.
     pub fn tidy(mut self) -> Option<Self> {
         let all = [self.speed, self.reverb, self.bass, self.width, self.preamp, self.crossfeed];
         let sound = |b: &Band| b.frequency.is_finite() && b.gain.is_finite() && b.q.is_finite();
@@ -148,7 +141,6 @@ impl Fx {
         }
         Some(self)
     }
-    /// Whether the sound is shaped at all.
     pub fn shapes(&self) -> bool {
         (self.eq.enabled && self.eq.bands.iter().any(|b| b.gain != 0.0))
             || self.bass != 0.0
@@ -158,7 +150,7 @@ impl Fx {
     }
 }
 
-/// 20 Hz..20 kHz on a 0..1 log axis, and back.
+/// Turns 20 Hz to 20 kHz into 0 to 1 on a log scale, and back.
 fn place(hz: f64) -> f64 {
     (hz.max(20.0) / 20.0).ln() / 1000f64.ln()
 }
@@ -184,14 +176,13 @@ pub struct Sound {
     pub fx: Fx,
     effects: bool,
     band: usize,
-    /// The name being typed for what is set now.
     naming: Option<String>,
-    /// While something is dragged it is heard every so often, and the last of it for certain.
+    /// While dragging, send a change every so often, and always the last one.
     seq: u64,
     sent: std::time::Instant,
     dirty: bool,
 }
-/// The filters are rebuilt for a change, so not for every pixel.
+/// Each change rebuilds the audio filters, so do not send one for every pixel.
 const PACE: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone)]
@@ -203,9 +194,7 @@ pub enum Snd {
     Trick(usize),
     Headroom(bool),
     EqOn(bool),
-    /// One of the ready-made curves.
     Preset(usize),
-    /// One of one's own.
     Mine(usize),
     Forget(usize),
     Full(bool),
@@ -220,7 +209,6 @@ pub enum Snd {
     File,
     Got(Option<(String, String)>),
     Copy,
-    /// The presets from the player bar, without opening anything.
     Menu,
     Apply(u64),
     Playing,
@@ -230,7 +218,6 @@ impl App {
     fn fx(&self) -> Fx {
         let fx: Option<Fx> = serde_json::from_value(self.pb.audio_fx.clone()).ok();
         fx.and_then(Fx::tidy).unwrap_or_else(|| Fx {
-            // An equaliser of another size does not take the rest along.
             speed: self.pb.audio_fx["speed"].as_f64().unwrap_or(1.0),
             ..Fx::default()
         })
@@ -247,15 +234,12 @@ impl App {
         });
         self.ask_playing();
     }
-    /// What is really playing: its codec and bitrate.
     pub fn ask_playing(&mut self) {
         self.request("get_stream_info", serde_json::json!({}), Pending::Stream);
     }
-    /// Whether anything on screen says it.
     pub fn stream_shown(&self) -> bool {
         self.sound.is_some() || self.page() == crate::app::Page::Settings
     }
-    /// `Opus, 134 kbps, 48 kHz`
     pub fn stream_words(&self) -> Option<String> {
         let num = |k: &str| self.stream.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
         let codec = crate::app::text(&self.stream, "codec");
@@ -287,7 +271,6 @@ impl App {
         self.prefs.set("soundProfiles", serde_json::to_value(all).unwrap_or_default());
         self.prefs.save();
     }
-    /// What the sound is called right now, if it is shaped.
     pub fn sound_name(&self) -> Option<String> {
         let own;
         let fx = match &self.sound {
@@ -347,7 +330,6 @@ impl App {
                 self.menu = Some(Menu { at: self.pressed.get(), items: self.sound_items() });
                 return Task::none();
             }
-            // From that menu, with the window shut.
             Snd::Preset(_) | Snd::Mine(_) if self.sound.is_none() => {
                 self.show_sound();
                 let _ = self.sound(m);
@@ -378,7 +360,6 @@ impl App {
                     more => format!("Added {} profiles", more.len()),
                 };
                 let mut all = self.profiles();
-                // The same name again replaces the old one.
                 all.retain(|p| !new.iter().any(|n| n.name == p.name));
                 let first = all.len();
                 all.extend(new);
@@ -491,7 +472,6 @@ impl App {
     }
 }
 
-/// A profile from a file, with the file's name.
 async fn open_file() -> Option<(String, String)> {
     let out = tokio::process::Command::new("zenity")
         .args(["--file-selection", "--title=Open an equalizer profile"])
@@ -499,7 +479,6 @@ async fn open_file() -> Option<(String, String)> {
         .await
         .ok()?;
     let path = std::path::PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-    // Such files are a page of text.
     if !out.status.success() || std::fs::metadata(&path).ok()?.len() > 512 * 1024 {
         return None;
     }
@@ -508,7 +487,6 @@ async fn open_file() -> Option<(String, String)> {
     Some((String::from_utf8_lossy(&text).into_owned(), name.replace(" GraphicEQ", "")))
 }
 
-/// FxRow: a name, a slider and its value.
 #[allow(clippy::too_many_arguments)]
 fn fx_row<'a>(
     l: &Look,
@@ -524,7 +502,6 @@ fn fx_row<'a>(
     if wide {
         head = head.width(64);
     }
-    // What can be less than nothing is drawn from its zero.
     let rest = if from < 0.0 { -from } else { 0.0 };
     let turn = move |x| Message::Sound(msg(x + from));
     let bar = track_from(l, to - from, rest, v - from, turn, Message::Noop);
@@ -575,7 +552,6 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     )
 }
 
-/// What comes in, and what the boosts cost.
 fn footer<'a>(app: &'a App, s: &Sound) -> El<'a> {
     let l = &app.look;
     let mut words = vec![app.stream_words().unwrap_or_else(|| "Nothing is playing".into())];
@@ -652,14 +628,12 @@ fn equaliser<'a>(app: &'a App, s: &'a Sound, slim: bool) -> El<'a> {
         .height(tall)
         .style(plate_bare(l.p.paper_lift, l.radius()));
 
-    // The curves to choose from, one's own first.
     let mine = app.profiles();
     let look = |on: bool| (l.accent, l.on_accent(l.accent), l.ink_muted(), on);
     let own = mine.iter().enumerate().map(|(i, p)| {
         let on = eq.enabled && p.is_on(&s.fx);
         let c = curve_chip(l, &p.name, &p.fx.eq, look(on), Snd::Mine(i));
         if on {
-            // The one that is on can be thrown away.
             let away = ib("trash").dia(32.0).tip("Forget this profile");
             row![c, away.on(l, Some(Message::Sound(Snd::Forget(i))))].align_y(Center).into()
         } else {
@@ -747,7 +721,6 @@ fn equaliser<'a>(app: &'a App, s: &'a Sound, slim: bool) -> El<'a> {
     column![graph, chips, hline(l.line_soft()), tools, fine, signal].spacing(16).into()
 }
 
-/// Bass, middle and treble.
 fn tones<'a>(l: &Look, eq: &Eq) -> El<'a> {
     let row_of = |k: usize, name: &str| {
         let v = tenths(curve::tone(&eq.bands, k));
@@ -758,7 +731,6 @@ fn tones<'a>(l: &Look, eq: &Eq) -> El<'a> {
     column![row_of(0, "Bass"), row_of(1, "Middle"), row_of(2, "Treble")].spacing(14).into()
 }
 
-/// Every band by itself.
 fn bands<'a>(app: &App, s: &Sound, pic: Pic, slim: bool) -> El<'a> {
     let l = &app.look;
     let b = s.fx.eq.bands[s.band];
@@ -792,7 +764,6 @@ fn bands<'a>(app: &App, s: &Sound, pic: Pic, slim: bool) -> El<'a> {
     column![faders, tune].spacing(12).into()
 }
 
-/// A curve to choose: its shape, then its name.
 fn curve_chip<'a>(
     l: &Look,
     name: &str,
@@ -866,7 +837,6 @@ impl canvas::Program<Message> for Shape {
 struct Pic {
     eq: Eq,
     fx: Fx,
-    /// Twenty handles, or three.
     full: bool,
     live: bool,
     band: usize,
@@ -878,7 +848,6 @@ struct Pic {
     radius: f32,
 }
 
-/// The curve over the sound it shapes. Its handles can be dragged.
 struct Graph(Pic);
 
 #[derive(Default)]
@@ -887,16 +856,13 @@ struct Hand {
     over: Option<usize>,
 }
 
-/// Where the three handles of the simple mode sit.
 const TONES: [f64; 3] = [70.0, 950.0, 9000.0];
-/// From the middle to the edge, in dB.
 const REACH: f32 = 15.0;
 
 impl Graph {
     fn y(h: f32, db: f64) -> f32 {
         h / 2.0 - db as f32 / REACH * h / 2.0
     }
-    /// Every handle: where it is, and what it says.
     fn handles(&self, size: Size) -> Vec<(Point, f64)> {
         let bands = &self.0.eq.bands;
         let at =
@@ -912,7 +878,7 @@ impl Graph {
                 .collect()
         }
     }
-    /// The handle a point is closest to, sideways: the curve need not be hit exactly.
+    /// Picks the nearest handle sideways, so you do not have to hit the curve exactly.
     fn nearest(&self, at: Point, size: Size) -> usize {
         let far = |p: &Point| (p.x - at.x).abs();
         let all = self.handles(size);
@@ -944,7 +910,6 @@ impl canvas::Program<Message> for Graph {
                 Some(pick.map_or_else(Action::request_redraw, Action::publish).and_capture())
             }
             mouse::Event::ButtonPressed(mouse::Button::Right) => {
-                // Back to nothing.
                 let i = self.nearest(cursor.position_in(b)?, b.size());
                 Some(Action::publish(self.set(i, 0.0)).and_capture())
             }
@@ -954,7 +919,6 @@ impl canvas::Program<Message> for Graph {
             mouse::Event::CursorMoved { .. } => {
                 if let Some(i) = hand.held {
                     let v = db(cursor.position()?);
-                    // It rests at zero.
                     let v = if v.abs() < 0.4 { 0.0 } else { v };
                     return Some(Action::publish(self.set(i, v)).and_capture());
                 }
@@ -1002,7 +966,6 @@ impl canvas::Program<Message> for Graph {
         let pic = &self.0;
         let on = pic.eq.enabled;
         let y = |db: f64| Self::y(h, db);
-        // What is playing, where it lies: 40 bands from 50 Hz to 10 kHz.
         if pic.live {
             let levels = super::viz::levels();
             let n = levels.len().max(1) as f64;
@@ -1051,7 +1014,6 @@ impl canvas::Program<Message> for Graph {
                 Bottom,
             );
         }
-        // The curve, with what the bass control adds, and the ground under it.
         let steps = (w / 3.0).max(2.0) as usize;
         let points: Vec<Point> = (0..=steps)
             .map(|i| {
@@ -1084,7 +1046,6 @@ impl canvas::Program<Message> for Graph {
                 (.., false) => 6.0,
                 _ => 3.2,
             };
-            // A cut stone, like everything here.
             let gem = |r: f32| {
                 Path::new(|p| {
                     p.move_to(Point::new(at.x, at.y - r));
@@ -1119,7 +1080,6 @@ const TOP: f32 = 28.0;
 const FOOT: f32 = 30.0;
 
 impl Faders {
-    /// Which band and gain a point in the picture means.
     fn gain(at: Point, size: Size, held: Option<usize>) -> (usize, f64) {
         let i = held.unwrap_or(((at.x / size.width * 20.0).max(0.0) as usize).min(19));
         let t = ((at.y - TOP) / (size.height - TOP - FOOT).max(1.0)).clamp(0.0, 1.0);
@@ -1128,7 +1088,7 @@ impl Faders {
 }
 
 impl canvas::Program<Message> for Faders {
-    /// The band being dragged: sliding sideways does not hand it over.
+    /// Keep hold of the same band while dragging sideways.
     type State = Option<usize>;
     fn update(
         &self,
@@ -1265,7 +1225,7 @@ mod tests {
         fx.turn(Knob::Reverb, 0.3333);
         fx.turn(Knob::Level, 3.3);
         assert_eq!((fx.trick(), fx.bass, fx.preamp), ([1.25, -12.0, 0.33], 8.0, 3.5));
-        // Whole numbers on the wire, or the daemon refuses the pitch.
+        // The daemon refuses the pitch if it is not a whole number.
         assert_eq!(serde_json::to_value(&fx).unwrap()["semitones"].to_string(), "-12");
         fx.play(TRICKS[2].1);
         assert_eq!(fx.trick(), TRICKS[2].1);

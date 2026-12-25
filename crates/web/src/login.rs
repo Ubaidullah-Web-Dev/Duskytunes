@@ -144,7 +144,7 @@ fn youtube_cookie_pairs(cookies: Vec<(String, String, String)>) -> Vec<(String, 
     jar.into_iter().collect()
 }
 
-/// Without one of these YouTube knows nobody.
+/// Without one of these cookies you are not signed in.
 fn signed_in(pairs: &[(String, String)]) -> bool {
     pairs.iter().any(|(k, _)| k == "SAPISID" || k == "__Secure-3PAPISID")
 }

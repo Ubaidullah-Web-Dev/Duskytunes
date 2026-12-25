@@ -1,13 +1,11 @@
-//! A sideways-scrolling shelf that is asleep while it is far off the page. A scrollable does not tell
-//! what is inside it that it is itself scrolled away, so every cover on every shelf would load, and
-//! load again when let go.
+//! A sideways shelf that does nothing while it is far off screen. Otherwise every cover on every
+//! shelf would load at once.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
 use iced::{window, Element, Event, Length, Rectangle, Size, Vector};
 
-/// How far off the page a shelf wakes, so its covers are there when it scrolls in.
 const AHEAD: f32 = 200.0;
 
 pub struct Near<'a, M, T, R> {

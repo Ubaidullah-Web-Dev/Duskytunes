@@ -1,4 +1,4 @@
-//! What floats over the window: context menus and dialogs.
+//! Context menus and dialogs.
 
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message};
@@ -9,14 +9,13 @@ use iced::{Center, Color, Fill};
 
 pub const MENU_W: f32 = 216.0;
 
-/// Menu.qml keeps a menu inside the window: slid left, or flipped above the pointer.
+/// Keeps a menu inside the window by moving it left or flipping it above the pointer.
 pub fn place(x: f32, y: f32, h: f32, win: iced::Size) -> (f32, f32) {
     let left = x.min(win.width - MENU_W - 8.0).max(8.0);
     let top = if y + h > win.height - 8.0 { (y - h).max(8.0) } else { y };
     (left, top)
 }
 
-/// What closed a moment ago, on its way out.
 #[derive(Debug, Clone)]
 pub enum Gone {
     Menu(crate::app::Menu),
@@ -62,7 +61,7 @@ pub fn view(app: &App) -> El<'_> {
     }
 }
 
-/// A full-window catcher behind the floating thing. While that closes the page is free again.
+/// Catches clicks outside the menu. While it closes the page can be used again.
 fn catcher<'a>(tint: Color, msg: Message, closing: bool) -> El<'a> {
     let tint = shade(tint, closing);
     if closing {
@@ -71,14 +70,12 @@ fn catcher<'a>(tint: Color, msg: Message, closing: bool) -> El<'a> {
     opaque(mouse_area(tint).on_press(msg.clone()).on_right_press(msg))
 }
 
-/// A sheet in the middle of the window, opening or closing.
 pub fn sheet<'a>(l: &Look, content: impl Into<El<'a>>, radius: f32, closing: bool) -> El<'a> {
     let content = if closing { content.into() } else { opaque(content) };
     let content = pop(content).from(0.5, 0.62).veil(l.p.paper, radius).closing(closing);
     container(content).center(Fill).into()
 }
 
-/// A full-window dialog: the window's blurred picture, a scrim that closes it, and `front`.
 pub fn modal<'a>(app: &'a App, scrim: f32, close: Message, front: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let behind: El = match &app.backdrop {
@@ -89,12 +86,12 @@ pub fn modal<'a>(app: &'a App, scrim: f32, close: Message, front: impl Into<El<'
             .into(),
         None => space().into(),
     };
-    // Without the picture the page would show through sharply: cover it more.
+    // Without the blurred picture the page would show through, so cover it more.
     let tint = alpha(l.scrim(), if app.backdrop.is_some() { scrim } else { 0.72 });
     stack![behind, catcher(tint, close, false), front.into()].width(Fill).height(Fill).into()
 }
 
-/// The window's picture, small and soft: drawn stretched, it is the blur behind a dialog.
+/// A small, soft picture of the window. Stretched out, it looks like a blur.
 pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Handle> {
     let (w, h) = (shot.size.width, shot.size.height);
     let full = image::RgbaImage::from_raw(w, h, shot.rgba.to_vec())?;
@@ -123,7 +120,6 @@ fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size, closing: boo
         l.radius(),
     ));
     let panel: El = if closing { panel.into() } else { opaque(panel) };
-    // Out of the pointer, whichever way it had to be put.
     let from = (((m.at.x - x) / MENU_W).clamp(0.0, 1.0), if y < m.at.y { 1.0 } else { 0.0 });
     let panel = pop(panel)
         .from(from.0, from.1)
@@ -277,7 +273,6 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
     .into()
 }
 
-/// The playing track's menu inside the mini player.
 pub fn menu_only(app: &App, win: iced::Size) -> El<'_> {
     match (&app.menu, &app.gone) {
         (Some(m), _) => menu(app, m, win, false),
@@ -321,7 +316,6 @@ fn keys(app: &App) -> El<'_> {
     .into()
 }
 
-/// Smart playlists and Liked Music fill themselves.
 pub fn can_add_to(id: &str) -> bool {
     !crate::ids::is_smart_playlist(id) && id != "VLLM"
 }

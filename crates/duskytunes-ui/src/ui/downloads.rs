@@ -1,4 +1,4 @@
-//! Downloads.qml, DownloadsPage.qml, DownloadButton.qml and lib/collections.js.
+//! The Downloads page and the download button.
 
 use super::frame::vscroll;
 use super::kit::*;
@@ -17,9 +17,7 @@ pub struct Downloads {
     pub jobs: Vec<Value>,
     pub loaded: bool,
     pub error: String,
-    /// The folder, format and so on; null until asked for.
     pub settings: Value,
-    /// The collections whose tracks are listed.
     pub open: HashSet<String>,
 }
 
@@ -34,17 +32,14 @@ impl Downloads {
     pub fn job_for(&self, video_id: &str) -> Option<&Value> {
         self.jobs.iter().find(|j| !video_id.is_empty() && text(j, "videoId") == video_id)
     }
-    /// Downloading or waiting to.
     pub fn busy(&self) -> usize {
         self.jobs.iter().filter(|j| waiting(j)).count()
     }
-    /// What is moving first, then by age.
     fn queue(&self) -> Vec<&Value> {
         let mut out: Vec<&Value> = self.jobs.iter().filter(|j| waiting(j)).collect();
         out.sort_by_key(|j| (status(j) != "downloading", at(j, "createdAt")));
         out
     }
-    /// Newest first.
     fn history(&self) -> Vec<&Value> {
         let mut out: Vec<&Value> = self.jobs.iter().filter(|j| !waiting(j)).collect();
         let when = |j: &Value| {
@@ -72,7 +67,6 @@ fn percent(j: &Value) -> f32 {
     j.get("progress").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 100.0) as f32
 }
 
-/// Why a track can or cannot be saved, and whether it can.
 pub fn reason(id: &str) -> (bool, &'static str) {
     let tail = |p: &str, ok: fn(char) -> bool| {
         id.strip_prefix(p).is_some_and(|t| !t.is_empty() && t.chars().all(ok))
@@ -97,14 +91,12 @@ pub fn reason(id: &str) -> (bool, &'static str) {
     }
 }
 
-/// A flat row, or the tracks of one album or playlist.
 #[derive(Debug, PartialEq)]
 enum Entry<'a> {
     Job(&'a Value),
     Group { label: &'a str, kind: &'a str, jobs: Vec<&'a Value> },
 }
 
-/// A group stands where its first track sorted.
 fn group<'a>(list: &[&'a Value]) -> Vec<Entry<'a>> {
     let mut out: Vec<Entry<'a>> = Vec::new();
     for j in list {
@@ -129,7 +121,6 @@ fn group<'a>(list: &[&'a Value]) -> Vec<Entry<'a>> {
     out
 }
 
-/// What a finished batch reply amounts to.
 pub fn batch_summary(res: &Value) -> (String, bool) {
     let n = |k: &str| at(res, k);
     let added = n("added");
@@ -258,7 +249,6 @@ fn entry<'a>(app: &'a App, e: Entry<'a>) -> El<'a> {
     }
 }
 
-/// A thin progress line, 240 px at most.
 fn bar<'a>(l: &Look, pct: f32) -> El<'a> {
     let pct = pct.round() as u16;
     let part = |p: u16, c: Color| {
@@ -405,7 +395,6 @@ fn collection<'a>(app: &'a App, name: &'a str, kind: &str, jobs: Vec<&'a Value>)
     hovered_row(l, container(col).padding(8).width(Fill))
 }
 
-/// The arrow beside the heart: the playing track's download, as a button.
 pub fn button<'a>(app: &App, id: &str) -> El<'a> {
     let l = &app.look;
     let job = app.downloads.job_for(id);

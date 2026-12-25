@@ -1,4 +1,4 @@
-//! Play and pause as one shape: the triangle parts into the two bars and closes again.
+//! One icon that turns from play into pause and back.
 
 use super::fade::Fade;
 use super::scene::{scene, Kind};
@@ -14,7 +14,6 @@ pub struct Toggle {
     pause: bool,
     size: f32,
 }
-/// The bars when `pause`, the triangle otherwise, in the colour of the words around it.
 pub fn toggle(pause: bool, size: f32) -> Toggle {
     Toggle { pause, size }
 }

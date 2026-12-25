@@ -1,4 +1,4 @@
-//! iced's button, except that it glides from one look to the next instead of switching.
+//! iced's button, but it moves smoothly from one look to the next.
 
 use super::fade::{along, Fade, QUICK};
 use iced::advanced::layout::{self, Layout};
@@ -69,7 +69,6 @@ impl<'a, M> Button<'a, M> {
 struct State {
     pressed: bool,
     status: Option<Status>,
-    /// The look it is going to, the one it left, and when.
     goal: Option<Style>,
     from: Style,
     since: Option<Instant>,
@@ -77,7 +76,6 @@ struct State {
     give: Fade,
 }
 
-/// How much smaller a button is while it is pressed, and how long it takes to give and come back.
 const GIVE: f32 = 0.07;
 const SOFT: Duration = Duration::from_millis(170);
 
@@ -95,7 +93,6 @@ fn fill(a: Option<Background>, b: Option<Background>, t: f32) -> Option<Backgrou
     }
 }
 
-/// Round corners turn into rounder ones; cut or scalloped ones simply change.
 fn corners(a: Radius, b: Radius, t: f32) -> Radius {
     let part = |a: f32, b: f32| {
         let plain = |c: f32| (0.0..1.0e4).contains(&c);
@@ -114,7 +111,6 @@ fn corners(a: Radius, b: Radius, t: f32) -> Radius {
 }
 
 fn between(a: &Style, b: &Style, t: f32) -> Style {
-    // An outline that comes or goes fades as a line; it does not grow out of the edge.
     let line = |s: &Style| if s.border.width > 0.0 { s.border.color } else { Color::TRANSPARENT };
     let width = if t < 1.0 { a.border.width.max(b.border.width) } else { b.border.width };
     Style {
@@ -131,7 +127,6 @@ fn between(a: &Style, b: &Style, t: f32) -> Style {
 }
 
 impl State {
-    /// One frame towards `goal`; true while another is needed.
     fn step(&mut self, goal: Style, now: Instant) -> bool {
         match self.goal {
             None => {
@@ -144,7 +139,6 @@ impl State {
             _ => {}
         }
         let Some(since) = self.since else { return false };
-        // A change of shape is worth watching.
         let shape = self.from.border.radius != goal.border.radius;
         let t = along(since, now, if shape { SHAPE } else { QUICK });
         self.shown = if t < 1.0 { between(&self.from, &goal, t) } else { goal };
@@ -236,7 +230,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
         };
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             state.status = Some(status);
-            // The application's styles take their colours from its own palette, not iced's.
+            // iced's own theme colours are not used, styles bring theirs from our skin.
             let goal = (self.style)(&Theme::Dark, status);
             let gives = state.give.step(status == Status::Pressed, *now, SOFT);
             if (state.step(goal, *now) || gives) && layout.bounds().intersects(viewport) {
@@ -283,7 +277,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
         if k <= 0.0 {
             return face(r);
         }
-        // Long rows give by a few pixels, not by a part of their length.
+        // Long rows shrink by a few pixels when pressed, not by a percentage.
         let (b, most) = (layout.bounds(), 7.0);
         let size = 1.0 - k * GIVE.min(most / b.width.max(1.0));
         let c = b.center();

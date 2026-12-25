@@ -1,4 +1,4 @@
-//! HomePage.qml: greeting, search, Audio Lab, the playing hero, recents, chips and shelves.
+//! Lithic's Home page.
 
 use super::frame::{hscroll, vscroll};
 use super::kit::*;
@@ -23,23 +23,19 @@ pub fn greeting(hour: u32) -> &'static str {
     }
 }
 
-/// The page's own margins.
 const SIDE: f32 = 40.0;
-/// Past this a page stops growing and stays in the middle of the window.
+/// Wider than this the page stops growing and stays centred.
 pub const WIDEST: f32 = 1480.0;
 const TOP: f32 = 16.0;
 const SEARCH_H: f32 = 44.0;
 
-/// How wide Home is, without its margins.
 pub fn full_width(app: &App) -> f32 {
     let panel = if app.panel_shown() { size::PANEL_W } else { 0.0 };
     (app.size.width - super::frame::nav_width(app) - panel).max(200.0)
 }
-/// How wide the page column is, for the layouts that change with it.
 pub fn page_width(app: &App) -> f32 {
     (full_width(app) - 2.0 * side(app)).clamp(200.0, WIDEST)
 }
-/// The page's margin: slimmer in a small window.
 fn side(app: &App) -> f32 {
     if full_width(app) < 700.0 {
         20.0
@@ -48,7 +44,6 @@ fn side(app: &App) -> f32 {
     }
 }
 
-/// How tall the picture at the top is.
 pub fn hero_height(app: &App) -> f32 {
     (super::stage::area_height(app) * 0.7).round().clamp(380.0, 660.0)
 }
@@ -179,7 +174,6 @@ pub fn view(app: &App) -> El<'_> {
     let hero_h = hero_height(app);
     let words = container(hero(app)).height(hero_h - TOP - SEARCH_H).align_y(Center);
     let rest = column![words, column![col, shelves].spacing(32)];
-    // The suggestions hang 4 px under the field, over whatever follows.
     let rest = super::quick::under(app, super::quick::Place::Home, rest);
     let front = container(column![head, rest].spacing(4)).max_width(WIDEST + 2.0 * side(app));
     let front = container(front.padding(pad(TOP, side(app), 40.0, side(app)))).center_x(Fill);
@@ -191,12 +185,10 @@ pub fn view(app: &App) -> El<'_> {
         .into()
 }
 
-/// The statue, and behind it the sound.
 fn picture(app: &App, h: f32) -> El<'_> {
     let l = &app.look;
     let w = full_width(app);
     let light = !l.paper_dark();
-    // On a very wide window it stays beside the words, which stay in the middle.
     let page = w.min(WIDEST + 2.0 * SIDE);
     let at = (w - page) / 2.0 + if w < 760.0 { page * 0.84 } else { page * 0.76 };
     let mut pic = app.viz.picture(app.hero_live(), l.accent, l.p.sun, None);
@@ -208,11 +200,9 @@ fn picture(app: &App, h: f32) -> El<'_> {
     }
     let pic_shape = pic.shape;
     let pic = pic.view(h);
-    // What is written on it stays readable.
     let paper = l.p.paper;
-    // Pictures as wide as the page are held back further than the sun, which stands to the side.
+    // Wide pictures are dimmed more than the sun, because text runs over them.
     let (edge, words) = if pic_shape == Shape::Helios { (0.82, 0.62) } else { (0.94, 0.84) };
-    // In a small window there is no side to stand on: it all lies faintly under the words.
     let small = w < 760.0;
     let (edge, words, far) = if small { (0.95, 0.88, 0.45) } else { (edge, words, 0.0) };
     let (from, to) = if small { (0.55, 1.0) } else { (0.36, 0.62) };
@@ -225,7 +215,6 @@ fn picture(app: &App, h: f32) -> El<'_> {
     });
     let statue: El = match &app.statue {
         Some(s) => {
-            // A lion is wider than it is tall.
             let tall = statue_height(app).min(page * 0.44 / s.aspect);
             let wide = tall * s.aspect;
             let img = image(s.handle.clone()).width(wide).height(tall);
@@ -242,7 +231,6 @@ fn picture(app: &App, h: f32) -> El<'_> {
     stack![pic, veil, statue].width(Fill).height(h).into()
 }
 
-/// The playing song, or a greeting.
 fn hero(app: &App) -> El<'_> {
     let l = &app.look;
     let w = page_width(app);
@@ -337,7 +325,7 @@ fn hero(app: &App) -> El<'_> {
     column![song, line, acts].spacing(22).width(wide).into()
 }
 
-/// Grey shapes where the shelves will be. They do not move: a waiting page costs nothing.
+/// Placeholders for the shelves. They stand still, so a waiting page uses no CPU.
 pub fn waiting(app: &App) -> El<'_> {
     let l = &app.look;
     let block = |w: f32, h: f32| {
@@ -396,7 +384,6 @@ pub fn empty(app: &App) -> El<'_> {
         .into()
 }
 
-/// A shelf of songs as two columns of rows, filled downwards; a click plays the whole shelf from there.
 fn song_grid<'a>(app: &'a App, s: &'a Value, glyph: &'static str, most: usize) -> El<'a> {
     let l = &app.look;
     let all = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -555,7 +542,6 @@ fn familiar(app: &App) -> El<'_> {
         Fill
     })];
     if w >= 900.0 {
-        // Its inner corners are square: the picture runs edge to edge between two lines.
         let photo = container(artwork(app, text(a, "thumbnail"), h, 0.0, "user"))
             .width(h.min(w * 0.26))
             .height(h)
@@ -571,7 +557,6 @@ fn familiar(app: &App) -> El<'_> {
     column![heading(l, Some("group"), "Familiar artists"), panel].spacing(16).into()
 }
 
-/// What was opened last, newest first.
 pub fn recents_of(personal: &Value, provider: Option<&str>, most: usize) -> Vec<Value> {
     let mut v: Vec<Value> = personal
         .get("recent")
@@ -598,7 +583,6 @@ pub fn shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
         .into()
 }
 
-/// A heading with the "See all" link.
 pub fn section_head<'a>(l: &Look, title: &str, more: Option<Message>) -> El<'a> {
     let mut r = row![container(heading(l, None, title)).width(Fill)].spacing(12).align_y(Center);
     if let Some(m) = more {
@@ -618,14 +602,11 @@ pub fn section_head<'a>(l: &Look, title: &str, more: Option<Message>) -> El<'a> 
     r.into()
 }
 
-/// A rail of cards.
 pub fn cards<'a>(app: &'a App, items: &[Value], w: f32, gap: f32) -> El<'a> {
-    // Room for a card to rise in, with its outline.
     let rail = row(items.iter().map(|i| card(app, i, w))).spacing(gap);
     hscroll(&app.look, container(rail).padding(pad(8.0, 3.0, 4.0, 0.0)))
 }
 
-/// MediaCard.qml.
 pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let round = text(it, "kind") == "artist";
@@ -648,7 +629,6 @@ pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
             Color { a: 0.14, ..Color::WHITE },
             12.0,
         ));
-        // On a round picture it sits on the rim.
         let at = if round { (w * 0.146 - 12.0).max(0.0) } else { 8.0 };
         art = over(art, container(mark).padding(at));
     }

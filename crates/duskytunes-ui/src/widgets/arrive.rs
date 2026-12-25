@@ -1,5 +1,4 @@
-//! Something new coming in: a page, a panel, the next song's title. When its key changes the content
-//! slides the last few pixels into place while a veil in the colour behind it clears.
+//! Slides new content into place and fades it in when its key changes.
 
 use super::fade::{along, EASY};
 use iced::advanced::layout::{self, Layout};
@@ -29,7 +28,6 @@ pub fn arrive<'a, M>(
 
 struct State {
     key: u64,
-    /// Set by the first frame that shows it.
     since: Option<Instant>,
     at: f32,
 }

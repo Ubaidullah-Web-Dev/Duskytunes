@@ -1,4 +1,4 @@
-//! lib/ids.js and lib/browse.js: what an id says about its source, and card -> song.
+//! Works out where an id comes from, and turns a card into a song.
 use serde_json::{json, Value};
 
 pub const LOCAL_PLAYLIST: &str = "DUSKYTUNES_LOCAL_PLAYLIST:";
@@ -23,7 +23,7 @@ pub fn provider_of(id: &str) -> &'static str {
         _ => "youtube",
     }
 }
-/// A playlist's page id: YouTube's own lists open under "VL".
+/// YouTube's own playlists open with "VL" in front of the id.
 pub fn playlist_browse_id(id: &str) -> String {
     if id.is_empty()
         || id.starts_with("VL")
@@ -34,7 +34,6 @@ pub fn playlist_browse_id(id: &str) -> String {
     }
     format!("VL{id}")
 }
-/// The source icon's name, "" for none.
 pub fn source_glyph(id: &str) -> &'static str {
     match provider_of(id) {
         p @ ("spotify" | "soundcloud" | "tidal") => p,
@@ -42,7 +41,6 @@ pub fn source_glyph(id: &str) -> &'static str {
         _ => "",
     }
 }
-/// A browse card (kind "song") as the queue-row shape `play` takes.
 pub fn as_song(i: &Value) -> Value {
     let g = |k: &str| i.get(k).cloned().unwrap_or(Value::Null);
     let run_id = i
@@ -56,7 +54,7 @@ pub fn as_song(i: &Value) -> Value {
         "duration": g("duration"), "play_count": g("playCount"), "thumbnail": g("thumbnail"),
         "explicit": g("explicit"), "is_upload": g("isUpload"),
     });
-    // JSON.stringify dropped undefined keys; the daemon's struct wants them absent, not null.
+    // Leave empty fields out. The daemon refuses null here.
     if let Some(o) = song.as_object_mut() {
         o.retain(|_, v| !v.is_null());
     }

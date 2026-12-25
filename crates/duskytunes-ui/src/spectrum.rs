@@ -1,5 +1,5 @@
-//! The spectrum's bars from raw sound: a Fourier transform, bands spaced as the ear hears them and
-//! cava's way of rising at once and falling like something dropped.
+//! Turns raw sound into spectrum bars: a Fourier transform, bands spaced the way we hear, and bars
+//! that rise fast and fall slowly, like in cava.
 
 use std::f32::consts::TAU;
 
@@ -7,10 +7,8 @@ pub const BANDS: usize = 40;
 const SIZE: usize = 4096;
 const LOW: f32 = 50.0;
 const HIGH: f32 = 10_000.0;
-/// How much of the last frame stays in this one.
 const KEEP: f32 = 0.45;
 
-/// In place, for a length that is a power of two; `turn[k]` is e^(-2πik/n).
 fn fft(re: &mut [f32], im: &mut [f32], turn: &[(f32, f32)]) {
     let n = re.len();
     let shift = usize::BITS - n.trailing_zeros();
@@ -48,9 +46,9 @@ struct Bar {
 
 pub struct Spectrum {
     rate: f32,
-    /// Falls faster at a lower frame rate, so it looks the same.
+    /// Fall faster at a lower frame rate, so it looks the same.
     gravity: f32,
-    /// The latest sound at full and at a quarter of the rate: low notes need a longer look.
+    /// Low notes need a longer stretch of sound, so also keep it at a quarter of the rate.
     near: Vec<f32>,
     far: Vec<f32>,
     turn: Vec<(f32, f32)>,
@@ -83,7 +81,7 @@ impl Spectrum {
         re.iter().zip(&im).take(SIZE / 2).map(|(r, i)| r.hypot(*i)).collect()
     }
 
-    /// The next frame's bars, 0 to 1; its length in samples divides by four.
+    /// The number of samples has to divide by four.
     pub fn feed(&mut self, audio: &[f32]) -> Vec<f32> {
         let silent = audio.iter().all(|v| v.abs() < 1e-5);
         let push = |to: &mut Vec<f32>, new: &mut dyn Iterator<Item = f32>| {
@@ -104,7 +102,7 @@ impl Spectrum {
                 let first = bin(a).round() as usize;
                 let last = (bin(b).round() as usize).clamp(first + 1, SIZE / 2);
                 let mean = of[first..last].iter().sum::<f32>() / (last - first) as f32;
-                // Music has ever less in it the higher it goes: lift the top, or it never moves.
+                // High notes are always quieter. Lift them, or that end never moves.
                 mean * (a * b).sqrt().powf(0.75) * 1e-4
             })
             .collect();
@@ -121,7 +119,7 @@ impl Spectrum {
             b.held = v;
             over |= v > 1.0;
         }
-        // Quiet and loud masters fill the same height.
+        // Quiet and loud songs should fill the same height.
         if over {
             self.gain *= 0.96;
             self.settling = false;

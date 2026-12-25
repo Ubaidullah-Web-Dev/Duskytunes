@@ -1,17 +1,16 @@
-//! Movement that lives inside a widget. Nothing here tells the application anything: a widget in
-//! motion asks for its next frame, a widget at rest asks for nothing.
+//! Animation inside widgets. It never sends messages to the app: a moving widget asks for its next
+//! frame, a still one asks for nothing.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 static STILL: AtomicBool = AtomicBool::new(false);
 
-/// Settings → Animations: off makes every change happen at once.
+/// Follows the Animations switch in Settings.
 pub fn set_still(on: bool) {
     STILL.store(on, Ordering::Relaxed);
 }
 
-/// Everything changes at once.
 pub fn still() -> bool {
     STILL.load(Ordering::Relaxed)
 }
@@ -19,7 +18,6 @@ pub fn still() -> bool {
 pub const QUICK: Duration = Duration::from_millis(140);
 pub const EASY: Duration = Duration::from_millis(320);
 
-/// How far along a change that began at `since` is, 0 to 1, fast at first and settling at the end.
 pub fn along(since: Instant, now: Instant, over: Duration) -> f32 {
     if STILL.load(Ordering::Relaxed) {
         return 1.0;
@@ -28,22 +26,18 @@ pub fn along(since: Instant, now: Instant, over: Duration) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
-/// Something that is on or off and takes a moment to get there, from wherever it was.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Fade {
     on: bool,
     from: f32,
     since: Option<Instant>,
-    /// Where it stood at the last frame.
     pub at: f32,
 }
 
 impl Fade {
-    /// Already there.
     pub fn resting(on: bool) -> Self {
         Self { on, from: 0.0, since: None, at: if on { 1.0 } else { 0.0 } }
     }
-    /// Moves towards `on`; true while another frame is needed.
     pub fn step(&mut self, on: bool, now: Instant, over: Duration) -> bool {
         if on != self.on {
             *self = Self { on, from: self.at, since: Some(now), at: self.at };

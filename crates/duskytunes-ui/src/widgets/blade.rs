@@ -1,5 +1,4 @@
-//! The seek and volume bar: a flat strip whose filled part ends in a slant, like a chisel. It
-//! thickens under the pointer and shows where it would be caught.
+//! The seek and volume bar of Lithic. The filled part ends in a slant.
 
 use super::fade::{Fade, QUICK};
 use iced::advanced::layout::{self, Layout};
@@ -13,7 +12,6 @@ pub struct Blade<'a, M> {
     value: f64,
     moved: Box<dyn Fn(f64) -> M + 'a>,
     done: M,
-    /// Where the filled part begins: at the start, or for a value that goes both ways at its rest.
     rest: f64,
     thick: f32,
     height: f32,
@@ -48,7 +46,6 @@ struct State {
     over: bool,
 }
 
-/// The value under `x`.
 fn value_at(x: f32, b: Rectangle, max: f64) -> f64 {
     ((x - b.x) / b.width.max(1.0)).clamp(0.0, 1.0) as f64 * max
 }
@@ -132,7 +129,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
         let w = b.width * (self.value / self.max) as f32;
         let from = b.width * (self.rest / self.max) as f32;
         if from > 0.0 {
-            // A notch where it rests, and the blade from there to either side.
             strip(b.x + from - 1.0, y - 2.0, 2.0, h + 4.0, 0.0.into(), self.fill);
             let (x, wide) = (from.min(w), (w - from).abs());
             if wide >= 1.0 {

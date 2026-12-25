@@ -1,7 +1,5 @@
-//! Pictures that are worked out on the graphics card instead of stored: the rays of a comic, a
-//! landscape in large pixels, mountains in ink. One small program draws all of them (`scene.wgsl`),
-//! so a page full of them holds no pictures at all, and those that follow the sound read it as they
-//! are drawn.
+//! Backgrounds drawn by the graphics card (comic rays, the arcade landscape, ink mountains) in one
+//! shader, `scene.wgsl`. No pictures have to be kept in memory.
 
 use crate::app::Message;
 use iced::advanced::layout::{self, Layout};
@@ -15,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// What each picture's numbers mean stands beside its function in `scene.wgsl`.
+/// What each picture's numbers mean is written next to its function in `scene.wgsl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Rays,
@@ -49,7 +47,6 @@ pub struct Scene {
     round: f32,
     width: Length,
     height: Length,
-    /// Follows the sound while something plays.
     live: bool,
 }
 
@@ -73,7 +70,6 @@ impl Scene {
         self.round = r;
         self
     }
-    /// Less of it: every colour that much clearer.
     pub fn faint(mut self, k: f32) -> Self {
         self.inks.iter_mut().for_each(|c| c.a *= k);
         self
@@ -86,7 +82,6 @@ impl Scene {
         self.live = on;
         self
     }
-    /// The picture as the graphics card gets it, for another widget to draw.
     pub fn paint(&self, r: &mut Renderer, bounds: Rectangle) {
         if bounds.width < 1.0 || bounds.height < 1.0 {
             return;
@@ -94,7 +89,6 @@ impl Scene {
         static START: OnceLock<Instant> = OnceLock::new();
         let mut f = [0.0f32; FLOATS];
         f[4] = self.kind as u8 as f32;
-        // Only what plays moves; a page at rest is always the same picture.
         f[6] = if self.live {
             START.get_or_init(Instant::now).elapsed().as_secs_f32() % 3600.0
         } else {
@@ -135,7 +129,6 @@ impl Widget<Message, Theme, Renderer> for Scene {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // Out of sight it lets the window rest.
         if self.live && layout.bounds().intersects(viewport) {
             if let Some(a) = crate::ui::viz::beat(true, event) {
                 shell.request_redraw_at(a.into_inner().1);
@@ -164,15 +157,12 @@ impl<'a> From<Scene> for Element<'a, Message> {
     }
 }
 
-// --- on the graphics card ------------------------------------------------------------------------
-
 const FLOATS: usize = 80;
 const BYTES: u64 = (FLOATS * 4) as u64;
 
 #[derive(Debug)]
 struct Sheet {
     floats: Box<[f32; FLOATS]>,
-    /// Its place in the buffer of this frame.
     slot: AtomicU32,
 }
 
@@ -181,11 +171,9 @@ struct Press {
     layout: wgpu::BindGroupLayout,
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
-    /// How far apart two sheets lie, and how many fit.
     step: u64,
     room: u32,
     used: u32,
-    /// What was written this frame, for when the buffer turns out too small.
     written: Vec<u8>,
 }
 
@@ -324,7 +312,7 @@ mod tests {
         }
         assert_eq!(FLOATS, 4 * (4 + 8 + 8));
     }
-    /// A mistake in the shader would only show when the window opens, by closing it.
+    /// A shader mistake would otherwise only show by crashing the window.
     #[test]
     fn the_shader_is_sound() {
         let module = naga::front::wgsl::parse_str(include_str!("scene.wgsl")).expect("it reads");

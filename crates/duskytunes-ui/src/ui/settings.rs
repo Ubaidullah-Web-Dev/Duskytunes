@@ -1,5 +1,5 @@
-//! SettingsPage.qml, DownloadSettings.qml and DiagnosticsPage.qml: what they hold and what they do.
-//! The daemon's settings live in `app.pb.settings`; the client's own in `app.prefs`.
+//! The settings page. The daemon's settings are in `app.pb.settings`, the window's own in
+//! `app.prefs`.
 
 use super::frame::vscroll;
 use super::kit::*;
@@ -55,11 +55,9 @@ pub enum Update {
 #[derive(Debug, Clone)]
 pub enum Set {
     Section(&'static str),
-    /// A daemon setting.
     Put(&'static str, String),
-    /// One of the client's own settings.
     Pref(&'static str, Value),
-    /// The same while a slider is dragged: applied, not yet saved.
+    /// Used while a slider is dragged: applied, but not saved yet.
     Drag(&'static str, Value),
     SavePrefs,
     Autostart(bool),
@@ -97,7 +95,6 @@ pub enum Set {
     LogCopy,
 }
 
-/// Replies this page waits for.
 #[derive(Debug, Clone)]
 pub enum Got {
     Values,
@@ -135,7 +132,6 @@ pub struct Settings {
     clearing: bool,
     importing: bool,
     exporting: bool,
-    /// Download preferences as edited, and as saved.
     form: Value,
     form_saved: Value,
     form_busy: bool,
@@ -168,7 +164,6 @@ fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// "My Skin!" -> "my-skin".
 fn kebab(s: &str) -> String {
     let words = s.to_lowercase();
     words
@@ -178,7 +173,6 @@ fn kebab(s: &str) -> String {
         .join("-")
 }
 
-/// Add or remove a name in a comma-separated list.
 fn toggled(list: &str, name: &str) -> String {
     let mut v: Vec<&str> = list.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
     match v.iter().position(|s| *s == name) {
@@ -198,22 +192,20 @@ fn fmt_bytes(n: u64) -> String {
     }
 }
 
-/// The version on disk now: newer than the running one once an update has been installed.
+/// The version on disk. It is newer than the running one after an update.
 fn installed_version() -> String {
     std::fs::read_to_string(theme::share_dir().join("version"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
 }
 
-/// Start something that outlives this window.
 fn detach(cmd: &str, args: &[&str]) {
     if let Ok(mut child) = std::process::Command::new(cmd).args(args).spawn() {
-        // Reap it, so a closed file manager does not stay behind as a zombie.
+        // Wait for it to end, or a closed file manager stays behind as a zombie process.
         std::thread::spawn(move || child.wait());
     }
 }
 
-/// The end of a long path says more than its start.
 pub fn shorten(s: &str, most: usize) -> String {
     let n = s.chars().count();
     if n <= most {
@@ -223,7 +215,6 @@ pub fn shorten(s: &str, most: usize) -> String {
     }
 }
 
-/// zenity's answer, or nothing when it was cancelled.
 async fn pick(what: Pick) -> Option<String> {
     let args: &[&str] = match what {
         Pick::MusicFolder => &["--directory", "--title=Choose a music folder"],
@@ -246,7 +237,6 @@ async fn pick(what: Pick) -> Option<String> {
     (out.status.success() && !path.is_empty()).then_some(path)
 }
 
-/// GitHub's latest release, as the page shows it.
 async fn latest_release() -> Result<Value, String> {
     let req = crate::art::client().get(LATEST).header("Accept", "application/vnd.github+json");
     let resp = req.send().await.map_err(|e| e.to_string())?;
@@ -271,7 +261,6 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 impl App {
-    /// A daemon setting, "" when it was never set.
     pub fn setting(&self, k: &str) -> &str {
         text(&self.pb.settings, k)
     }
@@ -289,7 +278,6 @@ impl App {
         self.request(method, params, Pending::Set(got));
     }
 
-    /// The page was opened, perhaps at a section.
     pub fn open_settings(&mut self) {
         let want = text(&self.route().params, "section").to_string();
         let section = SECTIONS.iter().find(|s| s.0 == want).map_or("general", |s| s.0);
@@ -482,7 +470,7 @@ impl App {
                 s.update_info = Some(info);
                 s.update = Update::Idle;
             }
-            // GitHub's API was out of reach: the daemon knows another way.
+            // GitHub's API could not be reached. The daemon knows another way.
             Set::Checked(Err(_)) => self.ask("check_for_updates", json!({}), Got::Update),
             Set::Install => {
                 if s.update == Update::Installing {
@@ -510,7 +498,7 @@ impl App {
                 }
             }
             Set::Restart => {
-                // The new client starts once the old daemon has let go of its lock.
+                // The old daemon has to let go of its lock before the new window can start.
                 let run = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
                 let lock = format!("{run}/duskytunes/duskytunesd.sock.lock");
                 let script = "flock -w 60 \"$1\" -c true 2>/dev/null; exec duskytunes";
@@ -681,8 +669,6 @@ fn log_line(e: &Value) -> String {
     )
 }
 
-// --- the page ----------------------------------------------------------------------------------
-
 fn prose<'a>(s: impl Into<String>, size: f32, c: Color) -> El<'a> {
     para(s.into())
         .size(size)
@@ -704,7 +690,6 @@ fn below<'a>(top: f32, e: impl Into<El<'a>>) -> El<'a> {
     container(e).width(Fill).padding(pad(top, 0.0, 0.0, 0.0)).into()
 }
 
-/// A name and what it does, with its control on the right.
 fn item<'a>(l: &Look, name: &str, desc: &str, control: El<'a>) -> El<'a> {
     let mut words = column![title(l, name)].spacing(1).width(Fill);
     if !desc.is_empty() {
@@ -728,7 +713,6 @@ fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
 fn link<'a>(l: &Look, name: &str, url: &str) -> El<'a> {
     btn(l, Some("link"), name, false, Message::Call("open_external", json!({ "url": url })))
 }
-/// Signed in to Spotify without Premium.
 pub fn free(spotify: &Value) -> bool {
     spotify.get("premium").and_then(Value::as_bool) == Some(false)
 }
@@ -774,7 +758,6 @@ pub fn view(app: &App) -> El<'_> {
             "about" => about(app),
             _ => general(app),
         };
-        // A name and its switch stay within one glance of each other.
         let content = container(content).max_width(920).padding(pad(16.0, 24.0, 64.0, 24.0));
         vscroll(l, "page", container(content).center_x(Fill)).into()
     } else {
@@ -807,7 +790,6 @@ fn rail_item<'a>(l: &Look, name: &str, on: bool, msg: Message) -> El<'a> {
         .into()
 }
 
-/// SkinCard.qml.
 fn skin_card<'a>(
     l: &Look,
     name: &str,
@@ -865,7 +847,6 @@ fn skin_card<'a>(
         .into()
 }
 
-/// An interface as a card, with a small picture of what makes it one.
 fn face_card<'a>(app: &App, f: Face, on: bool) -> El<'a> {
     let l = &app.look;
     let (t, accent) = (l.t.clone(), l.accent);
@@ -1372,7 +1353,6 @@ fn data(app: &App) -> El<'_> {
     .into()
 }
 
-/// One service's sign-in row.
 struct Service<'a> {
     glyph: El<'a>,
     icon: &'static str,
@@ -1713,7 +1693,6 @@ fn diagnostics(app: &App) -> El<'_> {
     col.into()
 }
 
-/// What the update buttons amount to, in words.
 fn update_message(s: &Settings) -> String {
     let info = s.update_info.as_ref();
     match (s.update, info) {
