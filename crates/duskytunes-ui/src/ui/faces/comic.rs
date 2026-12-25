@@ -485,7 +485,8 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         .padding(7)
         .style(plate_bare(k, 0.0));
     let name = bang(app, &cry(list.title), 120.0, c[2]).shadow(8.0).center().within(2.0);
-    let play = key(app, "play", 96.0, (c[1], face::on(c[1])), Message::PlayFrom(None, Some(false)));
+    let d = if left_w < 340.0 { 70.0 } else { 96.0 };
+    let play = key(app, "play", d, (c[1], face::on(c[1])), Message::PlayFrom(None, Some(false)));
     let tools = container(list.tools(app)).padding([2, 8]).style(plate_line(page(app), k, 4.0));
     let body = column![
         top_line,
