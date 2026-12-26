@@ -42,9 +42,6 @@ struct State {
     glide: Glide,
 }
 
-/// Each frame redraws the whole window, so do not run faster than the eye can follow.
-const FRAME: Duration = Duration::from_millis(12);
-
 fn part(x: f32, b: Rectangle) -> f64 {
     ((x - b.x) / b.width.max(1.0)).clamp(0.0, 1.0) as f64
 }
@@ -106,7 +103,10 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let px = self.max / b.width.max(1.0) as f64;
                 let waves = self.rail == Rail::Wave && s.glide.alive > 0.0;
                 if waves || s.glide.off(self.run) > px * 0.3 {
-                    shell.request_redraw_at(*now + FRAME);
+                    match s.glide.next() {
+                        Some(wait) => shell.request_redraw_at(*now + wait),
+                        None => shell.request_redraw(),
+                    }
                 } else if self.run > 0.0 {
                     let next = Duration::from_secs_f64((px * 0.4 / self.run).clamp(0.012, 1.0));
                     shell.request_redraw_at(*now + next);

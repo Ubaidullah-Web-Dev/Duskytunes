@@ -2160,7 +2160,9 @@ impl App {
         )
     }
     fn lyrics_wanted(&self) -> bool {
-        self.lyrics_shown() || (self.window.is_some() && !crate::widgets::fade::still())
+        self.lyrics_shown()
+            || self.mini.is_some()
+            || (self.window.is_some() && !crate::widgets::fade::still())
     }
     /// The position now: the last one from the daemon plus the time since, minus the lyrics offset.
     pub fn lyric_pos_ms(&self) -> f64 {

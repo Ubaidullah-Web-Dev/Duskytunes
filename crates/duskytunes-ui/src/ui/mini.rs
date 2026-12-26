@@ -549,11 +549,20 @@ fn bar(app: &App, w: f32, h: f32) -> El<'_> {
     let tail =
         tail.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let name = handle(container(name).width(Fill).center_y(if two { iced::Shrink } else { Fill }));
+    let sings =
+        (w >= 700.0 && app.lyrics.synced() && !app.lyrics.song.lines.is_empty()).then(|| {
+            let inks = (l.p.ink, alpha(l.p.ink, 0.45));
+            let line = super::faces::sung(app, 0, 16.0, theme::display(), inks)
+                .centred()
+                .within(26.0)
+                .least(11.0);
+            container(line).center_x(Fill).height(26).align_y(Center)
+        });
     let col = if two {
-        column![name, seek(app), tail].spacing(4)
+        column![row![name].push(sings).spacing(8).align_y(Center), seek(app), tail].spacing(4)
     } else {
         column![
-            row![name, tail].spacing(8).align_y(Center).height(Fill),
+            row![name].push(sings).push(tail).spacing(8).align_y(Center).height(Fill),
             container(seek(app)).height(20).align_y(Center)
         ]
     };

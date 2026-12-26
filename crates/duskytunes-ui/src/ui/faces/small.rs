@@ -246,6 +246,34 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     stack![ground(app, s), body].width(Fill).height(Fill).into()
 }
 
+/// The line that is being sung, for the free place in the middle of a wide player.
+fn singing(app: &App, h: f32) -> Option<El<'_>> {
+    if !app.lyrics.synced() || app.lyrics.song.lines.is_empty() {
+        return None;
+    }
+    let [ink, _, _] = inks(app);
+    let f = face::now();
+    let size = if f == Face::Arcade { h * 0.42 } else { h * 0.58 };
+    let font = f.title().unwrap_or_else(theme::display);
+    let mut words =
+        sung(app, 0, size, font, (ink, alpha(ink, 0.45))).centred().within(h).least(11.0);
+    if matches!(f, Face::Arcade | Face::Comic) {
+        words = words.capitals();
+    }
+    Some(container(words).height(h).center_x(Fill).align_y(Center).into())
+}
+
+/// Song line and timeline side by side with the names and buttons.
+fn between(app: &App) -> El<'_> {
+    let [_, _, quiet] = inks(app);
+    let pb = &app.pb;
+    let clock = |s: f64| label(time(s)).size(13.0).color(quiet);
+    let track = row![clock(pb.shown_position()), line(app, 18.0), clock(pb.duration)]
+        .spacing(10)
+        .align_y(Center);
+    column![].push(singing(app, 28.0)).push(track).width(Fill).into()
+}
+
 fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
     let (w, h) = (m.size.width, m.size.height);
     let [ink, hot, _] = inks(app);
@@ -258,7 +286,10 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
     let big = if h >= 110.0 { 48.0 } else { 40.0 };
     let words: El = if rows {
         let mut c = column![
-            row![name, enlarge(ink, hot)].align_y(Center),
+            row![name]
+                .push((space_w >= 520.0).then(|| singing(app, 34.0)).flatten())
+                .push(enlarge(ink, hot))
+                .align_y(Center),
             space::vertical(),
             line(app, 20.0),
         ];
@@ -272,12 +303,22 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
         }
         c.spacing(4).into()
     } else {
-        let mut r = row![name].spacing(6).align_y(Center);
-        if space_w >= 460.0 {
-            r = r.push(container(tools(app, None, 300.0)).width(240));
+        let under = h >= 96.0;
+        // What names, keys and gaps leave over. The timeline matters more than the small buttons.
+        let free = space_w - 180.0 - 210.0 - 30.0;
+        let with_tools = if under { space_w >= 460.0 } else { free >= 170.0 + 170.0 };
+        let middle = if with_tools { free - 170.0 } else { free };
+        let mut r = row![].spacing(6).align_y(Center);
+        let fill = if under { singing(app, 26.0) } else { Some(between(app)) };
+        r = match fill.filter(|_| middle >= 150.0) {
+            Some(fill) => r.push(container(name).width(180)).push(fill),
+            None => r.push(name),
+        };
+        if with_tools || (!under && middle < 150.0 && space_w >= 460.0) {
+            r = r.push(container(tools(app, None, 300.0)).width(170));
         }
         r = r.push(keys(app, big)).push(enlarge(ink, hot));
-        if h >= 96.0 {
+        if under {
             column![r, line(app, 16.0)].spacing(2).into()
         } else {
             r.into()

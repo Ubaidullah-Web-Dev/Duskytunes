@@ -2,13 +2,15 @@
 //! in between and corrects itself without jumping.
 
 use super::fade::still;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Glide {
     pub at: f64,
     pub alive: f32,
     pub turn: f32,
+    /// The usual time between two frames.
+    pace: f64,
     told: f64,
     since: Option<Instant>,
     last: Option<Instant>,
@@ -24,6 +26,14 @@ impl Glide {
         let first = self.last.is_none();
         let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f64());
         self.last = Some(now);
+        // Frames are shown evenly, but reported a little early or late. Moving by the reported
+        // time would make that visible.
+        if self.pace == 0.0 || !(0.6..1.6).contains(&(dt / self.pace)) {
+            self.pace = dt;
+        } else {
+            self.pace += (dt - self.pace) * 0.08;
+        }
+        let dt = if dt > 0.05 { dt } else { self.pace };
         if told != self.told || self.since.is_none() || run == 0.0 {
             (self.told, self.since) = (told, Some(now));
         }
@@ -50,6 +60,11 @@ impl Glide {
             self.turn = (self.turn + dt.min(0.1) as f32 * 2.3 * self.alive) % std::f32::consts::TAU;
         }
     }
+    /// When the next frame is due, `None` for as soon as the screen can. Screens faster than the eye
+    /// can follow get every second one.
+    pub fn next(&self) -> Option<Duration> {
+        (0.001..0.0095).contains(&self.pace).then(|| Duration::from_secs_f64(self.pace * 1.5))
+    }
     pub fn off(&self, run: f64) -> f64 {
         if run > 0.0 {
             ((self.told - self.at).abs() - run * 0.6).max(0.0)
@@ -62,7 +77,6 @@ impl Glide {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
     fn it_runs_evenly_between_words_from_the_player() {
@@ -83,6 +97,23 @@ mod tests {
         }
         assert!((g.at - 12.86).abs() < 0.06, "{}", g.at);
         assert_eq!(g.alive, 1.0);
+    }
+
+    #[test]
+    fn frames_reported_unevenly_still_move_evenly() {
+        let t = Instant::now();
+        let mut g = Glide::default();
+        let mut was: Option<f32> = None;
+        for i in 0..240u64 {
+            let late = [0, 1900, 300, 2600, 900][i as usize % 5];
+            g.step(5.0, 1.0, 200.0, false, t + Duration::from_micros(i * 16_667 + late));
+            if let Some(w) = was.filter(|_| i > 60) {
+                let step = (g.turn - w).rem_euclid(std::f32::consts::TAU);
+                assert!((step - 0.0383).abs() < 0.004, "frame {i}: {step}");
+            }
+            was = Some(g.turn);
+        }
+        assert!(g.next().is_none(), "at 60 a second none is left out");
     }
 
     #[test]

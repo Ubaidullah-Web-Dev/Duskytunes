@@ -329,7 +329,19 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
         .width(Fill)
         .height(380)
         .align_y(Center);
-    let main: El = match chosen(app, 150.0) {
+    use crate::ui::viz::Shape;
+    let round = matches!(app.viz.face, Some(Shape::Radial | Shape::Helios));
+    let main: El = match chosen(app, if round { 230.0 } else { 150.0 }) {
+        // Round ones stand on the right, clear of the buttons.
+        Some(p) if round => {
+            let p = container(p)
+                .width(iced::FillPortion(2))
+                .height(Fill)
+                .align_y(Center)
+                .padding(pad(0.0, 20.0, 0.0, 0.0));
+            let p = row![space().width(iced::FillPortion(5)), p];
+            stack![main].push_under(p).into()
+        }
         Some(p) => {
             stack![container(p).height(Fill).align_y(iced::Bottom).padding([0, 40]), main].into()
         }

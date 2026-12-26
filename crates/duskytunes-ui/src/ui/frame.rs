@@ -44,7 +44,7 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
     let toast: El = match &app.toast {
         Some((msg, kind)) => {
             let from = (0.0, super::float::toast_way());
-            arrive(app.toast_id, from, None, toast(l, msg, *kind))
+            arrive(app.toast_id, from, None, toast(app, msg, *kind))
                 .leaves(crate::app::TOAST - crate::widgets::fade::EASY)
                 .into()
         }
@@ -92,7 +92,8 @@ fn ghost(app: &App) -> El<'_> {
     container(card).padding(pad(y, 0.0, 0.0, (app.size.width - w - 12.0).max(0.0))).into()
 }
 
-fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
+fn toast<'a>(app: &App, msg: &str, kind: ToastKind) -> El<'a> {
+    let l = &app.look;
     let (name, c) = match kind {
         ToastKind::Error => ("alert", l.p.alert),
         ToastKind::Success => ("check-circle", l.p.sun),
@@ -100,13 +101,19 @@ fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
     };
     let words = row![icon(name, fs::MD).color(c), label(msg).size(fs::MD).color(l.p.ink)];
     let words = container(words.spacing(8).align_y(Center)).padding([10, 16]);
+    let above = match super::faces::foot() {
+        _ if app.pb.now.is_none() => 20.0,
+        // These bars float over the page.
+        0.0 => 120.0,
+        bar => bar,
+    };
     let pill = super::float::frame(l, false, words).width(iced::Shrink);
     container(pill)
         .width(Fill)
         .height(Fill)
         .align_x(Center)
         .align_y(iced::Bottom)
-        .padding(pad(0.0, 0.0, 96.0, 0.0))
+        .padding(pad(0.0, 0.0, above + 20.0, 0.0))
         .into()
 }
 

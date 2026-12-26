@@ -1070,6 +1070,7 @@ pub struct Sung {
     font: Font,
     leading: f32,
     tall: f32,
+    least: f32,
     inks: (Color, Color),
     capitals: bool,
     centred: bool,
@@ -1086,6 +1087,7 @@ impl Sung {
             font,
             leading: 1.05,
             tall: f32::INFINITY,
+            least: 14.0,
             inks,
             capitals: false,
             centred: false,
@@ -1102,6 +1104,11 @@ impl Sung {
     }
     pub fn within(mut self, h: f32) -> Self {
         self.tall = h;
+        self
+    }
+    /// The smallest it may get to fit.
+    pub fn least(mut self, size: f32) -> Self {
+        self.least = size;
         self
     }
     pub fn capitals(mut self) -> Self {
@@ -1177,7 +1184,7 @@ impl Widget<Message, Theme, Renderer> for Sung {
             };
             loop {
                 let (pieces, h, wide) = self.set(words, s.size, w);
-                if (h <= self.tall && wide <= w + 1.0) || s.size <= 14.0 || words.is_empty() {
+                if (h <= self.tall && wide <= w + 1.0) || s.size <= self.least || words.is_empty() {
                     s.pieces = pieces;
                     break;
                 }

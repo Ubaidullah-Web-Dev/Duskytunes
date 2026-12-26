@@ -256,12 +256,17 @@ fn wave(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let x = clamp(at.x, head, max(to, head));
     let calm = smoothstep(0.0, 26.0, to - x) * smoothstep(0.0, 12.0, x - head);
     let amp = s.p.z * calm;
-    let turnx = x / 6.2 - s.q.x;
-    let y = mid + amp * sin(turnx);
-    let slope = amp / 6.2 * cos(turnx);
-    let up = (at.y - y) / sqrt(1.0 + slope * slope);
+    let long = 7.0;
+    // Two steps towards the nearest point of the curve, or its slopes would be thinner.
+    var u = x;
+    for (var i = 0; i < 2; i++) {
+        let y = mid + amp * sin(u / long - s.q.x);
+        let slope = amp / long * cos(u / long - s.q.x);
+        u += ((at.x - u) + (at.y - y) * slope) / (1.0 + slope * slope);
+        u = clamp(u, head, max(to, head));
+    }
     // Beyond its ends the line is round.
-    let played = length(vec2(at.x - x, up)) - r;
+    let played = length(at - vec2(u, mid + amp * sin(u / long - s.q.x))) - r;
     var c = over(vec4(0.0), s.ink[0], edge(played) * step(head, to));
     let a = x1 + gap;
     let rest = box(at - vec2((a + size.x) * 0.5, mid), vec2(max((size.x - a) * 0.5, 0.0), r), r);
