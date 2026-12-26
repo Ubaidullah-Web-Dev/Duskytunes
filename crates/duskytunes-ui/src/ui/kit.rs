@@ -548,6 +548,11 @@ pub fn playing_cover<'a>(
     }
 }
 
+/// Paler while it cannot be played because there is no internet.
+pub fn reachable<'a>(app: &App, item: &serde_json::Value, el: impl Into<El<'a>>) -> El<'a> {
+    crate::widgets::dim::dim(!app.pb.within_reach(item), el).into()
+}
+
 pub fn artwork<'a>(
     app: &App,
     url: &str,

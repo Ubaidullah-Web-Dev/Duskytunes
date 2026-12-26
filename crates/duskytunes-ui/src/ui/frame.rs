@@ -28,6 +28,10 @@ fn rooms(app: &App) -> El<'_> {
     if app.focus {
         return crate::widgets::wheel(app.prefs.scroll_factor(), super::stage::focus(app)).into();
     }
+    column![super::offline::strip(app), room(app)].into()
+}
+
+fn room(app: &App) -> El<'_> {
     if face::now() != Face::Lithic {
         return super::faces::view(app);
     }
@@ -61,6 +65,7 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
         stack![
             frame,
             super::film::floating(app).unwrap_or_else(|| space().into()),
+            loading(app),
             crate::widgets::cover::flights(),
             super::overlay::view(app),
             ghost(app),
@@ -98,6 +103,30 @@ fn ghost(app: &App) -> El<'_> {
     container(card).padding(pad(y, 0.0, 0.0, (app.size.width - w - 12.0).max(0.0))).into()
 }
 
+/// How far above the edge of the window something floats, clear of the player.
+fn above(app: &App) -> f32 {
+    match super::faces::foot() {
+        _ if app.pb.now.is_none() => 20.0,
+        // These bars float over the page.
+        0.0 => 120.0,
+        bar => bar,
+    }
+}
+
+fn loading(app: &App) -> El<'_> {
+    if app.theatre || app.focus || app.welcome.is_some() {
+        return space().into();
+    }
+    let lithic = face::now() == Face::Lithic;
+    let beside = if lithic { nav_width(app) } else { super::faces::rail() };
+    container(super::downloads::pill(app))
+        .width(Fill)
+        .height(Fill)
+        .align_y(iced::Bottom)
+        .padding(pad(0.0, 0.0, above(app) + 20.0, beside + 20.0))
+        .into()
+}
+
 fn toast<'a>(app: &App, msg: &str, kind: ToastKind) -> El<'a> {
     let l = &app.look;
     let (name, c) = match kind {
@@ -107,19 +136,13 @@ fn toast<'a>(app: &App, msg: &str, kind: ToastKind) -> El<'a> {
     };
     let words = row![icon(name, fs::MD).color(c), label(msg).size(fs::MD).color(l.p.ink)];
     let words = container(words.spacing(8).align_y(Center)).padding([10, 16]);
-    let above = match super::faces::foot() {
-        _ if app.pb.now.is_none() => 20.0,
-        // These bars float over the page.
-        0.0 => 120.0,
-        bar => bar,
-    };
     let pill = super::float::frame(l, false, words).width(iced::Shrink);
     container(pill)
         .width(Fill)
         .height(Fill)
         .align_x(Center)
         .align_y(iced::Bottom)
-        .padding(pad(0.0, 0.0, above + 20.0, 0.0))
+        .padding(pad(0.0, 0.0, above(app) + 20.0, 0.0))
         .into()
 }
 
@@ -604,7 +627,8 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
         .align_right();
     let held = app.drag.as_ref().is_some_and(|d| d.from == index);
     let away = index.saturating_sub(app.pb.current_index);
-    let base = container(side::song(app, &t, away, time.into())).padding(pad(0.0, 28.0, 0.0, 0.0));
+    let song = reachable(app, item, side::song(app, &t, away, time.into()));
+    let base = container(song).padding(pad(0.0, 28.0, 0.0, 0.0));
     let base = row_btn(
         l,
         base,

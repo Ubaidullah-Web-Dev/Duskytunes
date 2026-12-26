@@ -109,12 +109,22 @@ pub const PERSONAL_JSON_KEY: &str = "personal_json";
 /// stores are a few KiB; a MiB is orders of magnitude of headroom and still bounds the write.
 const MAX_PERSONAL_BYTES: usize = 1024 * 1024;
 
+/// The playlist of all downloaded songs.
+pub const SAVED_ID: &str = "DUSKYTUNES_SAVED";
+
+fn too_early(heard: f64, length: f64) -> bool {
+    length > 30.0 && heard < length - 15.0
+}
+
+/// The `stream_client` of a song that plays from its downloaded file.
+const SAVED: &str = "saved";
+
 pub fn is_local_playlist_id(id: &str) -> bool {
     id.starts_with(LOCAL_PLAYLIST_PREFIX)
 }
 
 pub fn is_smart_playlist_id(id: &str) -> bool {
-    id == ON_REPEAT_ID || id == RECENTLY_PLAYED_ID || id == REDISCOVER_ID
+    [ON_REPEAT_ID, RECENTLY_PLAYED_ID, REDISCOVER_ID, SAVED_ID].contains(&id)
 }
 
 pub struct AppState {
@@ -137,6 +147,12 @@ pub struct AppState {
     pub lastfm: crate::lastfm::LastfmHandle,
     /// The Spotify provider: sign-in, the client, and the catalogue selector.
     pub spotify: Arc<crate::spotify::SpotifyState>,
+    /// The downloaded songs.
+    pub saved: Arc<crate::saved::Saved>,
+    /// Held while somebody finds out whether the internet is there.
+    net_check: Mutex<()>,
+    /// The song that stopped because the internet went away, and when.
+    cut_off: parking_lot::Mutex<Option<(String, std::time::Instant)>>,
     queue: Mutex<QueueState>,
     /// Bumped on every explicit `play`/jump so superseded async resolves discard their result
     /// (cancellation without JoinHandle bookkeeping). stream selection §6.
@@ -661,7 +677,11 @@ impl AppState {
             }
         };
         let crossfade = crossfade_secs(db.get_setting("crossfade").as_deref());
+        let covers = crate::local::covers_dir(&paths);
         AppState {
+            saved: Arc::new(crate::saved::Saved::open(db.clone(), covers)),
+            net_check: Mutex::new(()),
+            cut_off: Default::default(),
             it,
             clients,
             player,
@@ -709,6 +729,74 @@ impl AppState {
         match serde_json::to_value(payload) {
             Ok(v) => self.sink.emit(event, v),
             Err(e) => tracing::warn!(event, error = %e, "event payload not serializable"),
+        }
+    }
+
+    pub fn online(&self) -> bool {
+        !self.it.net().offline()
+    }
+    /// Whether this song needs no internet.
+    pub fn plays_offline(&self, id: &str) -> bool {
+        crate::local::is_local_song(id) || self.saved.has(id)
+    }
+
+    /// Finds out whether the internet is there, and tells everyone if that changed.
+    pub async fn check_net(&self) -> bool {
+        let _one = self.net_check.lock().await;
+        let mut online = self.net_answers().await;
+        if !online && self.online() {
+            // One lost packet is not the end.
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            online = self.net_answers().await;
+        }
+        let was_offline = self.it.net().set_offline(!online);
+        if was_offline == online {
+            tracing::info!(online, "the internet connection changed");
+            self.emit("online", online);
+            // Whoever noticed it, `watch_net` has to look out for its return.
+            self.it.net().trouble.notify_one();
+        }
+        online
+    }
+    /// YouTube may be blocked where everything else works, so another service is asked too.
+    async fn net_answers(&self) -> bool {
+        let other = crate::http::client()
+            .head("https://soundcloud.com/")
+            .timeout(std::time::Duration::from_secs(6))
+            .send();
+        tokio::select! {
+            true = self.it.reachable() => true,
+            Ok(_) = other => true,
+            else => false,
+        }
+    }
+    /// Only after a short break. Hours later nobody expects music to start.
+    async fn go_on_after_cut(self: &std::sync::Arc<Self>) {
+        let Some((id, since)) = self.cut_off.lock().take() else { return };
+        let here = self.current_item().await.is_some_and(|i| i.video_id == id);
+        if !here || since.elapsed() > std::time::Duration::from_secs(180) {
+            return;
+        }
+        let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let me = self.clone();
+        tokio::spawn(async move {
+            if me.start_current(gen).await {
+                me.prime_lookahead(gen).await;
+            }
+        });
+    }
+    /// Runs as long as the daemon. Asks nobody while everything works.
+    pub async fn watch_net(self: std::sync::Arc<Self>) {
+        loop {
+            if self.online() {
+                self.it.net().trouble.notified().await;
+            } else {
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+            if self.check_net().await {
+                self.go_on_after_cut().await;
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
         }
     }
 
@@ -1142,6 +1230,14 @@ impl AppState {
                 .ok_or_else(|| ResolveError::AllClientsFailed(video_id.to_owned()))?;
             return Ok(crate::radio::playback_data(&station));
         }
+        if let Some(path) = self.saved.path(video_id) {
+            if let Ok(data) = crate::local::playback_data(video_id, &path.to_string_lossy()) {
+                return Ok(PlaybackData { stream_client: SAVED.to_owned(), ..data });
+            }
+        } else if self.saved.has(video_id) {
+            // Deleted outside the app.
+            self.saved.give_up_on(video_id);
+        }
         // A Spotify track streams as raw PCM through a per-session FIFO, not a cacheable URL, so it
         // resolves ahead of the latency cache / HEAD / orchestrator path and never touches any of
         // them. Opening the stream starts librespot decoding into the FIFO immediately; mpv is
@@ -1339,33 +1435,7 @@ impl AppState {
                 stream_client: "tidal".to_owned(),
             });
         }
-        let data = match self
-            .orchestrator
-            .resolve(video_id, is_upload, self.quality(), &self.disabled_clients())
-            .await
-        {
-            Ok(d) => d,
-            // Every InnerTube client answered "confirm you're not a bot": the session's
-            // visitorData is missing or stale (YouTube only honours the anonymous fallback
-            // clients with one). Fetch a fresh identity — once per cooldown window — and retry
-            // this resolve exactly once. Without this the one-shot startup bootstrap leaving a
-            // user unable to play ANY track until a restart was unrepairable.
-            Err(ResolveError::BotGated(vid)) => {
-                if self.refresh_visitor_data().await.is_none() {
-                    return Err(ResolveError::AllClientsFailed(vid));
-                }
-                self.orchestrator
-                    .resolve(video_id, is_upload, self.quality(), &self.disabled_clients())
-                    .await
-                    .map_err(|e| match e {
-                        // The fresh token didn't help (or the IP itself is flagged): report the
-                        // same generic failure users saw before, never the internal variant.
-                        ResolveError::BotGated(v) => ResolveError::AllClientsFailed(v),
-                        other => other,
-                    })?
-            }
-            Err(e) => return Err(e),
-        };
+        let data = self.resolve_youtube(video_id, is_upload, self.quality()).await?;
         // Never cache rustypipe URLs: googlevideo serves them only for bounded-Range requests,
         // which mpv doesn't send → LOADING_FAILED(-13). Caching one poisons the videoId for ~6h.
         if data.stream_client != "rustypipe" && !is_upload {
@@ -1386,6 +1456,73 @@ impl AppState {
         Ok(data)
     }
 
+    async fn resolve_youtube(
+        self: &std::sync::Arc<Self>,
+        video_id: &str,
+        is_upload: bool,
+        quality: AudioQuality,
+    ) -> Result<PlaybackData, ResolveError> {
+        let ask = || async {
+            self.orchestrator.resolve(video_id, is_upload, quality, &self.disabled_clients()).await
+        };
+        match ask().await {
+            // Every InnerTube client answered "confirm you're not a bot": the session's
+            // visitorData is missing or stale (YouTube only honours the anonymous fallback
+            // clients with one). Fetch a fresh identity — once per cooldown window — and retry
+            // this resolve exactly once. Without this the one-shot startup bootstrap leaving a
+            // user unable to play ANY track until a restart was unrepairable.
+            Err(ResolveError::BotGated(vid)) => {
+                if self.refresh_visitor_data().await.is_none() {
+                    return Err(ResolveError::AllClientsFailed(vid));
+                }
+                ask().await.map_err(|e| match e {
+                    // The fresh token didn't help (or the IP itself is flagged): report the
+                    // same generic failure users saw before, never the internal variant.
+                    ResolveError::BotGated(v) => ResolveError::AllClientsFailed(v),
+                    other => other,
+                })
+            }
+            done => done,
+        }
+    }
+
+    /// The best stream there is of a YouTube song, or of the YouTube Music song that stands in for
+    /// a Spotify one, and the album it is on where that is known. For downloads.
+    pub async fn stream_to_save(
+        self: &std::sync::Arc<Self>,
+        video_id: &str,
+        title: &str,
+        artists: &str,
+    ) -> Result<(PlaybackData, Option<String>), ResolveError> {
+        let length = self.queued_item(video_id).await.and_then(|i| i.duration);
+        let length = parse_duration_ms(length.as_deref());
+        let (id, album) = if crate::spotify::spotify_track_id(video_id).is_some() {
+            let song = self.match_song(video_id, title, artists, length).await?;
+            (song.video_id, song.album)
+        } else {
+            (video_id.to_owned(), None)
+        };
+        Ok((self.resolve_youtube(&id, false, AudioQuality::Max).await?, album))
+    }
+
+    async fn match_song(
+        &self,
+        id: &str,
+        title: &str,
+        artists: &str,
+        length_ms: i64,
+    ) -> Result<SongItem, ResolveError> {
+        let none = || ResolveError::AllClientsFailed(id.to_owned());
+        let (title, artists) = (known_meta(title), known_meta(artists));
+        let client = self.clients.get(innertube::METADATA_CLIENT).ok_or_else(none)?;
+        let query = format!("{title} {}", primary_artist(&artists));
+        let found = self.it.search_songs(client, &query).await.map_err(|e| {
+            tracing::warn!(error = %e, "looking a song up on YouTube Music failed");
+            ResolveError::TransientNetwork(id.to_owned())
+        })?;
+        pick_stand_in(&title, &artists, length_ms, found.items).ok_or_else(none)
+    }
+
     /// The YouTube Music song to play for a Spotify one: the same title by the same artist, of the
     /// same length where there is one.
     async fn stand_in(&self, id: &str) -> Result<String, ResolveError> {
@@ -1394,19 +1531,12 @@ impl AppState {
         }
         let none = || ResolveError::AllClientsFailed(id.to_owned());
         let (title, artists) = self.foreign_track_meta(id).await.ok_or_else(none)?;
-        let (title, artists) = (known_meta(&title), known_meta(&artists));
-        let client = self.clients.get(innertube::METADATA_CLIENT).ok_or_else(none)?;
-        let query = format!("{title} {}", primary_artist(&artists));
-        let found = self.it.search_songs(client, &query).await.map_err(|e| {
-            tracing::warn!(error = %e, "looking a Spotify song up on YouTube Music failed");
-            ResolveError::TransientNetwork(id.to_owned())
-        })?;
         let length = {
             let q = self.queue.lock().await;
             let item = q.items.iter().find(|i| i.video_id == id);
             parse_duration_ms(item.and_then(|i| i.duration.as_deref()))
         };
-        let song = pick_stand_in(&title, &artists, length, found.items).ok_or_else(none)?;
+        let song = self.match_song(id, &title, &artists, length).await?.video_id;
         tracing::debug!(spotify = id, youtube = %song, "playing a Spotify song from YouTube Music");
         let mut known = self.stand_ins.lock();
         if known.len() >= 2000 {
@@ -1423,7 +1553,7 @@ impl AppState {
 
     /// Whether `id` plays through librespot's FIFO rather than from a URL.
     fn pipes(&self, id: &str) -> bool {
-        self.spotify.pipes(id) && !self.refused.lock().covers(id)
+        self.spotify.pipes(id) && !self.refused.lock().covers(id) && !self.saved.has(id)
     }
 
     /// Whether to look for the song a music video belongs to.
@@ -1764,7 +1894,7 @@ impl AppState {
         if crate::local::is_local_song(id)
             || id.starts_with(crate::local::ALBUM_PREFIX)
             || id.starts_with(crate::local::ARTIST_PREFIX)
-            || id == ON_REPEAT_ID
+            || is_smart_playlist_id(id)
         {
             return Err("This has no radio behind it.".into());
         }
@@ -2273,6 +2403,14 @@ impl AppState {
     /// track once — the re-resolve now runs the direct-URL fallback clients, which is what makes
     /// PoToken-enforced/niche videos playable — before giving up and advancing the queue.
     /// Returns true when the track was retried (so the caller can skip the error toast).
+    /// A connection that breaks looks like the end of the song to mpv.
+    pub async fn ended_early(&self) -> bool {
+        let q = self.queue.lock().await;
+        let streamed =
+            q.current_client.as_deref().is_some_and(|c| ![SAVED, "spotify", "local"].contains(&c));
+        streamed && too_early(self.current_position(), q.duration)
+    }
+
     pub async fn on_track_failed(self: &std::sync::Arc<Self>) -> bool {
         let (video_id, client, already_retried, started) = {
             let q = self.queue.lock().await;
@@ -2286,6 +2424,10 @@ impl AppState {
             // handle Spotify so mpv's FIFO error cannot race it and advance the queue early.
             if c == "spotify" {
                 return true;
+            }
+            if c == SAVED {
+                tracing::warn!(video_id = vid, "the saved file does not play; streaming instead");
+                self.saved.give_up_on(&vid);
             }
             // Whatever served it, the URL is dead — evict so the retry can't replay it from cache.
             let streamed = self.streamed_as(&vid);
@@ -2337,6 +2479,16 @@ impl AppState {
                 return false; // user moved on
             }
             let Some(item) = self.current_item().await else { return false };
+            *self.cut_off.lock() = None;
+            if !self.online() && !self.plays_offline(&item.video_id) {
+                if self.skip_to_offline_song().await {
+                    continue;
+                }
+                let why = format!("You are offline, and “{}” is not saved", item.title);
+                self.emit_error(&item.video_id, &why);
+                *self.cut_off.lock() = Some((item.video_id, std::time::Instant::now()));
+                return false;
+            }
             let resolved = self.resolve(&item.video_id, item.is_upload).await;
             // A resolve takes seconds; a skip during it bumps the generation. Re-check before
             // acting on the result: an abandoned failure would otherwise move `current` under the
@@ -2402,6 +2554,9 @@ impl AppState {
                                 "network interrupted playback resolution; retrying current track"
                             );
                             tokio::time::sleep(delay).await;
+                            continue;
+                        }
+                        if !self.check_net().await {
                             continue;
                         }
                         tracing::warn!(video_id = item.video_id, "network interrupted playback resolution; keeping this queue item selected");
@@ -2547,6 +2702,20 @@ impl AppState {
         true
     }
 
+    /// Moves on to the next song of the queue that is on this computer, if there is one.
+    async fn skip_to_offline_song(&self) -> bool {
+        {
+            let mut q = self.queue.lock().await;
+            let from = q.current + 1;
+            let next = q.items.iter().skip(from).position(|i| self.plays_offline(&i.video_id));
+            let Some(next) = next else { return false };
+            q.seek_to(from + next);
+            q.lookahead_loaded = None;
+        }
+        self.emit_queue().await;
+        true
+    }
+
     /// Resolve the next queue item and append it to mpv for a gapless transition.
     ///
     /// An upcoming track no client can resolve is skipped *here*, while the current track is
@@ -2581,6 +2750,10 @@ impl AppState {
                     None => return,
                 }
             };
+            // What can be played then is found out when it is needed.
+            if !self.online() && !self.plays_offline(&next_video) {
+                return;
+            }
             match self.resolve(&next_video, next_upload).await {
                 Ok(d) => {
                     self.resolve_failures.store(0, Ordering::Relaxed);
@@ -3151,6 +3324,7 @@ impl AppState {
             }
         };
         let Some((ping, cpn, played)) = crossed else { return };
+        let played_id = played.as_ref().map(|i| i.video_id.clone());
 
         // Local play count, on the same threshold. Deliberately not gated on `enable_history` or
         // sign-in: that setting is about registering plays with YouTube, while this never leaves
@@ -3175,6 +3349,12 @@ impl AppState {
         if !self.history_enabled() || !self.it.is_logged_in() {
             return;
         }
+        let saved = played_id.as_deref().filter(|id| self.saved.has(id) && self.online());
+        let ping = match (ping, saved) {
+            // Nobody asked YouTube for this song, but it still belongs in the history.
+            (None, Some(id)) => self.orchestrator.history_ping(id).await,
+            (ping, _) => ping,
+        };
         let Some(ping) = ping else {
             tracing::info!(
                 "no watch-history ping for this play (no client returned a tracking URL)"
@@ -4617,7 +4797,7 @@ fn pick_stand_in(
     artists: &str,
     length_ms: i64,
     hits: Vec<SongItem>,
-) -> Option<String> {
+) -> Option<SongItem> {
     const APART_MS: i64 = 4000;
     let want = norm_title(title);
     let mut good = rank_song_matches(title, artists, hits);
@@ -4628,8 +4808,7 @@ fn pick_stand_in(
         let ms = parse_duration_ms(i.duration.as_deref());
         length_ms > 0 && ms > 0 && (ms - length_ms).abs() <= APART_MS
     };
-    let pick = good.iter().filter(theirs).find(long).or_else(|| good.iter().find(theirs))?;
-    Some(pick.video_id.clone())
+    good.iter().filter(theirs).find(long).or_else(|| good.iter().find(theirs)).cloned()
 }
 
 /// The `crossfade` setting as seconds.
@@ -5770,6 +5949,15 @@ mod tests {
     // "Add to queue" lands at the back of the manual block, ahead of the context — the bug in #26
     // was it landing at the very end, where a radio or a long playlist buries it forever.
     #[test]
+    fn only_an_end_long_before_the_end_is_a_broken_stream() {
+        use super::too_early;
+        assert!(too_early(40.0, 200.0));
+        assert!(!too_early(197.0, 200.0) && !too_early(12.0, 20.0));
+        // Live radio has no length.
+        assert!(!too_early(500.0, 0.0));
+    }
+
+    #[test]
     fn add_to_queue_goes_behind_the_manual_block_but_ahead_of_the_context() {
         let queued = |id: &str| innertube::SongItem { queued: true, ..song(id, None) };
         let added = |id: &str| innertube::SongItem { queued_end: true, ..song(id, None) };
@@ -6209,7 +6397,7 @@ mod foreign_radio_tests {
                 long(hit("right", "Song", "Band & Friend"), "3:21"),
             ]
         };
-        let pick = |title, by, ms| super::pick_stand_in(title, by, ms, hits());
+        let pick = |title, by, ms| super::pick_stand_in(title, by, ms, hits()).map(|i| i.video_id);
         assert_eq!(pick("Song (feat. Friend)", "Band, Friend", 200_000).as_deref(), Some("right"));
         // Without a length, take the first result that matches the song.
         assert_eq!(pick("Song", "Band", 0).as_deref(), Some("live"));

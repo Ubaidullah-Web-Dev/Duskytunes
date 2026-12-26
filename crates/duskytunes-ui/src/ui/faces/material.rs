@@ -209,7 +209,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             .spacing(3);
             let r = row![cover(app, it, 92.0, 22.0), words].spacing(18).align_y(Center);
             let r = container(r).padding(pad(0.0, 14.0, 0.0, 0.0)).width(cell);
-            tap(it, r.style(plate_bare(l.p.paper_lift, 22.0)))
+            tap(app, it, r.style(plate_bare(l.p.paper_lift, 22.0)))
         });
         all =
             all.push(title(app, "Jump back in")).push(table(cards.collect(), n, cell, 12.0, 12.0));
@@ -232,7 +232,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 let c = column![cover(app, it, px, r), space().height(6), name, by]
                     .spacing(4)
                     .width(px);
-                container(tap(it, c)).center_x(cell).into()
+                container(tap(app, it, c)).center_x(cell).into()
             });
             all.push(title(app, name)).push(table(cards.collect(), n, cell, 24.0, 20.0))
         };
@@ -251,7 +251,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 cover(app, a, px, r),
                 label(text(a, "title")).size(17.0).color(l.p.ink).fill().center()
             ];
-            container(tap(a, c.spacing(12).width(px))).center_x(cell).into()
+            container(tap(app, a, c.spacing(12).width(px))).center_x(cell).into()
         });
         let sheet = container(table(cards.collect(), n, cell, 18.0, 18.0))
             .padding([28, 34])
@@ -370,7 +370,7 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let card =
         column![big(text(m, "title"), 46.0, FLEX_BOLD, 1.0, otc, 2.0), space::vertical(), low];
     let card = container(card).padding(36).width((w * 0.29).min(420.0)).height(380);
-    row![main, tap(m, card.style(plate_bare(tc, 48.0)))].spacing(20).into()
+    row![main, tap(app, m, card.style(plate_bare(tc, 48.0)))].spacing(20).into()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -541,7 +541,7 @@ pub fn search(app: &App) -> El<'_> {
                 .spacing(18)
                 .align_x(Center);
                 let c = container(c).padding(40).width(wide).style(plate_bare(tc, 48.0));
-                r = r.push(tap(t, c));
+                r = r.push(tap(app, t, c));
             }
             let mut all = column![r.push(right)].spacing(20);
             if !f.playlists.is_empty() {

@@ -172,7 +172,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     label(text(it, "title")).font(ROUND_BOLD).size(17.0).color(l.p.ink).fill(),
                     label(text(it, "subtitle")).size(15.0).color(ink(app, 0.75)).fill()
                 ];
-                tap(it, c.spacing(3).width(cell))
+                tap(app, it, c.spacing(3).width(cell))
             });
             all = all.push(gap()).push(title(app, "Jump back in")).push(table(
                 cards.collect(),
@@ -215,7 +215,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             ]
             .spacing(20)
             .align_y(Center);
-            tap(m, sheet(app, 38.0, container(r).padding(20).width(cell)))
+            tap(app, m, sheet(app, 38.0, container(r).padding(20).width(cell)))
         });
         all = all.push(gap()).push(title(app, &d.mixes.0)).push(table(
             cards.collect(),
@@ -232,7 +232,9 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             let ring = sheet(app, 200.0, container(cover(app, a, px, px / 2.0)).padding(9));
             let c =
                 column![ring, label(text(a, "title")).size(17.0).color(l.p.ink).fill().center()];
-            container(tap(a, c.spacing(12).width(px + 18.0).align_x(Center))).center_x(cell).into()
+            container(tap(app, a, c.spacing(12).width(px + 18.0).align_x(Center)))
+                .center_x(cell)
+                .into()
         });
         all = all.push(gap()).push(title(app, "Your artists")).push(table(
             cards.collect(),
@@ -272,6 +274,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     if d.fresh.1.len() >= 2 {
         let rows = d.fresh.1.iter().take(5).map(|it| {
             tap(
+                app,
                 it,
                 line(
                     app,
@@ -424,7 +427,7 @@ pub fn search(app: &App) -> El<'_> {
                         .color(ink(app, 0.75)),
                     disc(app, "play", 64.0, Message::PlayCard(t.clone()))
                 ];
-                r = r.push(tap(t, c.spacing(12).align_x(Center).width(270)));
+                r = r.push(tap(app, t, c.spacing(12).align_x(Center).width(270)));
             }
             let sheet_ =
                 sheet(app, 38.0, container(r.push(column(rows).width(Fill))).padding(24).width(w));

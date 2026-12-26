@@ -119,11 +119,11 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
     // File and tag work is blocking; do it off the async runtime and only report sidecars that
     // were actually written.
     let audio_buf = audio.to_path_buf();
-    let title = job.title.clone();
-    let artist = job.artists.clone();
+    let names =
+        Names { title: job.title.clone(), artist: job.artists.clone(), album: job.album.clone() };
     let separate = job.settings.separate_files;
     match tokio::task::spawn_blocking(move || {
-        write_media(&audio_buf, &title, &artist, artwork, lyric_tag, lyric_sidecar, separate)
+        write_media(&audio_buf, &names, artwork, lyric_tag, lyric_sidecar, separate)
     })
     .await
     {
@@ -466,12 +466,17 @@ fn plain_text(lyrics: &Lyrics) -> String {
     out
 }
 
+pub struct Names {
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+}
+
 /// Embed the tags and, if wanted or if that failed, write the sidecars. Returns the sidecar paths that were actually written and
 /// any warnings; a failed step degrades to a warning without failing the download.
 fn write_media(
     audio: &Path,
-    title: &str,
-    artist: &str,
+    names: &Names,
     artwork: Option<Artwork>,
     lyric_tag: Option<String>,
     lyric_sidecar: Option<(PathBuf, String)>,
@@ -480,7 +485,7 @@ fn write_media(
     let mut sidecars = Vec::new();
     let mut warnings = Vec::new();
 
-    let embedded = embed_tags(audio, title, artist, artwork.clone(), lyric_tag.as_deref());
+    let embedded = embed_tags(audio, names, artwork.clone(), lyric_tag.as_deref());
     if let Err(error) = &embedded {
         warnings.push(format!("Could not embed metadata into the audio file: {error}"));
     }
@@ -507,8 +512,7 @@ fn write_media(
 /// audio only if the whole write succeeds. A failure leaves the original file untouched.
 fn embed_tags(
     audio: &Path,
-    title: &str,
-    artist: &str,
+    names: &Names,
     artwork: Option<Artwork>,
     lyrics: Option<&str>,
 ) -> Result<(), String> {
@@ -519,7 +523,7 @@ fn embed_tags(
     let temp = audio.with_extension(format!("rytag.{ext}"));
     std::fs::copy(audio, &temp).map_err(|error| format!("could not stage a copy: {error}"))?;
 
-    match embed_into(&temp, title, artist, artwork, lyrics) {
+    match embed_into(&temp, names, artwork, lyrics) {
         Ok(()) => std::fs::rename(&temp, audio)
             .map_err(|error| format!("could not replace the staged audio: {error}")),
         Err(error) => {
@@ -533,8 +537,7 @@ fn embed_tags(
 /// tag when there is none, and writes without re-encoding.
 fn embed_into(
     path: &Path,
-    title: &str,
-    artist: &str,
+    names: &Names,
     artwork: Option<Artwork>,
     lyrics: Option<&str>,
 ) -> Result<(), String> {
@@ -551,8 +554,11 @@ fn embed_into(
     };
     let tag = tagged.tag_mut(write_type).ok_or("no writable tag on the audio file")?;
 
-    tag.set_title(title.to_string());
-    tag.set_artist(artist.to_string());
+    tag.set_title(names.title.clone());
+    tag.set_artist(names.artist.clone());
+    if let Some(album) = names.album.as_ref().filter(|_| tag.album().is_none()) {
+        tag.set_album(album.clone());
+    }
     if let Some(art) = artwork {
         tag.remove_picture_type(PictureType::CoverFront);
         tag.push_picture(Picture::new_unchecked(
@@ -595,6 +601,11 @@ mod tests {
     use super::*;
     use duskytunes_core::lyrics::LyricLine;
 
+    fn names() -> Names {
+        let s = str::to_owned;
+        Names { title: s("Saved title"), artist: s("Saved artist"), album: Some(s("Album")) }
+    }
+
     #[test]
     fn staged_tag_write_preserves_a_recognizable_audio_format() {
         struct Temp(PathBuf);
@@ -625,7 +636,7 @@ mod tests {
         wav.extend(2u32.to_le_bytes());
         wav.extend(0i16.to_le_bytes());
         std::fs::write(&audio, wav).unwrap();
-        embed_tags(&audio, "Saved title", "Saved artist", None, None).unwrap();
+        embed_tags(&audio, &names(), None, None).unwrap();
         let tagged = lofty::read_from_path(&audio).unwrap();
         assert!(tagged.tags().iter().any(|tag| tag.title().as_deref() == Some("Saved title")));
         assert!(tagged.tags().iter().any(|tag| tag.artist().as_deref() == Some("Saved artist")));
@@ -673,7 +684,7 @@ mod tests {
             let words = "[00:01.00]first line\n".to_string();
             let beside = Some((audio.with_extension("lrc"), words.clone()));
             let art = Some(art.clone());
-            write_media(audio, "Saved title", "Saved artist", art, Some(words), beside, separate)
+            write_media(audio, &names(), art, Some(words), beside, separate)
         };
         let (files, warnings) = save(&audio, false);
         assert!(files.is_empty() && warnings.is_empty());

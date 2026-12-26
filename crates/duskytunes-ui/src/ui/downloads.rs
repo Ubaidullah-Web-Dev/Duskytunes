@@ -19,15 +19,44 @@ pub struct Downloads {
     pub error: String,
     pub settings: Value,
     pub open: HashSet<String>,
+    /// The small display was closed. It comes back with the next downloads.
+    pub hushed: bool,
+    /// Those that were still going when we last heard.
+    going: HashSet<String>,
 }
 
 impl Downloads {
     pub fn apply(&mut self, d: &Value) {
         if let Some(jobs) = d.get("jobs").and_then(Value::as_array) {
             self.jobs = jobs.clone();
+            self.hushed &= self.busy() > 0;
             self.loaded = true;
             self.error.clear();
         }
+    }
+    /// What there is to say once the last one is through.
+    pub fn finished(&mut self) -> Option<(String, bool)> {
+        let ids = |f: &dyn Fn(&Value) -> bool| -> Vec<&Value> {
+            self.jobs.iter().filter(|j| self.going.contains(text(j, "id")) && f(j)).collect()
+        };
+        let (done, bad) = (ids(&|j| status(j) == "completed"), ids(&|j| status(j) == "failed"));
+        let said = match (done.len(), bad.len()) {
+            _ if self.busy() > 0 => None,
+            (0, 0) => None,
+            (1, 0) => Some((format!("Saved \u{201c}{}\u{201d}", text(done[0], "title")), true)),
+            (n, 0) => Some((format!("{n} songs saved"), true)),
+            (0, 1) => {
+                Some((format!("Could not save \u{201c}{}\u{201d}", text(bad[0], "title")), false))
+            }
+            (n, m) => Some((format!("{n} saved, {m} failed"), false)),
+        };
+        if self.busy() == 0 {
+            self.going.clear();
+        } else {
+            let now = self.jobs.iter().filter(|j| waiting(j)).map(|j| text(j, "id").to_string());
+            self.going.extend(now);
+        }
+        said
     }
     pub fn job_for(&self, video_id: &str) -> Option<&Value> {
         self.jobs.iter().find(|j| !video_id.is_empty() && text(j, "videoId") == video_id)
@@ -65,6 +94,80 @@ fn at(j: &Value, k: &str) -> i64 {
 }
 fn percent(j: &Value) -> f32 {
     j.get("progress").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 100.0) as f32
+}
+
+/// "1.4 of 3.3 MB \u{b7} 310 KB/s \u{b7} 6 s left", with what is known of it.
+fn pace(j: &Value) -> String {
+    let n = |k: &str| j.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let (have, size, speed) = (n("have"), n("size"), n("speed"));
+    let mb = |b: u64| format!("{:.1}", b as f64 / 1e6);
+    let mut parts = Vec::new();
+    if size > 0 {
+        parts.push(format!("{} of {} MB", mb(have), mb(size)));
+    }
+    if speed >= 1_000_000 {
+        parts.push(format!("{} MB/s", mb(speed)));
+    } else if speed >= 1000 {
+        parts.push(format!("{} KB/s", speed / 1000));
+    }
+    if speed >= 1000 && size > have {
+        parts.push(match (size - have) / speed {
+            s @ 0..=89 => format!("{} s left", s + 1),
+            s => format!("{} min left", (s + 30) / 60),
+        });
+    }
+    parts.join(" \u{b7} ")
+}
+
+/// What is being downloaded, small, wherever one is in the app. A click opens the page.
+pub fn pill(app: &App) -> El<'_> {
+    let l = &app.look;
+    let d = &app.downloads;
+    let busy: Vec<&Value> = d.jobs.iter().filter(|j| waiting(j)).collect();
+    let show = !busy.is_empty() && !d.hushed && app.page() != Page::Downloads;
+    if !show {
+        return space().into();
+    }
+    let moving: Vec<&&Value> = busy.iter().filter(|j| status(j) == "downloading").collect();
+    let first = moving.first().map_or(busy[0], |j| **j);
+    let part = percent(first);
+    let title = match busy.len() {
+        1 => text(first, "title").to_string(),
+        n => format!("Downloading {n} songs"),
+    };
+    let note = text(first, "note");
+    let speed: u64 = moving.iter().filter_map(|j| j.get("speed").and_then(Value::as_u64)).sum();
+    let below = match (note, busy.len()) {
+        ("", 1) if status(first) == "queued" => "Waiting in queue".to_string(),
+        ("", 1) => match pace(first) {
+            p if p.is_empty() => format!("{} %", part.round()),
+            p => p,
+        },
+        ("", _) if speed >= 1000 => {
+            format!("{} \u{b7} {} KB/s", text(first, "title"), speed / 1000)
+        }
+        ("", _) => text(first, "title").to_string(),
+        (n, _) => n.to_string(),
+    };
+    let ring = Ring { part: part / 100.0, on: l.accent, off: alpha(l.accent, 0.25) };
+    let glyph = if note.starts_with("Waiting") { "offline" } else { "download" };
+    let ring = stack![
+        canvas::Canvas::new(ring).width(38).height(38),
+        container(icon(glyph, 14.0).color(l.p.ink)).center(38)
+    ];
+    let words = column![
+        label(title).size(fs::MD).color(l.p.ink).fill(),
+        label(below).size(fs::SM).color(l.ink_muted()).fill()
+    ]
+    .spacing(1)
+    .width(236);
+    let close = ib("close").size(fs::SM).dia(28.0).tip("Hide").on(l, Some(Message::HushDownloads));
+    let body = row![ring, words, close].spacing(8).align_y(Center);
+    let body = super::float::frame(l, false, container(body).padding([6, 10])).width(iced::Shrink);
+    let body = iced::widget::mouse_area(body)
+        .on_press(Message::Nav(Page::Downloads, json!({})))
+        .interaction(mouse::Interaction::Pointer);
+    crate::widgets::arrive("downloads", (0.0, super::float::toast_way()), None, body).into()
 }
 
 pub fn reason(id: &str) -> (bool, &'static str) {
@@ -261,7 +364,7 @@ fn bar<'a>(l: &Look, pct: f32) -> El<'a> {
     if pct < 100 {
         r = r.push(part(100 - pct, alpha(l.accent, 0.0)));
     }
-    container(r).max_width(240).height(4).style(plate_bare(l.line_soft(), 2.0)).into()
+    container(r).width(200).height(4).style(plate_bare(l.line_soft(), 2.0)).into()
 }
 
 fn tool<'a>(l: &Look, name: &'static str, msg: Message) -> El<'a> {
@@ -279,16 +382,23 @@ fn job<'a>(app: &'a App, j: &'a Value) -> El<'a> {
     by = by.push(label(text(j, "artists")).size(fs::SM).color(l.ink_muted()).fill());
     let small = |s: &str, c: Color| label(s).size(fs::SM).color(c).fill();
     let state: El = match st {
-        "downloading" => row![
-            bar(l, percent(j)),
-            label(format!("{}%", percent(j).round()))
-                .font(theme::mono())
-                .size(fs::SM)
-                .color(l.ink_muted())
-        ]
-        .spacing(8)
-        .align_y(Center)
-        .into(),
+        "downloading" => {
+            let said = match text(j, "note") {
+                "" => pace(j),
+                n => n.to_string(),
+            };
+            row![
+                bar(l, percent(j)),
+                label(format!("{} %", percent(j).round()))
+                    .font(theme::mono())
+                    .size(fs::SM)
+                    .color(l.ink_muted()),
+                label(said).size(fs::SM).color(l.ink_muted()).fill()
+            ]
+            .spacing(10)
+            .align_y(Center)
+            .into()
+        }
         "queued" => small("Waiting in queue", l.ink_muted()).into(),
         "completed" => {
             let file = text(j, "filePath").rsplit('/').next().unwrap_or_default();
@@ -485,6 +595,36 @@ mod tests {
         assert_eq!(
             (ids(d.queue()), ids(d.history()), d.busy()),
             (vec!["d".into(), "q".into()], vec!["new".into(), "old".into()], 2)
+        );
+    }
+    #[test]
+    fn a_download_says_how_far_it_is() {
+        let j = |have: u64, speed: u64| json!({ "have": have, "size": 3_300_000, "speed": speed });
+        let dot = " \u{b7} ";
+        assert_eq!(
+            pace(&j(1_400_000, 310_000)),
+            format!("1.4 of 3.3 MB{dot}310 KB/s{dot}7 s left")
+        );
+        assert_eq!(pace(&j(0, 10_000)), format!("0.0 of 3.3 MB{dot}10 KB/s{dot}6 min left"));
+        assert_eq!(pace(&j(1_400_000, 0)), "1.4 of 3.3 MB");
+        assert_eq!(pace(&json!({})), "");
+    }
+    #[test]
+    fn it_says_once_when_the_last_download_is_through() {
+        let mut d = Downloads::default();
+        let mut now = |a: &str, b: &str| {
+            d.apply(&json!({ "jobs": [{ "id": "1", "title": "One", "status": a },
+                { "id": "2", "title": "Two", "status": b }, { "id": "0", "status": "failed" }] }));
+            d.finished()
+        };
+        assert_eq!(now("downloading", "queued"), None);
+        assert_eq!(now("completed", "downloading"), None);
+        assert_eq!(now("completed", "completed"), Some(("2 songs saved".into(), true)));
+        assert_eq!(now("completed", "completed"), None);
+        assert_eq!(now("completed", "downloading"), None);
+        assert_eq!(
+            now("completed", "failed").unwrap(),
+            ("Could not save \u{201c}Two\u{201d}".into(), false)
         );
     }
     #[test]

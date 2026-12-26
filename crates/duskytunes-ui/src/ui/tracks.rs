@@ -93,6 +93,9 @@ fn track_row<'a>(
     if !glyph.is_empty() {
         title = title.push(icon(glyph, 14.0).color(theme::provider_color(ids::provider_of(&id))));
     }
+    if app.pb.saved.contains(&id) {
+        title = title.push(icon("download", 14.0).color(l.ink_faint()));
+    }
     let cell = |s: String| label(s).size(fs::SM).color(l.ink_muted());
     let hint = icon("play", fs::MD).color(if on { l.accent } else { l.p.ink });
     let lead = crate::widgets::swap(iced::Size::new(40.0, 24.0), lead, hint);
@@ -137,7 +140,7 @@ fn track_row<'a>(
     });
     let base = row_btn(
         l,
-        container(r).padding([0, 8]),
+        reachable(app, song, container(r).padding([0, 8])),
         h,
         on.then(|| Theme::accent_soft(l.accent)),
         None,

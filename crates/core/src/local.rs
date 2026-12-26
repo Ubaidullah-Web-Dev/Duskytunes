@@ -162,6 +162,38 @@ pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
     }
 }
 
+/// Every audio file under `dir`.
+pub(crate) fn audio_files(dir: &Path, on_file: &mut impl FnMut(&Path)) {
+    walk(dir, 0, &mut HashSet::new(), on_file);
+}
+
+/// A downloaded song as its file describes it. The caller knows the id.
+pub(crate) fn read_saved(file: &Path, mtime: i64, covers_dir: &Path) -> SongItem {
+    let path = file.to_string_lossy();
+    let tagged = lofty::probe::Probe::open(file).ok().and_then(|p| p.read().ok());
+    let tag = tagged.as_ref().and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
+    let clean = |s: Option<std::borrow::Cow<'_, str>>| {
+        s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let stem = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let (by, name) = split_filename(stem.rsplit_once(" [").map_or(&stem, |s| s.0));
+    let secs = tagged.as_ref().map_or(0, |t| t.properties().duration().as_secs() as i64);
+    SongItem {
+        title: clean(tag.and_then(|t| t.title())).unwrap_or(name),
+        artists: clean(tag.and_then(|t| t.artist()))
+            .or(by)
+            .unwrap_or_else(|| UNKNOWN_ARTIST.into()),
+        album: clean(tag.and_then(|t| t.album())),
+        duration: (secs > 0).then(|| fmt_duration(secs)),
+        thumbnail: embedded_cover(
+            &format!("saved-{}-{mtime}", short_digest(&path)),
+            tag,
+            covers_dir,
+        ),
+        ..Default::default()
+    }
+}
+
 /// Recurse into `dir`, calling `on_file` for every audio file. Errors (permissions, a folder that
 /// was unplugged) are skipped rather than failing the scan.
 ///
@@ -194,7 +226,7 @@ fn is_audio(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn mtime_of(path: &Path) -> i64 {
+pub(crate) fn mtime_of(path: &Path) -> i64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()

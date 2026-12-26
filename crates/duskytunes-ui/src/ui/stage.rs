@@ -316,12 +316,13 @@ pub fn focus(app: &App) -> El<'_> {
 }
 
 pub fn area_height(app: &App) -> f32 {
+    let all = app.size.height - super::offline::height(app);
     if face::now() != Face::Lithic {
         let bar = if app.pb.now.is_some() { super::faces::foot() } else { 0.0 };
-        return (app.size.height - super::faces::top() - bar).max(0.0);
+        return (all - super::faces::top() - bar).max(0.0);
     }
     let bar = if app.pb.now.is_some() { size::PLAYER_BAR_H } else { 0.0 };
-    (app.size.height - size::TITLE_BAR_H - bar).max(0.0)
+    (all - size::TITLE_BAR_H - bar).max(0.0)
 }
 
 struct Wave {

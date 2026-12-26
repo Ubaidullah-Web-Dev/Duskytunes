@@ -9,9 +9,17 @@ use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme};
 pub struct Unfold<'a, M> {
     content: Element<'a, M>,
     open: bool,
+    down: bool,
 }
 pub fn unfold<'a, M>(open: bool, content: impl Into<Element<'a, M>>) -> Unfold<'a, M> {
-    Unfold { content: content.into(), open }
+    Unfold { content: content.into(), open, down: false }
+}
+impl<M> Unfold<'_, M> {
+    /// Opens downwards instead.
+    pub fn down(mut self) -> Self {
+        self.down = true;
+        self
+    }
 }
 
 impl<M> Widget<M, Theme, Renderer> for Unfold<'_, M> {
@@ -34,7 +42,12 @@ impl<M> Widget<M, Theme, Renderer> for Unfold<'_, M> {
         let k = tree.state.downcast_ref::<Fade>().at;
         let inner = self.content.as_widget_mut().layout(&mut tree.children[0], r, limits);
         let full = inner.size();
-        layout::Node::with_children(Size::new(full.width * k, full.height), vec![inner])
+        let now = if self.down {
+            Size::new(full.width, full.height * k)
+        } else {
+            Size::new(full.width * k, full.height)
+        };
+        layout::Node::with_children(now, vec![inner])
     }
     fn update(
         &mut self,

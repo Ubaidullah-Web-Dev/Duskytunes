@@ -156,6 +156,12 @@ impl Db {
                 mtime         INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS local_tracks_album ON local_tracks(album_key);
+            CREATE TABLE IF NOT EXISTS saved_songs (
+                video_id  TEXT PRIMARY KEY,
+                path      TEXT NOT NULL,
+                mtime     INTEGER NOT NULL,
+                song_json TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS playlist_track (
                 playlist_id TEXT NOT NULL,
                 video_id    TEXT NOT NULL,
@@ -836,6 +842,39 @@ impl Db {
         out
     }
 
+    // --- downloaded songs (saved.rs) ---------------------------------------------------------
+
+    pub fn saved_songs(&self) -> Vec<SavedRow> {
+        let conn = self.0.lock();
+        let sql = "SELECT video_id, path, mtime, song_json FROM saved_songs";
+        let Ok(mut stmt) = conn.prepare(sql) else { return Vec::new() };
+        let rows = stmt.query_map([], |r| {
+            Ok(SavedRow {
+                video_id: r.get(0)?,
+                path: r.get(1)?,
+                mtime: r.get(2)?,
+                song_json: r.get(3)?,
+            })
+        });
+        rows.map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn change_saved(&self, put: &[SavedRow], gone: &[String]) {
+        let mut conn = self.0.lock();
+        let Ok(tx) = conn.transaction() else { return };
+        for id in gone {
+            let _ = tx.execute("DELETE FROM saved_songs WHERE video_id = ?1", [id]);
+        }
+        for s in put {
+            let _ = tx.execute(
+                "INSERT OR REPLACE INTO saved_songs(video_id, path, mtime, song_json)
+                 VALUES(?1, ?2, ?3, ?4)",
+                rusqlite::params![s.video_id, s.path, s.mtime, s.song_json],
+            );
+        }
+        let _ = tx.commit();
+    }
+
     // --- local music library (local.rs) -------------------------------------------------------
 
     /// Every known file with its recorded mtime — the scanner re-reads tags only where it differs.
@@ -936,6 +975,14 @@ impl Db {
         }
         out
     }
+}
+
+/// One downloaded song.
+pub struct SavedRow {
+    pub video_id: String,
+    pub path: String,
+    pub mtime: i64,
+    pub song_json: String,
 }
 
 const LOCAL_TRACK_UPSERT: &str =

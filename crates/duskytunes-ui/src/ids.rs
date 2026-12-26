@@ -3,6 +3,9 @@ use serde_json::{json, Value};
 
 pub const LOCAL_PLAYLIST: &str = "DUSKYTUNES_LOCAL_PLAYLIST:";
 
+/// The playlist of all downloaded songs.
+pub const SAVED: &str = "DUSKYTUNES_SAVED";
+
 pub fn is_local(id: &str) -> bool {
     ["LOCAL:", "LOCALALBUM:", "LOCALARTIST:"].iter().any(|p| id.starts_with(p))
 }
@@ -10,7 +13,11 @@ pub fn is_radio(id: &str) -> bool {
     id.starts_with("DUSKYTUNES_RADIO:")
 }
 pub fn is_smart_playlist(id: &str) -> bool {
-    matches!(id, "DUSKYTUNES_ON_REPEAT" | "DUSKYTUNES_RECENTLY_PLAYED" | "DUSKYTUNES_REDISCOVER")
+    id == SAVED
+        || matches!(
+            id,
+            "DUSKYTUNES_ON_REPEAT" | "DUSKYTUNES_RECENTLY_PLAYED" | "DUSKYTUNES_REDISCOVER"
+        )
 }
 pub fn provider_of(id: &str) -> &'static str {
     match id {

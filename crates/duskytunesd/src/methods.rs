@@ -19,7 +19,7 @@ use duskytunes_core::state::{
     is_local_playlist_id, is_smart_playlist_id, song_to_track, AppState, RepeatMode,
     LIKED_SONGS_ID, LIKED_SONGS_TITLE, LOCAL_PLAYLIST_PREFIX, ON_REPEAT_ID, ON_REPEAT_LIMIT,
     ON_REPEAT_WINDOW_SECS, RECENTLY_PLAYED_ID, RECENTLY_PLAYED_WINDOW_SECS, REDISCOVER_ID,
-    REDISCOVER_OLDER_THAN_SECS, SMART_PLAYLIST_LIMIT, UI_SETTINGS,
+    REDISCOVER_OLDER_THAN_SECS, SAVED_ID, SMART_PLAYLIST_LIMIT, UI_SETTINGS,
 };
 use duskytunes_core::tidal_bridge;
 use duskytunes_core::{local, radio};
@@ -183,6 +183,11 @@ impl Dispatch for Methods {
         conn: &Connection,
     ) -> Result<Value, ErrorBody> {
         let st = &self.state;
+        if !st.online() {
+            if let Some(answer) = crate::offline::answer(st, method, &params) {
+                return answer;
+            }
+        }
         match method {
             // --- control methods -------------------------------------------------------------
             "hello" => {
@@ -210,6 +215,8 @@ impl Dispatch for Methods {
                     "soundcloud": soundcloud_status_json(st),
                     "tidal": tidal_status_json(st),
                     "downloads": self.downloads.snapshot(),
+                    "saved": st.saved.ids(),
+                    "online": st.online(),
                 }))
             }
             "quit" => {
@@ -726,9 +733,15 @@ impl Dispatch for Methods {
                 {
                     // What cannot be downloaded (live radio, a Spotify stream) is liked all the same.
                     if let Some(i) = st.queued_item(&video_id).await {
-                        let art = i.thumbnail.unwrap_or_default();
-                        if let Err(e) = self.downloads.enqueue(i.video_id, i.title, i.artists, art)
-                        {
+                        let entry = crate::downloads::CollectionEntry {
+                            video_id: i.video_id,
+                            title: i.title,
+                            artists: i.artists,
+                            thumbnail: i.thumbnail.unwrap_or_default(),
+                            album: i.album,
+                            ..Default::default()
+                        };
+                        if let Err(e) = self.downloads.enqueue(entry) {
                             tracing::debug!(error = %e, "liked song not downloaded");
                         }
                     }
@@ -1036,13 +1049,22 @@ impl Dispatch for Methods {
             "set_download_settings" => {
                 ok(self.downloads.set_settings(arg(&params, "settings")?).map_err(err)?)
             }
-            "get_downloads" => Ok(self.downloads.snapshot()),
+            "get_downloads" => {
+                self.downloads.look_again();
+                Ok(self.downloads.snapshot())
+            }
             "enqueue_download" => {
-                let video_id = arg::<String>(&params, "videoId")?;
-                let title = arg::<String>(&params, "title")?;
-                let artists = arg::<Option<String>>(&params, "artists")?.unwrap_or_default();
-                let thumbnail = arg::<Option<String>>(&params, "thumbnail")?.unwrap_or_default();
-                ok(self.downloads.enqueue(video_id, title, artists, thumbnail).map_err(err)?)
+                let text =
+                    |k: &str| arg::<Option<String>>(&params, k).map(Option::unwrap_or_default);
+                let entry = crate::downloads::CollectionEntry {
+                    video_id: arg(&params, "videoId")?,
+                    title: arg(&params, "title")?,
+                    artists: text("artists")?,
+                    thumbnail: text("thumbnail")?,
+                    album: arg(&params, "album")?,
+                    ..Default::default()
+                };
+                ok(self.downloads.enqueue(entry).map_err(err)?)
             }
             "enqueue_collection" => {
                 let entries = arg::<Vec<crate::downloads::CollectionEntry>>(&params, "entries")?;
@@ -1606,49 +1628,27 @@ async fn get_library(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     } else {
         Vec::new()
     };
-    let songs = on_repeat_songs(st);
-    if !songs.is_empty() {
-        items.insert(
-            0,
-            BrowseItem {
-                kind: "playlist",
-                id: ON_REPEAT_ID.into(),
-                title: "On Repeat".into(),
-                subtitle: Some(format!("{} songs", songs.len())),
-                thumbnail: None,
-                duration: None,
-                artist_runs: Vec::new(),
-                play_count: None,
-                is_video: false,
-                is_upload: false,
-                explicit: false,
-            },
-        );
-    }
-    let recent = recent_songs(st);
-    if !recent.is_empty() {
-        items.insert(
-            usize::from(!songs.is_empty()),
-            smart_playlist_card(RECENTLY_PLAYED_ID, "Recently Played", &recent),
-        );
-    }
-    let rediscover = rediscover_songs(st);
-    if !rediscover.is_empty() {
-        let at = usize::from(!songs.is_empty()) + usize::from(!recent.is_empty());
-        items.insert(at, smart_playlist_card(REDISCOVER_ID, "Rediscover", &rediscover));
-    }
-    let device: Vec<BrowseItem> =
-        st.db.local_playlists().into_iter().map(|row| local_playlist_card(st, row)).collect();
-    let smart_count = usize::from(!songs.is_empty())
-        + usize::from(!recent.is_empty())
-        + usize::from(!rediscover.is_empty());
-    items.splice(smart_count..smart_count, device);
+    items.splice(0..0, own_playlists(st));
     for item in &mut items {
         if let Some(cover) = custom_cover(st, &item.id) {
             item.thumbnail = Some(cover);
         }
     }
     ok(items)
+}
+
+/// The playlists that live on this computer: those that make themselves, then the user's.
+pub(crate) fn own_playlists(st: &Arc<AppState>) -> Vec<BrowseItem> {
+    let often = on_repeat_songs(st);
+    let mut items = vec![
+        smart_playlist_card(SAVED_ID, "Saved songs", &st.saved.songs()),
+        BrowseItem { thumbnail: None, ..smart_playlist_card(ON_REPEAT_ID, "On Repeat", &often) },
+        smart_playlist_card(RECENTLY_PLAYED_ID, "Recently Played", &recent_songs(st)),
+        smart_playlist_card(REDISCOVER_ID, "Rediscover", &rediscover_songs(st)),
+    ];
+    items.retain(|i| i.subtitle.as_deref() != Some("0 songs"));
+    items.extend(st.db.local_playlists().into_iter().map(|row| local_playlist_card(st, row)));
+    items
 }
 
 async fn get_playlist(st: &Arc<AppState>, params: &Value) -> Result<Value, ErrorBody> {
@@ -1693,6 +1693,14 @@ async fn get_playlist(st: &Arc<AppState>, params: &Value) -> Result<Value, Error
             collaborative: false,
             sort_menu: None,
         });
+    }
+    if id == SAVED_ID {
+        let items = st.saved.songs();
+        let about = match items.len() {
+            1 => "1 song that plays without internet".into(),
+            n => format!("{n} songs that play without internet"),
+        };
+        return ok(smart_playlist_page("Saved songs", about, items));
     }
     if id == RECENTLY_PLAYED_ID {
         let items = recent_songs(st);
@@ -2008,7 +2016,7 @@ fn editable_playlist<'a>(
     playlist_id: &str,
 ) -> Result<&'a YouTubeClient, String> {
     if is_smart_playlist_id(playlist_id) {
-        return Err("Smart playlists build themselves from your listening history.".into());
+        return Err("This playlist makes itself. Its songs cannot be changed here.".into());
     }
     if playlist_id == "VLLM" {
         return Err("Liked Music follows your likes; like the song instead.".into());
@@ -2071,7 +2079,7 @@ fn rediscover_songs(state: &Arc<AppState>) -> Vec<SongItem> {
     ))
 }
 
-fn on_repeat_songs(state: &Arc<AppState>) -> Vec<SongItem> {
+pub(crate) fn on_repeat_songs(state: &Arc<AppState>) -> Vec<SongItem> {
     let since = now_secs() - ON_REPEAT_WINDOW_SECS;
     state
         .db
@@ -2087,7 +2095,10 @@ fn smart_playlist_card(id: &str, title: &str, songs: &[SongItem]) -> BrowseItem 
         kind: "playlist",
         id: id.into(),
         title: title.into(),
-        subtitle: Some(format!("{} songs", songs.len())),
+        subtitle: Some(match songs.len() {
+            1 => "1 song".into(),
+            n => format!("{n} songs"),
+        }),
         thumbnail: songs.iter().find_map(|s| s.thumbnail.clone()),
         duration: None,
         artist_runs: Vec::new(),

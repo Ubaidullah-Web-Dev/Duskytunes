@@ -16,6 +16,7 @@ pub mod orchestrator;
 pub mod potoken;
 pub mod radio;
 pub mod romanize;
+pub mod saved;
 pub mod session;
 pub mod soloist;
 pub mod soundcloud_bridge;

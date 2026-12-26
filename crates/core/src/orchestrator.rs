@@ -469,6 +469,16 @@ impl Orchestrator {
         }
     }
 
+    /// Where to report that a song was played, without asking for its stream.
+    pub async fn history_ping(&self, video_id: &str) -> Option<PlaybackPing> {
+        if video_id.contains(':') {
+            return None;
+        }
+        let client = self.clients.get(MAIN_CLIENT)?;
+        let answer = self.it.player(client, video_id, None, None, None).await.ok()?;
+        playback_ping(&answer, MAIN_CLIENT)
+    }
+
     /// Whether YouTube calls `video_id` a video rather than the audio track of a release. `None`
     /// when it did not say.
     pub async fn is_video(&self, video_id: &str) -> Option<bool> {

@@ -101,7 +101,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     label(text(it, "subtitle")).size(19.0).color(quiet(app)).fill()
                 ]
                 .spacing(2);
-                tap(it, column![cover(app, it, cell, 0.0), words].spacing(14).width(cell))
+                tap(app, it, column![cover(app, it, cell, 0.0), words].spacing(14).width(cell))
             });
             all = all.push(part(
                 app,
@@ -154,7 +154,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     label(text(it, "subtitle")).size(19.0).color(quiet(app)).fill()
                 ]
                 .spacing(2);
-                tap(it, column![cover(app, it, cell, 0.0), words].spacing(14).width(cell))
+                tap(app, it, column![cover(app, it, cell, 0.0), words].spacing(14).width(cell))
             });
             all = all.push(part(app, w, &d.fresh.0, table(cards.collect(), n, cell, 28.0, 44.0)));
         }
@@ -349,7 +349,8 @@ pub fn search(app: &App) -> El<'_> {
                     cover(app, t, px, 0.0),
                     label(text(t, "title")).size(26.0).color(l.p.ink).fill()
                 ];
-                r = r.push(column![name(&kind), tap(t, words.spacing(16).width(px))].width(px));
+                r = r
+                    .push(column![name(&kind), tap(app, t, words.spacing(16).width(px))].width(px));
             }
             r = r.push(songs.width(Length::FillPortion(6)));
             if w >= 860.0 && !f.albums.is_empty() {

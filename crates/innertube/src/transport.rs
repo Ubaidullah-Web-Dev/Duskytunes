@@ -1,5 +1,6 @@
 //! HTTP transport. write API. Pure — no Tauri/webview/mpv.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use parking_lot::RwLock;
@@ -73,6 +74,25 @@ pub fn cookie_sapisid(cookie: &str) -> Option<&str> {
 pub struct InnerTube {
     http: reqwest::Client,
     session: Arc<RwLock<Session>>,
+    net: Arc<Net>,
+}
+
+/// What is known about the internet connection.
+#[derive(Default)]
+pub struct Net {
+    offline: AtomicBool,
+    /// Woken when a request did not get through.
+    pub trouble: tokio::sync::Notify,
+}
+
+impl Net {
+    pub fn offline(&self) -> bool {
+        self.offline.load(Ordering::Relaxed)
+    }
+    /// Returns what it was before.
+    pub fn set_offline(&self, offline: bool) -> bool {
+        self.offline.swap(offline, Ordering::Relaxed)
+    }
 }
 
 impl InnerTube {
@@ -87,7 +107,21 @@ impl InnerTube {
         if let Some(p) = proxy {
             builder = builder.proxy(reqwest::Proxy::all(p)?);
         }
-        Ok(InnerTube { http: builder.build()?, session: Arc::new(RwLock::new(session)) })
+        Ok(InnerTube {
+            http: builder.build()?,
+            session: Arc::new(RwLock::new(session)),
+            net: Default::default(),
+        })
+    }
+
+    pub fn net(&self) -> &Arc<Net> {
+        &self.net
+    }
+
+    /// Whether YouTube Music answers at all, whatever it says.
+    pub async fn reachable(&self) -> bool {
+        let ask = self.http.get(format!("{ORIGIN}/generate_204")).timeout(Duration::from_secs(6));
+        ask.send().await.is_ok()
     }
 
     // --- session accessors (authentication flow) -----------------------------------------------------
@@ -165,18 +199,17 @@ impl InnerTube {
         let mut attempt = 0;
         loop {
             attempt += 1;
-            let res = self
-                .http
-                .post(&url)
-                .headers(headers.clone())
-                .body(body.clone())
-                .send()
-                .await
-                .and_then(|r| r.error_for_status());
+            let ask = self.http.post(&url).headers(headers.clone()).body(body.clone()).send();
+            // On a bad connection the answer itself can break off, too.
+            let res = async { ask.await?.error_for_status()?.bytes().await }.await;
             match res {
-                Ok(resp) => return Ok(resp.json().await?),
-                // Retry only on connect/timeout (transient), matching Metrolist's IOException filter.
-                Err(e) if attempt < 4 && (e.is_timeout() || e.is_connect() || e.is_request()) => {
+                Ok(answer) => return Ok(serde_json::from_slice(&answer)?),
+                // Only what may go through the next time.
+                Err(e) if attempt < 4 && broke(&e) => {
+                    self.net.trouble.notify_one();
+                    if self.net.offline() {
+                        return Err(e.into());
+                    }
                     tracing::warn!(attempt, error = %e, "retrying InnerTube POST {path}");
                     tokio::time::sleep(delay).await;
                     delay *= 2;
@@ -298,6 +331,11 @@ impl InnerTube {
     pub fn http(&self) -> &reqwest::Client {
         &self.http
     }
+}
+
+/// The request or its answer got lost on the way.
+fn broke(e: &reqwest::Error) -> bool {
+    e.is_timeout() || e.is_connect() || e.is_request() || e.is_body() || e.is_decode()
 }
 
 /// Build the playback-tracking GET URL. write API §registerPlayback. Pure — unit-tested. The

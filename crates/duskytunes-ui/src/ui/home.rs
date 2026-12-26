@@ -684,7 +684,7 @@ pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
     if !text(it, "subtitle").is_empty() {
         col = col.push(line(text(it, "subtitle"), fs::SM, l.ink_muted()));
     }
-    let base = mouse_area(col)
+    let base = mouse_area(reachable(app, it, col))
         .on_press(Message::OpenCard(it.clone()))
         .on_right_press(Message::OpenMenu(crate::app::MenuFor::Card(it.clone())))
         .interaction(iced::mouse::Interaction::Pointer);

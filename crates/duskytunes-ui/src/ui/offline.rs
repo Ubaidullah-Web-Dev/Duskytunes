@@ -1,0 +1,61 @@
+//! The line at the top of the window while there is no internet.
+
+use super::kit::*;
+use crate::app::{App, Message, Page};
+use crate::face::{self, Face};
+use crate::ids;
+use crate::theme::{alpha, fs, mix};
+use crate::widgets::{button, icon, label, unfold::unfold};
+use iced::widget::{button as looks, container, row, space};
+use iced::{Border, Center, Color, Fill};
+use serde_json::json;
+
+const H: f32 = 34.0;
+
+/// What the line takes away from the page.
+pub fn height(app: &App) -> f32 {
+    if app.pb.offline {
+        H
+    } else {
+        0.0
+    }
+}
+
+pub fn strip(app: &App) -> El<'_> {
+    let l = &app.look;
+    let (ground, ink) = match face::now() {
+        Face::Lithic | Face::Glass => (alpha(l.p.ink, 0.07), l.p.ink),
+        Face::Minimal | Face::Magazine | Face::Ink => (l.p.ink, l.p.paper),
+        Face::Material => {
+            let [back, front, ..] = face::containers(&l.t, l.accent);
+            (back, front)
+        }
+        Face::Arcade => (l.p.paper_lift, l.accent),
+        Face::Comic => (face::chord(&l.t, l.accent)[2], Color::BLACK),
+    };
+    let some = !app.pb.saved.is_empty();
+    let words = match some {
+        _ if app.size.width < 620.0 => "You are offline",
+        true => "You are offline. Your saved songs still play.",
+        false => "You are offline. Songs you download play without internet.",
+    };
+    let mut line = row![icon("offline", fs::MD).color(ink), label(words).size(fs::SM).color(ink)]
+        .spacing(8)
+        .align_y(Center);
+    if some {
+        let open = button(label("Saved songs").size(fs::SM).color(ink))
+            .padding([3, 10])
+            .on_press(Message::Nav(Page::Playlist, json!({ "id": ids::SAVED })))
+            .style(move |_, st| looks::Style {
+                background: Some(
+                    if st == looks::Status::Active { ground } else { mix(ground, ink, 0.2) }.into(),
+                ),
+                text_color: ink,
+                border: Border { color: alpha(ink, 0.5), width: 1.0, radius: l.radius().into() },
+                ..looks::Style::default()
+            });
+        line = line.push(space().width(6)).push(open);
+    }
+    let line = container(line).center_x(Fill).center_y(H).style(bg(ground));
+    unfold(app.pb.offline, line).down().into()
+}

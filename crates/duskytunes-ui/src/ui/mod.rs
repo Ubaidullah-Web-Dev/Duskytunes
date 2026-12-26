@@ -12,6 +12,7 @@ pub mod library;
 pub mod lyrics;
 pub mod media;
 pub mod mini;
+pub mod offline;
 pub mod overlay;
 pub mod print;
 pub mod quick;

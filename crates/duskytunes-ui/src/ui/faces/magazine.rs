@@ -84,7 +84,7 @@ fn figure<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
         italic(text(it, "subtitle"), 19.0, quiet(app)).fill()
     ]
     .spacing(3);
-    tap(it, column![cover(app, it, w, 0.0), words].spacing(14).width(w))
+    tap(app, it, column![cover(app, it, w, 0.0), words].spacing(14).width(w))
 }
 fn section<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     column![rule(app, 2.0), content.into()].spacing(24).into()
@@ -133,7 +133,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     );
                 }
                 let line = if i > 0 { l.p.ink } else { Color::TRANSPARENT };
-                tap(m, column![hline(line), container(r).padding([14, 0])])
+                tap(app, m, column![hline(line), container(r).padding([14, 0])])
             });
             let name = &d.mixes.0;
             let rows = column(rows);
@@ -339,7 +339,7 @@ pub fn search(app: &App) -> El<'_> {
                         italic(super::minimal::year(text(a, "subtitle")), 20.0, quiet(app))
                     ];
                     let r = container(r.spacing(12).align_y(Center)).height(54).align_y(Center);
-                    tap(a, column![hline(l.p.ink), r])
+                    tap(app, a, column![hline(l.p.ink), r])
                 });
                 let c = column![italic("Albums", 30.0, l.p.ink), space().height(8), column(rows)];
                 r = r.push(c.width(380));

@@ -628,7 +628,7 @@ impl<'a> List<'a> {
             source: self.title.to_string(),
             remove: app.owns_playlist().then_some(self.at[i]),
         });
-        mouse_area(face)
+        mouse_area(reachable(app, self.songs[i], face))
             .on_press(Message::PlayFrom(Some(self.at[i]), None))
             .on_right_press(menu)
             .interaction(iced::mouse::Interaction::Pointer)
@@ -850,7 +850,7 @@ pub fn row_heart<'a>(app: &App, t: &Track, (ink, full): (Color, Color)) -> El<'a
 }
 pub fn song_press<'a>(app: &'a App, s: &Value, face: impl Into<El<'a>>) -> El<'a> {
     let menu = MenuFor::Track { song: s.clone(), source: String::new(), remove: None };
-    mouse_area(hovered_row(&app.look, face))
+    mouse_area(hovered_row(&app.look, reachable(app, s, face)))
         .on_press(Message::PlayCard(s.clone()))
         .on_right_press(Message::OpenMenu(menu))
         .interaction(iced::mouse::Interaction::Pointer)
@@ -986,8 +986,8 @@ pub fn solid_with<'a>(
         .into()
 }
 
-pub fn tap<'a>(it: &Value, face: impl Into<El<'a>>) -> El<'a> {
-    let base = mouse_area(face)
+pub fn tap<'a>(app: &App, it: &Value, face: impl Into<El<'a>>) -> El<'a> {
+    let base = mouse_area(reachable(app, it, face))
         .on_press(Message::OpenCard(it.clone()))
         .on_right_press(Message::OpenMenu(MenuFor::Card(it.clone())))
         .interaction(iced::mouse::Interaction::Pointer);
@@ -1141,6 +1141,10 @@ pub fn coming(app: &App, n: usize) -> Vec<(usize, &Value)> {
     app.pb.queue_items.iter().enumerate().skip(from).take(n).collect()
 }
 pub fn tap_next<'a>(app: &'a App, i: usize, face: impl Into<El<'a>>) -> El<'a> {
+    let face: El = match app.pb.queue_items.get(i) {
+        Some(song) => reachable(app, song, face),
+        None => face.into(),
+    };
     mouse_area(hovered_row(&app.look, face))
         .on_press(Message::Call("play_index", json!({ "index": i })))
         .interaction(iced::mouse::Interaction::Pointer)

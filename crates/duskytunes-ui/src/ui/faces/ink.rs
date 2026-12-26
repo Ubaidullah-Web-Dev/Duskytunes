@@ -206,7 +206,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     label(text(it, "title")).size(20.0).color(l.p.ink).fill(),
                     label(text(it, "subtitle")).size(18.0).color(quiet(app)).fill()
                 ];
-                tap(it, column![pic, words.spacing(2)].spacing(16).width(cell))
+                tap(app, it, column![pic, words.spacing(2)].spacing(16).width(cell))
             });
             all = all.push(part("Heard lately", table(cards.collect(), n, cell, 28.0, 34.0)));
         }
@@ -220,7 +220,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 ];
                 let sign = kanji(text(m, "title"), i);
                 let s = scroll(app, sign, sheet, sheet * 1.9, i as f32 * 5.0 + 2.0, i == 0, None);
-                tap(m, column![s, words.spacing(2)].spacing(18).width(cell).align_x(Center))
+                tap(app, m, column![s, words.spacing(2)].spacing(18).width(cell).align_x(Center))
             });
             all = all.push(part(&d.mixes.0, table(cards.collect(), n, cell, 32.0, 40.0)));
         }
@@ -234,7 +234,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     let ring = enso(app, 164.0, 9.0, 5.9, i as f32 + 3.0);
                     let pic = stack![ring, container(cover(app, a, 122.0, 61.0)).center(164)];
                     let name = label(text(a, "title")).size(19.0).color(l.p.ink).fill().center();
-                    container(tap(a, column![pic, name].spacing(6).width(164)))
+                    container(tap(app, a, column![pic, name].spacing(6).width(164)))
                         .center_x(cell)
                         .into()
                 });
@@ -259,7 +259,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             .into()
         };
         if d.fresh.1.len() >= 2 {
-            let rows = d.fresh.1.iter().take(6).map(|it| tap(it, line(entry(it))));
+            let rows = d.fresh.1.iter().take(6).map(|it| tap(app, it, line(entry(it))));
             halves.push(part("Newly arrived", column(rows).into()).width(Fill).into());
         }
         if !halves.is_empty() {
@@ -426,13 +426,13 @@ pub fn search(app: &App) -> El<'_> {
                     .color(l.p.ink)
                     .fill()
                     .center();
-                r = r.push(tap(t, column![pic, name].spacing(8).width(d)));
+                r = r.push(tap(app, t, column![pic, name].spacing(8).width(d)));
             }
             r = r.push(container(column(songs)).width(Fill));
             if w >= 1060.0 && !f.albums.is_empty() {
                 let rows = f.albums.iter().take(7).map(|a| {
                     let year = super::minimal::year(text(a, "subtitle"));
-                    tap(a, line(text(a, "title").to_string(), year, 21.0, None))
+                    tap(app, a, line(text(a, "title").to_string(), year, 21.0, None))
                 });
                 r = r.push(
                     column![label("Albums").size(19.0).color(quiet(app)), column(rows)].width(330),

@@ -304,6 +304,7 @@ pub enum Message {
     Rescaled(window::Id, f32),
     HeroStyle(Shape),
 
+    HushDownloads,
     OpenCard(Value),
     PlayCard(Value),
     Seek(f64),
@@ -387,6 +388,8 @@ pub enum Message {
 
 #[derive(Default)]
 pub struct Home {
+    /// Made without internet.
+    pub offline: bool,
     pub request: u64,
     pub selected: String,
     pub chips: Vec<Value>,
@@ -420,6 +423,8 @@ struct Edits {
 
 #[derive(Default)]
 pub struct Search {
+    /// Found without internet.
+    pub offline: bool,
     pub query: String,
     pub searched: String,
     pub searching: bool,
@@ -803,6 +808,10 @@ impl App {
                 }
                 None => {}
             }
+        }
+        if let Some(why) = self.too_far(method, &params) {
+            self.refused = Some(why);
+            return;
         }
         self.send(method, params, then);
     }
@@ -1316,6 +1325,9 @@ impl App {
                 self.focus = false;
                 if self.stack.len() > 1 {
                     self.stack.pop();
+                    if !self.route().media.error.is_empty() {
+                        self.load_page();
+                    }
                 }
             }
             Message::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
@@ -1473,6 +1485,7 @@ impl App {
                 self.save_viz();
             }
 
+            Message::HushDownloads => self.downloads.hushed = true,
             Message::OpenCard(item) => match Page::parse(text(&item, "kind")) {
                 Some(page) => {
                     if self.is_pick(text(&item, "id")) {
@@ -1736,7 +1749,7 @@ impl App {
                     return self.say(why, ToastKind::Info);
                 }
                 let p = json!({ "videoId": id, "title": text(&now, "title"), "artists": text(&now, "artists"),
-                    "thumbnail": text(&now, "thumbnail") });
+                    "thumbnail": text(&now, "thumbnail"), "album": now.get("album") });
                 self.request("enqueue_download", p, Pending::Download);
             }
             Message::DownloadOpen(kind) => {
@@ -2113,6 +2126,11 @@ impl App {
 
     fn load_page(&mut self) {
         match self.page() {
+            Page::Home => return self.load_home(self.home.selected.clone()),
+            Page::Search if !self.search.searched.is_empty() => {
+                self.search.query = self.search.searched.clone();
+                return self.run_search();
+            }
             Page::Settings => return self.open_settings(),
             Page::Radio if self.radio.stations.is_empty() => return self.load_stations(false),
             Page::Downloads => {
@@ -2183,7 +2201,7 @@ impl App {
             .map(|s| {
                 json!({ "videoId": text(s, "video_id"), "title": text(s, "title"),
                     "artists": or(text(s, "artists"), &c.artist), "thumbnail": or(text(s, "thumbnail"), &c.thumbnail),
-                    "collection": c.title, "collectionKind": c.kind })
+                    "collection": c.title, "collectionKind": c.kind, "album": s.get("album") })
             })
             .collect();
         self.request("enqueue_collection", json!({ "entries": entries }), Pending::Batch);
@@ -2303,6 +2321,10 @@ impl App {
         };
         if items.is_empty() {
             return;
+        }
+        let mut items = items;
+        if start.is_none() {
+            items.retain(|i| self.pb.within_reach(i));
         }
         let kind = match self.page() {
             Page::Album => "album",
@@ -2834,7 +2856,22 @@ impl App {
                         }
                     }
                     "lyrics-changed" => self.request_lyrics(),
-                    "downloads-changed" => self.downloads.apply(&data),
+                    "online" => return self.net_changed(data == json!(false)),
+                    "saved-changed" => {
+                        self.pb.set_saved(&data);
+                        if self.page() == Page::Playlist
+                            && text(&self.route().params, "id") == ids::SAVED
+                        {
+                            self.load_meta();
+                        }
+                    }
+                    "downloads-changed" => {
+                        self.downloads.apply(&data);
+                        if let Some((what, good)) = self.downloads.finished() {
+                            let kind = if good { ToastKind::Success } else { ToastKind::Error };
+                            return self.say(what, kind);
+                        }
+                    }
                     "library-changed" => {
                         self.request("get_library", json!({}), Pending::Library);
                         if self.page() == Page::Playlist
@@ -2919,6 +2956,56 @@ impl App {
         later
     }
 
+    /// Pages that are open already stay. Only what could not be shown is asked for again.
+    fn net_changed(&mut self, offline: bool) -> Task<Message> {
+        if self.pb.offline == offline {
+            return Task::none();
+        }
+        self.pb.offline = offline;
+        let h = &self.home;
+        if h.loading || !h.error.is_empty() || h.sections.is_empty() || (h.offline && !offline) {
+            self.load_home(self.home.selected.clone());
+        }
+        let m = &self.route().media;
+        if m.loading || !m.error.is_empty() {
+            self.load_page();
+        }
+        let s = &self.search;
+        let again = s.searching || !s.error.is_empty() || (s.offline && !offline);
+        if again && !s.searched.is_empty() {
+            self.search.query = s.searched.clone();
+            self.run_search();
+        }
+        if offline {
+            return Task::none();
+        }
+        self.art.retry_failed();
+        self.load_library();
+        if self.lyrics.data.is_none() {
+            self.lyrics.id.clear();
+        }
+        self.say("Back online", ToastKind::Success)
+    }
+
+    /// Why this cannot be played now.
+    fn too_far(&self, method: &str, p: &Value) -> Option<&'static str> {
+        let song = match method {
+            _ if !self.pb.offline => return None,
+            "play" => p.get("item"),
+            "play_index" => p["index"].as_u64().and_then(|i| self.pb.queue_items.get(i as usize)),
+            "play_playlist" => match p["start"].as_u64() {
+                Some(i) => p["items"].get(i as usize),
+                None => {
+                    let some = p["items"].as_array().is_some_and(|all| !all.is_empty());
+                    return (!some).then_some("You are offline, and none of these songs are saved");
+                }
+            },
+            _ => None,
+        };
+        let far = song.is_some_and(|s| !self.pb.within_reach(s));
+        far.then_some("You are offline, and this song is not saved")
+    }
+
     fn account_now(&self) -> (String, [Value; 4]) {
         let pb = &self.pb;
         let who = |v: &Value| {
@@ -2971,6 +3058,7 @@ impl App {
             (Pending::Snapshot, Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Home(req), res) if req == self.home.request => {
                 self.home.loading = false;
+                self.home.offline = self.pb.offline;
                 match res {
                     Ok(v) => {
                         let chips = list(&v, "chips");
@@ -3006,6 +3094,7 @@ impl App {
             (Pending::SearchAll(q), res) => {
                 if q == self.search.searched {
                     self.search.searching = false;
+                    self.search.offline = self.pb.offline;
                     match res {
                         Ok(v) => self.search.res = Some(v),
                         Err(e) => {

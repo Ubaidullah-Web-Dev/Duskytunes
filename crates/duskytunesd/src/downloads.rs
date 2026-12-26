@@ -21,6 +21,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::Notify;
 
+use crate::fetch;
 use crate::lifecycle::Lifecycle;
 
 const STATE_FILE: &str = "downloads.json";
@@ -31,8 +32,10 @@ const STDERR_TAIL_BYTES: usize = 8192;
 const MAX_ERROR_LEN: usize = 600;
 const MAX_COMPONENT_BYTES: usize = 120;
 const STAGING_DIR: &str = ".duskytunes-incomplete";
-const INTERRUPTED_MSG: &str =
-    "Download interrupted when Duskytunes stopped. Retry to download it again.";
+const NO_INTERNET: &str = "Waiting for the internet";
+const TOO_SLOW: &str = "The download exceeded 30 minutes. Retry when the connection improves.";
+/// How long finding the stream of a song may take.
+const LINK_TIMEOUT: Duration = Duration::from_secs(120);
 const JOB_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// Container/codec choice. `Original` keeps the source stream (no re-encode); `Mp3`/`Opus`
@@ -116,6 +119,18 @@ pub struct DownloadJob {
     pub collection: Option<String>,
     #[serde(default)]
     pub collection_kind: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
+    /// What it is busy with, when that is not the download itself.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Bytes that are here, bytes in all, and bytes per second. 0 where nobody knows.
+    #[serde(default)]
+    pub have: u64,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub speed: u64,
     pub created_at: i64,
     pub finished_at: Option<i64>,
     #[serde(default = "DownloadSettings::defaults")]
@@ -177,7 +192,7 @@ fn is_youtube_id(id: &str) -> bool {
 // --- collection downloads + smart dedup ------------------------------------------------------
 /// One track a collection (playlist/album) offered for batch download. camelCase on the wire,
 /// mirroring the download job's field names so the client sends what it already renders.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionEntry {
     pub video_id: String,
@@ -190,6 +205,8 @@ pub struct CollectionEntry {
     pub collection: Option<String>,
     #[serde(default)]
     pub collection_kind: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
 }
 
 /// A snapshot of the download folder's audio files, used to refuse re-downloading a track that
@@ -294,6 +311,28 @@ fn normalize_key(input: &str) -> String {
 
 struct Running {
     cancel: Arc<Notify>,
+    pace: Pace,
+}
+
+/// How fast a download has been in the last few seconds.
+#[derive(Default)]
+struct Pace {
+    since: Option<(Instant, u64)>,
+    now: f64,
+}
+impl Pace {
+    fn at(&mut self, have: u64, when: Instant) -> u64 {
+        let (then, had) = *self.since.get_or_insert((when, have));
+        let secs = when.saturating_duration_since(then).as_secs_f64();
+        if have < had {
+            self.since = Some((when, have));
+        } else if secs >= 0.4 {
+            let fresh = (have - had) as f64 / secs;
+            self.now = if self.now > 0.0 { self.now * 0.7 + fresh * 0.3 } else { fresh };
+            self.since = Some((when, have));
+        }
+        self.now as u64
+    }
 }
 
 struct State {
@@ -344,6 +383,8 @@ impl Downloads {
             id_seq: AtomicU64::new(0),
         });
         inner.persist_locked(&inner.state.lock())?;
+        inner.sync_saved();
+        inner.pump();
         Ok(Arc::new(Self { inner }))
     }
 
@@ -352,6 +393,10 @@ impl Downloads {
     }
     pub fn snapshot(&self) -> Value {
         self.inner.snapshot()
+    }
+    /// Notices files that were added or deleted outside the app.
+    pub fn look_again(&self) {
+        self.inner.sync_saved();
     }
 
     pub fn set_settings(&self, incoming: DownloadSettings) -> Result<DownloadSettings, String> {
@@ -366,29 +411,23 @@ impl Downloads {
             }
         }
         self.inner.pump();
+        self.inner.sync_saved();
         Ok(settings)
     }
 
-    pub fn enqueue(
-        &self,
-        video_id: String,
-        title: String,
-        artists: String,
-        thumbnail: String,
-    ) -> Result<DownloadJob, String> {
-        let source = classify(&video_id)?;
-        if video_id.len() > 80 || title.len() > 512 || artists.len() > 512 || thumbnail.len() > 4096
-        {
+    pub fn enqueue(&self, entry: CollectionEntry) -> Result<DownloadJob, String> {
+        let source = classify(&entry.video_id)?;
+        if too_large(&entry) {
             return Err("The track metadata is too large to download safely.".into());
         }
-        if title.trim().is_empty() {
+        if entry.title.trim().is_empty() {
             return Err("This track has no title to use for its download.".into());
         }
         let job = {
             let mut state = self.inner.state.lock();
             ensure_running(&state)?;
             if let Some(job) = state.jobs.iter().rev().find(|job| {
-                job.video_id == video_id
+                job.video_id == entry.video_id
                     && (job.status.is_active()
                         || (job.status == DownloadStatus::Completed && file_present(job)))
             }) {
@@ -400,38 +439,16 @@ impl Downloads {
             // title from a different upload counts as downloaded. The record returned is a
             // description of the existing file, deliberately not part of the queue — the client
             // renders `jobs`, so it never becomes a cancel/retry target.
-            {
-                let entry = CollectionEntry {
-                    video_id: video_id.clone(),
-                    title: title.clone(),
-                    artists: artists.clone(),
-                    thumbnail: thumbnail.clone(),
-                    collection: None,
-                    collection_kind: None,
-                };
-                let index = FolderIndex::build(Path::new(&state.settings.path));
-                if let Some(path) = index.find(&state.settings, &entry) {
-                    let mut job = new_job(&self.inner, &state.settings, source, entry);
-                    job.status = DownloadStatus::Completed;
-                    job.progress = 100;
-                    job.file_path = Some(path.to_string_lossy().into_owned());
-                    job.finished_at = Some(now_secs());
-                    return Ok(job);
-                }
+            let index = FolderIndex::build(Path::new(&state.settings.path));
+            if let Some(path) = index.find(&state.settings, &entry) {
+                let mut job = new_job(&self.inner, &state.settings, source, entry);
+                job.status = DownloadStatus::Completed;
+                job.progress = 100;
+                job.file_path = Some(path.to_string_lossy().into_owned());
+                job.finished_at = Some(now_secs());
+                return Ok(job);
             }
-            let job = new_job(
-                &self.inner,
-                &state.settings,
-                source,
-                CollectionEntry {
-                    video_id: video_id.clone(),
-                    title: title.clone(),
-                    artists: artists.clone(),
-                    thumbnail: thumbnail.clone(),
-                    collection: None,
-                    collection_kind: None,
-                },
-            );
+            let job = new_job(&self.inner, &state.settings, source, entry);
             state.jobs.push(job.clone());
             if let Err(error) = self.inner.persist_locked(&state) {
                 state.jobs.pop();
@@ -484,12 +501,7 @@ impl Downloads {
                     skipped += 1;
                     continue;
                 };
-                if entry.video_id.len() > 80
-                    || entry.title.len() > 512
-                    || entry.artists.len() > 512
-                    || entry.thumbnail.len() > 4096
-                    || entry.title.trim().is_empty()
-                {
+                if too_large(entry) || entry.title.trim().is_empty() {
                     skipped += 1;
                     continue;
                 }
@@ -594,6 +606,7 @@ impl Downloads {
             job.id = self.inner.next_id();
             job.status = DownloadStatus::Queued;
             job.progress = 0;
+            (job.note, job.have, job.size, job.speed) = (None, 0, 0, 0);
             job.error = None;
             job.file_path = None;
             job.created_at = now_secs();
@@ -685,6 +698,8 @@ fn new_job(
 ) -> DownloadJob {
     let collection =
         entry.collection.as_deref().map(|label| truncate_chars(label.trim(), MAX_COMPONENT_BYTES));
+    let of_album = entry.collection_kind.as_deref() == Some("album");
+    let album = entry.album.or_else(|| entry.collection.clone().filter(|_| of_album));
     DownloadJob {
         id: inner.next_id(),
         video_id: entry.video_id,
@@ -702,11 +717,23 @@ fn new_job(
             .as_deref()
             .filter(|kind| matches!(*kind, "album" | "playlist"))
             .map(str::to_owned),
+        album: album.filter(|a| !a.trim().is_empty() && a.len() <= 512),
+        note: None,
+        have: 0,
+        size: 0,
+        speed: 0,
         created_at: now_secs(),
         finished_at: None,
         settings: settings.clone(),
         warnings: Vec::new(),
     }
+}
+
+fn too_large(e: &CollectionEntry) -> bool {
+    e.video_id.len() > 80
+        || e.title.len() > 512
+        || e.artists.len() > 512
+        || e.thumbnail.len() > 4096
 }
 
 fn ensure_running(state: &State) -> Result<(), String> {
@@ -729,6 +756,16 @@ fn ensure_capacity(state: &State) -> Result<(), String> {
 }
 
 impl Inner {
+    fn sync_saved(self: &Arc<Self>) {
+        let Some(app) = self.app.clone() else { return };
+        let folder = PathBuf::from(&self.state.lock().settings.path);
+        tokio::task::spawn_blocking(move || {
+            if app.saved.sync(&folder) {
+                app.emit("saved-changed", app.saved.ids());
+            }
+        });
+    }
+
     fn pump(self: &Arc<Self>) {
         {
             let mut state = self.state.lock();
@@ -743,7 +780,10 @@ impl Inner {
                 state.jobs[index].status = DownloadStatus::Downloading;
                 let job = state.jobs[index].clone();
                 let cancel = Arc::new(Notify::new());
-                state.running.insert(job.id.clone(), Running { cancel: cancel.clone() });
+                state.running.insert(
+                    job.id.clone(),
+                    Running { cancel: cancel.clone(), pace: Pace::default() },
+                );
                 let inner = self.clone();
                 tokio::spawn(async move {
                     let _slot = WorkerSlot { inner: inner.clone(), id: job.id.clone() };
@@ -759,27 +799,7 @@ impl Inner {
         self.emit(true);
     }
 
-    async fn run_job(self: &Arc<Self>, job: DownloadJob, cancel: Arc<Notify>) {
-        let result = tokio::select! {
-            biased;
-            _ = cancel.notified() => return,
-            result = tokio::time::timeout(JOB_TIMEOUT, self.resolve_target(&job)) => {
-                match result {
-                    Ok(result) => result,
-                    Err(_) => Err("The download source took too long to respond.".into()),
-                }
-            }
-        };
-        let target = match result {
-            Ok(target) => target,
-            Err(error) => {
-                self.finish(&job.id, Err(error));
-                return;
-            }
-        };
-        if !self.is_current(&job.id) {
-            return;
-        }
+    async fn run_job(self: &Arc<Self>, mut job: DownloadJob, cancel: Arc<Notify>) {
         let staging = match create_staging(&job.settings.path, &job.id) {
             Ok(path) => path,
             Err(error) => {
@@ -787,12 +807,33 @@ impl Inner {
                 return;
             }
         };
-        let result = self.run_downloader(&job, &target, &staging, &cancel).await;
+        let mut result = tokio::select! {
+            biased;
+            _ = cancel.notified() => Some(Err("Download cancelled.".into())),
+            done = self.run_own(&mut job, &staging) => done,
+        };
+        if result.is_none() && self.is_current(&job.id) {
+            result = Some(loop {
+                clear(&staging);
+                let done = self.run_ytdlp(&job, &staging, &cancel).await;
+                let waited = done.is_err()
+                    && tokio::select! {
+                        biased;
+                        _ = cancel.notified() => false,
+                        waited = self.wait_for_net(&job.id) => waited,
+                    };
+                if !waited || !self.is_current(&job.id) {
+                    break done;
+                }
+            });
+        }
+        let result = result.unwrap_or_else(|| Err("Download cancelled.".into()));
         // After the downloader succeeds, embed artwork/lyrics and write local companion files into
         // staging. The reserved slot stays held across this bounded step; a job cancelled meanwhile
         // is caught by the publication gate below and never reaches the user's folder.
         let mut warnings: Vec<String> = Vec::new();
         let mut sidecars: Vec<PathBuf> = Vec::new();
+        self.note(&job.id, Some("Almost done"));
         if result.is_ok() && job.settings.embed_metadata {
             if let (Some(app), true) = (self.app.as_deref(), self.is_current(&job.id)) {
                 if let Ok(audio) = find_output_file(&staging) {
@@ -822,6 +863,119 @@ impl Inner {
         }
         let _ = std::fs::remove_dir_all(staging);
         self.emit(true);
+        let done = self.state.lock().jobs.iter().find(|j| j.id == job.id).cloned();
+        let file = done.filter(|j| j.status == DownloadStatus::Completed).and_then(|j| j.file_path);
+        if let (Some(app), Some(file)) = (self.app.clone(), file) {
+            tokio::task::spawn_blocking(move || {
+                app.saved.add(&job.video_id, Path::new(&file));
+                app.emit("saved-changed", app.saved.ids());
+            });
+        }
+    }
+
+    /// Saves the stream the player would use. `None` when yt-dlp has to try instead: for what is
+    /// not on YouTube, and when no such stream works.
+    async fn run_own(&self, job: &mut DownloadJob, staging: &Path) -> Option<Result<(), String>> {
+        let app = self.app.as_ref()?;
+        if !matches!(classify(&job.video_id), Ok(Source::YouTube | Source::Spotify)) {
+            return None;
+        }
+        let mut part = fetch::Part::new(&staging.join("stream"));
+        // A link can run out while a slow connection is still busy with it.
+        let (mut links, mut breaks) = (0, 0);
+        while links < 3 && breaks < 8 {
+            let ask = app.stream_to_save(&job.video_id, &job.title, &job.artists);
+            let found = tokio::time::timeout(LINK_TIMEOUT, ask).await;
+            let (data, album) = match found {
+                Ok(Ok(found)) => found,
+                Ok(Err(error)) if !error.is_transient_network() => {
+                    tracing::warn!(video_id = %job.video_id, %error, "no stream of our own to save");
+                    return None;
+                }
+                _ => {
+                    breaks += u32::from(!self.wait_for_net(&job.id).await);
+                    continue;
+                }
+            };
+            job.album = job.album.take().or(album);
+            let had = part.have;
+            let hear = |have, size| self.arrived(&job.id, have, size);
+            let done = fetch::fetch(&data.stream_url, &data.headers, &mut part, hear).await;
+            if part.have > had {
+                (links, breaks) = (0, 0);
+            }
+            match done {
+                Ok(()) => {
+                    self.note(&job.id, Some("Almost done"));
+                    return match fetch::convert(&part.path, job.settings.format).await {
+                        Ok(_) => Some(Ok(())),
+                        Err(error) => {
+                            tracing::warn!(video_id = %job.video_id, error, "could not convert");
+                            None
+                        }
+                    };
+                }
+                Err(fetch::Failed::Link) => {
+                    tracing::info!(client = data.stream_client, "a link stopped working");
+                    links += 1;
+                }
+                Err(fetch::Failed::Network) => {
+                    breaks += u32::from(!self.wait_for_net(&job.id).await);
+                }
+                Err(fetch::Failed::Other(error)) => return Some(Err(error)),
+            }
+        }
+        None
+    }
+
+    /// Returns when the internet is there, and whether it had been away.
+    async fn wait_for_net(&self, id: &str) -> bool {
+        let Some(app) = self.app.as_ref() else { return false };
+        if app.check_net().await {
+            return false;
+        }
+        self.note(id, Some(NO_INTERNET));
+        while !app.online() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        self.note(id, None);
+        true
+    }
+
+    fn note(&self, id: &str, note: Option<&str>) {
+        if let Some(job) = self.state.lock().jobs.iter_mut().find(|j| j.id == id) {
+            (job.note, job.speed) = (note.map(str::to_owned), 0);
+        }
+        self.emit(true);
+    }
+
+    fn arrived(&self, id: &str, have: u64, size: u64) {
+        {
+            let mut state = self.state.lock();
+            let State { jobs, running, .. } = &mut *state;
+            let Some(job) = jobs.iter_mut().find(|j| j.id == id) else { return };
+            let Some(pace) = running.get_mut(id).map(|r| &mut r.pace) else { return };
+            (job.have, job.size) = (have, size);
+            job.progress = (have * 97 / size.max(1)) as u32;
+            job.speed = pace.at(have, Instant::now());
+        }
+        self.emit(false);
+    }
+
+    async fn run_ytdlp(
+        self: &Arc<Self>,
+        job: &DownloadJob,
+        staging: &Path,
+        cancel: &Notify,
+    ) -> Result<(), String> {
+        let target = tokio::select! {
+            biased;
+            _ = cancel.notified() => return Err("Download cancelled.".into()),
+            target = tokio::time::timeout(JOB_TIMEOUT, self.resolve_target(job)) => {
+                target.map_err(|_| "The download source took too long to respond.".to_owned())??
+            }
+        };
+        self.run_downloader(job, &target, staging, cancel).await
     }
 
     async fn resolve_target(&self, job: &DownloadJob) -> Result<String, String> {
@@ -889,7 +1043,7 @@ impl Inner {
         let result = tokio::select! {
             biased;
             _ = cancel.notified() => Err("Download cancelled.".to_string()),
-            _ = tokio::time::sleep(JOB_TIMEOUT) => Err("The download exceeded 30 minutes. Retry when the connection improves.".into()),
+            _ = tokio::time::sleep(JOB_TIMEOUT) => Err(TOO_SLOW.into()),
             result = async { tokio::join!(child.wait(), &mut streams) } => Ok(result),
         };
         match result {
@@ -1066,6 +1220,7 @@ impl Drop for ProcessGroup {
 
 fn apply_result(job: &mut DownloadJob, result: Result<String, String>) {
     job.finished_at = Some(now_secs());
+    (job.note, job.speed) = (None, 0);
     match result {
         Ok(path) => {
             job.status = DownloadStatus::Completed;
@@ -1209,6 +1364,13 @@ fn create_staging(folder: &str, id: &str) -> Result<PathBuf, String> {
         .create(&path)
         .map_err(|error| format!("Could not prepare this download: {error}"))?;
     Ok(path)
+}
+
+/// What one way of downloading left behind must not end up in the next one's result.
+fn clear(staging: &Path) {
+    for entry in std::fs::read_dir(staging).into_iter().flatten().flatten() {
+        let _ = std::fs::remove_file(entry.path());
+    }
 }
 
 fn publish(
@@ -1474,10 +1636,13 @@ fn load(directory: &Path) -> anyhow::Result<(DownloadSettings, Vec<DownloadJob>)
     Ok((stored.settings, stored.jobs))
 }
 
+/// What was not finished when Duskytunes stopped starts again.
 fn recover_interrupted(jobs: &mut [DownloadJob]) -> bool {
     let mut changed = false;
-    for job in jobs.iter_mut().filter(|job| job.status.is_active()) {
-        apply_result(job, Err(INTERRUPTED_MSG.into()));
+    for job in jobs.iter_mut().filter(|job| job.status == DownloadStatus::Downloading) {
+        job.status = DownloadStatus::Queued;
+        job.progress = 0;
+        (job.note, job.have, job.size, job.speed) = (None, 0, 0, 0);
         changed = true;
     }
     changed
@@ -1767,9 +1932,14 @@ mod tests {
             source: "YouTube".into(),
             collection: None,
             collection_kind: None,
+            album: None,
             created_at: 1,
             finished_at: None,
             settings: settings(directory, 1),
+            note: None,
+            have: 0,
+            size: 0,
+            speed: 0,
             warnings: Vec::new(),
         }
     }
@@ -1782,6 +1952,7 @@ mod tests {
             thumbnail: String::new(),
             collection: None,
             collection_kind: None,
+            album: None,
         }
     }
 
@@ -1857,14 +2028,7 @@ mod tests {
         std::fs::write(music.join("Daftpunk - Around the World [AAAAAAAAAAA].opus"), b"saved")
             .unwrap();
         // Same recording, different upload id: dedup must find it and NOT queue a job.
-        let job = manager
-            .enqueue(
-                "ZZZZZZZZZZZ".into(),
-                "Around the World".into(),
-                "Daftpunk".into(),
-                String::new(),
-            )
-            .unwrap();
+        let job = manager.enqueue(entry("ZZZZZZZZZZZ", "Around the World", "Daftpunk")).unwrap();
         assert_eq!(job.status, DownloadStatus::Completed);
         assert!(job.file_path.unwrap().ends_with("[AAAAAAAAAAA].opus"));
         assert!(manager.snapshot()["jobs"].as_array().unwrap().is_empty());
@@ -1880,7 +2044,7 @@ mod tests {
         manager.set_settings(settings(&music, 1)).unwrap();
         std::fs::write(music.join("One - Alpha [AAAAAAAAAAA].opus"), b"saved").unwrap();
         // One already-queued (downloading) job counts as already covered, not added.
-        manager.enqueue("BBBBBBBBBBB".into(), "Beta".into(), "One".into(), String::new()).unwrap();
+        manager.enqueue(entry("BBBBBBBBBBB", "Beta", "One")).unwrap();
         let res = manager
             .enqueue_collection(vec![
                 entry("AAAAAAAAAAA", "Alpha", "One"),
@@ -2023,16 +2187,10 @@ mod tests {
         let directory = Temp::new();
         let manager = manager(&directory.0);
         manager.set_settings(settings(&directory.0.join("music"), 2)).unwrap();
-        let first = manager
-            .enqueue("jNQXAC9IVRw".into(), "one".into(), "artist".into(), "".into())
-            .unwrap();
-        manager.enqueue("dQw4w9WgXcQ".into(), "two".into(), "artist".into(), "".into()).unwrap();
-        let third = manager
-            .enqueue("aqz-KE-bpKQ".into(), "three".into(), "artist".into(), "".into())
-            .unwrap();
-        let duplicate = manager
-            .enqueue("jNQXAC9IVRw".into(), "one".into(), "artist".into(), "".into())
-            .unwrap();
+        let first = manager.enqueue(entry("jNQXAC9IVRw", "one", "artist")).unwrap();
+        manager.enqueue(entry("dQw4w9WgXcQ", "two", "artist")).unwrap();
+        let third = manager.enqueue(entry("aqz-KE-bpKQ", "three", "artist")).unwrap();
+        let duplicate = manager.enqueue(entry("jNQXAC9IVRw", "one", "artist")).unwrap();
         assert_eq!(duplicate.id, first.id);
         manager.cancel(&first.id).unwrap();
         let retried = manager.retry(&first.id).unwrap();
@@ -2053,10 +2211,8 @@ mod tests {
         assert!(frozen["settings"]["path"].as_str().unwrap().ends_with("/music"));
         manager.shutdown().await;
         assert_eq!(manager.snapshot()["activeCount"], 0);
-        assert_eq!(manager.snapshot()["queuedCount"], 0);
-        assert!(manager
-            .enqueue("jNQXAC9IVRw".into(), "one".into(), "a".into(), "".into())
-            .is_err());
+        assert_eq!(manager.snapshot()["queuedCount"], 3, "they go on after the next start");
+        assert!(manager.enqueue(entry("jNQXAC9IVRw", "one", "a")).is_err());
     }
 
     #[tokio::test]
@@ -2065,9 +2221,7 @@ mod tests {
         let manager = manager(&directory.0);
         let original = manager.settings().path;
         std::fs::create_dir(directory.0.join("state/downloads.json.tmp")).unwrap();
-        assert!(manager
-            .enqueue("jNQXAC9IVRw".into(), "one".into(), "artist".into(), "".into())
-            .is_err());
+        assert!(manager.enqueue(entry("jNQXAC9IVRw", "one", "artist")).is_err());
         assert!(manager.snapshot()["jobs"].as_array().unwrap().is_empty());
         assert!(manager.set_settings(settings(&directory.0.join("music"), 2)).is_err());
         assert_eq!(manager.settings().path, original);
@@ -2085,20 +2239,34 @@ mod tests {
     }
 
     #[test]
-    fn restart_recovers_pending_jobs_and_preserves_saved_files() {
+    fn an_unfinished_download_starts_again_after_a_restart() {
         let directory = Temp::new();
-        let mut queued = job(&directory.0);
-        queued.status = DownloadStatus::Queued;
+        let mut half = job(&directory.0);
+        half.status = DownloadStatus::Downloading;
+        (half.progress, half.have, half.size) = (40, 4, 10);
         let mut completed = job(&directory.0);
         completed.status = DownloadStatus::Completed;
         completed.file_path = Some(directory.0.join("kept.mp3").to_string_lossy().into_owned());
-        let mut jobs = vec![queued, completed];
+        let mut jobs = vec![half, completed];
         assert!(recover_interrupted(&mut jobs));
-        assert_eq!(jobs[0].status, DownloadStatus::Failed);
-        assert!(jobs[0].error.is_some());
+        assert_eq!((jobs[0].status, jobs[0].progress), (DownloadStatus::Queued, 0));
         assert_eq!(jobs[1].status, DownloadStatus::Completed);
         assert!(jobs[1].file_path.is_some());
         assert!(!recover_interrupted(&mut jobs));
+    }
+
+    #[test]
+    fn the_speed_follows_the_last_seconds() {
+        let (mut pace, start) = (Pace::default(), Instant::now());
+        let at = |s: f32| start + Duration::from_secs_f32(s);
+        assert_eq!(pace.at(0, at(0.0)), 0);
+        for i in 1..=20 {
+            pace.at(i * 50_000, at(i as f32 * 0.5));
+        }
+        let fast = pace.at(1_050_000, at(10.5));
+        assert!((90_000..=110_000).contains(&fast), "{fast}");
+        // Starting over with another file is not a speed.
+        assert!(pace.at(0, at(11.0)) <= fast);
     }
 
     #[test]

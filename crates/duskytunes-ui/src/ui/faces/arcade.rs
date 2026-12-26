@@ -231,7 +231,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             ];
             let c =
                 column![pic, container(low.spacing(12).align_y(iced::Bottom)).padding([14, 16])];
-            container(tap(m, frame(app, c))).width(cell).into()
+            container(tap(app, m, frame(app, c))).width(cell).into()
         });
         all = all.push(title(app, "Worlds")).push(table(cards.collect(), n, cell, 28.0, 32.0));
     }
@@ -247,7 +247,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 framed(app, text(a, "thumbnail"), px, 6.0, quiet),
                 label(text(a, "title")).font(PIXEL).size(21.0).color(l.p.ink).fill().center()
             ];
-            container(tap(a, c.spacing(8).width(px + 12.0))).center_x(cell).into()
+            container(tap(app, a, c.spacing(8).width(px + 12.0))).center_x(cell).into()
         });
         let c =
             column![title(app, "Choose your artist"), table(cards.collect(), n, cell, 20.0, 22.0)];
@@ -339,7 +339,7 @@ fn cartridge<'a>(app: &App, it: &Value, w: f32, on: bool) -> El<'a> {
     let c = column![cover(app, it, w - 40.0, 0.0), container(name).height(48)].spacing(10);
     let c = container(c).padding(12).width(w - 16.0).style(plate_bare(inner, 0.0));
     let c = container(c).padding(8).width(w).style(plate_bare(shell, 0.0));
-    tap(it, column![c, container(space()).width(w).height(10).style(plate_bare(low, 0.0))])
+    tap(app, it, column![c, container(space()).width(w).height(10).style(plate_bare(low, 0.0))])
 }
 
 fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
@@ -580,7 +580,7 @@ pub fn search(app: &App) -> El<'_> {
                 ]
                 .spacing(12);
                 let r = row![framed(app, text(t, "thumbnail"), 150.0, 6.0, gold(app)), words];
-                c = c.push(tap(t, r.spacing(28).align_y(Center)));
+                c = c.push(tap(app, t, r.spacing(28).align_y(Center)));
             }
             let rows = f.songs.iter().take(8).map(|s| {
                 let t = Track(s);

@@ -30,6 +30,7 @@ pub mod arrive;
 pub use arrive::arrive;
 pub mod blade;
 pub mod cover;
+pub mod dim;
 pub mod drift;
 pub mod film;
 pub mod flourish;

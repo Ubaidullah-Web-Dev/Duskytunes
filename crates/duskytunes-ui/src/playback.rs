@@ -2,6 +2,9 @@
 //! shapes: now playing (`videoId`) and queue rows (`video_id`).
 
 use serde_json::{json, Value};
+use std::collections::HashSet;
+
+use crate::ids;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
@@ -18,6 +21,9 @@ pub struct Effect {
 
 #[derive(Debug, Clone)]
 pub struct Playback {
+    pub offline: bool,
+    /// The ids of the downloaded songs.
+    pub saved: HashSet<String>,
     pub now: Option<Value>,
     pub queue_items: Vec<Value>,
     pub current_index: usize,
@@ -47,6 +53,8 @@ pub struct Playback {
 impl Default for Playback {
     fn default() -> Self {
         Self {
+            offline: false,
+            saved: HashSet::new(),
             now: None,
             queue_items: Vec::new(),
             current_index: 0,
@@ -118,7 +126,26 @@ impl Playback {
         self.audio_fx.get("speed").and_then(Value::as_f64).filter(|s| *s > 0.0).unwrap_or(1.0)
     }
 
+    pub fn set_saved(&mut self, ids: &Value) {
+        let ids = ids.as_array().into_iter().flatten().filter_map(Value::as_str);
+        self.saved = ids.map(str::to_owned).collect();
+    }
+    /// Whether this can be opened or played right now.
+    pub fn within_reach(&self, item: &Value) -> bool {
+        if !self.offline {
+            return true;
+        }
+        let song = Track(item).id();
+        let id = if song.is_empty() { str_of(item, "id") } else { song };
+        ids::is_local(&id)
+            || ids::is_smart_playlist(&id)
+            || id.starts_with(ids::LOCAL_PLAYLIST)
+            || self.saved.contains(&id)
+    }
+
     pub fn load_snapshot(&mut self, snap: &Value, soloist_active: bool) {
+        self.offline = snap.get("online").and_then(Value::as_bool) == Some(false);
+        self.set_saved(&snap["saved"]);
         if let Some(q) = snap.get("queue").filter(|_| !soloist_active) {
             self.set_queue(q);
         }

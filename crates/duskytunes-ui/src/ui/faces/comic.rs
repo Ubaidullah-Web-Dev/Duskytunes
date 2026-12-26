@@ -260,7 +260,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     4.0,
                 ));
                 let c = column![pic, name].spacing(-14.0).align_x(Center);
-                container(tap(a, c)).center_x(cell).into()
+                container(tap(app, a, c)).center_x(cell).into()
             });
             let red = c[1];
             let body =
@@ -340,7 +340,7 @@ fn card<'a>(app: &App, it: &Value, w: f32, c: Color) -> El<'a> {
     let words = container(words).padding([10, 18]).width(Fill).style(bg(page(app)));
     let line = container(space()).width(Fill).height(5).style(bg(k));
     let body = column![pic, line, words];
-    container(tap(it, panel(app, c, None, Some(dots(shade(app, c))), body))).width(w).into()
+    container(tap(app, it, panel(app, c, None, Some(dots(shade(app, c))), body))).width(w).into()
 }
 fn issue<'a>(app: &App, it: &Value, w: f32, i: usize, c: Color) -> El<'a> {
     let k = black(app);
@@ -358,7 +358,7 @@ fn issue<'a>(app: &App, it: &Value, w: f32, i: usize, c: Color) -> El<'a> {
         shadow: iced::Shadow { color: k, offset: iced::Vector::new(8.0, 8.0), blur_radius: 0.0 },
         ..fill_style(k, border(Color::TRANSPARENT, 0.0, 0.0))
     });
-    tap(it, b)
+    tap(app, it, b)
 }
 
 fn hero(app: &App, w: f32) -> El<'_> {
@@ -573,7 +573,7 @@ pub fn search(app: &App) -> El<'_> {
                 black(app),
                 4.0,
             ));
-            tap(a, n)
+            tap(app, a, n)
         });
         let head = label("THE ALBUMS").font(BANG).size(30.0).color(face::on(c[0]));
         let b = column![head, row(names).spacing(10).wrap().vertical_spacing(10.0)].spacing(14);
@@ -613,7 +613,7 @@ pub fn search(app: &App) -> El<'_> {
             ];
             let b = container(b).padding(18).height(Fill);
             let left = panel(app, c[2], Some(area), Some(rays(app, c[2], 0.5, 0.42, false)), b);
-            row![container(tap(t, left)).width(left_w), right].spacing(16).into()
+            row![container(tap(app, t, left)).width(left_w), right].spacing(16).into()
         }
         None => right.into(),
     };

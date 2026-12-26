@@ -149,8 +149,10 @@ pub async fn get_lyrics(state: &AppState, req: LyricsRequest) -> Option<Lyrics> 
 
 async fn known_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyrics> {
     // Local companions/tags take precedence over remote cache entries, including cached misses.
-    if let Some(path) = crate::local::song_path(&req.video_id) {
-        let path = std::path::PathBuf::from(path);
+    let file = crate::local::song_path(&req.video_id).map(std::path::PathBuf::from);
+    // A saved song has its lyrics inside. Online there may be better ones.
+    let file = file.or_else(|| state.saved.path(&req.video_id).filter(|_| !state.online()));
+    if let Some(path) = file {
         if let Ok(Some(lyrics)) = tokio::task::spawn_blocking(move || local_lyrics(&path)).await {
             return Some(lyrics);
         }

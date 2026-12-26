@@ -200,6 +200,8 @@ pub fn build(
         });
     }
 
+    rt.spawn(app_state.clone().watch_net());
+
     // First-run visitorData bootstrap, off the startup path. A missing visitorData makes every
     // anonymous fallback /player request hit YouTube's "confirm you're not a bot" gate, so one
     // failed fetch (offline at boot, consent interstitial, transient 5xx) used to leave the daemon
@@ -389,6 +391,10 @@ fn spawn_event_pump(
                         // where the Tauri host called `tray::set_playing` / `schedule_idle_exit`.
                         crate::tray::set_playing(playing);
                         lifecycle.playing_changed(playing);
+                    }
+                    PlayerEvent::TrackEnded if state.ended_early().await => {
+                        tracing::info!("the stream broke off");
+                        state.on_track_failed().await;
                     }
                     PlayerEvent::TrackEnded => {
                         state.on_track_ended().await;

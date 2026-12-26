@@ -3,10 +3,12 @@ mod browser_auth;
 mod diagnostics;
 mod download_media;
 mod downloads;
+mod fetch;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod glibc_compat;
 mod lifecycle;
 mod methods;
+mod offline;
 mod server;
 mod sink;
 mod tray;
