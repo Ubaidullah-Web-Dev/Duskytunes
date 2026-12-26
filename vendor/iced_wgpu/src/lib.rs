@@ -22,6 +22,7 @@
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(missing_docs)]
+pub mod fading;
 pub mod layer;
 pub mod primitive;
 pub mod settings;
@@ -758,8 +759,12 @@ impl core::Renderer for Renderer {
         quad: core::renderer::Quad,
         background: impl Into<Background>,
     ) {
+        let mut quad = quad;
+        quad.border.color = fading::tone(quad.border.color);
+        quad.shadow.color = fading::tone(quad.shadow.color);
+        let background = background.into().scale_alpha(fading::seen());
         let (layer, transformation) = self.layers.current_mut();
-        layer.draw_quad(quad, background.into(), transformation);
+        layer.draw_quad(quad, background, transformation);
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {
@@ -815,7 +820,7 @@ impl core::text::Renderer for Renderer {
         layer.draw_paragraph(
             text,
             position,
-            color,
+            fading::tone(color),
             clip_bounds,
             transformation,
         );
@@ -829,7 +834,13 @@ impl core::text::Renderer for Renderer {
         clip_bounds: Rectangle,
     ) {
         let (layer, transformation) = self.layers.current_mut();
-        layer.draw_editor(editor, position, color, clip_bounds, transformation);
+        layer.draw_editor(
+            editor,
+            position,
+            fading::tone(color),
+            clip_bounds,
+            transformation,
+        );
     }
 
     fn fill_text(
@@ -840,7 +851,13 @@ impl core::text::Renderer for Renderer {
         clip_bounds: Rectangle,
     ) {
         let (layer, transformation) = self.layers.current_mut();
-        layer.draw_text(text, position, color, clip_bounds, transformation);
+        layer.draw_text(
+            text,
+            position,
+            fading::tone(color),
+            clip_bounds,
+            transformation,
+        );
     }
 }
 
@@ -872,10 +889,11 @@ impl core::image::Renderer for Renderer {
 
     fn draw_image(
         &mut self,
-        image: core::Image,
+        mut image: core::Image,
         bounds: Rectangle,
         clip_bounds: Rectangle,
     ) {
+        image.opacity *= fading::seen();
         let (layer, transformation) = self.layers.current_mut();
         layer.draw_raster(image, bounds, clip_bounds, transformation);
     }
@@ -889,10 +907,11 @@ impl core::svg::Renderer for Renderer {
 
     fn draw_svg(
         &mut self,
-        svg: core::Svg,
+        mut svg: core::Svg,
         bounds: Rectangle,
         clip_bounds: Rectangle,
     ) {
+        svg.opacity *= fading::seen();
         let (layer, transformation) = self.layers.current_mut();
         layer.draw_svg(svg, bounds, clip_bounds, transformation);
     }

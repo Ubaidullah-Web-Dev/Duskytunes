@@ -108,11 +108,10 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     let mut buttons = row![btn(l, Some("play"), name, true, go)].spacing(8);
     if let Some(saved) = h.saved {
         buttons = buttons.push(
-            ib("heart")
+            like_btn(SAVED, saved)
                 .size(fs::MD)
                 .dia(36.0)
                 .outlined()
-                .active(saved)
                 .on(l, Some(Message::ToggleSaved)),
         );
     }

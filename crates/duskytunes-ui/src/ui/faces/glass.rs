@@ -125,20 +125,26 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(ROUND_BOLD).size(27.0).color(app.look.p.ink).fill().into()
 }
 
-fn line<'a>(app: &App, art: &str, name: String, by: String, long: String, on: bool) -> El<'a> {
+fn line<'a>(
+    app: &App,
+    art: &str,
+    name: String,
+    by: String,
+    long: String,
+    on: bool,
+    like: Option<&Track>,
+) -> El<'a> {
     let l = &app.look;
     let words = column![
         label(name).size(17.0).color(l.p.ink).fill(),
         label(by).size(15.0).color(ink(app, 0.75)).fill()
     ]
     .spacing(2);
-    let r = row![
-        artwork(app, art, 50.0, 15.0, "music"),
-        words,
-        label(long).size(16.0).color(ink(app, 0.75))
-    ]
-    .spacing(16)
-    .align_y(Center);
+    let mut r = row![artwork(app, art, 50.0, 15.0, "music"), words].spacing(16).align_y(Center);
+    if let Some(t) = like {
+        r = r.push(row_heart(app, t, (l.p.ink, l.accent)));
+    }
+    let r = r.push(label(long).size(16.0).color(ink(app, 0.75)));
     let back = if on { ink(app, 0.17) } else { Color::TRANSPARENT };
     container(r)
         .padding([0, 14])
@@ -252,6 +258,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     text(it, "subtitle").into(),
                     text(it, "duration").into(),
                     false,
+                    Some(&Track(it)),
                 ),
             )
         });
@@ -273,6 +280,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     text(it, "subtitle").into(),
                     String::new(),
                     false,
+                    None,
                 ),
             )
         });
@@ -315,13 +323,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         row![
             disc(app, t.icon, 84.0, t.play),
             sign("next", 32.0, l.p.ink, ink(app, 0.6), call("next_track")),
-            sign(
-                "heart",
-                28.0,
-                if app.pb.rating == "like" { l.accent } else { l.p.ink },
-                ink(app, 0.6),
-                Message::ToggleLike
-            ),
+            like(app, 28.0, (l.p.ink, ink(app, 0.6), l.accent)),
         ]
         .spacing(14)
         .align_y(Center)
@@ -362,7 +364,15 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let left = sheet(app, 38.0, container(left).padding(34).width(wide));
     let rows = list.rows(app, 70.0, |i| {
         let t = list.song(i);
-        let e = line(app, &t.thumbnail(), t.title(), t.artists(), t.duration(), list.plays(app, i));
+        let e = line(
+            app,
+            &t.thumbnail(),
+            t.title(),
+            t.artists(),
+            t.duration(),
+            list.plays(app, i),
+            Some(&t),
+        );
         list.press(app, i, hovered_row(l, e))
     });
     let right = sheet(app, 38.0, container(rows).padding([16, 20]).width(Fill));
@@ -392,7 +402,15 @@ pub fn search(app: &App) -> El<'_> {
                 song_press(
                     app,
                     s,
-                    line(app, &t.thumbnail(), t.title(), t.artists(), t.duration(), false),
+                    line(
+                        app,
+                        &t.thumbnail(),
+                        t.title(),
+                        t.artists(),
+                        t.duration(),
+                        false,
+                        Some(&t),
+                    ),
                 )
             });
             let mut r = row![].spacing(26);

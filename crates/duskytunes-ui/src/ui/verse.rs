@@ -354,6 +354,9 @@ impl Sing {
     fn side(self) -> f32 {
         if self.large() {
             28.0
+        } else if self == Sing::Panel && matches!(face::now(), Face::Material | Face::Glass) {
+            // Room for the pill around the line.
+            30.0
         } else {
             18.0
         }
@@ -863,10 +866,11 @@ impl Verse {
 
     fn around(&self, b: Rectangle, (top, tall, wide): (f32, f32, f32)) -> Rectangle {
         let (side, pad) = (self.sing.side(), self.sing.size(b.width) * 0.26);
+        let gap = if self.sing == Sing::Panel { side - 18.0 } else { 0.0 };
         Rectangle {
-            x: b.x,
+            x: b.x + gap,
             y: top - pad,
-            width: (wide + 2.0 * side + pad).min(b.width),
+            width: (wide + 2.0 * (side - gap) + pad).min(b.width - 2.0 * gap),
             height: tall + 2.0 * pad,
         }
     }

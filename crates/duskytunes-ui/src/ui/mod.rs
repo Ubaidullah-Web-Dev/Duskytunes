@@ -5,6 +5,7 @@ pub mod film;
 pub mod float;
 pub mod frame;
 pub mod home;
+pub mod keycaps;
 pub mod kit;
 pub mod lab;
 pub mod library;

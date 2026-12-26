@@ -38,6 +38,7 @@ pub enum Kind {
     Blade,
     Stroke,
     Tap,
+    Heart,
 }
 
 #[derive(Debug, Clone)]
@@ -88,7 +89,7 @@ impl Scene {
             return;
         }
         static START: OnceLock<Instant> = OnceLock::new();
-        let mut f = [0.0f32; FLOATS];
+        let (mut f, seen) = ([0.0f32; FLOATS], iced_wgpu::fading::seen());
         f[4] = self.kind as u8 as f32;
         f[6] = if self.live {
             START.get_or_init(Instant::now).elapsed().as_secs_f32() % 3600.0
@@ -98,7 +99,7 @@ impl Scene {
         f[7] = self.round;
         f[8..16].copy_from_slice(&self.p);
         for (i, c) in self.inks.iter().enumerate() {
-            f[16 + i * 4..20 + i * 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
+            f[16 + i * 4..20 + i * 4].copy_from_slice(&[c.r, c.g, c.b, c.a * seen]);
         }
         if self.live {
             let levels = crate::ui::viz::levels();

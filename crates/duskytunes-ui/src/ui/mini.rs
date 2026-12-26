@@ -225,10 +225,9 @@ fn mono(s: impl Into<String>, c: Color) -> crate::widgets::label::Label {
 fn like(app: &App) -> Option<El<'_>> {
     let id = app.pb.now.as_ref().map(|n| Track(n).id())?;
     (crate::ids::provider_of(&id) == "youtube").then(|| {
-        ib("heart")
+        like_btn(&id, app.pb.rating == "like")
             .size(16.0)
             .dia(32.0)
-            .active(app.pb.rating == "like")
             .on(&app.look, Some(Message::ToggleLike))
     })
 }

@@ -110,8 +110,8 @@ pub fn bar(app: &App) -> El<'_> {
     if w >= 640.0 {
         let on = app.pb.rating == "like";
         let look = if on { (otc, tc) } else { (tc, otc) };
-        let sign = if on { "heart-filled" } else { "heart" };
-        r = r.push(solid(sign, 23.0, (60.0, 60.0), 30.0, look, None, Message::ToggleLike));
+        let heart = heart_now(app, 23.0, look.1);
+        r = r.push(solid_with(heart, (60.0, 60.0), 30.0, look, None, Message::ToggleLike));
     }
     if w >= 980.0 {
         let small = |n: &'static str, m: Message| sign(n, 21.0, opc, l.accent, m);
@@ -272,6 +272,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 i,
                 n,
                 false,
+                &Track(it),
             );
             tap_song(app, &d.songs, i, r)
         });
@@ -382,6 +383,7 @@ fn entry<'a>(
     i: usize,
     n: usize,
     on: bool,
+    like: &Track,
 ) -> El<'a> {
     let l = &app.look;
     let ink = if on { l.on_accent(l.accent) } else { l.p.ink };
@@ -393,6 +395,7 @@ fn entry<'a>(
     let r = row![
         artwork(app, art, 48.0, 12.0, "music"),
         words,
+        row_heart(app, like, (ink, if on { ink } else { l.accent })),
         label(long).size(16.0).color(alpha(ink, 0.75))
     ]
     .spacing(16)
@@ -461,6 +464,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
             i,
             n,
             list.plays(app, i),
+            &t,
         );
         list.press(app, i, hovered_row(l, e))
     });
@@ -501,7 +505,17 @@ pub fn search(app: &App) -> El<'_> {
                 song_press(
                     app,
                     s,
-                    entry(app, &t.thumbnail(), t.title(), t.artists(), t.duration(), i, n, false),
+                    entry(
+                        app,
+                        &t.thumbnail(),
+                        t.title(),
+                        t.artists(),
+                        t.duration(),
+                        i,
+                        n,
+                        false,
+                        &t,
+                    ),
                 )
             });
             let mut right = column![column(rows).spacing(4)].spacing(8).width(Fill);

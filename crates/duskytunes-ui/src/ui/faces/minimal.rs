@@ -262,7 +262,10 @@ fn song<'a>(app: &'a App, list: &List<'a>, i: usize, w: f32) -> El<'a> {
     if w >= 760.0 && !list.album {
         r = r.push(container(cell(t.album(), q)).width(Length::FillPortion(10)));
     }
-    let r = r.push(label(t.duration()).size(19.0).color(q).width(60).align_right()).spacing(14);
+    let r = r
+        .push(row_heart(app, &t, (c, l.accent)))
+        .push(label(t.duration()).size(19.0).color(q).width(60).align_right())
+        .spacing(14);
     list.row(app, i, 54.0, r)
 }
 
@@ -313,9 +316,10 @@ pub fn search(app: &App) -> El<'_> {
             let name = |s: &str| {
                 container(label(s).size(18.0).color(quiet(app))).padding(pad(0.0, 0.0, 8.0, 0.0))
             };
-            let line = |a: String, b: String| {
+            let line = |a: String, b: String, like: Option<&Track>| {
                 let r = row![
                     label(a).size(21.0).color(l.p.ink).fill(),
+                    like.map(|t| row_heart(app, t, (l.p.ink, l.accent))),
                     label(b).size(21.0).color(quiet(app))
                 ]
                 .spacing(16)
@@ -324,11 +328,12 @@ pub fn search(app: &App) -> El<'_> {
             };
             let songs = f.songs.iter().take(8).map(|s| {
                 let t = Track(s);
-                song_press(app, s, line(t.title(), t.duration()))
+                song_press(app, s, line(t.title(), t.duration(), Some(&t)))
             });
             let songs = column![name("Songs"), column(songs)];
             let albums = f.albums.iter().take(8).map(|a| {
-                let r = hovered_row(l, line(text(a, "title").into(), year(text(a, "subtitle"))));
+                let r =
+                    hovered_row(l, line(text(a, "title").into(), year(text(a, "subtitle")), None));
                 mouse_area(r)
                     .on_press(Message::OpenCard(a.clone()))
                     .on_right_press(Message::OpenMenu(MenuFor::Card(a.clone())))

@@ -140,7 +140,7 @@ fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size, closing: boo
 
 fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
     let l = &app.look;
-    let title = |s: &'a str| label(s).size(fs::LG).color(l.p.ink).fill();
+    let title = |s: &'a str| float::title(l, s);
     let small = |s: &'a str| para(s).size(fs::SM).color(l.ink_muted()).width(Fill);
     let actions = |go: &'static str, on: bool| {
         row![
@@ -169,7 +169,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         )
     };
     let body: El = match d {
-        Dialog::Keys => keys(app),
+        Dialog::Keys => super::keycaps::view(app),
         Dialog::Card => super::card::view(app),
         Dialog::Shortcuts => super::shortcuts::dialog(app),
         Dialog::EditPlaylist { name, public, device, .. } => {
@@ -216,11 +216,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         .spacing(12)
         .into(),
         Dialog::AddTo { songs } => {
-            let head = row![
-                title("Add to playlist"),
-                ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
-            ]
-            .align_y(Center);
+            let head = float::head(l, "Add to playlist", Message::CloseOverlay);
             let new = Message::OpenDialog(Dialog::NewPlaylist {
                 name: String::new(),
                 songs: songs.clone(),
@@ -259,7 +255,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         }
     };
     let wide = match d {
-        Dialog::Keys => 720.0f32.min(app.size.width - 48.0),
+        Dialog::Keys => super::keycaps::width(app),
         Dialog::Shortcuts => 480.0,
         Dialog::Card => super::card::SHEET_W.min(app.size.width - 48.0),
         Dialog::EditPlaylist { .. } => 400.0,
@@ -281,41 +277,6 @@ pub fn menu_only(app: &App, win: iced::Size) -> El<'_> {
         (_, Some(Gone::Menu(m))) => menu(app, m, win, true),
         _ => space().into(),
     }
-}
-
-fn keys(app: &App) -> El<'_> {
-    let l = &app.look;
-    let group =
-        |(name, rows): &(&'static str, &'static [(&'static str, &'static str)])| -> El<'static> {
-            let mut c = column![eyebrow(name, l.ink_faint())].spacing(9).width(Fill);
-            for (k, what) in rows.iter().filter(|r| crate::keys::listed(r.1)) {
-                let caps =
-                    container(label(*k).font(crate::theme::mono()).size(fs::XS).color(l.p.ink))
-                        .padding([3, 7])
-                        .style(plate(l.p.paper_lift, l.line(), -4.0));
-                c = c.push(
-                    row![
-                        container(caps).width(112),
-                        para(*what).size(fs::SM).color(l.ink_muted()).width(Fill)
-                    ]
-                    .spacing(8)
-                    .align_y(Center),
-                );
-            }
-            c.into()
-        };
-    let s = crate::keys::SHEET;
-    let head = row![
-        label("Keyboard").size(fs::LG).color(l.p.ink).fill(),
-        ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
-    ]
-    .align_y(Center);
-    column![
-        head,
-        row![group(&s[0]), column![group(&s[1]), group(&s[2])].spacing(20).width(Fill)].spacing(28)
-    ]
-    .spacing(16)
-    .into()
 }
 
 pub fn can_add_to(id: &str) -> bool {

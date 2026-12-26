@@ -171,6 +171,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     text(it, "subtitle").into(),
                     false,
                     i > 0,
+                    &Track(it),
                 );
                 tap_song(app, &d.songs, i, r)
             });
@@ -224,7 +225,6 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let own = || -> El<'_> {
         scene(Pic::Stems, &[44.0], &[l.p.ink]).size(Fill, 120.0).live(app.hero_live()).into()
     };
-    let heart = if app.pb.rating == "like" { l.accent } else { l.p.ink };
     let middle = column![
         big(say, (w * 0.036).clamp(24.0, 52.0), DIDONE_LARGE_IT, 1.04, l.p.ink, 3.0),
         space::vertical(),
@@ -235,7 +235,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         row![
             disc(app, t.icon, 84.0, t.play),
             sign("next", 30.0, l.p.ink, l.accent, call("next_track")),
-            sign("heart", 28.0, heart, l.accent, Message::ToggleLike),
+            like(app, 28.0, (l.p.ink, l.accent, l.accent)),
         ]
         .spacing(18)
         .align_y(Center)
@@ -257,12 +257,21 @@ fn hero(app: &App, w: f32) -> El<'_> {
     column![title, space().height(30), r].into()
 }
 
-fn entry<'a>(app: &App, long: String, name: String, by: String, on: bool, line: bool) -> El<'a> {
+fn entry<'a>(
+    app: &App,
+    long: String,
+    name: String,
+    by: String,
+    on: bool,
+    line: bool,
+    like: &Track,
+) -> El<'a> {
     let l = &app.look;
     let c = if on { l.accent } else { l.p.ink };
     let r = row![
-        label(long).font(DIDONE_LARGE).size(26.0).color(c).width(84),
+        label(long).font(DIDONE).size(23.0).color(c).width(84),
         label(name).size(22.0).color(c).fill(),
+        row_heart(app, like, (c, l.accent)),
         container(italic(by, 20.0, if on { c } else { quiet(app) }).fill().align_right())
             .width(Length::FillPortion(1))
     ]
@@ -294,7 +303,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     .width(left_w);
     let right = list.rows(app, 58.0, |i| {
         let t = list.song(i);
-        let e = entry(app, t.duration(), t.title(), t.artists(), list.plays(app, i), i > 0);
+        let e = entry(app, t.duration(), t.title(), t.artists(), list.plays(app, i), i > 0, &t);
         list.press(app, i, hovered_row(l, e))
     });
     beside(app, &list, left_w, 56.0, 26.0, left.into(), right)
@@ -312,7 +321,11 @@ pub fn search(app: &App) -> El<'_> {
         Ok(f) => {
             let songs = f.songs.iter().take(8).enumerate().map(|(i, s)| {
                 let t = Track(s);
-                song_press(app, s, entry(app, t.duration(), t.title(), t.artists(), false, i > 0))
+                song_press(
+                    app,
+                    s,
+                    entry(app, t.duration(), t.title(), t.artists(), false, i > 0, &t),
+                )
             });
             let mut r = row![].spacing(48);
             if let Some(t) = f.top.as_ref().filter(|_| w >= 760.0) {

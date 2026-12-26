@@ -348,7 +348,7 @@ fn hero(app: &App) -> El<'_> {
     .align_y(Center);
     if crate::ids::provider_of(&t.id()) == "youtube" {
         let liked = app.pb.rating == "like";
-        acts = acts.push(ib("heart").dia(42.0).active(liked).on(l, Some(Message::ToggleLike)));
+        acts = acts.push(like_btn(&t.id(), liked).dia(42.0).on(l, Some(Message::ToggleLike)));
     }
     if wide >= 420.0 {
         acts = acts
@@ -697,7 +697,7 @@ pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
     };
     let corner =
         container(play).width(w).height(w).padding(8).align_x(iced::Right).align_y(iced::Bottom);
-    let whole = reveal(base, corner).from(0.0, 50.0).lift(4.0).ring(border(accent, 2.0, radius));
+    let whole = reveal(base, corner).from(0.0, 22.0).lift(4.0).ring(border(accent, 2.0, radius));
     crate::widgets::wave(whole).into()
 }
 

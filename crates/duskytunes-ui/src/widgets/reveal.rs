@@ -162,9 +162,11 @@ impl<M> Widget<M, Theme, Renderer> for Reveal<'_, M> {
             });
             let Some(clip) = top.bounds().intersection(&(*viewport - up)) else { return };
             r.with_layer(clip, |r| {
-                r.with_translation(self.from * (1.0 - k), |r| {
-                    let c = self.top.as_widget();
-                    c.draw(&tree.children[1], r, theme, style, top, cursor, viewport);
+                iced_wgpu::fading::faded(k, || {
+                    r.with_translation(self.from * (1.0 - k), |r| {
+                        let c = self.top.as_widget();
+                        c.draw(&tree.children[1], r, theme, style, top, cursor, viewport);
+                    });
                 });
                 if let Some(b) = self.ring {
                     let border = Border { color: Color { a: b.color.a * k, ..b.color }, ..b };

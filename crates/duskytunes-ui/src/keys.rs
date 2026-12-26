@@ -35,7 +35,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("V  Shift V", "Visualizer style, colours"),
             ("G", "Statue"),
             ("C", "Lyric card"),
-            ("W", "Watch the video, where there is one"),
+            ("W", "Watch the video"),
             ("X", "Sound and equalizer"),
             ("[  ]", "Lyrics earlier, later"),
         ],

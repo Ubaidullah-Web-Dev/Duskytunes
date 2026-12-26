@@ -141,11 +141,7 @@ fn candidates(app: &App) -> Vec<Value> {
 pub fn dialog(app: &App) -> El<'_> {
     let l = &app.look;
     let p = &app.pins;
-    let head = row![
-        label("Add a shortcut").size(fs::LG).color(l.p.ink).fill(),
-        ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
-    ]
-    .align_y(Center);
+    let head = super::float::head(l, "Add a shortcut", Message::CloseOverlay);
     let bar = row![
         icon("search", fs::MD).color(l.ink_muted()),
         field(
@@ -290,7 +286,7 @@ pub fn grid(app: &App) -> Option<El<'_>> {
             .height(56)
             .align_x(iced::Right)
             .align_y(Center);
-        tiles.push(reveal(base, acts).from(40.0, 0.0).into());
+        tiles.push(reveal(base, acts).from(14.0, 0.0).into());
     }
     let more = row![
         icon("add", fs::MD).color(l.ink_muted()),

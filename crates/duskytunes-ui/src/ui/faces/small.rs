@@ -44,8 +44,7 @@ pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
     let id = pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
     let mut r = row![].align_y(Center);
     if crate::ids::provider_of(&id) == "youtube" {
-        let on = pb.rating == "like";
-        r = r.push(key(if on { "heart-filled" } else { "heart" }, on, Message::ToggleLike));
+        r = r.push(like(app, 18.0, (quiet, hot, hot)));
     }
     if w >= 270.0 || view.is_none() {
         let again = if pb.repeat == "one" { "repeat-one" } else { "repeat" };

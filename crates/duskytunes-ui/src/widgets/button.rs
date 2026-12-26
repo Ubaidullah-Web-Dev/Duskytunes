@@ -23,6 +23,7 @@ pub struct Button<'a, M> {
     height: Length,
     padding: Padding,
     style: Looks<'a>,
+    quiet: bool,
 }
 
 pub fn button<'a, M>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
@@ -35,6 +36,7 @@ pub fn button<'a, M>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
         height: size.height.fluid(),
         padding: Padding::ZERO,
         style: Box::new(|_, _| Style::default()),
+        quiet: false,
     }
 }
 
@@ -57,6 +59,11 @@ impl<'a, M> Button<'a, M> {
     }
     pub fn on_press_maybe(mut self, m: Option<M>) -> Self {
         self.on_press = m;
+        self
+    }
+    /// No click effect, what is inside has its own.
+    pub fn quiet(mut self, on: bool) -> Self {
+        self.quiet = on;
         self
     }
     pub fn style(mut self, f: impl Fn(&Theme, Status) -> Style + 'a) -> Self {
@@ -210,7 +217,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             match ev {
                 mouse::Event::ButtonPressed(mouse::Button::Left) if over => {
                     state.pressed = true;
-                    if let Some(at) = cursor.position() {
+                    if self.quiet {
+                        super::tap::hush();
+                    } else if let Some(at) = cursor.position() {
                         let round = state.shown.border.radius.top_left.max(0.0);
                         super::tap::tapped(at, layout.bounds(), round);
                     }

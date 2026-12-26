@@ -318,7 +318,6 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
     let pic = playing_cover(app, spot::FRONT, &t.art, art, art / 2.0);
     let pic: El =
         if app.film.showing() { pic } else { stack![ring, container(pic).center(d)].into() };
-    let heart = if app.pb.rating == "like" { l.accent } else { l.p.ink };
     let mut words = column![
         label(t.hello).size(24.0).color(quiet(app)).fill(),
         big(t.title, (w * 0.086).clamp(40.0, 122.0), MINCHO_BOLD, 1.02, l.p.ink, 2.0),
@@ -327,7 +326,7 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
         row![
             disc(app, t.icon, 84.0, t.play),
             sign("next", 30.0, l.p.ink, l.accent, call("next_track")),
-            sign("heart", 28.0, heart, l.accent, Message::ToggleLike)
+            like(app, 28.0, (l.p.ink, l.accent, l.accent))
         ]
         .spacing(18)
         .align_y(Center)
@@ -375,7 +374,9 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         if w >= 520.0 {
             r = r.push(label(t.artists()).size(20.0).color(q).fill());
         }
-        let r = r.push(label(t.duration()).size(20.0).color(q).width(60).align_right());
+        let r = r
+            .push(row_heart(app, &t, (c, l.accent)))
+            .push(label(t.duration()).size(20.0).color(q).width(60).align_right());
         let r = column![container(r).height(53).align_y(Center), hline(alpha(l.p.ink, 0.13))];
         list.press(app, i, hovered_row(l, r))
     });
@@ -395,16 +396,20 @@ pub fn search(app: &App) -> El<'_> {
     let body: El = match found(app) {
         Err(e) => container(e).padding(pad(24.0, edge, 0.0, edge)).height(Fill).into(),
         Ok(f) => {
-            let line = |a: String, b: String, size: f32| {
+            let line = |a: String, b: String, size: f32, like: Option<&Track>| {
                 let r = row![
                     label(a).size(size).color(l.p.ink).fill(),
+                    like.map(|t| row_heart(app, t, (l.p.ink, l.accent))),
                     label(b).size(size - 2.0).color(quiet(app))
                 ];
                 container(r.spacing(12).align_y(Center)).height(56).align_y(Center)
             };
             let songs = f.songs.iter().take(8).map(|s| {
                 let t = Track(s);
-                let c = column![line(t.title(), t.duration(), 22.0), hline(alpha(l.p.ink, 0.14))];
+                let c = column![
+                    line(t.title(), t.duration(), 22.0, Some(&t)),
+                    hline(alpha(l.p.ink, 0.14))
+                ];
                 song_press(app, s, c)
             });
             let mut r = row![].spacing(64);
@@ -427,7 +432,7 @@ pub fn search(app: &App) -> El<'_> {
             if w >= 1060.0 && !f.albums.is_empty() {
                 let rows = f.albums.iter().take(7).map(|a| {
                     let year = super::minimal::year(text(a, "subtitle"));
-                    tap(a, line(text(a, "title").to_string(), year, 21.0))
+                    tap(a, line(text(a, "title").to_string(), year, 21.0, None))
                 });
                 r = r.push(
                     column![label("Albums").size(19.0).color(quiet(app)), column(rows)].width(330),

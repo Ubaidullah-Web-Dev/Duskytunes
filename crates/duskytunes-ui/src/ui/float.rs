@@ -102,6 +102,46 @@ pub fn opening<'a>(
     pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
 }
 
+/// The name of a dialog.
+pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
+    let set = |font, size: f32| label(words).font(font).size(size).color(l.p.ink).fill();
+    let loud =
+        |font, size: f32, c: Color| label(words.to_uppercase()).font(font).size(size).color(c);
+    match face::now() {
+        Face::Lithic => set(crate::theme::display(), 25.0).into(),
+        Face::Minimal => set(crate::theme::ui(), 22.0).into(),
+        Face::Material => set(crate::theme::display(), 25.0).into(),
+        Face::Glass => set(face::ROUND_BOLD, 23.0).into(),
+        Face::Magazine => set(face::DIDONE_IT, 33.0).into(),
+        Face::Arcade => {
+            let gold = face::chord(&l.t, l.accent)[2];
+            container(loud(face::PRESS, 17.0, gold).fill()).padding([4, 0]).into()
+        }
+        Face::Comic => {
+            let c = face::chord(&l.t, l.accent)[2];
+            let edge = Border { color: Color::BLACK, width: 3.0, radius: 0.0.into() };
+            let style = container::Style {
+                background: Some(c.into()),
+                border: edge,
+                shadow: hard(Color::BLACK, 4.0),
+                ..Default::default()
+            };
+            let words = loud(face::BANG, 25.0, face::on(c));
+            let tag = container(words).padding([4, 14]).style(move |_| style);
+            container(tag).width(Fill).into()
+        }
+        Face::Ink => {
+            let seal = container(space()).width(14).height(14).style(plate_bare(l.accent, 3.0));
+            row![seal, set(crate::theme::display(), 26.0)].spacing(12).align_y(Center).into()
+        }
+    }
+}
+/// The same with a button to close it.
+pub fn head<'a>(l: &Look, words: &str, close: Message) -> El<'a> {
+    let close = ib("close").size(fs::MD).on(l, Some(close));
+    row![container(title(l, words)).width(Fill), close].spacing(8).align_y(Center).into()
+}
+
 pub fn row_h() -> f32 {
     match face::now() {
         Face::Lithic => 34.0,

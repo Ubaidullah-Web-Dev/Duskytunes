@@ -645,7 +645,12 @@ impl<'a> List<'a> {
         if self.album && !crate::ids::is_local(id) {
             let d = app.route().media.data.as_ref();
             let kept = d.and_then(|d| d.get("inLibrary")).and_then(Value::as_bool);
-            r = r.push(b("heart").active(kept.unwrap_or(false)).on(l, Some(Message::ToggleSaved)));
+            r = r.push(
+                like_btn(SAVED, kept.unwrap_or(false))
+                    .dia(44.0)
+                    .size(20.0)
+                    .on(l, Some(Message::ToggleSaved)),
+            );
         }
         r = r.push(b("more").on(l, Some(Message::OpenMenu(MenuFor::Page))));
         if !self.album {
@@ -791,6 +796,31 @@ pub fn answer<'a>(app: &'a App, at: (f32, f32), body: impl Into<El<'a>>) -> El<'
     super::quick::under_at(app, super::quick::Place::Search, at, f32::INFINITY, body.into())
 }
 
+/// The heart of a song in a list. It shows up with the pointer and stays once the song is liked.
+pub fn row_heart<'a>(app: &App, t: &Track, (ink, full): (Color, Color)) -> El<'a> {
+    let id = t.id();
+    if id.is_empty() || crate::ids::is_local(&id) || crate::ids::is_radio(&id) {
+        return space().width(36).into();
+    }
+    let on = app.ratings.get(&id).map(String::as_str).unwrap_or(text(t.0, "rating")) == "like";
+    let pic = crate::widgets::heart(&id, on, 19.0, full);
+    let b = button(iced::widget::center(pic))
+        .width(36)
+        .height(36)
+        .quiet(true)
+        .on_press(Message::Rate(id, !on))
+        .style(move |_, st| looks::Style {
+            text_color: if st == looks::Status::Active { alpha(ink, 0.7) } else { full },
+            ..looks::Style::default()
+        });
+    let b: El = if face::now() == Face::Arcade && app.page() != Page::Search {
+        // On a cover, so it needs a ground of its own.
+        container(b).style(plate_bare(Color { a: 0.72, ..Color::BLACK }, 0.0)).into()
+    } else {
+        b.into()
+    };
+    crate::widgets::shy(b, on, 0.0).into()
+}
 pub fn song_press<'a>(app: &'a App, s: &Value, face: impl Into<El<'a>>) -> El<'a> {
     let menu = MenuFor::Track { song: s.clone(), source: String::new(), remove: None };
     mouse_area(hovered_row(&app.look, face))
@@ -854,9 +884,21 @@ pub fn marked<'a>(face: impl Into<El<'a>>, mark: Option<Pill>) -> El<'a> {
 }
 
 pub fn sign<'a>(name: &'static str, size: f32, ink: Color, hot: Color, msg: Message) -> El<'a> {
+    signed(glyph(name, size).into(), size, ink, hot, msg)
+}
+/// The heart of the song that plays: its colour, under the pointer, and once it is liked.
+pub fn like<'a>(app: &App, size: f32, (ink, hot, full): (Color, Color, Color)) -> El<'a> {
+    signed(heart_now(app, size, full), size, ink, hot, Message::ToggleLike)
+}
+pub fn heart_now<'a>(app: &App, size: f32, full: Color) -> El<'a> {
+    let id = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
+    crate::widgets::heart(&id, app.pb.rating == "like", size, full).into()
+}
+fn signed<'a>(pic: El<'a>, size: f32, ink: Color, hot: Color, msg: Message) -> El<'a> {
     let pad = (40.0 - size).max(8.0) / 2.0;
-    button(glyph(name, size))
+    button(pic)
         .padding(pad)
+        .quiet(matches!(msg, Message::ToggleLike))
         .on_press(msg)
         .style(move |_, st| looks::Style {
             text_color: if st == looks::Status::Active { ink } else { hot },
@@ -877,6 +919,16 @@ pub fn link<'a>(words: Label, ink: Color, hot: Color, msg: Message) -> El<'a> {
 pub fn solid<'a>(
     name: &'static str,
     size: f32,
+    wide: (f32, f32),
+    round: impl Into<iced::border::Radius>,
+    look: (Color, Color),
+    line: Option<(Color, f32)>,
+    msg: Message,
+) -> El<'a> {
+    solid_with(glyph(name, size).into(), wide, round, look, line, msg)
+}
+pub fn solid_with<'a>(
+    pic: El<'a>,
     (w, h): (f32, f32),
     round: impl Into<iced::border::Radius>,
     (ground, ink): (Color, Color),
@@ -884,10 +936,11 @@ pub fn solid<'a>(
     msg: Message,
 ) -> El<'a> {
     let radius = round.into();
-    button(iced::widget::center(glyph(name, size)))
+    button(iced::widget::center(pic))
         .padding(0)
         .width(w)
         .height(h)
+        .quiet(matches!(msg, Message::ToggleLike))
         .on_press(msg)
         .style(move |_, st| {
             let k = match st {
@@ -1000,9 +1053,7 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     let youtube =
         pb.now.as_ref().is_some_and(|n| crate::ids::provider_of(&Track(n).id()) == "youtube");
     if w >= 760.0 && youtube {
-        let on = pb.rating == "like";
-        let sign = if on { "heart-filled" } else { "heart" };
-        r = r.push(b(sign, on, "Like", Message::ToggleLike));
+        r = r.push(tipped_above(l, like(app, 18.0, (ink, hot, hot)), "Like".to_string()));
     }
     if app.film.there() {
         let on = app.film.showing();

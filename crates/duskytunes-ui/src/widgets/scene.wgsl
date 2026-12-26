@@ -408,6 +408,217 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     }
 }
 
+/// Distance to the line of the heart icon, taken from its own curves (the right half, the left one
+/// mirrors it). `u`: how large one unit of the icon is.
+fn heart(p: vec2<f32>, u: f32) -> f32 {
+    var h = array<vec2<f32>, 25>(
+        vec2(0.000, -6.000), vec2(0.961, -6.880), vec2(1.852, -7.537), vec2(2.688, -8.000),
+        vec2(3.481, -8.296), vec2(4.248, -8.454), vec2(5.000, -8.500), vec2(6.188, -8.363),
+        vec2(7.257, -7.972), vec2(8.183, -7.359), vec2(8.944, -6.554), vec2(9.515, -5.590),
+        vec2(9.875, -4.497), vec2(10.000, -3.306), vec2(9.682, -1.425), vec2(8.826, 0.458),
+        vec2(7.578, 2.289), vec2(6.084, 4.012), vec2(4.491, 5.569), vec2(2.944, 6.907),
+        vec2(1.589, 7.968), vec2(1.219, 8.201), vec2(0.826, 8.367), vec2(0.417, 8.467),
+        vec2(0.000, 8.500)
+    );
+    let q = vec2(abs(p.x), p.y) / u;
+    var d = 1.0e6;
+    var inside = false;
+    for (var i = 0; i < 24; i++) {
+        let a = h[i];
+        let b = h[i + 1];
+        let e = b - a;
+        let w = q - a - e * clamp(dot(q - a, e) / dot(e, e), 0.0, 1.0);
+        d = min(d, dot(w, w));
+        if ((a.y > q.y) != (b.y > q.y) && q.x < a.x + e.x * (q.y - a.y) / e.y) { inside = !inside; }
+    }
+    return select(sqrt(d), -sqrt(d), inside) * u;
+}
+/// The full heart, as large as the outline around it.
+fn body(p: vec2<f32>, u: f32, big: f32) -> f32 {
+    return heart(p / big, u) * big - 0.75 * u;
+}
+/// Both halves of a broken heart: how far apart, how tilted, how far they fell.
+fn broken(p: vec2<f32>, u: f32, gap: f32, tilt: f32, fell: f32) -> f32 {
+    var d = 1.0e6;
+    for (var i = 0; i < 2; i++) {
+        let side = f32(i) * 2.0 - 1.0;
+        let q = turn(p - vec2(side * gap, fell), side * tilt);
+        let zig = (abs(fract(q.y / (u * 6.4) + 0.2) - 0.5) * 2.0 - 0.5) * u * 4.0;
+        d = min(d, max(body(q, u, 1.0), -side * (q.x - zig)));
+    }
+    return d;
+}
+
+/// A song is liked, or not any more. p: time, interface, size of the icon, 1 for liked, seed.
+/// Inks: liked, the empty outline, then those of a click. It ends exactly on the resting icon.
+fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let t = s.p.x;
+    let u = s.p.z / 24.0;
+    let up = s.p.w > 0.5;
+    let seed = s.q.x;
+    let v = at - size * 0.5;
+    let d = length(v);
+    let a = atan2(v.y, v.x);
+    let gone = 1.0 - t;
+    let slow = 1.0 - pow(gone, 3.0);
+    let soft = t * t * (3.0 - 2.0 * t);
+    let full = s.ink[0];
+    let empty = over(vec4(0.0), s.ink[1], edge(abs(heart(v, u)) - 0.75 * u));
+    var c = empty;
+    switch i32(s.p.y) {
+        case 1: {
+            // Minimal: it fills from the bottom, and one thin ring leaves.
+            let k = select(1.0 - soft, soft, up);
+            c = over(c, full, edge(max(body(v, u, 1.0), u * (10.0 - 20.0 * k) - v.y)));
+            if (up) { c = over(c, full, edge(abs(d - u * (12.0 + 20.0 * slow)) - 0.6) * gone); }
+            return c;
+        }
+        case 2: {
+            // Material: it springs up from a scalloped cookie that opens behind it.
+            if (!up) {
+                let dip = 1.0 - 0.2 * sin(min(t * 1.4, 1.0) * PI);
+                c = over(vec4(0.0), s.ink[1], edge(abs(heart(v / dip, u)) * dip - 0.75 * u));
+                return over(c, full, edge(max(body(v, u, dip), d - u * 14.0 * (1.0 - slow))));
+            }
+            let lobe = 1.0 + 0.09 * cos(9.0 * (a + slow * 1.2));
+            let wide = u * 25.0 * (1.0 - pow(1.0 - min(t * 1.7, 1.0), 3.0));
+            c = over(vec4(0.0), full, edge(d / lobe - wide) * 0.3 * (1.0 - smoothstep(0.35, 0.95, t)));
+            c = over(c, s.ink[1], edge(abs(heart(v, u)) - 0.75 * u) * (1.0 - min(t * 5.0, 1.0)));
+            return over(c, full, edge(body(v, u, max(1.0 - exp(-7.0 * t) * cos(13.0 * t), 0.02))));
+        }
+        case 3: {
+            // Glass: it fills like a glass, the surface swings until it is calm.
+            let k = select(1.0 - soft, soft, up);
+            let swing = sin(v.x / u * 0.42 + t * 15.0) * 2.4 * u * sin(t * PI);
+            let top = u * (11.0 - 22.0 * k) + swing;
+            let fill = max(body(v, u, 1.0), top - v.y);
+            c = over(c, full, edge(fill));
+            c = over(c, vec4(1.0), edge(max(fill, v.y - top - 1.6 * u)) * 0.5 * sin(t * PI));
+            if (up) {
+                for (var i = 0; i < 2; i++) {
+                    let w = clamp((t - 0.25 - f32(i) * 0.16) / 0.59, 0.0, 1.0);
+                    let far = (d - u * (11.0 + 23.0 * w)) / (u * 1.8);
+                    c = over(c, full, exp(-far * far) * 0.55 * (1.0 - w) * step(0.001, w));
+                }
+            }
+            return c;
+        }
+        case 4: {
+            // Magazine: inked in one slanted pass, with the strokes of an asterisk around it.
+            let front = v.x + v.y * 0.45 - u * (34.0 * slow - 17.0);
+            c = over(c, full, edge(max(body(v, u, 1.0), select(-front, front, up))));
+            if (up) {
+                let near = (fract(a / (2.0 * PI) * 12.0) - 0.5) * PI / 6.0;
+                let head = 14.0 + slow * 18.0;
+                let tail = 14.0 + t * t * 18.0;
+                let q = vec2(cos(near) * d - (head + tail) * 0.5 * u, sin(near) * d);
+                let long = vec2((head - tail) * 0.5 * u + 0.3, 0.05 * s.p.z * gone + 0.3);
+                c = over(c, s.ink[4], edge(box(q, long, 0.0)) * step(0.06, t) * step(t, 0.97));
+            }
+            return c;
+        }
+        case 5: {
+            // Arcade: large pixels in few steps. Unliked, they drop out of it one by one.
+            let g = max(round(s.p.z / 9.0), 2.0);
+            let beat = floor(t * 9.0);
+            var p = (floor(v / g) + 0.5) * g;
+            if (t > 0.88) {
+                return select(empty, over(vec4(0.0), full, edge(body(v, u, 1.0))), up);
+            }
+            if (!up) {
+                for (var i = 0; i < 7; i++) {
+                    let q = p - vec2(0.0, f32(i) * g);
+                    let when = 1.0 + floor(hash(floor(q / g) + seed) * 6.0);
+                    let row = max(beat - when, 0.0);
+                    if (f32(i) == row && body(q, u, 1.0) < 0.0) { c = over(c, full, 1.0 - row / 7.0); }
+                }
+                return c;
+            }
+            let big = select(select(1.0, 1.25, beat < 5.0), 0.7, beat < 1.0);
+            let far = u * (15.0 + floor(slow * 6.0) * 3.4);
+            for (var i = 0; i < 8; i++) {
+                let w = f32(i) * PI / 4.0;
+                let q = abs(p - floor(vec2(cos(w), sin(w)) * far / g) * g);
+                let half = select(0.6, 1.1, t < 0.5) * g;
+                c = over(c, select(s.ink[3], full, i % 2 == 0), step(max(q.x, q.y), half));
+            }
+            let blink = select(full, vec4(1.0), beat == 1.0 || beat == 3.0);
+            return over(c, blink, step(body(p, u, big), 0.0));
+        }
+        case 6: {
+            // Comic: it jumps out of a star. Unliked, it breaks.
+            if (!up) {
+                let k = max(t - 0.12, 0.0) / 0.88;
+                let q = broken(v, u, u * (0.4 + 6.0 * k), k * 0.8, u * k * k * 24.0);
+                let still = 1.0 - smoothstep(0.7, 1.0, t);
+                c = vec4(empty.rgb, empty.a * smoothstep(0.3, 0.9, t));
+                c = over(c, s.ink[4], edge(q - 1.4) * still);
+                return over(c, full, edge(q) * still);
+            }
+            let spike = abs(fract(a / (2.0 * PI) * 11.0 + seed) - 0.5) * 2.0;
+            let r = u * 30.0 * (1.0 - pow(1.0 - min(t * 3.0, 1.0), 3.0)) * (0.6 + 0.45 * spike);
+            let hollow = edge(max(t - 0.4, 0.0) / 0.5 * u * 34.0 - d);
+            c = over(vec4(0.0), s.ink[4], edge(d - r - 2.2) * hollow);
+            c = over(c, s.ink[3], edge(d - r) * hollow);
+            let big = max(1.0 + 0.55 * exp(-5.0 * t) * cos(15.0 * t) - exp(-22.0 * t), 0.05);
+            let q = turn(v, 0.35 * exp(-4.5 * t) * sin(17.0 * t));
+            let h = body(q, u, big);
+            c = over(c, s.ink[4], edge(h - 2.0) * (1.0 - smoothstep(0.7, 1.0, t)));
+            return over(c, full, edge(h));
+        }
+        case 7: {
+            // Ink: a wet brush touches the paper and the heart soaks it up.
+            let torn = (noise(a * 2.1 + 9.0, seed) - 0.5) * 9.0 + (noise(a * 6.0, seed) - 0.5) * 4.0;
+            if (!up) {
+                let wet = edge(max(body(v, u, 1.0), u * (slow * 19.0 - 3.0 + torn * 0.7) - d));
+                return over(c, full, wet * (1.0 - 0.6 * t));
+            }
+            let from_tip = length(v - vec2(-3.0, 4.0) * u);
+            let soak = from_tip - u * (slow * 25.0 + torn * gone);
+            c = over(c, full, clamp(0.5 - soak / (u * 2.5), 0.0, 1.0) * edge(body(v, u, 1.0)));
+            let dry = exp(-max(0.0, t - 0.2) * 4.5) * (1.0 - smoothstep(0.75, 1.0, t));
+            for (var i = 0; i < 9; i++) {
+                let h = hash(vec2(f32(i), seed));
+                let w = f32(i) * 0.7 + h;
+                let q = vec2(cos(w), sin(w)) * u * (12.0 + 17.0 * h) * (0.4 + 0.6 * slow);
+                c = over(c, full, edge(length(v - q) - u * (0.6 + 1.5 * h)) * dry);
+            }
+            return c;
+        }
+        default: {
+            // Lithic: two halves of stone slide together, and chips fly from the seam.
+            if (!up) {
+                let k = max(t - 0.1, 0.0) / 0.9;
+                let q = broken(v, u, u * (0.35 + 3.2 * k), k * 0.45, u * k * k * 20.0);
+                c = vec4(empty.rgb, empty.a * smoothstep(0.25, 0.85, t));
+                return over(c, full, edge(q) * (1.0 - smoothstep(0.55, 1.0, t)));
+            }
+            let come = min(t / 0.34, 1.0);
+            let hit = max(t - 0.34, 0.0) / 0.66;
+            if (come < 1.0) {
+                let q = broken(v, u, u * 13.0 * (1.0 - come * come), 0.0, 0.0);
+                return over(c, full, edge(q) * come);
+            }
+            let fly = 1.0 - pow(1.0 - hit, 3.0);
+            for (var i = 0; i < 10; i++) {
+                let h = hash(vec2(f32(i), seed));
+                let k = hash(vec2(f32(i) + 20.0, seed));
+                let side = f32(i % 2) * 2.0 - 1.0;
+                let way = vec2(side * (6.0 + 18.0 * h), -16.0 + 20.0 * k) * fly;
+                let q = turn(v - (way + vec2(0.0, hit * hit * 20.0)) * u, h * 6.0 + hit * 5.0);
+                let half = u * vec2(1.0 + 1.1 * k, 0.8 + 0.8 * h) * (1.0 - hit * hit);
+                let ink = select(s.ink[4], full, i % 3 != 0);
+                c = over(c, ink, edge(max(abs(q.x) - half.x, abs(q.y) - half.y)) * step(hit, 0.98));
+            }
+            let big = 1.0 + 0.16 * exp(-7.0 * hit) * cos(hit * 16.0) * (1.0 - hit);
+            c = over(c, full, edge(body(v, u, big)));
+            let seam = broken(v, u, 0.0, 0.0, 0.0);
+            let shine = (1.0 - edge(seam + 0.7)) * edge(body(v, u, 1.0)) * exp(-hit * 6.0);
+            return over(c, vec4(1.0), shine * 0.8 * (1.0 - hit));
+        }
+    }
+}
+
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -776,7 +987,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         case 18: { c = open(at, size); }
         case 19: { c = blade(at, size); }
         case 20: { c = stroke(at, size); }
-        default: { c = tapped(at); }
+        case 21: { c = tapped(at); }
+        default: { c = hearted(at, size); }
     }
     if (s.a.w > 0.0) {
         c.a *= edge(box(at - size * 0.5, size * 0.5, min(s.a.w, min(size.x, size.y) * 0.5)));

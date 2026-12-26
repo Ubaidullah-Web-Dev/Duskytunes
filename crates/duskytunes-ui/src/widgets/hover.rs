@@ -63,6 +63,10 @@ pub fn lit<T>(k: f32, draw: impl FnOnce() -> T) -> T {
     out
 }
 
+pub fn hot() -> f32 {
+    HOT.get()
+}
+
 fn edges(b: Rectangle) -> [f32; 4] {
     [b.x, b.y, b.x + b.width, b.y + b.height]
 }

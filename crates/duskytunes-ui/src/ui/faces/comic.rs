@@ -281,6 +281,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     text(it, "duration").into(),
                     false,
                     w,
+                    &Track(it),
                 );
                 tap_song(app, &d.songs, i, r)
             });
@@ -446,6 +447,7 @@ fn strip<'a>(
     long: String,
     on: bool,
     w: f32,
+    like: &Track,
 ) -> El<'a> {
     let c = colours(app);
     let k = black(app);
@@ -462,7 +464,10 @@ fn strip<'a>(
     if w >= 620.0 {
         r = r.push(label(by).font(COMIC).size(19.0).color(ink).width(w * 0.26).align_right());
     }
-    let r = r.push(label(long).size(19.0).color(ink).width(56).align_right());
+    let red = if on { ink } else { c[1] };
+    let r = r
+        .push(row_heart(app, like, (ink, red)))
+        .push(label(long).size(19.0).color(ink).width(56).align_right());
     container(container(r).padding(pad(0.0, 16.0, 0.0, 0.0)))
         .padding(4)
         .height(56)
@@ -512,6 +517,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
             t.duration(),
             list.plays(app, i),
             w,
+            &t,
         );
         list.press(app, i, reveal(e, space()).lift(2.0))
     });
@@ -549,6 +555,7 @@ pub fn search(app: &App) -> El<'_> {
         let r = row![
             loud(app, &t.title(), 28.0).fill(),
             label(t.artists()).size(18.0).color(l.p.ink_dim).width(170).align_right(),
+            row_heart(app, &t, (l.p.ink, c[1])),
             label(t.duration()).size(19.0).color(l.p.ink).width(56).align_right()
         ];
         let line = if i > 0 { black(app) } else { Color::TRANSPARENT };

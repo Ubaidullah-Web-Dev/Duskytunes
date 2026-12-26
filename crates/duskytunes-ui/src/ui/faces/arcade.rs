@@ -98,6 +98,8 @@ fn frame<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     });
     inner.into()
 }
+const RED: &str = "#ff3b5c";
+
 fn framed<'a>(app: &App, url: &str, px: f32, line: f32, c: Color) -> El<'a> {
     container(artwork(app, url, px, 0.0, "music")).padding(line).style(plate_bare(c, 0.0)).into()
 }
@@ -181,7 +183,7 @@ pub fn bar(app: &App) -> El<'_> {
     if (1200.0..1380.0).contains(&w) || w >= 1500.0 {
         let full = (app.pb.volume / 20.0).round() as usize;
         let hearts = (0..5).map(|i| {
-            let red = if i < full { hex("#ff3b5c") } else { mix(night(app), c, 0.28) };
+            let red = if i < full { hex(RED) } else { mix(night(app), c, 0.28) };
             sign("heart-filled", 26.0, red, hex("#ff7a90"), Message::Hearts((i + 1) as f64 * 20.0))
         });
         r = r.push(row(hearts).spacing(-14.0));
@@ -477,8 +479,13 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
                 .max_width(cell - 14.0)
                 .style(plate_bare(l.p.paper, 0.0));
             let art = t.thumbnail();
-            let stop = column![
+            let heart = row_heart(app, &t, (Color::WHITE, hex(RED)));
+            let pic = over(
                 framed(app, &art, 92.0, 6.0, c),
+                container(heart).width(104).align_x(iced::Right),
+            );
+            let stop = column![
+                pic,
                 container(space())
                     .width(104)
                     .height(8)
@@ -585,6 +592,7 @@ pub fn search(app: &App) -> El<'_> {
                         .color(l.p.ink_dim)
                         .width(200)
                         .align_right(),
+                    row_heart(app, &t, (l.p.ink, hex(RED))),
                     label(t.duration())
                         .font(PRESS)
                         .size(15.0)

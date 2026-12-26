@@ -1,0 +1,183 @@
+//! The list of keyboard shortcuts. Every interface has its own keys and its own way to set the list.
+
+use super::float;
+use super::kit::*;
+use crate::app::{App, Message};
+use crate::face::{self, Face, BANG, DIDONE_IT, PRESS};
+use crate::keys::{listed, SHEET};
+use crate::theme::{self, alpha, fs};
+use crate::widgets::label;
+use iced::widget::{column, container, row, space, text as para};
+use iced::{Border, Center, Color, Fill, Font, Length, Shadow, Vector};
+
+const GAP: f32 = 28.0;
+/// Room for the longest combination.
+fn keys_w() -> f32 {
+    if face::now() == Face::Arcade {
+        146.0
+    } else {
+        132.0
+    }
+}
+
+fn columns(app: &App) -> usize {
+    match app.size.width {
+        w if w >= 1160.0 => 3,
+        w if w >= 800.0 => 2,
+        _ => 1,
+    }
+}
+
+pub fn width(app: &App) -> f32 {
+    let most = [460.0, 840.0, 1180.0][columns(app) - 1];
+    (app.size.width - 48.0).min(most)
+}
+
+/// One key. `loud`: the colour its group has where an interface uses several.
+fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
+    let f = face::now();
+    let one = key.chars().count() == 1;
+    let (font, size, ink): (Font, f32, Color) = match f {
+        Face::Minimal => (theme::bold(), 15.0, l.p.ink),
+        Face::Magazine => (DIDONE_IT, 21.0, l.accent),
+        Face::Arcade => (PRESS, 11.0, face::on(loud)),
+        Face::Comic => (BANG, 18.0, face::on(loud)),
+        Face::Ink => (theme::bold(), 15.0, l.accent),
+        Face::Material => (theme::bold(), 13.0, l.p.ink),
+        Face::Glass => (theme::bold(), 13.0, l.p.ink),
+        Face::Lithic => (theme::ui(), 13.0, l.p.ink),
+    };
+    let word = label(key.to_string()).font(font).size(size).color(ink);
+    if key == "\u{2013}" {
+        return label("to").size(14.0).color(l.ink_faint()).into();
+    }
+    if matches!(f, Face::Minimal | Face::Magazine) {
+        // Type alone, a thin line stands for the edge of the key.
+        let line = if f == Face::Minimal { l.accent } else { Color::TRANSPARENT };
+        let line = container(space()).height(1).width(Fill).style(bg(line));
+        let c = container(column![container(word).center_x(iced::Shrink), line].spacing(1));
+        return c.width(iced::Shrink).padding([0, 3]).into();
+    }
+    let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
+    // Colour, border and how thick the key is below.
+    let (back, border, deep, under) = match f {
+        Face::Lithic => (l.p.paper, edge(l.line_strong(), 1.0, -5.0), 2.5, alpha(l.p.ink, 0.28)),
+        Face::Material => {
+            (alpha(l.accent, 0.24), edge(Color::TRANSPARENT, 0.0, 10.0), 0.0, Color::TRANSPARENT)
+        }
+        Face::Glass => {
+            (alpha(l.p.ink, 0.13), edge(alpha(l.p.ink, 0.3), 1.0, 9.0), 0.0, Color::TRANSPARENT)
+        }
+        Face::Arcade => (loud, edge(Color::TRANSPARENT, 0.0, 0.0), 4.0, dark(loud)),
+        Face::Comic => (loud, edge(Color::BLACK, 2.0, 0.0), 0.0, Color::BLACK),
+        _ => (alpha(l.accent, 0.08), edge(alpha(l.accent, 0.7), 1.5, 3.0), 0.0, Color::TRANSPARENT),
+    };
+    let shadow = if f == Face::Comic {
+        Shadow { color: Color::BLACK, offset: Vector::new(2.5, 2.5), blur_radius: 0.0 }
+    } else {
+        Shadow::default()
+    };
+    let style =
+        container::Style { background: Some(back.into()), border, shadow, ..Default::default() };
+    let top = container(word).height(24).align_y(Center).align_x(Center).style(move |_| style);
+    let top = if one { top.width(26) } else { top.padding([0, 8]) };
+    if deep <= 0.0 {
+        return top.into();
+    }
+    let radius = border.radius;
+    container(top)
+        .padding(pad(0.0, 0.0, deep, 0.0))
+        .style(move |_| container::Style {
+            background: Some(under.into()),
+            border: Border { radius, ..Border::default() },
+            ..Default::default()
+        })
+        .into()
+}
+fn dark(c: Color) -> Color {
+    Color { r: c.r * 0.55, g: c.g * 0.55, b: c.b * 0.55, a: 1.0 }
+}
+
+/// Two spaces part keys that do different things, one space keys that are pressed together.
+fn caps<'a>(l: &Look, keys: &str, loud: Color) -> El<'a> {
+    let sets = keys.split("  ").map(|set| {
+        let set = set.split(' ').map(|k| cap(l, k, loud));
+        row(set).spacing(4).align_y(Center).into()
+    });
+    row(sets).spacing(9).align_y(Center).into()
+}
+
+fn group<'a>(l: &Look, n: usize) -> El<'a> {
+    let f = face::now();
+    let (name, rows) = SHEET[n];
+    let chord = face::chord(&l.t, l.accent);
+    let loud = chord[[0, 2, 4][n % 3]];
+    let title = |font: Font, size: f32, c: Color| label(name).font(font).size(size).color(c);
+    let head: El = match f {
+        Face::Lithic => title(theme::display(), 19.0, l.p.ink).into(),
+        Face::Minimal => title(theme::ui(), 14.0, l.ink_muted()).into(),
+        Face::Magazine => {
+            column![title(theme::display(), 25.0, l.p.ink), hline(l.p.ink)].spacing(6).into()
+        }
+        Face::Arcade => label(name.to_uppercase()).font(PRESS).size(12.0).color(loud).into(),
+        Face::Comic => {
+            container(label(name.to_uppercase()).font(BANG).size(20.0).color(face::on(l.p.ink)))
+                .padding([2, 10])
+                .style(bg(l.p.ink))
+                .into()
+        }
+        Face::Ink => title(theme::display(), 21.0, l.p.ink).into(),
+        Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
+    };
+    let ruled = matches!(f, Face::Magazine | Face::Ink);
+    let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
+    for (keys, what) in rows.iter().filter(|r| listed(r.1)) {
+        let what = para(*what).font(theme::ui()).size(fs::MD).line_height(1.2).color(l.p.ink_dim);
+        let r = row![container(caps(l, keys, loud)).width(keys_w()), what.width(Fill)]
+            .spacing(10)
+            .align_y(Center);
+        c = c.push(container(r).padding([3, 0]).height(Length::Shrink));
+        if ruled {
+            c = c.push(hline(l.line_soft()));
+        }
+    }
+    let c = container(c).width(Fill);
+    match f {
+        Face::Material => c.padding([16, 18]).style(plate_bare(alpha(l.accent, 0.09), 24.0)).into(),
+        Face::Glass => c
+            .padding([16, 18])
+            .style(plate(alpha(l.p.ink, 0.06), alpha(l.p.ink, 0.12), 22.0))
+            .into(),
+        _ => c.into(),
+    }
+}
+
+pub fn view(app: &App) -> El<'_> {
+    let l = &app.look;
+    let cards = matches!(face::now(), Face::Material | Face::Glass);
+    let gap = if cards { 12.0 } else { GAP };
+    let pile = |all: &[usize]| {
+        column(all.iter().map(|n| group(l, *n)))
+            .spacing(if cards { 12.0 } else { 22.0 })
+            .width(Fill)
+    };
+    let body: El = match columns(app) {
+        3 => row![pile(&[0]), pile(&[1]), pile(&[2])].spacing(gap).into(),
+        2 => row![pile(&[0, 1]), pile(&[2])].spacing(gap).into(),
+        _ => pile(&[0, 1, 2]).into(),
+    };
+    let count = |n: usize| SHEET[n].1.len() as f32 * if cards { 31.0 } else { 33.0 } + 84.0;
+    let high = match columns(app) {
+        3 => count(1).max(count(2)),
+        2 => (count(0) + count(1)).max(count(2)),
+        _ => count(0) + count(1) + count(2),
+    };
+    let room = app.size.height - 170.0;
+    let body: El = if high > room {
+        let body = container(body).padding(pad(0.0, 14.0, 0.0, 0.0));
+        container(super::frame::vscroll(l, "keys", body)).height(room.max(160.0)).into()
+    } else {
+        body
+    };
+    column![float::head(l, "Keyboard", Message::CloseOverlay), body].spacing(18).into()
+}

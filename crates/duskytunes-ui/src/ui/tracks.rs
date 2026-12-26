@@ -6,7 +6,7 @@ use crate::app::{text, App, MenuFor, Message};
 use crate::ids;
 use crate::playback::Track;
 use crate::theme::{self, fs, size, Theme};
-use crate::widgets::{icon, label, reveal};
+use crate::widgets::{icon, label, reveal, shy};
 use iced::widget::{column, container, mouse_area, row, space};
 use iced::{Center, Fill};
 use serde_json::Value;
@@ -126,24 +126,10 @@ fn track_row<'a>(
 
     let liked = app.ratings.get(&id).map(String::as_str).unwrap_or(text(song, "rating")) == "like";
     let can_rate = !ids::is_local(&id) && !ids::is_radio(&id);
-    let heart = || -> El<'a> {
-        if !can_rate {
-            return space().into();
-        }
-        ib("heart")
-            .size(fs::MD)
-            .dia(36.0)
-            .active(liked)
-            .on(l, Some(Message::Rate(id.clone(), !liked)))
+    let heart: El = {
+        like_btn(&id, liked).size(fs::MD).dia(36.0).on(l, Some(Message::Rate(id.clone(), !liked)))
     };
     let h = size::ROW_H - 1.0;
-    let tail = |more: El<'a>| {
-        container(row![heart(), container(more).width(36)].spacing(4))
-            .padding([0, 8])
-            .width(Fill)
-            .align_x(iced::Right)
-            .center_y(h)
-    };
     let menu = Message::OpenMenu(MenuFor::Track {
         song: song.clone(),
         source: o.source.clone(),
@@ -157,15 +143,22 @@ fn track_row<'a>(
         None,
         play,
     );
-    let base = if liked { over(base, tail(space().into())) } else { base };
     let more = ib("more").size(fs::MD).dia(36.0).on(l, Some(menu.clone()));
-    let top = tail(more);
+    let mut tools = row![].spacing(4);
+    if can_rate {
+        tools = tools.push(shy(heart, liked, 0.0));
+    }
+    let tools = container(tools.push(shy(more, false, 8.0)))
+        .padding([0, 8])
+        .width(Fill)
+        .align_x(iced::Right)
+        .center_y(h);
     let line: El = if on {
         space().height(1).into()
     } else {
         container(hline(l.line_soft())).padding([0, 8]).into()
     };
-    let whole = column![reveal(base, top).from(24.0, 0.0), line];
+    let whole = column![reveal(over(base, tools), space()), line];
     crate::widgets::wave(mouse_area(whole).on_right_press(menu)).into()
 }
 

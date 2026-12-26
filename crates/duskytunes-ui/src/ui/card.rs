@@ -499,11 +499,7 @@ pub const SHEET_W: f32 = 940.0;
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let c = &app.card;
-    let head = row![
-        label("Lyric card").size(fs::LG).color(l.p.ink).fill(),
-        ib("close").size(fs::MD).on(l, Some(Message::CloseOverlay))
-    ]
-    .align_y(Center);
+    let head = super::float::head(l, "Lyric card", Message::CloseOverlay);
     let room = SHEET_W.min(app.size.width - 48.0) - 48.0;
     let all = (app.size.height - 190.0).max(260.0);
     let (_, _, (cw, ch)) = SIZES[c.size];

@@ -77,8 +77,16 @@ pub struct IconBtn {
     pub plated: bool,
     pub width: Option<f32>,
     pub tip: &'static str,
+    pub likes: Option<String>,
 }
 
+/// Stands for the album that is open, only one has a heart at a time.
+pub const SAVED: &str = "open album";
+
+/// A heart, with its animation when the user presses it. `id`: what is liked.
+pub fn like_btn(id: &str, on: bool) -> IconBtn {
+    IconBtn { likes: Some(id.into()), active: on, ..ib("heart") }
+}
 pub fn ib(icon: &'static str) -> IconBtn {
     IconBtn {
         icon,
@@ -92,6 +100,7 @@ pub fn ib(icon: &'static str) -> IconBtn {
         plated: false,
         width: None,
         tip: "",
+        likes: None,
     }
 }
 
@@ -135,7 +144,12 @@ impl IconBtn {
         let bone = self.fill.unwrap_or(l.accent);
         let on_bone = l.on_accent(bone);
         let tip = if self.tip.is_empty() { usual_tip(self.icon) } else { self.tip };
-        let b = button(center(icon(self.icon, self.size)))
+        let face: El = match &self.likes {
+            Some(id) => crate::widgets::heart(id, active, self.size, accent).into(),
+            None => icon(self.icon, self.size).into(),
+        };
+        let b = button(center(face))
+            .quiet(self.likes.is_some())
             .padding(0)
             .width(self.width.unwrap_or(self.diameter))
             .height(self.diameter)

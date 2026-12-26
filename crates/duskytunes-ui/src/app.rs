@@ -1496,6 +1496,7 @@ impl App {
                 if self.pb.now.as_ref().is_some_and(|n| text(n, "videoId") == id) {
                     self.pb.rating = next.into();
                 }
+                crate::widgets::heart::pressed(&id);
                 self.ratings.insert(id.clone(), next.into());
                 self.request("rate", json!({ "videoId": id, "rating": next }), Pending::Report);
             }
@@ -1576,6 +1577,7 @@ impl App {
                 if id.is_empty() || !self.signed_in() {
                     return self.say("Sign in to save albums to your library", ToastKind::Info);
                 }
+                crate::widgets::heart::pressed(crate::ui::kit::SAVED);
                 self.set_open("inLibrary", json!(saved));
                 let done = if saved { "Saved to library" } else { "Removed from library" };
                 self.request(

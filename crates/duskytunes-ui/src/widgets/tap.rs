@@ -27,6 +27,7 @@ thread_local! {
     static TAPS: RefCell<Vec<Tap>> = RefCell::default();
     /// Inside something scrolled the pointer is reported elsewhere, so the real place is kept.
     static REAL: Cell<Option<Point>> = const { Cell::new(None) };
+    static INKS: Cell<[Color; 3]> = const { Cell::new([Color::WHITE; 3]) };
 }
 
 /// `at` is where in the window, `on` the pressed thing itself.
@@ -39,6 +40,15 @@ pub fn tapped(at: Point, on: Rectangle, round: f32) {
         }
         all.push(Tap { at, on, round, since: None, t: 0.0 });
     });
+}
+
+/// For things that answer a click in their own way.
+pub fn hush() {
+    REAL.set(None);
+}
+
+pub fn inks() -> [Color; 3] {
+    INKS.get()
 }
 
 fn lasts() -> f32 {
@@ -54,6 +64,7 @@ pub struct Taps {
     inks: [Color; 3],
 }
 pub fn taps(inks: [Color; 3]) -> Taps {
+    INKS.set(inks);
     Taps { inks }
 }
 

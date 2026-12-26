@@ -626,7 +626,7 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
     }
     let remove = container(tools).width(Fill).height(56).align_x(iced::Right).align_y(Center);
     let menu = MenuFor::Track { song: item.clone(), source: String::new(), remove: None };
-    mouse_area(reveal(base, remove).from(40.0, 0.0)).on_right_press(Message::OpenMenu(menu)).into()
+    mouse_area(reveal(base, remove).from(14.0, 0.0)).on_right_press(Message::OpenMenu(menu)).into()
 }
 
 pub fn queue(app: &App) -> El<'_> {
@@ -800,9 +800,8 @@ fn player_bar(app: &App) -> El<'_> {
     let song = mouse_area(song).on_right_press(Message::NowMenu);
     let mut left = row![song].spacing(12).align_y(Center).width(side);
     if crate::ids::provider_of(&id) == "youtube" {
-        left = left.push(
-            ib("heart").size(fs::MD).active(pb.rating == "like").on(l, Some(Message::ToggleLike)),
-        );
+        left = left
+            .push(like_btn(&id, pb.rating == "like").size(fs::MD).on(l, Some(Message::ToggleLike)));
     }
     left = left.push(super::downloads::button(app, &id));
     if app.film.there() {
