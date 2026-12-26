@@ -88,6 +88,8 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 
 **Downloads.** Save songs in their original format or as MP3, Opus or FLAC, with cover art and synced lyrics. They keep playing without internet, and a cut connection only pauses a download.
 
+**Recap.** Your week, month or year in minutes, top songs, top artists and hours, with cards to share. It is counted on your computer and never leaves it.
+
 **Desktop.** Media keys, a tray icon, Discord status, Last.fm scrobbling and Listen Together. Music keeps playing when you close the window.
 
 **Memory.** The program that plays the music is separate from the window, and no browser engine stays running. One starts only when a sign-in or YouTube needs it, then closes by itself.
@@ -112,6 +114,7 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 | `C` `Shift C` | Next colours, previous |
 | `D` | Dark or light |
 | `V` `Shift V` | Next visualizer, previous |
+| `Ctrl Z` | Undo: bring back what you took away |
 | `?` | All shortcuts |
 
 You can change every shortcut in **Settings**, under **Keyboard**.

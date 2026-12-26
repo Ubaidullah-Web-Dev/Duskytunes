@@ -8,6 +8,8 @@ use parking_lot::Mutex;
 
 use rusqlite::Connection;
 
+pub mod recap;
+
 pub struct Db(Mutex<Connection>);
 
 /// Unix seconds. Lives here because every wall-clock value in the app is a column in this file
@@ -100,7 +102,7 @@ impl Db {
     }
 
     fn try_open(path: &Path) -> rusqlite::Result<Self> {
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
         if !whole(&conn)? {
             return Err(rusqlite::Error::SqliteFailure(
                 rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
@@ -219,6 +221,7 @@ impl Db {
         // built up before anything pruned at all (1803 rows, 1772 of them expired, on a real
         // install) would sit there until it happened to.
         let _ = conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now_secs()]);
+        recap::prepare(&mut conn)?;
         Ok(Db(Mutex::new(conn)))
     }
 
@@ -532,21 +535,6 @@ impl Db {
         out
     }
 
-    /// Raw play metadata rows since `since`, newest first. Listening Insights aggregates this in
-    /// Rust so the webview receives a tiny summary instead of an unbounded history list.
-    pub fn play_rows(&self, since: i64) -> Vec<String> {
-        let conn = self.0.lock();
-        let mut out = Vec::new();
-        if let Ok(mut stmt) = conn
-            .prepare("SELECT song_json FROM plays WHERE played_at >= ?1 ORDER BY played_at DESC")
-        {
-            if let Ok(rows) = stmt.query_map([since], |r| r.get(0)) {
-                out.extend(rows.flatten());
-            }
-        }
-        out
-    }
-
     /// Play count per videoId since `since`. [`Db::top_plays`] answers "what are my 20 most played
     /// songs"; this answers "how many times have I played each of these", which is what sorting an
     /// arbitrary playlist by plays needs. Same table, so the same trailing window applies.
@@ -733,12 +721,14 @@ impl Db {
         tx.commit()
     }
 
-    /// Add one track at the tail. False means this playlist already contains that video/file id.
+    /// Add one track, at the tail unless `at` says where. False means this playlist already
+    /// contains that video/file id.
     pub fn add_local_playlist_track(
         &self,
         playlist_id: &str,
         video_id: &str,
         song_json: &str,
+        at: Option<usize>,
     ) -> rusqlite::Result<bool> {
         let mut conn = self.0.lock();
         let tx = conn.transaction()?;
@@ -750,11 +740,35 @@ impl Db {
         if !exists {
             return Err(rusqlite::Error::QueryReturnedNoRows);
         }
-        let position: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position) + 1, 0) FROM local_playlist_tracks WHERE playlist_id = ?1",
-            [playlist_id],
+        let has: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM local_playlist_tracks
+                           WHERE playlist_id = ?1 AND video_id = ?2)",
+            [playlist_id, video_id],
             |r| r.get(0),
         )?;
+        if has {
+            return Ok(false);
+        }
+        let there: Option<i64> = at.and_then(|at| {
+            let sql = "SELECT position FROM local_playlist_tracks
+                       WHERE playlist_id = ?1 ORDER BY position LIMIT 1 OFFSET ?2";
+            tx.query_row(sql, rusqlite::params![playlist_id, at as i64], |r| r.get(0)).ok()
+        });
+        let position: i64 = match there {
+            Some(p) => {
+                tx.execute(
+                    "UPDATE local_playlist_tracks SET position = position + 1
+                     WHERE playlist_id = ?1 AND position >= ?2",
+                    rusqlite::params![playlist_id, p],
+                )?;
+                p
+            }
+            None => tx.query_row(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM local_playlist_tracks WHERE playlist_id = ?1",
+                [playlist_id],
+                |r| r.get(0),
+            )?,
+        };
         let changed = tx.execute(
             "INSERT OR IGNORE INTO local_playlist_tracks(playlist_id, video_id, position, song_json)
              VALUES(?1, ?2, ?3, ?4)",
@@ -1179,10 +1193,10 @@ mod tests {
         let id = "DUSKYTUNES_LOCAL_PLAYLIST:test";
         d.create_local_playlist(id, "Offline mix").unwrap();
 
-        assert!(d.add_local_playlist_track(id, "a", r#"{"video_id":"a"}"#).unwrap());
-        assert!(d.add_local_playlist_track(id, "b", r#"{"video_id":"b"}"#).unwrap());
+        assert!(d.add_local_playlist_track(id, "a", r#"{"video_id":"a"}"#, None).unwrap());
+        assert!(d.add_local_playlist_track(id, "b", r#"{"video_id":"b"}"#, None).unwrap());
         assert!(
-            !d.add_local_playlist_track(id, "a", r#"{"video_id":"a"}"#).unwrap(),
+            !d.add_local_playlist_track(id, "a", r#"{"video_id":"a"}"#, None).unwrap(),
             "device playlists refuse duplicate track ids"
         );
         assert_eq!(
@@ -1190,6 +1204,13 @@ mod tests {
             vec![r#"{"video_id":"a"}"#.to_string(), r#"{"video_id":"b"}"#.to_string()],
             "insertion order is stable"
         );
+
+        d.remove_local_playlist_track(id, "a").unwrap();
+        assert!(d.add_local_playlist_track(id, "a", r#"{"video_id":"a"}"#, Some(0)).unwrap());
+        assert!(d.local_playlist_track_json(id)[0].contains("\"a\""), "back in its place");
+        d.remove_local_playlist_track(id, "b").unwrap();
+        assert!(d.add_local_playlist_track(id, "b", r#"{"video_id":"b"}"#, Some(9)).unwrap());
+        assert!(d.local_playlist_track_json(id)[1].contains("\"b\""));
 
         d.set_playlist_tracks("VLACCOUNT", &["a".into()]);
         let before = d.playlist_memberships();
@@ -1218,12 +1239,22 @@ mod tests {
         let d = db();
         let id = "DUSKYTUNES_LOCAL_PLAYLIST:art";
         d.create_local_playlist(id, "Art mix").unwrap();
-        d.add_local_playlist_track(id, "a", r#"{"video_id":"a","thumbnail":"https://img/a"}"#)
-            .unwrap();
+        d.add_local_playlist_track(
+            id,
+            "a",
+            r#"{"video_id":"a","thumbnail":"https://img/a"}"#,
+            None,
+        )
+        .unwrap();
         // A track whose SongItem carried no thumbnail is skipped, never surfaced as an empty slot.
-        d.add_local_playlist_track(id, "b", r#"{"video_id":"b"}"#).unwrap();
-        d.add_local_playlist_track(id, "c", r#"{"video_id":"c","thumbnail":"https://img/c"}"#)
-            .unwrap();
+        d.add_local_playlist_track(id, "b", r#"{"video_id":"b"}"#, None).unwrap();
+        d.add_local_playlist_track(
+            id,
+            "c",
+            r#"{"video_id":"c","thumbnail":"https://img/c"}"#,
+            None,
+        )
+        .unwrap();
         assert_eq!(
             d.local_playlist_track_thumbnails(id),
             vec!["https://img/a".to_string(), "https://img/c".to_string()],

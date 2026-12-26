@@ -137,6 +137,8 @@ pub enum Dialog {
         id: String,
     },
     Tidy,
+    /// Everything the recap knows.
+    Forget,
     AddTo {
         songs: Vec<Value>,
     },
@@ -219,6 +221,10 @@ pub enum Pending {
     Set(Got),
     MediaMore(u64),
     Say(&'static str),
+    /// Something was taken away and can come back. The words say what.
+    Took(Undo, String),
+    Undone(Undo),
+    Recap(String),
     Created(String, Vec<Value>),
     Added,
     Room(Option<(&'static str, Value)>),
@@ -234,6 +240,19 @@ pub enum Pending {
     OwnPlayback,
     OwnQueue,
     PlayMedia(Value),
+}
+
+/// How to take back what was just done.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Undo {
+    /// The daemon remembers what it was.
+    Queue,
+    Row {
+        playlist: String,
+        song: Value,
+        at: usize,
+    },
+    Rate(String, bool),
 }
 
 #[derive(Debug, Clone)]
@@ -282,7 +301,7 @@ pub enum Message {
     Pins(P),
     Familiar(usize),
     LocalView(&'static str),
-    Period(&'static str),
+    Recap(ui::recap::R),
     EditOpen,
     EditPublic(bool),
     EditDesc(text_editor::Action),
@@ -342,6 +361,9 @@ pub enum Message {
     StartRadio(&'static str, String, String),
     Enqueue { items: Vec<Value>, from: String, continuation: Option<String>, next: bool },
     RemoveRow(usize),
+    Unqueue(usize),
+    ClearQueue,
+    Undo,
     CopyLink(String),
 
     Set(Set),
@@ -411,7 +433,10 @@ pub struct Home {
 }
 
 /// How long a message stays.
-pub const TOAST: Duration = Duration::from_millis(3400);
+const TOAST: Duration = Duration::from_millis(3400);
+/// Long enough to read it and still reach the button.
+const TOAST_UNDO: Duration = Duration::from_millis(7000);
+const MAX_UNDO: usize = 30;
 
 /// Shown until YouTube's own list catches up, which takes a few seconds.
 #[derive(Default)]
@@ -512,7 +537,7 @@ pub struct App {
     refused: Option<&'static str>,
     pub desc: text_editor::Content,
     pub local_view: &'static str,
-    pub period: &'static str,
+    pub recap: ui::recap::Recap,
     edits: Edits,
     pub statue: Option<stone::Statue>,
     statue_busy: bool,
@@ -520,6 +545,9 @@ pub struct App {
     pub toast: Option<(String, ToastKind)>,
     pub room: Option<Handle>,
     pub toast_id: u64,
+    /// The message on screen has an Undo button.
+    pub toast_undo: bool,
+    undo: Vec<Undo>,
     room_spec: Option<room::Spec>,
     room_busy: bool,
     muted_from: f64,
@@ -608,6 +636,16 @@ pub fn window_size(screen: Size) -> Size {
 
 pub fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or_default()
+}
+/// The name of a song, in quotes and not too long for a short message.
+fn quoted(song: &Value) -> String {
+    let name = text(song, "title");
+    if name.is_empty() {
+        return "the song".into();
+    }
+    let short: String = name.chars().take(38).collect();
+    let dots = if short.len() < name.len() { "\u{2026}" } else { "" };
+    format!("\u{201c}{}{dots}\u{201d}", short.trim_end())
 }
 
 fn list(v: &Value, k: &str) -> Vec<Value> {
@@ -740,7 +778,7 @@ impl App {
             refused: None,
             desc: text_editor::Content::new(),
             local_view: "songs",
-            period: "week",
+            recap: Default::default(),
             edits: Edits::default(),
             statue: None,
             statue_busy: false,
@@ -748,6 +786,8 @@ impl App {
             toast: None,
             room: None,
             toast_id: 0,
+            toast_undo: false,
+            undo: Vec::new(),
             room_spec: None,
             room_busy: false,
             muted_from: 0.0,
@@ -828,8 +868,58 @@ impl App {
     pub fn say(&mut self, msg: impl Into<String>, kind: ToastKind) -> Task<Message> {
         self.toast = Some((msg.into(), kind));
         self.toast_id += 1;
-        let id = self.toast_id;
-        Task::perform(async { tokio::time::sleep(TOAST).await }, move |_| Message::ToastGone(id))
+        self.toast_undo = false;
+        self.toast_leaves()
+    }
+    pub fn toast_time(&self) -> Duration {
+        if self.toast_undo {
+            TOAST_UNDO
+        } else {
+            TOAST
+        }
+    }
+    fn toast_leaves(&self) -> Task<Message> {
+        let (id, time) = (self.toast_id, self.toast_time());
+        Task::perform(async move { tokio::time::sleep(time).await }, move |_| {
+            Message::ToastGone(id)
+        })
+    }
+
+    fn can_undo(&mut self, what: Undo) {
+        if self.undo.len() == MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.undo.push(what);
+    }
+    fn undo_last(&mut self) -> Task<Message> {
+        let Some(last) = self.undo.pop() else {
+            return self.say("Nothing to undo", ToastKind::Info);
+        };
+        match &last {
+            Undo::Queue => self.request("undo_queue", json!({}), Pending::Undone(last)),
+            Undo::Row { playlist, song, at } => {
+                let p = if ids::on_device(playlist) {
+                    json!({ "playlistId": playlist, "item": song, "at": at })
+                } else {
+                    json!({ "playlistId": playlist, "videoId": text(song, "video_id") })
+                };
+                let how = if ids::on_device(playlist) {
+                    "add_to_local_playlist"
+                } else {
+                    "add_to_playlist"
+                };
+                self.request(how, p, Pending::Undone(last));
+            }
+            Undo::Rate(id, liked) => {
+                let (id, liked) = (id.clone(), *liked);
+                let words = if liked { "Liked again" } else { "The heart is off again" };
+                let task = self.apply(Message::Rate(id, liked));
+                // Taking it back is not something to take back.
+                self.undo.pop();
+                return Task::batch([task, self.say(words, ToastKind::Success)]);
+            }
+        }
+        Task::none()
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {
@@ -1272,11 +1362,9 @@ impl App {
             Message::Dragging(p) => return self.dragging(p),
             Message::Drop => {
                 if let Some(d) = self.drag.take().filter(|d| d.from != d.to) {
-                    self.request(
-                        "move_in_queue",
-                        json!({ "from": d.from, "to": d.to }),
-                        Pending::Report,
-                    );
+                    let p = json!({ "from": d.from, "to": d.to });
+                    let took = Pending::Took(Undo::Queue, String::new());
+                    self.request("move_in_queue", p, took);
                 }
             }
             Message::NowMenu => {
@@ -1392,17 +1480,14 @@ impl App {
             Message::Pins(m) => return self.pins(m),
             Message::Familiar(i) => self.home.familiar_at = i,
             Message::LocalView(k) => self.local_view = k,
-            Message::Period(k) => {
-                self.period = k;
-                self.load_page();
-            }
+            Message::Recap(r) => return self.recap(r),
             Message::EditOpen => {
                 let id = text(&self.route().params, "id").to_string();
                 let Some(d) = self.open_data() else { return Task::none() };
                 let (name, public) = (text(d, "title").to_string(), text(d, "privacy") == "PUBLIC");
                 let desc = text_editor::Content::with_text(text(d, "description"));
                 self.desc = desc;
-                let device = id.starts_with(ids::LOCAL_PLAYLIST);
+                let device = ids::on_device(&id);
                 return self.apply(Message::OpenDialog(Dialog::EditPlaylist {
                     id,
                     name,
@@ -1550,6 +1635,7 @@ impl App {
                     self.pb.rating = next.into();
                 }
                 crate::widgets::heart::pressed(&id);
+                self.can_undo(Undo::Rate(id.clone(), !like));
                 self.ratings.insert(id.clone(), next.into());
                 self.request("rate", json!({ "videoId": id, "rating": next }), Pending::Report);
             }
@@ -1702,8 +1788,21 @@ impl App {
                 let song = items.remove(i);
                 let p = json!({ "playlistId": id, "videoId": text(&song, "video_id"),
                     "setVideoId": text(&song, "set_video_id") });
-                self.request("remove_from_playlist", p, Pending::Report);
+                let words = format!("Took {} out of the playlist", quoted(&song));
+                let took = Undo::Row { playlist: id, song, at: i };
+                self.request("remove_from_playlist", p, Pending::Took(took, words));
             }
+            Message::Unqueue(i) => {
+                let song = self.pb.queue_items.get(i).cloned().unwrap_or_default();
+                let words = format!("Took {} out of the queue", quoted(&song));
+                let p = json!({ "index": i });
+                self.request("remove_from_queue", p, Pending::Took(Undo::Queue, words));
+            }
+            Message::ClearQueue => {
+                let took = Pending::Took(Undo::Queue, "Queue cleared".into());
+                self.request("clear_queued", json!({}), took);
+            }
+            Message::Undo => return self.undo_last(),
             Message::CopyLink(url) => {
                 return Task::batch([
                     iced::clipboard::write(url),
@@ -1836,6 +1935,10 @@ impl App {
                     return self.apply(Message::Back);
                 }
                 Some(Dialog::Tidy) => return self.set(Set::Tidy),
+                Some(Dialog::Forget) => {
+                    self.recap = Default::default();
+                    self.request("forget_listens", json!({}), Pending::Say("All forgotten"));
+                }
                 Some(Dialog::EditPlaylist { id, name, public, device })
                     if !name.trim().is_empty() =>
                 {
@@ -2156,7 +2259,7 @@ impl App {
                 "albums" => ("get_library_albums", json!({})),
                 "artists" => ("get_library_artists", json!({})),
                 "local" => ("get_local_library", json!({})),
-                "insights" => ("listening_stats", json!({ "period": self.period })),
+                "recap" => return self.load_recap(),
                 _ => return,
             },
             _ => return,
@@ -3263,6 +3366,43 @@ impl App {
             (Pending::Played(item), Ok(_)) => self.played(item),
             (Pending::Library | Pending::Personal, Err(_)) => {}
             (Pending::Say(done), Ok(_)) => return self.say(done, ToastKind::Success),
+            // The queue answers false when there was nothing to take away.
+            (Pending::Took(..), Ok(Value::Bool(false))) => {}
+            (Pending::Took(what, words), Ok(_)) => {
+                self.can_undo(what);
+                if !words.is_empty() {
+                    self.toast = Some((words, ToastKind::Info));
+                    self.toast_id += 1;
+                    self.toast_undo = true;
+                    return self.toast_leaves();
+                }
+            }
+            (Pending::Took(what, _), Err(e)) => {
+                if matches!(what, Undo::Row { .. }) {
+                    self.load_page();
+                }
+                return self.say(e, ToastKind::Error);
+            }
+            // That queue is gone, so go on with what was done before it.
+            (Pending::Undone(Undo::Queue), Ok(Value::Bool(false))) => return self.undo_last(),
+            (Pending::Undone(what), Ok(_)) => {
+                let words = match &what {
+                    Undo::Row { playlist, song, .. } => {
+                        if text(&self.route().params, "id") == playlist {
+                            self.load_page();
+                        }
+                        let end = if ids::on_device(playlist) { "" } else { ", at the end" };
+                        format!("{} is back in the playlist{end}", quoted(song))
+                    }
+                    _ => "The queue is back as it was".into(),
+                };
+                return self.say(words, ToastKind::Success);
+            }
+            (Pending::Recap(period), res) => self.recap_came(period, res),
+            (Pending::Undone(what), Err(e)) => {
+                self.can_undo(what);
+                return self.say(e, ToastKind::Error);
+            }
             (Pending::Say(_), Err(e)) => {
                 // Reload, because the page may show a change that failed.
                 self.load_page();
@@ -3541,6 +3681,14 @@ impl App {
                 return self.apply(Message::Sound(Snd::Gain(i, v.parse().unwrap_or(0.0))));
             }
             "palette" => return self.quick(Q::Palette),
+            "recap" => {
+                let r = if arg == "share" {
+                    ui::recap::R::Share
+                } else {
+                    ui::recap::R::Period(arg.into())
+                };
+                return self.apply(Message::Recap(r));
+            }
             "type" => {
                 return match self.quick.place {
                     Some(Place::Palette) => self.quick(Q::Type(arg.into())),
@@ -4112,6 +4260,54 @@ mod tests {
         assert_eq!(sent(&mut rx)[0]["params"]["videoId"], "b");
         let _ = a.reply(Pending::Added, Ok(json!(false)));
         assert_eq!(a.toast.as_ref().unwrap().0, "Added 1 to Mix (1 already there)");
+    }
+
+    #[test]
+    fn what_was_taken_away_comes_back() {
+        let (mut a, mut rx) = app();
+        let done = |a: &mut App, rx: &mut _, v: Value| {
+            let id = sent(rx).last().unwrap()["id"].as_u64().unwrap();
+            let _ = a.daemon_event(daemon::Event::Reply(id, Ok(v)));
+        };
+        let _ = a.apply(Message::Undo);
+        assert_eq!(a.toast.as_ref().unwrap().0, "Nothing to undo");
+        assert!(sent(&mut rx).is_empty());
+
+        // A row of a playlist on this computer goes back where it was.
+        let id = format!("{}mix", ids::LOCAL_PLAYLIST);
+        a.navigate(Page::Playlist, json!({ "id": id }));
+        let song = |n: &str| json!({ "video_id": n, "title": n, "set_video_id": n });
+        a.route_mut().media.data = Some(json!({ "items": [song("a"), song("b"), song("c")] }));
+        let _ = sent(&mut rx);
+        let _ = a.apply(Message::RemoveRow(1));
+        done(&mut a, &mut rx, Value::Null);
+        assert_eq!(a.toast.as_ref().unwrap().0, "Took \u{201c}b\u{201d} out of the playlist");
+        assert!(a.toast_undo && a.toast_time() > TOAST);
+
+        // The queue is asked first, because that was the last change. It is another queue by now.
+        a.pb.queue_items = vec![song("x"), song("y")];
+        let _ = a.apply(Message::Unqueue(1));
+        done(&mut a, &mut rx, json!(true));
+        let _ = a.apply(Message::Undo);
+        done(&mut a, &mut rx, json!(false));
+        let back = sent(&mut rx).pop().unwrap();
+        assert_eq!(back["method"], "add_to_local_playlist");
+        assert_eq!(
+            (&back["params"]["at"], &back["params"]["item"]["title"]),
+            (&json!(1), &json!("b"))
+        );
+        let _ = a.daemon_event(daemon::Event::Reply(back["id"].as_u64().unwrap(), Ok(json!(true))));
+        assert!(a.undo.is_empty() && !a.toast_undo);
+
+        // Nothing was taken away, so there is nothing to bring back.
+        let _ = a.apply(Message::ClearQueue);
+        done(&mut a, &mut rx, json!(false));
+        assert!(a.undo.is_empty());
+
+        let _ = a.apply(Message::Rate("x".into(), true));
+        let _ = a.apply(Message::Undo);
+        assert_eq!(a.ratings["x"], "indifferent");
+        assert!(a.undo.is_empty());
     }
 
     #[test]

@@ -12,24 +12,24 @@ use std::f32::consts::{PI, TAU};
 
 const M: f32 = 84.0;
 
-struct Print<'a> {
-    img: RgbaImage,
+pub struct Print<'a> {
+    pub img: RgbaImage,
     fonts: &'a mut ct::FontSystem,
     cache: ct::SwashCache,
-    w: f32,
-    h: f32,
+    pub w: f32,
+    pub h: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Side {
+pub enum Side {
     Left,
     Middle,
     Right,
 }
 
-struct Block {
+pub struct Block {
     buffer: ct::Buffer,
-    tall: f32,
+    pub tall: f32,
 }
 
 fn lonely(b: &Block) -> bool {
@@ -58,20 +58,20 @@ fn weight(w: Weight) -> u16 {
     }
 }
 
-type Rect = (f32, f32, f32, f32);
+pub type Rect = (f32, f32, f32, f32);
 
 /// Signed distances: negative means inside the shape.
-fn boxed((x, y, w, h): Rect, r: f32) -> impl Fn(f32, f32) -> f32 {
+pub fn boxed((x, y, w, h): Rect, r: f32) -> impl Fn(f32, f32) -> f32 {
     move |px, py| {
         let qx = (px - x - w / 2.0).abs() - w / 2.0 + r;
         let qy = (py - y - h / 2.0).abs() - h / 2.0 + r;
         qx.max(qy).min(0.0) + qx.max(0.0).hypot(qy.max(0.0)) - r
     }
 }
-fn disc(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
+pub fn disc(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
     move |x, y| (x - cx).hypot(y - cy) - r
 }
-fn cookie(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
+pub fn cookie(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
     move |x, y| {
         let (dx, dy) = (x - cx, y - cy);
         dx.hypot(dy) - r * (0.956 + 0.044 * (12.0 * dy.atan2(dx)).cos())
@@ -92,7 +92,7 @@ fn ridge(x: f32, seed: f32) -> f32 {
 }
 
 impl Print<'_> {
-    fn all(&mut self, c: impl Fn(f32, f32) -> (Color, f32)) {
+    pub fn all(&mut self, c: impl Fn(f32, f32) -> (Color, f32)) {
         for y in 0..self.h as i32 {
             for x in 0..self.w as i32 {
                 let (c, a) = c(x as f32 + 0.5, y as f32 + 0.5);
@@ -100,7 +100,7 @@ impl Print<'_> {
             }
         }
     }
-    fn fill(&mut self, (x, y, w, h): Rect, shape: impl Fn(f32, f32) -> f32, c: Color) {
+    pub fn fill(&mut self, (x, y, w, h): Rect, shape: impl Fn(f32, f32) -> f32, c: Color) {
         for py in (y - 1.0) as i32..(y + h + 2.0) as i32 {
             for px in (x - 1.0) as i32..(x + w + 2.0) as i32 {
                 let d = shape(px as f32 + 0.5, py as f32 + 0.5);
@@ -108,17 +108,28 @@ impl Print<'_> {
             }
         }
     }
-    fn plate(&mut self, r: Rect, round: f32, c: Color) {
+    pub fn plate(&mut self, r: Rect, round: f32, c: Color) {
         self.fill(r, boxed(r, round), c);
     }
-    fn rect(&mut self, r: Rect, c: Color) {
+    pub fn rect(&mut self, r: Rect, c: Color) {
         slab(&mut self.img, r, c, c.a);
     }
-    fn cover(&mut self, s: &Spec, at: Rect, shape: impl Fn(f32, f32) -> f32, coarse: u32) {
+    pub fn cover(&mut self, s: &Spec, at: Rect, shape: impl Fn(f32, f32) -> f32, coarse: u32) {
+        self.picture(s.cover.as_ref(), mix(s.paper, s.ink, 0.12), at, shape, coarse);
+    }
+    /// `empty` stands there when there is no picture. With `coarse` it has pixels that large.
+    pub fn picture(
+        &mut self,
+        pic: Option<&(u32, u32, Vec<u8>)>,
+        empty: Color,
+        at: Rect,
+        shape: impl Fn(f32, f32) -> f32,
+        coarse: u32,
+    ) {
         let (x0, y0, w, h) = at;
-        let art = s.cover.as_ref().and_then(|(w, h, px)| RgbaImage::from_raw(*w, *h, px.clone()));
+        let art = pic.and_then(|(w, h, px)| RgbaImage::from_raw(*w, *h, px.clone()));
         let Some(art) = art.filter(|a| a.width() > 0 && a.height() > 0) else {
-            return self.fill(at, shape, mix(s.paper, s.ink, 0.12));
+            return self.fill(at, shape, empty);
         };
         let k = (w / art.width() as f32).max(h / art.height() as f32);
         let (cw, ch) = ((w / k).max(1.0) as u32, (h / k).max(1.0) as u32);
@@ -140,7 +151,7 @@ impl Print<'_> {
         }
     }
 
-    fn set(
+    pub fn set(
         &mut self,
         s: &str,
         font: Font,
@@ -172,7 +183,7 @@ impl Print<'_> {
         }
         (Block { buffer: b, tall }, wide)
     }
-    fn fit(
+    pub fn fit(
         &mut self,
         s: &str,
         font: Font,
@@ -200,7 +211,7 @@ impl Print<'_> {
             size *= 0.94;
         }
     }
-    fn put(&mut self, b: &Block, x: f32, y: f32, c: Color) {
+    pub fn put(&mut self, b: &Block, x: f32, y: f32, c: Color) {
         let ink = ct::Color::rgb((c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8);
         let (img, fonts) = (&mut self.img, &mut *self.fonts);
         b.buffer.draw(fonts, &mut self.cache, ink, |px, py, pw, ph, col| {
@@ -213,7 +224,7 @@ impl Print<'_> {
             }
         });
     }
-    fn shout(&mut self, b: &Block, x: f32, y: f32, c: Color, line: Color, thick: f32) {
+    pub fn shout(&mut self, b: &Block, x: f32, y: f32, c: Color, line: Color, thick: f32) {
         self.put(b, x + thick, y + thick * 1.4, line);
         for i in 0..20 {
             let a = i as f32 / 20.0 * TAU;
@@ -222,7 +233,7 @@ impl Print<'_> {
         }
         self.put(b, x, y, c);
     }
-    fn one(&mut self, s: &str, font: Font, size: f32, w: f32, side: Side) -> Block {
+    pub fn one(&mut self, s: &str, font: Font, size: f32, w: f32, side: Side) -> Block {
         let mut all: Vec<char> = s.chars().collect();
         let mut words = s.to_string();
         loop {
@@ -241,25 +252,24 @@ impl Print<'_> {
 }
 
 pub fn paint(s: &Spec) -> Option<RgbaImage> {
-    let mut lock = font_system().write().ok()?;
     let c = |v: f32| (v * 255.0).round() as u8;
     let ground = image::Rgba([c(s.paper.r), c(s.paper.g), c(s.paper.b), 255]);
-    let mut p = Print {
-        img: RgbaImage::from_pixel(s.size.0, s.size.1, ground),
-        fonts: lock.raw(),
-        cache: ct::SwashCache::new(),
-        w: s.size.0 as f32,
-        h: s.size.1 as f32,
-    };
-    match s.face {
-        Face::Minimal => minimal(&mut p, s),
-        Face::Material => material(&mut p, s),
-        Face::Glass => glass(&mut p, s),
-        Face::Magazine => magazine(&mut p, s),
-        Face::Arcade => arcade(&mut p, s),
-        Face::Comic => comic(&mut p, s),
-        _ => ink(&mut p, s),
-    }
+    draw(RgbaImage::from_pixel(s.size.0, s.size.1, ground), |p| match s.face {
+        Face::Minimal => minimal(p, s),
+        Face::Material => material(p, s),
+        Face::Glass => glass(p, s),
+        Face::Magazine => magazine(p, s),
+        Face::Arcade => arcade(p, s),
+        Face::Comic => comic(p, s),
+        _ => ink(p, s),
+    })
+}
+
+pub fn draw(img: RgbaImage, on: impl FnOnce(&mut Print<'_>)) -> Option<RgbaImage> {
+    let mut lock = font_system().write().ok()?;
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let mut p = Print { img, fonts: lock.raw(), cache: ct::SwashCache::new(), w, h };
+    on(&mut p);
     Some(p.img)
 }
 
@@ -330,7 +340,8 @@ fn material(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, top + (room.1 - b.tall) / 2.0, opc);
 }
 
-fn glass(p: &mut Print<'_>, s: &Spec) {
+/// Coloured light and the clear sheet over it.
+pub fn lamps(p: &mut Print<'_>, s: &Spec) -> Rect {
     let (w, h) = (p.w, p.h);
     let c = s.chord;
     let day = s.light;
@@ -356,6 +367,12 @@ fn glass(p: &mut Print<'_>, s: &Spec) {
         |x, y| (shape(x, y) + 1.5).abs() - 1.5,
         alpha(Color::WHITE, if day { 0.8 } else { 0.38 }),
     );
+    pane
+}
+
+fn glass(p: &mut Print<'_>, s: &Spec) {
+    let h = p.h;
+    let pane = lamps(p, s);
     let x = pane.0 + 52.0;
     let y = pane.1 + 52.0;
     let cover = if h < 1200.0 { 210.0 } else { 270.0 };
@@ -412,14 +429,14 @@ fn magazine(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, x, from + (room.1 - b.tall) / 2.0, s.ink);
 }
 
-fn arcade(p: &mut Print<'_>, s: &Spec) {
-    const U: f32 = 6.0;
-    let (w, h) = (p.w, p.h);
+const U: f32 = 6.0;
+
+/// The hills of a game under its sky. `ground` is how far down they stand.
+pub fn land(p: &mut Print<'_>, s: &Spec, ground: f32) {
+    let w = p.w;
     let night = !s.light;
     let own = s.sky;
     let gold = s.chord[0];
-    let box_h = h * 0.4;
-    let ground = h - box_h * 0.62;
     let (sun_x, sun_y, sun_r) = (w * 0.76, ground * 0.7, 110.0);
     p.all(|x, y| {
         let (cx, cy) = ((x / U).floor(), (y / U).floor());
@@ -442,6 +459,15 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
         }
         (c, 1.0)
     });
+}
+
+fn arcade(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let night = !s.light;
+    let own = s.sky;
+    let gold = s.chord[0];
+    let box_h = h * 0.4;
+    land(p, s, h - box_h * 0.62);
     let white = Color::WHITE;
     let head = p.one("NOW PLAYING", face::PRESS, 26.0, w, Side::Middle);
     let dark = mix(own[0], Color::BLACK, if night { 0.5 } else { 0.75 });
@@ -478,11 +504,10 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
     let brand = p.one("DUSKYTUNES", face::PRESS, 16.0, 400.0, Side::Right);
     p.put(&brand, box_x + box_w - 54.0 - 400.0, box_y + box_h - 48.0, alpha(ink, 0.5));
 }
-fn comic(p: &mut Print<'_>, s: &Spec) {
+/// Rays and printed dots.
+pub fn rays(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let c = s.chord;
-    let black = Color::from_rgb8(17, 17, 17);
-    let white = Color::from_rgb8(255, 253, 244);
     let (cx, cy) = (w * 0.5, h * 0.34);
     let (one, two) = (c[0], mix(c[0], Color::WHITE, 0.3));
     let dot = alpha(mix(c[0], Color::BLACK, 0.45), 0.34);
@@ -496,6 +521,14 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
         let r = 0.12 + 0.26 * ((x - cx).hypot(y - cy) / h);
         (dot, ((r - near) * 15.0 + 0.5).clamp(0.0, 1.0) * dot.a)
     });
+}
+
+fn comic(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let c = s.chord;
+    let black = Color::from_rgb8(17, 17, 17);
+    let white = Color::from_rgb8(255, 253, 244);
+    rays(p, s);
     let px = (h * 0.36).min(w * if h > 1500.0 { 0.6 } else { 0.52 });
     let (x, y) = (w - 74.0 - px, 118.0);
     p.rect((x - 24.0 + 16.0, y - 24.0 + 18.0, px + 48.0, px + 48.0), black);
@@ -542,7 +575,8 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
     p.shout(&b, w - 60.0 - 220.0, h - 88.0, white, black, 4.0);
 }
 
-fn ink(p: &mut Print<'_>, s: &Spec) {
+/// Washed mountains and the red sun.
+pub fn hills(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     p.all(|x, y| (s.ink, chance(x as i32 / 2, y as i32) * 0.028));
     let (sun_x, sun_y, r) = (w * 0.79, h * 0.2, 104.0);
@@ -564,6 +598,11 @@ fn ink(p: &mut Print<'_>, s: &Spec) {
         });
     }
     p.all(|_, y| (s.paper, ((y / h - 0.8) / 0.09).clamp(0.0, 1.0) * 0.86));
+}
+
+fn ink(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    hills(p, s);
     let d = (h * 0.25).min(330.0);
     let (cx, cy) = (M + d / 2.0 + 26.0, M + d / 2.0 + 26.0);
     let at = (cx - d / 2.0, cy - d / 2.0, d, d);
@@ -667,8 +706,20 @@ mod tests {
                     }
                     .map(crate::theme::hex),
                     wood: (c(165, 107, 66), c(92, 54, 34)),
+                    sum: None,
                     tones: ["#ecdcff", "#270058", "#ffd8e6", "#3b0720"].map(crate::theme::hex),
                 };
+                // One page per size is enough, unless somebody wants to look at them all.
+                let all = std::env::var("CARD_OUT").is_ok();
+                let sized = (size.1 as usize / 400) % 3;
+                for page in (0..3).filter(|p| all || *p == sized) {
+                    let recap = Spec { sum: Some(crate::ui::sheet::tests::sum(page)), ..spec(&[]) };
+                    let img = crate::ui::sheet::paint(&recap).unwrap();
+                    assert_eq!(img.dimensions(), size);
+                    if let Ok(dir) = std::env::var("CARD_OUT") {
+                        img.save(format!("{dir}/recap-{}-{}-{page}.png", f.key(), size.1)).unwrap();
+                    }
+                }
                 let img = paint(&spec(&["If this feeling flows both ways", "Sad to see you go"]))
                     .unwrap();
                 assert_eq!(img.dimensions(), size);

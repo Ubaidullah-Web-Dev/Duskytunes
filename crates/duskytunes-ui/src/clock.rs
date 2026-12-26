@@ -18,6 +18,12 @@ pub fn hour() -> u32 {
     local(now_ms()).tm_hour as u32
 }
 
+/// This month as `2026-12`.
+pub fn month() -> String {
+    let t = local(now_ms());
+    format!("{:04}-{:02}", t.tm_year + 1900, t.tm_mon + 1)
+}
+
 pub fn stamp(ms: f64) -> String {
     let t = local(ms);
     format!("{:02}-{:02} {:02}:{:02}:{:02}", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)

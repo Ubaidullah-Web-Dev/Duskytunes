@@ -9,6 +9,8 @@
 - Lithic has light and dark of its own and shows the cover or the video among the statues.
 - Lyrics are timed tighter and come from more sources.
 - Lyric cards in the style of every interface.
+- Recap: your week, month or year in minutes, top songs, top artists, days and hours, with cards to share in the style of every interface. It is in the library, in place of Insights, and is counted on your computer only. Settings ▸ Sound and playback can turn it off or forget it all.
+- Undo with `Ctrl Z`, or with the button in the message: a song taken out of the queue or a playlist, a cleared or rearranged queue, a like.
 - Settings are sorted anew into nine sections, with a search.
 - New keyboard shortcuts. Press `?` for the list, and change any of them in Settings ▸ Keyboard.
 - Offline mode. Without internet your downloaded songs keep playing, everything out of reach is dimmed, and it goes on by itself once you are back. Downloads have a playlist of their own in the library.

@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use duskytunes_core::db::LocalPlaylist;
+use duskytunes_core::db::{recap::plain_song, LocalPlaylist};
 use duskytunes_core::soundcloud_bridge;
 use duskytunes_core::spotify::{
     is_sc_id, is_tidal_id, sc_playlist_id, sc_system_id, sc_track_id, sc_user_id, spotify_track_id,
@@ -324,14 +324,9 @@ impl Dispatch for Methods {
                 st.clone().play_index(arg(&params, "index")?).await;
                 null()
             }
-            "remove_from_queue" => {
-                st.clone().remove_from_queue(arg(&params, "index")?).await;
-                null()
-            }
-            "clear_queued" => {
-                st.clone().clear_queued().await;
-                null()
-            }
+            "remove_from_queue" => ok(st.clone().remove_from_queue(arg(&params, "index")?).await),
+            "clear_queued" => ok(st.clone().clear_queued().await),
+            "undo_queue" => ok(st.clone().undo_queue().await),
             "add_to_queue" => {
                 st.clone()
                     .add_to_queue(
@@ -343,8 +338,7 @@ impl Dispatch for Methods {
                 null()
             }
             "move_in_queue" => {
-                st.clone().move_in_queue(arg(&params, "from")?, arg(&params, "to")?).await;
-                null()
+                ok(st.clone().move_in_queue(arg(&params, "from")?, arg(&params, "to")?).await)
             }
             "play_next" => {
                 st.clone().play_next(arg(&params, "items")?, arg(&params, "from")?).await;
@@ -626,7 +620,11 @@ impl Dispatch for Methods {
                 .play_counts(now_secs() - ON_REPEAT_WINDOW_SECS)
                 .into_iter()
                 .collect::<std::collections::HashMap<String, i64>>()),
-            "listening_stats" => listening_stats(st, &params),
+            "get_recap" => ok(st.db.recap(&arg::<String>(&params, "period")?).map_err(err)?),
+            "forget_listens" => {
+                st.db.forget_listens().map_err(err)?;
+                null()
+            }
             "get_album" => {
                 let id = arg::<String>(&params, "id")?;
                 if let Some(aid) = id.strip_prefix("spotify:album:") {
@@ -816,11 +814,12 @@ impl Dispatch for Methods {
                 if radio::is_radio_id(&item.video_id) {
                     return Err(err("Live radio stations cannot be added to song playlists."));
                 }
-                let item = shed_queue_context(item);
+                let item = plain_song(item);
                 let json = serde_json::to_string(&item).map_err(err)?;
+                let at = arg::<Option<usize>>(&params, "at")?;
                 let added = st
                     .db
-                    .add_local_playlist_track(&playlist_id, &item.video_id, &json)
+                    .add_local_playlist_track(&playlist_id, &item.video_id, &json, at)
                     .map_err(|e| err(format!("device playlist: {e}")))?;
                 if added {
                     st.emit("library-changed", json!({ "id": playlist_id }));
@@ -1787,46 +1786,6 @@ async fn sync_playlist_index(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     ok(st.db.playlist_memberships())
 }
 
-fn listening_stats(st: &Arc<AppState>, params: &Value) -> Result<Value, ErrorBody> {
-    use std::collections::HashMap;
-    let period = arg::<String>(params, "period")?;
-    let seconds = match period.as_str() {
-        "day" => 24 * 60 * 60,
-        "month" => ON_REPEAT_WINDOW_SECS,
-        _ => 7 * 24 * 60 * 60,
-    };
-    let rows = st.db.play_rows(now_secs() - seconds);
-    let mut artists: HashMap<String, i64> = HashMap::new();
-    let mut tracks: HashMap<String, (String, String, i64)> = HashMap::new();
-    let mut known_duration_secs = 0u64;
-    for json in &rows {
-        let Ok(song) = serde_json::from_str::<SongItem>(json) else { continue };
-        *artists.entry(song.artists.clone()).or_insert(0) += 1;
-        let entry = tracks.entry(song.video_id.clone()).or_insert((
-            song.title.clone(),
-            song.artists.clone(),
-            0,
-        ));
-        entry.2 += 1;
-        if let Some(duration) = song.duration.as_deref().and_then(duration_secs) {
-            known_duration_secs += duration;
-        }
-    }
-    let mut top_artists: Vec<_> = artists.into_iter().collect();
-    top_artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    top_artists.truncate(8);
-    let mut top_tracks: Vec<_> = tracks.into_values().collect();
-    top_tracks.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-    top_tracks.truncate(8);
-    ok(json!({
-        "period": period,
-        "plays": rows.len(),
-        "knownDurationSeconds": known_duration_secs,
-        "topArtists": top_artists.into_iter().map(|(name, plays)| json!({"name": name, "plays": plays})).collect::<Vec<_>>(),
-        "topTracks": top_tracks.into_iter().map(|(title, artists, plays)| json!({"title": title, "artists": artists, "plays": plays})).collect::<Vec<_>>(),
-    }))
-}
-
 async fn edit_playlist_details(st: &Arc<AppState>, params: &Value) -> Result<Value, ErrorBody> {
     let playlist_id = arg::<String>(params, "playlistId")?;
     let name = arg::<Option<String>>(params, "name")?;
@@ -1975,7 +1934,7 @@ fn export_playlist_file(params: &Value) -> Result<Value, ErrorBody> {
     let transfer = PlaylistTransfer {
         version: 1,
         title: title.trim().chars().take(150).collect(),
-        items: items.into_iter().map(shed_queue_context).collect(),
+        items: items.into_iter().map(plain_song).collect(),
     };
     let bytes = serde_json::to_vec_pretty(&transfer).map_err(err)?;
     let tmp = path.with_extension("json.tmp");
@@ -2006,7 +1965,7 @@ fn import_playlist_file(params: &Value) -> Result<Value, ErrorBody> {
         return Err(err("That playlist contains unsupported or unsafe track metadata."));
     }
     transfer.title = transfer.title.trim().chars().filter(|c| !c.is_control()).take(150).collect();
-    transfer.items = transfer.items.into_iter().map(shed_queue_context).collect();
+    transfer.items = transfer.items.into_iter().map(plain_song).collect();
     ok(json!({ "title": transfer.title, "items": transfer.items }))
 }
 
@@ -2043,35 +2002,8 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn duration_secs(raw: &str) -> Option<u64> {
-    let mut total = 0u64;
-    for part in raw.split(':') {
-        total = total.checked_mul(60)?.checked_add(part.parse::<u64>().ok()?)?;
-    }
-    Some(total)
-}
-
-/// Strip the queue-slot metadata a play record carried, so a song replayed out of a smart playlist
-/// does not wear the session member / autoplay / set-video-id it was played from.
-fn shed_queue_context(s: SongItem) -> SongItem {
-    SongItem {
-        queued: false,
-        queued_end: false,
-        queued_from: None,
-        queued_by: None,
-        autoplay: false,
-        set_video_id: None,
-        added_by: None,
-        added_by_avatar: None,
-        ..s
-    }
-}
-
 fn parse_play_rows(rows: impl IntoIterator<Item = String>) -> Vec<SongItem> {
-    rows.into_iter()
-        .filter_map(|json| serde_json::from_str(&json).ok())
-        .map(shed_queue_context)
-        .collect()
+    rows.into_iter().filter_map(|json| serde_json::from_str(&json).ok()).map(plain_song).collect()
 }
 
 fn recent_songs(state: &Arc<AppState>) -> Vec<SongItem> {
@@ -2098,7 +2030,7 @@ pub(crate) fn on_repeat_songs(state: &Arc<AppState>) -> Vec<SongItem> {
         .top_plays(since, ON_REPEAT_LIMIT)
         .into_iter()
         .filter_map(|(json, _plays)| serde_json::from_str(&json).ok())
-        .map(shed_queue_context)
+        .map(plain_song)
         .collect()
 }
 
@@ -2204,7 +2136,7 @@ fn local_playlist_page(state: &Arc<AppState>, id: &str) -> Option<PlaylistPage> 
         .into_iter()
         .filter_map(|json| serde_json::from_str::<SongItem>(&json).ok())
         .map(|song| {
-            let mut song = shed_queue_context(song);
+            let mut song = plain_song(song);
             song.set_video_id = Some(song.video_id.clone());
             song
         })

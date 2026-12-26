@@ -18,7 +18,11 @@ use listen_protocol::{Playback, PlaybackKind, Track};
 use player::{AudioFx, Player};
 use tokio::sync::Mutex;
 
-use crate::db::{now_secs, Db};
+use crate::db::{
+    now_secs,
+    recap::{Ear, Heard},
+    Db,
+};
 use crate::discord::DiscordHandle;
 use crate::host::{EventSink, LoginFlow, Paths};
 use crate::listentogether::{LtSession, SyncCommand};
@@ -164,6 +168,7 @@ pub struct AppState {
     /// next `start_current` — applied only when that track is the one being started, so jumping to
     /// a different track first doesn't inherit the old position (UI state).
     pending_seek: parking_lot::Mutex<Option<(String, f64)>>,
+    ear: parking_lot::Mutex<Ear>,
     /// Mirror of mpv's pause flag (set in `media_set_playing`). Position ticks must consult this
     /// instead of assuming "playing" — mpv fires `time-pos` on seeks while paused too.
     is_playing: AtomicBool,
@@ -520,9 +525,73 @@ struct QueueState {
     retried: Option<String>,
     /// Keeps position samples from clearing the one-shot guard during Spotify's delayed retry.
     spotify_retry_pending_generation: Option<u64>,
+    /// What can be taken back, the latest last. It belongs to this queue and goes with it.
+    edits: Vec<Edit>,
+}
+
+const MAX_EDITS: usize = 30;
+
+/// A change of the queue by hand. Songs are found again by the one that was before them, because
+/// by the time it is taken back the queue has usually moved on.
+enum Edit {
+    /// Taken out: the song, the one before it, and whether it had been played.
+    Out(Vec<(SongItem, Option<String>, bool)>),
+    Moved {
+        id: String,
+        after: Option<String>,
+    },
 }
 
 impl QueueState {
+    fn before(&self, index: usize) -> Option<String> {
+        index.checked_sub(1).and_then(|i| self.items.get(i)).map(|s| s.video_id.clone())
+    }
+    fn edited(&mut self, edit: Edit) {
+        if self.edits.len() == MAX_EDITS {
+            self.edits.remove(0);
+        }
+        self.edits.push(edit);
+    }
+    /// Where an upcoming song goes that came after `after`: next, if that one is gone or played.
+    fn place_after(&self, after: Option<&str>) -> usize {
+        let first = (self.current + 1).min(self.items.len());
+        let mut rest = self.items.iter().skip(self.current);
+        let at = after.and_then(|id| rest.position(|s| s.video_id == id));
+        at.map_or(first, |i| self.current + i + 1)
+    }
+    /// Takes back the last change. False if there is none or its song is gone.
+    fn undo(&mut self) -> bool {
+        match self.edits.pop() {
+            None => false,
+            Some(Edit::Out(songs)) => {
+                for (song, after, played) in songs {
+                    if !played {
+                        let at = self.place_after(after.as_deref());
+                        self.items.insert(at, song);
+                        continue;
+                    }
+                    let heard = &self.items[..self.current.min(self.items.len())];
+                    let at = heard.iter().rposition(|s| Some(&s.video_id) == after.as_ref());
+                    let at = at.map_or(0, |i| i + 1);
+                    self.items.insert(at, song);
+                    self.current += 1;
+                    if at < self.played_from {
+                        self.played_from += 1;
+                    }
+                }
+                true
+            }
+            Some(Edit::Moved { id, after }) => {
+                let mut coming = self.items.iter().skip(self.current + 1);
+                let Some(i) = coming.position(|s| s.video_id == id) else { return false };
+                let song = self.items.remove(self.current + 1 + i);
+                let at = self.place_after(after.as_deref());
+                self.items.insert(at, song);
+                true
+            }
+        }
+    }
+
     /// Move the play pointer within the same queue. Jumping forward counts everything passed over
     /// as played; going back drags the start of the played run with it, so nothing ever shows as
     /// previously played while it sits ahead of the playing track.
@@ -704,6 +773,7 @@ impl AppState {
             generation: AtomicU64::new(0),
             rate_epoch: AtomicU64::new(0),
             pending_seek: parking_lot::Mutex::new(None),
+            ear: Default::default(),
             latest_position: AtomicU64::new(0),
             last_pos_persist: AtomicU64::new(0),
             last_media_push: AtomicU64::new(0),
@@ -1714,6 +1784,7 @@ impl AppState {
             q.source_name = (!crate::local::is_local_song(&seed.video_id))
                 .then(|| format!("{} Radio", seed.title));
             q.items = vec![seed];
+            q.edits.clear();
             q.items.append(&mut carried);
             q.current = 0;
             q.played_from = 0; // new queue, nothing played in it yet
@@ -1835,6 +1906,7 @@ impl AppState {
             // right after the new current track, ahead of the new context.
             let carried = upcoming_queued(&q.items, q.current);
             q.items = items;
+            q.edits.clear();
             q.current = start;
             q.lookahead_loaded = None;
             q.radio_seed = radio_seed_for(source_id);
@@ -2795,7 +2867,7 @@ impl AppState {
                         return;
                     }
                     // Box::pin: remove_from_queue can itself re-prime (async recursion).
-                    Box::pin(self.remove_from_queue(next_idx)).await;
+                    Box::pin(self.take_from_queue(next_idx, false)).await;
                     self.emit_skip(&next_title);
                 }
             }
@@ -3030,7 +3102,7 @@ impl AppState {
             }
             let json = serde_json::to_string(&item).map_err(|e| e.to_string())?;
             self.db
-                .add_local_playlist_track(LIKED_SONGS_ID, video_id, &json)
+                .add_local_playlist_track(LIKED_SONGS_ID, video_id, &json, None)
                 .map_err(|e| format!("device playlist: {e}"))?;
         } else if self.db.local_playlist(LIKED_SONGS_ID).is_some() {
             self.db
@@ -3298,6 +3370,7 @@ impl AppState {
             }
         }
         self.record_position(pos);
+        self.hear(pos).await;
         if self.skip_over(pos).await || self.fade_over(pos).await {
             return;
         }
@@ -3871,6 +3944,7 @@ impl AppState {
             q.current = current;
             q.played_from = played_from;
             q.items = items;
+            q.edits.clear();
             q.repeat = repeat;
             q.shuffle_orig = shuffle_orig;
             q.radio_seed = radio_seed;
@@ -3922,8 +3996,33 @@ impl AppState {
         }
     }
 
+    /// Counts the seconds that are really heard, for the recap.
+    async fn hear(&self, pos: f64) {
+        let speed = self.audio_fx().speed;
+        let q = self.queue.lock().await;
+        let Some(song) = q.items.get(q.current) else { return };
+        let mut ear = self.ear.lock();
+        self.note_heard(ear.turn(&q.cpn, &song.video_id));
+        let heard = ear.hear(std::time::Instant::now(), pos, speed, q.duration);
+        if let Heard::Play(secs) = heard {
+            let wanted = !crate::radio::is_radio_id(&song.video_id)
+                && self.db.get_setting("keep_listens").as_deref() != Some("false");
+            // Without a row it asks again on every tick, so a song that is not kept gets none.
+            let row = wanted.then(|| self.db.add_listen(song, now_secs(), secs)).flatten();
+            ear.saved_as(row.unwrap_or(-1), secs);
+        }
+        self.note_heard(heard);
+    }
+    fn note_heard(&self, heard: Heard) {
+        if let Heard::More(row, secs) = heard {
+            self.db.grow_listen(row, secs);
+        }
+    }
+
     /// Flush the latest known position to the DB immediately (e.g. on pause).
     pub fn flush_position(&self) {
+        let left = self.ear.lock().rest();
+        self.note_heard(left);
         let pos = f64::from_bits(self.latest_position.load(Ordering::Relaxed));
         self.db.set_setting("queue_position", &pos.to_string());
     }
@@ -4050,6 +4149,7 @@ impl AppState {
             let mut items = vec![track_to_song(&track)];
             items.extend(upcoming.iter().map(track_to_song));
             q.items = items;
+            q.edits.clear();
             q.current = 0;
             q.played_from = 0; // the host's queue starts at the track it sent; no local history
             q.lookahead_loaded = None;
@@ -4495,16 +4595,25 @@ impl AppState {
     /// Remove an upcoming track from the queue (host's ✕ on guest adds; also plain local queue
     /// editing outside a session). The currently playing index can't be removed; guests can't
     /// remove anything (add-only).
-    pub async fn remove_from_queue(self: &std::sync::Arc<Self>, index: usize) {
+    pub async fn remove_from_queue(self: &std::sync::Arc<Self>, index: usize) -> bool {
+        self.take_from_queue(index, true).await
+    }
+
+    async fn take_from_queue(self: &std::sync::Arc<Self>, index: usize, by_hand: bool) -> bool {
         if self.lt.is_guest().await {
-            return;
+            return false;
         }
         let stale_lookahead = {
             let mut q = self.queue.lock().await;
             if index >= q.items.len() || index == q.current {
-                return;
+                return false;
             }
-            q.items.remove(index);
+            let after = q.before(index);
+            let played = index < q.current;
+            let song = q.items.remove(index);
+            if by_hand {
+                q.edited(Edit::Out(vec![(song, after, played)]));
+            }
             if index < q.current {
                 q.current -= 1;
                 // Removing from in front of the played run shifts it; removing from inside it just
@@ -4535,6 +4644,7 @@ impl AppState {
             self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         }
         self.lt_broadcast_queue().await;
+        true
     }
 
     /// Drag-to-reorder in the queue panel: take the track at `from` and drop it at `to`. Only
@@ -4544,21 +4654,23 @@ impl AppState {
     /// Note: a pure move, markers untouched. A playlist track dragged into the manual block is
     /// still a playlist track, so the panel re-splits its headings around where it landed, which is
     /// the truth. Adopt-the-block-you-land-in only if that reads wrong in practice.
-    pub async fn move_in_queue(self: &std::sync::Arc<Self>, from: usize, to: usize) {
+    pub async fn move_in_queue(self: &std::sync::Arc<Self>, from: usize, to: usize) -> bool {
         if self.lt.is_guest().await {
-            return;
+            return false;
         }
         let stale_lookahead = {
             let mut q = self.queue.lock().await;
             let first = q.current + 1;
             if from < first || from >= q.items.len() || to < first || to >= q.items.len() {
-                return;
+                return false;
             }
             if from == to {
-                return;
+                return false;
             }
             let before = q.items.get(first).map(|i| i.video_id.clone());
+            let after = q.before(from);
             let item = q.items.remove(from);
+            q.edited(Edit::Moved { id: item.video_id.clone(), after });
             q.items.insert(to, item);
             // Only what plays *next* can invalidate the primed gapless slot; a move deeper in the
             // queue leaves it alone rather than paying for a re-resolve on every drag.
@@ -4578,28 +4690,34 @@ impl AppState {
             self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         }
         self.lt_broadcast_queue().await;
+        true
     }
 
     /// Remove every upcoming track the user queued by hand — both blocks, "Play next" and
     /// "Add to queue" (the panel's Clear queue). Played/playing items and the playlist context
     /// stay. Guests: add-only, no clearing.
-    pub async fn clear_queued(self: &std::sync::Arc<Self>) {
+    pub async fn clear_queued(self: &std::sync::Arc<Self>) -> bool {
         if self.lt.is_guest().await {
-            return;
+            return false;
         }
         {
             let mut q = self.queue.lock().await;
             let cur = q.current;
-            let before = q.items.len();
-            let mut i = 0;
-            q.items.retain(|item| {
-                let keep = i <= cur || !(item.queued || item.queued_end);
-                i += 1;
-                keep
-            });
-            if q.items.len() == before {
-                return; // nothing was queued — don't touch the lookahead
+            let (mut kept, mut out) = (Vec::with_capacity(q.items.len()), Vec::new());
+            let mut after: Option<String> = None;
+            for (i, item) in std::mem::take(&mut q.items).into_iter().enumerate() {
+                let before = after.replace(item.video_id.clone());
+                if i <= cur || !(item.queued || item.queued_end) {
+                    kept.push(item);
+                } else {
+                    out.push((item, before, false));
+                }
             }
+            q.items = kept;
+            if out.is_empty() {
+                return false; // nothing was queued — don't touch the lookahead
+            }
+            q.edited(Edit::Out(out));
             // Indices shifted — a primed lookahead may point at the wrong slot. Drop it
             // unconditionally (cheap; re-primed below), same as toggle_shuffle.
             if q.lookahead_loaded.take().is_some() {
@@ -4610,6 +4728,28 @@ impl AppState {
         self.persist_queue().await;
         self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         self.lt_broadcast_queue().await;
+        true
+    }
+
+    /// Takes back the last song removed, moved or cleared from the queue.
+    pub async fn undo_queue(self: &std::sync::Arc<Self>) -> bool {
+        if self.lt.is_guest().await {
+            return false;
+        }
+        {
+            let mut q = self.queue.lock().await;
+            if !q.undo() {
+                return false;
+            }
+            if q.lookahead_loaded.take().is_some() {
+                let _ = self.player.clear_playlist();
+            }
+        }
+        self.emit_queue().await;
+        self.persist_queue().await;
+        self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
+        self.lt_broadcast_queue().await;
+        true
     }
 
     /// Host: broadcast the upcoming queue (everything after current) to the room. No-op for
@@ -5955,6 +6095,53 @@ mod tests {
         assert!(!too_early(197.0, 200.0) && !too_early(12.0, 20.0));
         // Live radio has no length.
         assert!(!too_early(500.0, 0.0));
+    }
+
+    #[test]
+    fn queue_changes_can_be_taken_back() {
+        use super::Edit;
+        let ids = |q: &QueueState| {
+            q.items.iter().map(|s| s.video_id.clone()).collect::<Vec<_>>().concat()
+        };
+        let of = |ids: &str, current| QueueState {
+            items: ids.chars().map(|c| song(&c.to_string(), None)).collect(),
+            current,
+            ..QueueState::default()
+        };
+        let some = |s: &str| Some(s.to_string());
+
+        let mut q = of("abde", 1);
+        assert!(!q.undo());
+        q.edited(Edit::Out(vec![(song("c", None), some("b"), false)]));
+        assert!(q.undo());
+        assert_eq!(ids(&q), "abcde");
+
+        // The queue has moved past its place, so it plays next.
+        let mut q = of("abde", 2);
+        q.edited(Edit::Out(vec![(song("c", None), some("b"), false)]));
+        assert!(q.undo());
+        assert_eq!((ids(&q).as_str(), q.current), ("abdce", 2));
+
+        // A song already heard goes back among those, and the playing one stays the playing one.
+        let mut q = QueueState { played_from: 1, ..of("bcd", 1) };
+        q.edited(Edit::Out(vec![(song("a", None), None, true)]));
+        assert!(q.undo());
+        assert_eq!((ids(&q).as_str(), q.current, q.played_from), ("abcd", 2, 2));
+
+        // Several at once keep their order.
+        let mut q = of("ad", 0);
+        let out = vec![(song("b", None), some("a"), false), (song("c", None), some("b"), false)];
+        q.edited(Edit::Out(out));
+        assert!(q.undo());
+        assert_eq!(ids(&q), "abcd");
+
+        let mut q = of("acdb", 0);
+        q.edited(Edit::Moved { id: "b".into(), after: some("a") });
+        assert!(q.undo());
+        assert_eq!(ids(&q), "abcd");
+        q.edited(Edit::Moved { id: "gone".into(), after: some("a") });
+        assert!(!q.undo());
+        assert_eq!(ids(&q), "abcd");
     }
 
     #[test]

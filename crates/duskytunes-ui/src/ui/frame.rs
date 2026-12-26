@@ -55,7 +55,7 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
         Some((msg, kind)) => {
             let from = (0.0, super::float::toast_way());
             arrive(app.toast_id, from, None, toast(app, msg, *kind))
-                .leaves(crate::app::TOAST - crate::widgets::fade::EASY)
+                .leaves(app.toast_time() - crate::widgets::fade::EASY)
                 .into()
         }
         None => space().into(),
@@ -134,8 +134,14 @@ fn toast<'a>(app: &App, msg: &str, kind: ToastKind) -> El<'a> {
         ToastKind::Success => ("check-circle", l.p.sun),
         ToastKind::Info => ("info", l.ink_muted()),
     };
-    let words = row![icon(name, fs::MD).color(c), label(msg).size(fs::MD).color(l.p.ink)];
-    let words = container(words.spacing(8).align_y(Center)).padding([10, 16]);
+    let mut words = row![icon(name, fs::MD).color(c), label(msg).size(fs::MD).color(l.p.ink)];
+    let mut edge = [10, 16];
+    if app.toast_undo {
+        let undo = btn(l, Some("undo"), "Undo", true, Message::Undo);
+        words = words.push(space().width(8)).push(undo);
+        edge = [8, 12];
+    }
+    let words = container(words.spacing(8).align_y(Center)).padding(edge);
     let pill = super::float::frame(l, false, words).width(iced::Shrink);
     container(pill)
         .width(Fill)
@@ -641,7 +647,7 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
         .size(fs::SM)
         .dia(28.0)
         .tip("Remove from queue")
-        .on(l, Some(Message::Call("remove_from_queue", json!({ "index": index }))));
+        .on(l, Some(Message::Unqueue(index)));
     let mut tools =
         row![container(close).center_x(36).style(plate_bare(l.p.paper_lift, l.inner()))]
             .align_y(Center);
@@ -786,7 +792,7 @@ pub fn queue(app: &App) -> El<'_> {
     );
     let mut foot = row![stop].spacing(8);
     if queued {
-        foot = foot.push(btn(l, None, "Clear", false, Message::Call("clear_queued", json!({}))));
+        foot = foot.push(btn(l, None, "Clear", false, Message::ClearQueue));
     }
     col.push(
         container(column![hline(l.line_soft()), foot].spacing(12))

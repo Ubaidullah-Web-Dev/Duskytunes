@@ -1,4 +1,4 @@
-//! Local music, listening insights and the Spotify sign-in page.
+//! Local music and the Spotify sign-in page.
 
 use super::kit::*;
 use super::media::{centred, collection, filter, grid, loaded, scroll};
@@ -99,92 +99,6 @@ pub fn local(app: &App) -> El<'_> {
     scroll(app, column![head, grid(app, &cards)].spacing(16))
 }
 
-fn span(secs: f64) -> String {
-    let s = secs.max(0.0).round() as u64;
-    let (h, m) = (s / 3600, s % 3600 / 60);
-    if h > 0 {
-        format!("{h}h {m}m")
-    } else {
-        format!("{m}m")
-    }
-}
-
-pub fn insights(app: &App) -> El<'_> {
-    let l = &app.look;
-    let mut chips = row![].spacing(8);
-    for (k, name) in [("day", "Day"), ("week", "Week"), ("month", "Month")] {
-        chips = chips.push(chip(l, name, app.period == k, Message::Period(k)));
-    }
-    let d = match loaded(app, "listening history") {
-        Ok(d) => d,
-        Err(e) => return column![chips, e].padding(pad(16.0, 0.0, 0.0, 0.0)).into(),
-    };
-    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-    let cell = |name: &str, value: String| {
-        container(
-            column![
-                eyebrow(name, l.ink_muted()),
-                label(value).font(theme::display()).size(fs::XL).color(l.p.ink)
-            ]
-            .spacing(8),
-        )
-        .padding(16)
-        .width(200)
-        .style(plate(l.tint5(), l.line_soft(), l.radius()))
-    };
-    let totals = row![
-        cell("Plays", format!("{}", num(d, "plays"))),
-        cell("Known duration", span(num(d, "knownDurationSeconds")))
-    ]
-    .spacing(12);
-    let list = |key: &str, name: &'static str, main: &'static str, empty: &'static str| {
-        let rows = arr(d, key);
-        let most = rows.iter().map(|r| num(r, "plays")).fold(1.0, f64::max);
-        let mut c = column![label(name).size(fs::LG).color(l.p.ink)].spacing(4).width(Fill);
-        if rows.is_empty() {
-            c = c.push(para(empty).size(fs::SM).color(l.ink_muted()));
-        }
-        for (i, r) in rows.iter().enumerate() {
-            let plays = num(r, "plays");
-            let mut words = column![label(text(r, main)).size(fs::MD).color(l.p.ink).fill()]
-                .spacing(2)
-                .width(Fill);
-            if !text(r, "artists").is_empty() {
-                words =
-                    words.push(label(text(r, "artists")).size(fs::SM).color(l.ink_muted()).fill());
-            }
-            let part = ((plays / most * 1000.0) as u16).max(1);
-            let bar = row![
-                container(space()).width(iced::FillPortion(part)).height(2).style(bg(l.accent)),
-                space().width(iced::FillPortion(1001 - part))
-            ];
-            let line = row![
-                label(format!("{:02}", i + 1))
-                    .font(theme::mono())
-                    .size(fs::XS)
-                    .color(l.ink_faint())
-                    .width(24),
-                words,
-                label(format!("{plays} play{}", if plays == 1.0 { "" } else { "s" }))
-                    .font(theme::mono())
-                    .size(fs::XS)
-                    .color(l.ink_muted())
-            ];
-            c = c.push(column![line.spacing(12).align_y(Center), bar].spacing(6).padding([6, 0]));
-        }
-        c
-    };
-    let artists =
-        list("topArtists", "Top artists", "name", "Play some music and this fills itself in.");
-    let songs = list("topTracks", "Top tracks", "title", "Nothing recorded for this period yet.");
-    let lists: El = if super::home::page_width(app) >= 760.0 {
-        row![artists, songs].spacing(48).into()
-    } else {
-        column![artists, songs].spacing(28).into()
-    };
-    scroll(app, column![chips, totals, lists].spacing(24).padding(pad(16.0, 10.0, 80.0, 0.0)))
-}
-
 pub fn gated(app: &App) -> bool {
     app.pb.provider == "spotify"
         && !app.pb.spotify.get("signedIn").and_then(Value::as_bool).unwrap_or(false)
@@ -222,11 +136,7 @@ pub fn spotify_gate(app: &App) -> El<'_> {
 mod tests {
     use super::*;
     #[test]
-    fn spans_and_local_songs() {
-        assert_eq!(
-            (span(59.0), span(3700.0), span(-1.0)),
-            ("0m".into(), "1h 1m".into(), "0m".into())
-        );
+    fn local_songs_become_a_collection() {
         let c = as_collection(json!({ "songs": [{ "video_id": "LOCAL:a" }], "folders": ["/m"] }));
         assert_eq!((arr(&c, "items").len(), arr(&c, "folders").len()), (1, 1));
         assert_eq!(as_collection(json!({}))["items"], json!([]));

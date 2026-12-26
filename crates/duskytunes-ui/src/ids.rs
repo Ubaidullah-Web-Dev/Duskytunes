@@ -9,6 +9,10 @@ pub const SAVED: &str = "DUSKYTUNES_SAVED";
 pub fn is_local(id: &str) -> bool {
     ["LOCAL:", "LOCALALBUM:", "LOCALARTIST:"].iter().any(|p| id.starts_with(p))
 }
+/// A playlist kept on this computer.
+pub fn on_device(playlist: &str) -> bool {
+    playlist.starts_with(LOCAL_PLAYLIST)
+}
 pub fn is_radio(id: &str) -> bool {
     id.starts_with("DUSKYTUNES_RADIO:")
 }

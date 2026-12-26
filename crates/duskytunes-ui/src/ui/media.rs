@@ -19,7 +19,7 @@ pub const LIBRARY_TABS: [(&str, &str); 6] = [
     ("albums", "Albums"),
     ("artists", "Artists"),
     ("local", "Local"),
-    ("insights", "Insights"),
+    ("recap", "Recap"),
 ];
 
 fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
@@ -462,10 +462,10 @@ pub fn list(app: &App) -> El<'_> {
 
 pub fn library(app: &App) -> El<'_> {
     let l = &app.look;
-    if super::library::gated(app) {
+    let tab = app.library_tab();
+    if super::library::gated(app) && tab != "recap" {
         return super::library::spotify_gate(app);
     }
-    let tab = app.library_tab();
     let data = app.route().media.data.as_ref();
     let grid_items: &[Value] = match tab {
         "playlists" => &app.playlists,
@@ -533,7 +533,7 @@ pub fn library(app: &App) -> El<'_> {
             }
         },
         "local" => super::library::local(app),
-        "insights" => super::library::insights(app),
+        "recap" => super::recap::view(app),
         _ if tab != "playlists" && app.route().media.loading => {
             centred(app, "Loading\u{2026}", false)
         }

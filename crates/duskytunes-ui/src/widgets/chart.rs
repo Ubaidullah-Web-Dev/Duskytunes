@@ -1,0 +1,289 @@
+//! Bars for the recap, in the manner of each interface. The one under the pointer says what it is.
+
+use super::fade::along;
+use crate::face::{self, Face};
+use crate::theme::{alpha, fs, mix};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::text::{self, Renderer as _};
+use iced::advanced::widget::{tree, Tree, Widget};
+use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
+use iced::alignment::Vertical;
+use iced::border::Radius;
+use iced::{
+    window, Background, Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle,
+    Renderer, Shadow, Size, Theme, Vector,
+};
+use std::time::{Duration, Instant};
+
+const GROW: Duration = Duration::from_millis(620);
+const STEP: Duration = Duration::from_millis(16);
+/// Room for the words above and below the bars.
+const HEAD: f32 = 26.0;
+const FOOT: f32 = 22.0;
+
+pub struct Bar {
+    pub worth: f32,
+    /// Written under it, if anything.
+    pub under: String,
+    pub tip: String,
+    /// Drawn in the accent.
+    pub loud: bool,
+}
+
+pub struct Look {
+    pub ink: Color,
+    pub quiet: Color,
+    pub accent: Color,
+    pub paper: Color,
+    pub chord: [Color; 6],
+}
+
+pub struct Chart {
+    bars: Vec<Bar>,
+    look: Look,
+    height: f32,
+}
+
+pub fn chart(bars: Vec<Bar>, look: Look, height: f32) -> Chart {
+    Chart { bars, look, height }
+}
+
+struct State {
+    key: u64,
+    since: Option<Instant>,
+    now: Option<Instant>,
+    over: Option<usize>,
+}
+
+impl Chart {
+    fn key(&self) -> u64 {
+        let mix = |k: u64, b: &Bar| k.wrapping_mul(31).wrapping_add(b.worth.to_bits() as u64);
+        self.bars.iter().fold(self.bars.len() as u64, mix)
+    }
+    fn at(&self, b: Rectangle, x: f32) -> Option<usize> {
+        let i = ((x - b.x) / b.width * self.bars.len() as f32).floor();
+        (i >= 0.0 && (i as usize) < self.bars.len()).then_some(i as usize)
+    }
+}
+
+fn quad(r: &mut Renderer, b: Rectangle, radius: impl Into<Radius>, c: impl Into<Background>) {
+    line(r, b, radius, c, 0.0, Color::TRANSPARENT);
+}
+fn line(
+    r: &mut Renderer,
+    bounds: Rectangle,
+    radius: impl Into<Radius>,
+    c: impl Into<Background>,
+    width: f32,
+    color: Color,
+) {
+    if bounds.width <= 0.0 || bounds.height <= 0.0 {
+        return;
+    }
+    let border = Border { radius: radius.into(), width, color };
+    r.fill_quad(renderer::Quad { bounds, border, shadow: Shadow::default(), snap: false }, c);
+}
+fn rect(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
+    Rectangle { x, y, width, height }
+}
+
+impl Look {
+    fn bar(&self, r: &mut Renderer, slot: Rectangle, h: f32, i: usize, loud: bool, hot: bool) {
+        let c = if loud { self.accent } else { mix(self.paper, self.ink, 0.42) };
+        let c = if hot { mix(c, self.ink, 0.35) } else { c };
+        let foot = slot.y + slot.height;
+        let mid = slot.x + slot.width / 2.0;
+        let of = |part: f32, most: f32| (slot.width * part).min(most).max(2.0);
+        let up = |w: f32| rect(mid - w / 2.0, foot - h, w, h);
+        match face::now() {
+            Face::Lithic => {
+                let w = of(0.56, 30.0);
+                quad(r, up(w), 0.0, alpha(c, 0.88));
+                for k in 1..4 {
+                    if w > 11.0 && h > 14.0 {
+                        let x = mid - w / 2.0 + w * k as f32 / 4.0 - 0.5;
+                        quad(r, rect(x, foot - h + 6.0, 1.0, h - 9.0), 0.0, alpha(self.paper, 0.5));
+                    }
+                }
+                let cap = w + (w * 0.3).min(6.0);
+                if h > 8.0 {
+                    quad(r, rect(mid - cap / 2.0, foot - h, cap, 3.0), 0.0, c);
+                    quad(r, rect(mid - cap / 2.0, foot - 2.0, cap, 2.0), 0.0, c);
+                }
+            }
+            Face::Minimal => {
+                let w = if hot { 4.0 } else { 2.0 };
+                quad(r, up(w), 0.0, c);
+                if loud || hot {
+                    quad(r, rect(mid - 4.0, foot - h - 4.0, 8.0, 8.0), 4.0, c);
+                }
+            }
+            Face::Material => {
+                let w = of(0.72, 44.0);
+                let h = h.max(w.min(12.0));
+                quad(r, rect(mid - w / 2.0, foot - h, w, h), w / 2.0, c);
+            }
+            Face::Glass => {
+                let w = of(0.66, 36.0);
+                let shine = iced::gradient::Linear::new(std::f32::consts::PI)
+                    .add_stop(0.0, alpha(c, if loud { 1.0 } else { 0.85 }))
+                    .add_stop(1.0, alpha(c, 0.25));
+                line(r, up(w), (w / 2.0).min(10.0), shine, 1.0, alpha(self.ink, 0.3));
+            }
+            Face::Magazine => {
+                let solid = if loud || hot { c } else { self.ink };
+                quad(r, up(of(0.62, 34.0)), 0.0, solid);
+            }
+            Face::Arcade => {
+                let (w, cell) = (of(0.74, 30.0).round(), 8.0);
+                let c = if loud { c } else { mix(self.chord[i % 6], self.paper, 0.5) };
+                let n = (h / cell).round().max(1.0) as usize;
+                for k in 0..n {
+                    let y = foot - (k + 1) as f32 * cell + 2.0;
+                    let c = if k + 1 == n { mix(c, Color::WHITE, 0.3) } else { c };
+                    quad(r, rect((mid - w / 2.0).round(), y, w, cell - 2.0), 0.0, c);
+                }
+            }
+            Face::Comic => {
+                let w = of(0.7, 36.0);
+                let black = Color::from_rgb8(17, 17, 17);
+                let c = if loud { c } else { mix(self.chord[i % 6], self.paper, 0.5) };
+                let edge = if w > 14.0 { 2.5 } else { 1.5 };
+                quad(r, up(w) + Vector::new(edge * 1.4, edge * 0.6), 0.0, black);
+                line(r, up(w), 0.0, c, edge, black);
+            }
+            Face::Ink => {
+                // A stroke pulled upwards: full at the foot, thin and dry at the end.
+                let w = of(0.46, 20.0);
+                let lean = ((i * 7919) % 5) as f32 - 2.0;
+                quad(r, rect(mid - w / 2.0, foot - h * 0.86, w, h * 0.86), w / 2.0, alpha(c, 0.55));
+                let thin = w * 0.62;
+                quad(r, rect(mid - thin / 2.0 + lean * 0.4, foot - h, thin, h), thin / 2.0, c);
+                let hair = (w * 0.14).max(1.0);
+                let x = mid + w * 0.3 + lean * 0.3;
+                quad(r, rect(x, foot - h * 0.97, hair, h * 0.4), hair, alpha(c, 0.7));
+            }
+        }
+    }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Chart {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(State { key: self.key(), since: None, now: None, over: None })
+    }
+    fn diff(&self, tree: &mut Tree) {
+        let (s, key) = (tree.state.downcast_mut::<State>(), self.key());
+        if s.key != key {
+            *s = State { key, since: None, now: None, over: None };
+        }
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fixed(self.height))
+    }
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, Length::Fill, self.height)
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        let s = tree.state.downcast_mut::<State>();
+        let b = layout.bounds();
+        match event {
+            Event::Mouse(_) => {
+                let over = cursor.position_over(b).and_then(|p| self.at(b, p.x));
+                if over != s.over {
+                    s.over = over;
+                    shell.request_redraw();
+                }
+            }
+            Event::Window(window::Event::RedrawRequested(now)) if b.intersects(viewport) => {
+                let since = *s.since.get_or_insert(*now);
+                let end = GROW + STEP * self.bars.len() as u32;
+                if s.now.is_none_or(|n| n.duration_since(since) < end) {
+                    s.now = Some(*now);
+                    shell.request_redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        _: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let s = tree.state.downcast_ref::<State>();
+        let b = layout.bounds();
+        let Some(clip) = b.intersection(viewport).filter(|_| !self.bars.is_empty()) else { return };
+        let most = self.bars.iter().map(|b| b.worth).fold(0.0, f32::max).max(f32::EPSILON);
+        let slot = b.width / self.bars.len() as f32;
+        let tall = b.height - HEAD - FOOT;
+        let mut say = |words: &str, x: f32, y: f32, size: f32, font: Font, c: Color| {
+            let text = text::Text {
+                content: words.to_string(),
+                bounds: Size::new(400.0, HEAD),
+                size: Pixels(size),
+                line_height: text::LineHeight::default(),
+                font,
+                align_x: text::Alignment::Center,
+                align_y: Vertical::Top,
+                shaping: text::Shaping::Advanced,
+                wrapping: text::Wrapping::None,
+            };
+            r.fill_text(text, Point::new(x, y), c, clip);
+        };
+        let ui = crate::theme::ui();
+        // The middle of a bar, moved in far enough for the words at both ends of the chart.
+        let inside = |words: &str, i: usize, size: f32| {
+            let half = words.chars().count() as f32 * crate::theme::letter(ui) * size / 2.0 + 2.0;
+            (b.x + (i as f32 + 0.5) * slot).min(b.x + b.width - half).max(b.x + half)
+        };
+        for (i, bar) in self.bars.iter().enumerate().filter(|b| !b.1.under.is_empty()) {
+            let c = if s.over == Some(i) { self.look.ink } else { self.look.quiet };
+            let x = inside(&bar.under, i, fs::XS);
+            say(&bar.under, x, b.y + b.height - FOOT + 6.0, fs::XS, ui, c);
+        }
+        if let Some((i, bar)) = s.over.and_then(|i| Some((i, self.bars.get(i)?))) {
+            let x = inside(&bar.tip, i, fs::SM);
+            say(&bar.tip, x, b.y, fs::SM, ui, self.look.ink);
+        }
+        for (i, bar) in self.bars.iter().enumerate() {
+            let area = rect(b.x + i as f32 * slot, b.y + HEAD, slot, tall);
+            if bar.worth <= 0.0 {
+                let c = alpha(self.look.quiet, 0.4);
+                quad(r, rect(area.x + slot * 0.3, area.y + tall - 2.0, slot * 0.4, 2.0), 0.0, c);
+                continue;
+            }
+            let grown = match (s.since, s.now) {
+                (Some(since), Some(now)) => along(since + STEP * i as u32, now, GROW),
+                _ => along(Instant::now(), Instant::now(), GROW),
+            };
+            let h = (bar.worth / most * tall).max(4.0) * grown;
+            if h > 0.5 {
+                self.look.bar(r, area, h, i, bar.loud, s.over == Some(i));
+            }
+        }
+    }
+}
+
+impl<'a, M: 'a> From<Chart> for Element<'a, M> {
+    fn from(c: Chart) -> Self {
+        Element::new(c)
+    }
+}

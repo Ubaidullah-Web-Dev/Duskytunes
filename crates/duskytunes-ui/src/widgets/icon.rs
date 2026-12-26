@@ -157,6 +157,7 @@ mod tests {
             "shuffle",
             "repeat",
             "repeat-one",
+            "undo",
             "queue",
             "mic",
             "volume",

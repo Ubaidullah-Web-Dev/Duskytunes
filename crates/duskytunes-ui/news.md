@@ -9,6 +9,8 @@
 - film | Music videos | Songs that have a video get a switch on the cover. It plays right where the cover was, in the mini player too.
 - mic | Lyrics that keep up | Tighter timing, more places to find them, and a style of their own in every interface. | lyrics
 - card | Lyric cards everywhere | Turn up to five lines into a picture. Every interface draws its own.
+- clock | Your Recap | Every week, month and year: minutes, top songs, top artists and the hours you listen. Share it as a card. It is in the library.
+- undo | Undo | Took the wrong song out? Ctrl Z brings it back, in the queue and in playlists.
 - sound | New shortcuts | H likes a song, L opens the lyrics, Enter opens Now Playing, E the equalizer, C changes the colours. Change any of them in Settings. | keys
 - offline | Music without internet | Your downloads keep playing, and everything else is back as soon as you are.
 - settings | Settings, sorted anew | Nine clear sections and a search that finds every switch. | settings

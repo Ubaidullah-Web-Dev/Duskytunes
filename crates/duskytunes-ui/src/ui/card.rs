@@ -34,6 +34,10 @@ pub enum C {
     Save,
     Copy,
     Done(Result<String, String>),
+    /// A card about the recap that is open.
+    Recap,
+    /// Which of its pages.
+    Page(usize),
 }
 
 #[derive(Default)]
@@ -49,6 +53,9 @@ pub struct Card {
     turn: u64,
     pub shown: Option<Handle>,
     done: Option<Arc<RgbaImage>>,
+    /// What the recap holds, if the card is about that and not about a song.
+    recap: Option<Value>,
+    page: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +75,8 @@ pub struct Spec {
     pub tones: [Color; 4],
     pub sky: [Color; 8],
     pub wood: (Color, Color),
+    /// The words of a recap. Its pictures come after they were loaded.
+    pub sum: Option<super::sheet::Sum>,
 }
 
 /// A line next to the selection is added, one at either end is removed, and any other starts a new
@@ -125,6 +134,17 @@ impl App {
                 let (from, n) = choose(from, self.card.n, hit);
                 (self.card.from, self.card.n) = (at[from], n);
             }
+            C::Recap => {
+                let Some(d) = self.recap.data.clone() else { return Task::none() };
+                self.card = Card {
+                    recap: Some(d),
+                    size: self.card.size,
+                    turn: self.card.turn,
+                    ..Card::default()
+                };
+                self.dialog = Some(Dialog::Card);
+            }
+            C::Page(n) => self.card.page = n,
             C::Size(k) => {
                 self.card.size = SIZES.iter().position(|s| s.0 == k).unwrap_or(0);
             }
@@ -143,7 +163,11 @@ impl App {
             }
             C::Save | C::Copy => {
                 let Some(img) = self.card.done.clone() else { return Task::none() };
-                let name = file_name(text(&self.card.song, "title"));
+                let name = match &self.card.recap {
+                    Some(d) => format!("Recap {}", super::recap::name(text(d, "period"))),
+                    None => text(&self.card.song, "title").to_string(),
+                };
+                let name = file_name(&name);
                 let copy = matches!(c, C::Copy);
                 let work = async move {
                     if copy {
@@ -198,6 +222,7 @@ impl App {
             tones: face::containers(&self.look.t, self.look.accent),
             sky: super::faces::sky(self, 0),
             wood: super::faces::wood(self),
+            sum: self.card.recap.as_ref().map(|d| super::sheet::Sum::from(d, self.card.page)),
         };
         self.card.turn += 1;
         let turn = self.card.turn;
@@ -206,8 +231,12 @@ impl App {
             if spec.face == Face::Lithic { 240.0 } else { 720.0 },
         );
         let work = async move {
-            spec.cover = crate::art::picture(url).await;
+            match &mut spec.sum {
+                Some(sum) => sum.load().await,
+                None => spec.cover = crate::art::picture(url).await,
+            }
             tokio::task::spawn_blocking(move || match spec.face {
+                _ if spec.sum.is_some() => super::sheet::paint(&spec),
                 Face::Lithic => paint(&spec),
                 _ => super::print::paint(&spec),
             })
@@ -332,7 +361,8 @@ fn set(
     (b, tall, wide)
 }
 
-pub fn paint(s: &Spec) -> Option<RgbaImage> {
+/// The sun, the statue in front of it and the carved frame.
+pub fn ground(s: &Spec) -> Option<RgbaImage> {
     let (w, h) = s.size;
     let (wf, hf) = (w as f32, h as f32);
     let ground = image::Rgba([
@@ -379,7 +409,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         blend(&mut img, left + x, top + y, c, p[3] as f32 / 255.0);
     }
 
-    let margin = wf * 0.085;
     for y in 0..h {
         let v = (y as f32 / hf - 0.34).max(0.0) / 0.4;
         for x in 0..w {
@@ -407,7 +436,13 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
             }
         }
     }
+    Some(img)
+}
 
+pub fn paint(s: &Spec) -> Option<RgbaImage> {
+    let mut img = ground(s)?;
+    let (wf, hf) = (s.size.0 as f32, s.size.1 as f32);
+    let margin = wf * 0.085;
     let mut lock = font_system().write().ok()?;
     let fonts = lock.raw();
     let mut cache = ct::SwashCache::new();
@@ -499,7 +534,8 @@ pub const SHEET_W: f32 = 940.0;
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let c = &app.card;
-    let head = super::float::head(l, "Lyric card", Message::CloseOverlay);
+    let name = if c.recap.is_some() { "Share your recap" } else { "Lyric card" };
+    let head = super::float::head(l, name, Message::CloseOverlay);
     let room = SHEET_W.min(app.size.width - 48.0) - 48.0;
     let all = (app.size.height - 190.0).max(260.0);
     let (_, _, (cw, ch)) = SIZES[c.size];
@@ -548,7 +584,27 @@ pub fn view(app: &App) -> El<'_> {
     let tools = column![line(sizes), line(tools)].spacing(12);
     let hint =
         label("Up to five lines, next to each other").size(fs::SM).color(l.ink_muted()).fill();
-    let side = column![hint, container(list).height(Fill), tools].spacing(12);
+    let side = match &c.recap {
+        Some(_) => {
+            let pages = super::sheet::PAGES.iter().enumerate().map(|(i, (name, words))| {
+                let on = c.page == i;
+                let (ink, quiet) = match on {
+                    true => (l.on_accent(l.accent), alpha(l.on_accent(l.accent), 0.8)),
+                    false => (l.p.ink, l.ink_muted()),
+                };
+                let words = column![
+                    label(*name).size(fs::MD).color(ink).fill(),
+                    label(*words).size(fs::SM).color(quiet).fill()
+                ];
+                let words = container(words.spacing(2)).padding([0, 14]);
+                let ground = on.then_some(l.accent);
+                row_btn(l, words, 58.0, ground, Some(l.line_soft()), Message::Card(C::Page(i)))
+            });
+            let list = super::frame::vscroll(l, "dialog-list", column(pages).spacing(8));
+            column![container(list).height(Fill), tools].spacing(12)
+        }
+        None => column![hint, container(list).height(Fill), tools].spacing(12),
+    };
     let body: El = if side_by_side {
         let shown = container(shown).center_x(wide).center_y(tall);
         row![shown, side.width(Fill).height(tall)].spacing(24).into()
@@ -597,6 +653,7 @@ mod tests {
             tones: [Color::WHITE; 4],
             sky: [Color::WHITE; 8],
             wood: (Color::WHITE, Color::BLACK),
+            sum: None,
         };
         for (light, size) in [(false, SIZES[0].2), (true, SIZES[1].2)] {
             let img =
@@ -610,6 +667,13 @@ mod tests {
             assert!(words > 20_000, "so are the words: {words}");
             if let Ok(dir) = std::env::var("CARD_OUT") {
                 img.save(format!("{dir}/card-{light}.png")).unwrap();
+            }
+            for page in 0..3 {
+                let sum = Some(crate::ui::sheet::tests::sum(page));
+                let img = crate::ui::sheet::paint(&Spec { sum, ..spec(&[], light, size) }).unwrap();
+                if let Ok(dir) = std::env::var("CARD_OUT") {
+                    img.save(format!("{dir}/recap-lithic-{}-{page}.png", size.1)).unwrap();
+                }
             }
         }
         assert!(file_name("AC/DC: \"T.N.T.\"").starts_with("AC DC T N T "));

@@ -47,6 +47,7 @@ pub enum Act {
     Go(Page),
     Back,
     Reload,
+    Undo,
     Keys,
     Close,
 }
@@ -154,7 +155,7 @@ impl Own {
     }
     /// Gives `key` to a place. If something else had it, that has none now and is returned.
     fn give(&mut self, place: &'static str, key: &str) -> Result<Option<Act>, &'static str> {
-        if let Some(why) = taken(key) {
+        if let Some(why) = taken(key).filter(|_| key != place) {
             return Err(why);
         }
         let before = self.find(key).filter(|b| b.0 != place);
@@ -173,7 +174,7 @@ impl Own {
     }
 }
 
-/// Text fields need these.
+/// Text fields need these. Undo is on one of them, and only works outside of a field.
 fn taken(key: &str) -> Option<&'static str> {
     let rest = key.strip_prefix("Ctrl ")?;
     let rest = rest.strip_prefix("Shift ").unwrap_or(rest);
@@ -312,6 +313,7 @@ pub const SHEET: &[(&str, &[Row])] = &[
             ),
             row("Settings", &[("Ctrl ,", Act::Go(Page::Settings))]),
             row("Back", &[("Alt \u{2190}", Act::Back)]),
+            row("Undo: bring back what you took away", &[("Ctrl Z", Act::Undo)]),
             row("Reload the page", &[("F5", Act::Reload)]),
             row("Close what is open", &[("Esc", Act::Close)]),
             row("All shortcuts", &[("?", Act::Keys)]),
@@ -440,7 +442,11 @@ pub fn even_typing(ev: &Event) -> bool {
         key.as_ref(),
         Key::Named(Named::Home | Named::End | Named::Delete | Named::Insert)
     );
-    (!types || high) && !(moves && types) && find(ev).is_some()
+    (!types || high) && !(moves && types) && !for_the_field(ev) && find(ev).is_some()
+}
+/// A key that belongs to the text field it is pressed in.
+pub fn for_the_field(ev: &Event) -> bool {
+    pressed(ev).is_some_and(|k| taken(&k).is_some())
 }
 
 impl App {
@@ -568,6 +574,7 @@ impl App {
             Act::Statue(back) if face::now() == Face::Lithic => Message::StatueNext(back),
             Act::Sound => Message::Sound(if self.sound.is_some() { Snd::Close } else { Snd::Open }),
             Act::Reload => Message::Reload,
+            Act::Undo => Message::Undo,
             Act::Back => Message::Back,
             Act::Go(p) if self.page() != p || self.stage => {
                 let tab = json!({ "tab": "playlists" });
@@ -708,7 +715,7 @@ mod tests {
             assert!(seen.insert(key, act).is_none(), "{key} is listed twice");
         }
         // Text fields need these.
-        for key in ["Ctrl A", "Ctrl C", "Ctrl V", "Ctrl X", "Ctrl Z", "Ctrl \u{2190}"] {
+        for key in ["Ctrl A", "Ctrl C", "Ctrl V", "Ctrl X", "Ctrl \u{2190}"] {
             assert!(!seen.contains_key(&key), "{key} belongs to text fields");
         }
     }
@@ -815,6 +822,8 @@ mod tests {
     fn typing_only_loses_the_keys_with_ctrl_or_alt() {
         assert!(even_typing(&press("k", "k", Code::KeyK, Modifiers::CTRL)));
         assert!(even_typing(&press("2", "2", Code::Digit2, Modifiers::CTRL)));
+        let undo = press("z", "z", Code::KeyZ, Modifiers::CTRL);
+        assert!(find(&undo) == Some(Act::Undo) && !even_typing(&undo) && for_the_field(&undo));
         for (key, mods) in
             [("k", NONE), ("2", NONE), ("a", Modifiers::CTRL), ("v", Modifiers::CTRL)]
         {

@@ -226,6 +226,16 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         ]
         .spacing(12)
         .into(),
+        Dialog::Forget => column![
+            title("Forget what you played?"),
+            small(
+                "Recap, On Repeat and Recently Played start from nothing. Your playlists, likes \
+                 and downloads stay. This can't be undone."
+            ),
+            actions("Forget", true)
+        ]
+        .spacing(12)
+        .into(),
         Dialog::AddTo { songs } => {
             let head = float::head(l, "Add to playlist", Message::CloseOverlay);
             let new = Message::OpenDialog(Dialog::NewPlaylist {

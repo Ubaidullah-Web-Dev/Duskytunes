@@ -1,10 +1,12 @@
 //! A text field that leaves shortcuts with Ctrl or Alt alone. By itself it types the "2" of Ctrl+2.
 
-use crate::keys::even_typing;
+use crate::keys::{even_typing, for_the_field};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree, Widget};
-use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
+use iced::advanced::widget::{tree::Tag, Operation, Tree, Widget};
+use iced::advanced::{mouse, overlay, renderer, text, Clipboard, Shell};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+
+type Field = iced::widget::text_input::State<<Renderer as text::Renderer>::Paragraph>;
 
 struct Keep<'a, M>(Element<'a, M>);
 
@@ -50,6 +52,11 @@ impl<M> Widget<M, Theme, Renderer> for Keep<'_, M> {
         }
         let tree = &mut tree.children[0];
         self.0.as_widget_mut().update(tree, event, layout, cursor, r, clipboard, shell, viewport);
+        let typing =
+            tree.tag == Tag::of::<Field>() && tree.state.downcast_ref::<Field>().is_focused();
+        if typing && matches!(event, Event::Keyboard(ev) if for_the_field(ev)) {
+            shell.capture_event();
+        }
     }
     fn mouse_interaction(
         &self,

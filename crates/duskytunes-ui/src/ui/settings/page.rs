@@ -685,6 +685,20 @@ fn sound(app: &App) -> Vec<Group<'_>> {
                         "Songs you finish show up in your YouTube Music history, once you sign in."
                     },
                 ),
+                switch(
+                    app,
+                    "keep_listens",
+                    true,
+                    "Count for the recap",
+                    "Remembers what you play and for how long, for Recap in the library. It never leaves this computer.",
+                )
+                .also("recap wrapped statistics stats history"),
+                item(
+                    "Forget what I played",
+                    "Empties Recap, On Repeat and Recently Played on this computer.",
+                    Body::Side(btn(l, None, "Forget", false, Message::OpenDialog(crate::app::Dialog::Forget))),
+                )
+                .also("recap clear delete history privacy"),
             ],
         ),
         group("Tools", tools),

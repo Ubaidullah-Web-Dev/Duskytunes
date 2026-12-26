@@ -597,7 +597,6 @@ pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
     Some(Palette::from_mode(mode, Palette::paper_dark()))
 }
 
-#[cfg(test)]
 pub fn contrast(a: Color, b: Color) -> f32 {
     let light = |c: Color| {
         let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
