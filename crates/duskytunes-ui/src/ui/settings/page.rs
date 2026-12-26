@@ -335,7 +335,7 @@ fn line<'a>(l: &Look, it: Item<'a>, side: f32) -> El<'a> {
     };
     let body = container(body).width(Fill).padding([14.0, side.max(4.0)]);
     match it.click {
-        Some(msg) => mouse_area(hovered_row(l, body))
+        Some(msg) => mouse_area(firm_row(l, body))
             .on_press(msg)
             .interaction(iced::mouse::Interaction::Pointer)
             .into(),

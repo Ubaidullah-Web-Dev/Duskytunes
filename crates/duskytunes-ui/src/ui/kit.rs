@@ -469,13 +469,20 @@ pub fn row_btn<'a>(
 }
 
 pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
+    hovered(l, content).into()
+}
+/// The same, but the content does not move aside.
+pub fn firm_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
+    hovered(l, content).firm().into()
+}
+fn hovered<'a>(l: &Look, content: impl Into<El<'a>>) -> crate::widgets::hover::Hover<'a, Message> {
     let look = crate::widgets::hover::Look {
         accent: l.accent,
         ink: l.p.ink,
         loud: crate::face::chord(&l.t, l.accent)[2],
         radius: l.radius(),
     };
-    crate::widgets::hover(look, content).into()
+    crate::widgets::hover(look, content)
 }
 
 pub fn cover_key(app: &App, url: &str, px: f32) -> String {

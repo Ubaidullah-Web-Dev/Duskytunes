@@ -36,6 +36,7 @@ pub(crate) use super::verse::Sing;
 pub(crate) use super::verse::Voice;
 use super::verse::{Sung, Verse};
 use crate::widgets::label::Label;
+use crate::widgets::wave;
 pub(crate) use iced::Size;
 
 pub fn top() -> f32 {
@@ -213,6 +214,7 @@ pub fn view(app: &App) -> El<'_> {
         page
     };
     let key = (app.route().uid, app.stage, poster, f as u8);
+    wave::begin((key, app.page_ready()));
     let page = arrive(key, (way.0 * 0.5, way.1 * 0.5), None, page);
     let ground = if f == Face::Material && staged {
         face::containers(&l.t, l.accent)[0]
@@ -616,7 +618,7 @@ impl<'a> List<'a> {
         let shown = super::tracks::window(n, h, app.route().media.scroll, app.size.height);
         let mut col = column![space().height(shown.start as f32 * h)];
         for i in shown.clone() {
-            col = col.push(container(build(i)).height(h));
+            col = col.push(container(wave(build(i))).height(h));
         }
         let m = &app.route().media;
         let note = if m.loading_more {
@@ -909,7 +911,7 @@ pub fn tap<'a>(it: &Value, face: impl Into<El<'a>>) -> El<'a> {
         .on_press(Message::OpenCard(it.clone()))
         .on_right_press(Message::OpenMenu(MenuFor::Card(it.clone())))
         .interaction(iced::mouse::Interaction::Pointer);
-    reveal(base, space()).lift(5.0).into()
+    wave(reveal(base, space()).lift(5.0)).into()
 }
 pub fn tap_song<'a>(
     app: &'a App,

@@ -387,7 +387,8 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
         round,
     ));
     let menu = super::overlay::menu_only(app, m.size);
-    let all = stack![base, line, edges(l), menu].width(Fill).height(Fill);
+    let clicks = crate::widgets::tap::taps(super::frame::tap_inks(l));
+    let all = stack![base, line, edges(l), menu, clicks].width(Fill).height(Fill);
     let back = app.window_coming();
     let all = crate::widgets::pop(all)
         .from(1.0, 1.0)

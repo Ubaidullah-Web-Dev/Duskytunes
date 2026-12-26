@@ -115,8 +115,8 @@ fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size, closing: boo
             let up = below + h > win.height - 8.0 && m.at.y - GAP - h > 8.0;
             let y = if up { m.at.y - GAP - h } else { below.min(win.height - 8.0 - h).max(8.0) };
             let right = m.at.x + b.width - w;
-            // Buttons on the right edge line up with the right side of the list.
-            let x = if m.at.x + w > win.width - 24.0 { right } else { m.at.x };
+            // On the right half of the window it lines up with the button's right side.
+            let x = if m.at.x + b.width / 2.0 > win.width / 2.0 { right } else { m.at.x };
             (w, x.max(8.0), y, up)
         }
         None => {

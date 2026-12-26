@@ -402,6 +402,9 @@ pub struct Home {
     pub familiar_at: usize,
 }
 
+/// How long a message stays.
+pub const TOAST: Duration = Duration::from_millis(3400);
+
 /// Shown until YouTube's own list catches up, which takes a few seconds.
 #[derive(Default)]
 struct Edits {
@@ -502,7 +505,7 @@ pub struct App {
     monitor_scale: f32,
     pub toast: Option<(String, ToastKind)>,
     pub room: Option<Handle>,
-    toast_id: u64,
+    pub toast_id: u64,
     room_spec: Option<room::Spec>,
     room_busy: bool,
     muted_from: f64,
@@ -735,6 +738,13 @@ impl App {
     pub fn lab_on(&self) -> bool {
         self.prefs.audiophile_mode()
     }
+    /// Changes when the page gets something new to show.
+    pub fn page_ready(&self) -> (bool, &str) {
+        match self.page() {
+            Page::Home => (!self.home.sections.is_empty(), &self.home.selected),
+            _ => (self.route().media.data.is_some(), ""),
+        }
+    }
     pub fn panel_shown(&self) -> bool {
         self.panel_open && self.size.width >= 1100.0 && !self.stage
     }
@@ -785,9 +795,7 @@ impl App {
         self.toast = Some((msg.into(), kind));
         self.toast_id += 1;
         let id = self.toast_id;
-        Task::perform(async { tokio::time::sleep(Duration::from_millis(3400)).await }, move |_| {
-            Message::ToastGone(id)
-        })
+        Task::perform(async { tokio::time::sleep(TOAST).await }, move |_| Message::ToastGone(id))
     }
 
     pub fn update(&mut self, msg: Message) -> Task<Message> {

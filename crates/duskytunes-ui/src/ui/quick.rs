@@ -323,14 +323,20 @@ pub fn under_at<'a>(
         h += WORDS_H;
         col = col.push(words(app));
     }
+    // End after a whole row, so that nothing is cut in half.
+    let most = (app.size.height * 0.56).min(500.0);
+    let mut shown = h;
     for i in 0..q.items.len() {
         let (row_h, art) = if i == 0 { (56.0, 44.0) } else { (48.0, 36.0) };
         h += row_h;
+        if h <= most {
+            shown = h;
+        }
         col = col.push(result(app, i, row_h, art, 8.0));
     }
     let edges = if place == Place::Search { at } else { (0.0, 0.0) };
     let list = container(super::frame::vscroll(l, "suggestions", col)).padding(4);
-    let panel = float::frame(l, false, list).width(Fill).height(h.min(484.0) + 12.0);
+    let panel = float::frame(l, false, list).width(Fill).height(shown + 8.0 + float::extra());
     let panel = container(opaque(panel)).max_width(wide);
     let panel = float::opening(l, true, panel).from(0.5, 0.0);
     let panel = container(panel).padding(pad(6.0, edges.1, 0.0, edges.0));

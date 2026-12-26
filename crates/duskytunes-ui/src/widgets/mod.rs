@@ -41,3 +41,8 @@ pub mod scene;
 pub mod seek;
 pub mod shed;
 pub mod shout;
+pub mod tap;
+pub mod unfold;
+pub mod wave;
+pub use unfold::unfold;
+pub use wave::wave;

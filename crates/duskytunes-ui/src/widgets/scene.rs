@@ -37,6 +37,7 @@ pub enum Kind {
     Open,
     Blade,
     Stroke,
+    Tap,
 }
 
 #[derive(Debug, Clone)]
@@ -307,7 +308,7 @@ mod tests {
     #[test]
     fn every_picture_has_its_place_in_the_shader() {
         let text = include_str!("scene.wgsl");
-        for k in 0..Kind::Stroke as u8 {
+        for k in 0..Kind::Tap as u8 {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
         assert_eq!(FLOATS, 4 * (4 + 8 + 8));

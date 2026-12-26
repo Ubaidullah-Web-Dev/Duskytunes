@@ -697,7 +697,8 @@ pub fn card<'a>(app: &'a App, it: &Value, w: f32) -> El<'a> {
     };
     let corner =
         container(play).width(w).height(w).padding(8).align_x(iced::Right).align_y(iced::Bottom);
-    reveal(base, corner).from(0.0, 50.0).lift(4.0).ring(border(accent, 2.0, radius)).into()
+    let whole = reveal(base, corner).from(0.0, 50.0).lift(4.0).ring(border(accent, 2.0, radius));
+    crate::widgets::wave(whole).into()
 }
 
 #[cfg(test)]

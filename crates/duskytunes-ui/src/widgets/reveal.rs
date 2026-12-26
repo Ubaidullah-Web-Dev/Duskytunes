@@ -129,6 +129,14 @@ impl<M> Widget<M, Theme, Renderer> for Reveal<'_, M> {
             shell,
             viewport,
         );
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
+            if let Some(at) = cursor.position_over(layout.bounds()) {
+                // If a button in it was pressed, that one has already told it.
+                let round = self.ring.map_or(0.0, |b| b.radius.top_left.max(0.0));
+                super::tap::tapped(at, layout.bounds(), round);
+                shell.request_redraw();
+            }
+        }
     }
     fn draw(
         &self,

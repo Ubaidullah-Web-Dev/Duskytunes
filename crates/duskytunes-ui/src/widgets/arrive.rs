@@ -6,13 +6,14 @@ use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell};
 use iced::{window, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub struct Arrive<'a, M> {
     content: Element<'a, M>,
     key: u64,
     from: Vector,
     veil: Option<Color>,
+    leaves: Option<Duration>,
 }
 
 pub fn arrive<'a, M>(
@@ -23,7 +24,21 @@ pub fn arrive<'a, M>(
 ) -> Arrive<'a, M> {
     let mut h = DefaultHasher::new();
     key.hash(&mut h);
-    Arrive { content: content.into(), key: h.finish(), from: Vector::new(from.0, from.1), veil }
+    Arrive {
+        content: content.into(),
+        key: h.finish(),
+        from: Vector::new(from.0, from.1),
+        veil,
+        leaves: None,
+    }
+}
+
+impl<M> Arrive<'_, M> {
+    /// After this long it goes back to where it came from.
+    pub fn leaves(mut self, after: Duration) -> Self {
+        self.leaves = Some(after);
+        self
+    }
 }
 
 struct State {
@@ -75,10 +90,20 @@ impl<M> Widget<M, Theme, Renderer> for Arrive<'_, M> {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             super::cover::tick(*now);
             let s = tree.state.downcast_mut::<State>();
-            if s.at < 1.0 {
+            let leaving = self.leaves.zip(s.since).is_some_and(|(after, t)| *now >= t + after);
+            if s.at < 1.0 && !leaving {
                 s.at = along(*s.since.get_or_insert(*now), *now, EASY);
                 if s.at < 1.0 {
                     shell.request_redraw();
+                }
+            }
+            if let (Some(after), Some(since)) = (self.leaves, s.since) {
+                let from = since + after;
+                if *now >= from {
+                    s.at = 1.0 - along(from, *now, EASY).min(0.999);
+                    shell.request_redraw();
+                } else {
+                    shell.request_redraw_at(from);
                 }
             }
         }

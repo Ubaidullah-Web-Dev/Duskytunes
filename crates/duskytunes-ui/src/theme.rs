@@ -347,7 +347,7 @@ pub mod size {
     pub const SIDEBAR_W: f32 = 248.0;
     pub const RAIL_W: f32 = 88.0;
     pub const PANEL_W: f32 = 340.0;
-    pub const TITLE_BAR_H: f32 = 44.0;
+    pub const TITLE_BAR_H: f32 = 56.0;
     pub const PLAYER_BAR_H: f32 = 88.0;
 }
 

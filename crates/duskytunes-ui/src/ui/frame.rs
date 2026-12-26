@@ -6,12 +6,12 @@ use super::{home, lab, search};
 use crate::app::{text, App, Dialog, MenuFor, Message, Page};
 use crate::face::{self, Face};
 use crate::playback::{fmt_time, ToastKind, Track};
-use crate::theme::{self, alpha, fs, size};
+use crate::theme::{self, alpha, fs, mix, size};
 use crate::widgets::{arrive, button, icon, label, reveal};
 use iced::widget::{
     button as looks, center, column, container, image, mouse_area, row, scrollable, space, stack,
 };
-use iced::{Background, Border, Center, Color, Fill, Shadow};
+use iced::{Border, Center, Color, Fill, Shadow};
 use serde_json::json;
 
 pub fn view(app: &App) -> El<'_> {
@@ -42,7 +42,12 @@ pub fn view(app: &App) -> El<'_> {
 fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
     let l = &app.look;
     let toast: El = match &app.toast {
-        Some((msg, kind)) => arrive(msg, (0.0, 18.0), None, toast(l, msg, *kind)).into(),
+        Some((msg, kind)) => {
+            let from = (0.0, super::float::toast_way());
+            arrive(app.toast_id, from, None, toast(l, msg, *kind))
+                .leaves(crate::app::TOAST - crate::widgets::fade::EASY)
+                .into()
+        }
         None => space().into(),
     };
     crate::widgets::press(
@@ -53,7 +58,8 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
             crate::widgets::cover::flights(),
             super::overlay::view(app),
             ghost(app),
-            toast
+            toast,
+            crate::widgets::tap::taps(tap_inks(l))
         ]
         .push(app.shed.as_ref().map(|(shot, at)| {
             let f = face::now();
@@ -64,6 +70,12 @@ fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {
         })),
     )
     .into()
+}
+
+pub fn tap_inks(l: &Look) -> [Color; 3] {
+    let loud = face::chord(&l.t, l.accent)[2];
+    let line = if face::now() == Face::Comic && l.paper_dark() { l.p.paper } else { l.p.ink };
+    [l.accent, loud, line]
 }
 
 fn ghost(app: &App) -> El<'_> {
@@ -136,7 +148,12 @@ fn page_area(app: &App) -> El<'_> {
     };
     let body = body.width(Fill).height(Fill);
     let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
-    let body = arrive((app.route().uid, app.stage), way, Some(app.look.p.paper), body);
+    let key = (app.route().uid, app.stage);
+    crate::widgets::wave::begin((key, app.page_ready()));
+    let l = &app.look;
+    let body = arrive(key, (way.0 * 0.5, way.1), None, body);
+    let doors = crate::widgets::flourish::opened(key, [l.p.paper, l.accent, l.p.ink]);
+    let body = stack![body, doors];
     match app.room.as_ref().filter(|_| app.stage) {
         Some(h) => {
             let room = image(h.clone()).width(Fill).height(Fill);
@@ -156,136 +173,152 @@ pub fn nav_width(app: &App) -> f32 {
     }
 }
 
+/// Where the music comes from on the left, the search in the middle, the tools on the right.
 fn title_bar(app: &App) -> El<'_> {
     let l = &app.look;
-    let sep = || vline(l.line(), 16);
-    let mut r = row![
-        ib("arrow-left").on(l, (app.stack.len() > 1).then_some(Message::Back)),
-        space::horizontal(),
-        providers(app),
-    ]
-    .spacing(4)
-    .align_y(Center);
-    if app.page() != Page::Home {
-        r = r.push(typed(
-            l,
-            container(
-                row![
-                    icon("search", fs::SM).color(l.ink_muted()),
-                    field(
-                        l,
-                        "bar-search",
-                        "Search\u{2026}",
-                        &app.home.query,
-                        fs::SM,
-                        Message::HeroQuery,
-                        Message::HeroSubmit
-                    )
-                ]
-                .spacing(8)
-                .align_y(Center),
-            )
-            .padding([0, 10])
-            .width((app.size.width * 0.2).clamp(130.0, 280.0))
-            .height(32)
-            .align_y(Center)
-            .style(plate(l.p.paper_lift, l.line(), l.radius())),
-        ));
-    }
-    let avatar = text(&app.pb.auth, "avatar");
-    let account: El = if avatar.is_empty() {
-        ib("account").on(l, Some(Message::AccountMenu))
-    } else {
-        mouse_area(container(artwork(app, avatar, 24.0, 12.0, "account")).center(32))
-            .on_press(Message::AccountMenu)
-            .into()
-    };
-    r = r.push(account);
     let w = app.size.width;
+    let left =
+        row![ib("arrow-left").on(l, (app.stack.len() > 1).then_some(Message::Back)), sources(app)]
+            .spacing(8)
+            .align_y(Center);
+
+    let mut tools = row![].spacing(2).align_y(Center);
+    let tool = |b: IconBtn, on: bool| if on { b.active(true).plated() } else { b }.dia(30.0);
     if w >= 860.0 {
         let discord = text(&app.pb.settings, "discord_rpc") == "true";
-        r = r
-            .push(sep())
+        let set = json!({ "key": "discord_rpc", "value": if discord { "false" } else { "true" } });
+        tools = tools
             .push(
-                ib("group")
-                    .active(super::together::in_room(&app.pb.lt))
+                tool(ib("group"), super::together::in_room(&app.pb.lt))
                     .tip("Listen Together")
                     .on(l, Some(Message::Together(super::together::T::Open))),
             )
-            .push(ib("discord").active(discord).tip("Discord status").on(
-                l,
-                Some(Message::Call(
-                    "set_setting",
-                    json!({ "key": "discord_rpc", "value": if discord { "false" } else { "true" } }),
-                )),
-            ));
+            .push(
+                tool(ib("discord"), discord)
+                    .tip("Discord status")
+                    .on(l, Some(Message::Call("set_setting", set))),
+            )
+            .push(container(vline(l.line(), 16)).padding([0, 4]));
     }
-    r = r.push(sep());
     if w >= 1100.0 {
-        r = r.push(
-            ib("panel")
-                .active(app.panel_shown())
+        tools = tools.push(
+            tool(ib("panel"), app.panel_shown())
                 .tip("Side panel")
                 .on(l, Some(Message::TogglePanel)),
         );
     }
     if w >= 760.0 {
-        r = r.push(
-            ib("dashboard")
-                .active(app.lab_on())
+        tools = tools.push(
+            tool(ib("dashboard"), app.lab_on())
                 .tip("Audio Lab \u{b7} A")
                 .on(l, Some(Message::ToggleLab)),
         );
     }
-    r = r
+    tools = tools
         .push(
-            ib("sound").tip("Sound \u{b7} X").on(l, Some(Message::Sound(super::sound::Snd::Open))),
+            tool(ib("sound"), false)
+                .tip("Sound \u{b7} X")
+                .on(l, Some(Message::Sound(super::sound::Snd::Open))),
         )
         .push(
-            ib("minimize")
+            tool(ib("minimize"), false)
                 .tip("Mini player \u{b7} I")
                 .on(l, Some(Message::Mini(super::mini::M::Toggle))),
         );
-    container(r).padding([0, 12]).width(Fill).height(size::TITLE_BAR_H).align_y(Center).into()
+    let avatar = text(&app.pb.auth, "avatar");
+    let account: El = if avatar.is_empty() {
+        ib("account").dia(36.0).outlined().on(l, Some(Message::AccountMenu))
+    } else {
+        mouse_area(container(artwork(app, avatar, 30.0, 15.0, "account")).center(36))
+            .on_press(Message::AccountMenu)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into()
+    };
+    let slab = container(tools).padding(3).height(36).align_y(Center).style(plate(
+        l.p.paper_lift,
+        l.line(),
+        l.radius(),
+    ));
+    let right = row![slab, account].spacing(8).align_y(Center);
+
+    // The search has the same room on both sides, so it stays in the middle of the window.
+    let roomy = w >= 1100.0;
+    let find = (app.page() != Page::Home).then(|| {
+        let wide = if roomy { (w - 760.0).clamp(240.0, 460.0) } else { (w * 0.2).max(110.0) };
+        let query = field(
+            l,
+            "bar-search",
+            "Search\u{2026}",
+            &app.home.query,
+            fs::MD,
+            Message::HeroQuery,
+            Message::HeroSubmit,
+        );
+        let line = row![icon("search", fs::MD).color(l.accent), query];
+        typed(
+            l,
+            container(line.spacing(10).align_y(Center))
+                .padding([0, 12])
+                .width(wide)
+                .height(36)
+                .align_y(Center)
+                .style(plate(l.p.paper_lift, l.line(), l.radius())),
+        )
+    });
+    let bar = if roomy {
+        row![container(left).width(Fill), find, container(right).width(Fill).align_x(iced::Right)]
+    } else {
+        row![left, space::horizontal(), find, right]
+    };
+    let bar = container(bar.spacing(12).align_y(Center)).padding([0, 14]).center_y(Fill);
+    container(column![bar, hline(l.line_soft())]).width(Fill).height(size::TITLE_BAR_H).into()
 }
 
-fn providers(app: &App) -> El<'_> {
+/// The chosen source is written out, the others are marks. The slab under it slides along.
+fn sources(app: &App) -> El<'_> {
     let l = &app.look;
+    let named = app.size.width >= 700.0;
     let cells = [
-        ("youtube", "youtube-music"),
-        ("spotify", "spotify"),
-        ("soundcloud", "soundcloud"),
-        ("tidal", "tidal"),
+        ("youtube", "youtube-music", "YouTube"),
+        ("spotify", "spotify", "Spotify"),
+        ("soundcloud", "soundcloud", "SoundCloud"),
+        ("tidal", "tidal", "TIDAL"),
     ]
-    .map(|(id, glyph)| {
+    .map(|(id, glyph, name)| -> El<'_> {
         let on = app.pb.provider == id;
         let (t, brand) = (l.t.clone(), theme::provider_color(id));
-        button(center(icon(glyph, fs::LG)))
-            .padding(0)
-            .width(28)
-            .height(26)
+        let words = container(label(name).size(fs::SM).font(theme::bold()))
+            .padding(pad(0.0, 4.0, 0.0, 8.0));
+        let mut face = row![icon(glyph, fs::LG)].align_y(Center);
+        if named {
+            face = face.push(crate::widgets::unfold(on, words));
+        }
+        // On light stone a bright brand colour is too weak for words.
+        let ink = if l.paper_dark() { brand } else { mix(brand, l.p.ink, 0.35) };
+        let b = button(container(face).center_y(Fill))
+            .padding([0, 8])
+            .height(30)
             .on_press(Message::SetProvider(id))
             .style(move |_, st| looks::Style {
-                background: if on {
-                    Some(alpha(brand, 0.22))
-                } else {
-                    (st != looks::Status::Active).then(|| t.tint5())
-                }
-                .map(Background::Color),
-                text_color: if on { brand } else { t.ink_muted() },
-                border: border(
-                    if on { alpha(brand, 0.55) } else { Color::TRANSPARENT },
-                    1.0,
-                    t.inner(),
-                ),
+                background: (!on && st != looks::Status::Active).then(|| t.tint5().into()),
+                text_color: match (on, st) {
+                    (true, _) => ink,
+                    (_, looks::Status::Active) => t.ink_muted(),
+                    _ => brand,
+                },
+                border: border(Color::TRANSPARENT, 0.0, t.inner()),
                 shadow: Shadow::default(),
                 snap: true,
-            })
-            .into()
+            });
+        if !on {
+            return b.into();
+        }
+        let edge = border(alpha(brand, 0.5), 1.0, l.inner());
+        stack![b].push_under(crate::widgets::pill::pill("source", alpha(brand, 0.18), edge)).into()
     });
-    container(row(cells).spacing(3))
+    container(row(cells).spacing(2))
         .padding(3)
-        .height(32)
+        .height(36)
         .style(plate(l.p.paper_lift, l.line(), l.radius()))
         .into()
 }

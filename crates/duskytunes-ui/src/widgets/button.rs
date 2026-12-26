@@ -210,6 +210,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             match ev {
                 mouse::Event::ButtonPressed(mouse::Button::Left) if over => {
                     state.pressed = true;
+                    if let Some(at) = cursor.position() {
+                        let round = state.shown.border.radius.top_left.max(0.0);
+                        super::tap::tapped(at, layout.bounds(), round);
+                    }
                     shell.capture_event();
                 }
                 mouse::Event::ButtonReleased(mouse::Button::Left) if state.pressed => {

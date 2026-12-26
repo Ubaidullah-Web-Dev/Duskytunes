@@ -165,7 +165,8 @@ fn track_row<'a>(
     } else {
         container(hline(l.line_soft())).padding([0, 8]).into()
     };
-    mouse_area(column![reveal(base, top).from(24.0, 0.0), line]).on_right_press(menu).into()
+    let whole = column![reveal(base, top).from(24.0, 0.0), line];
+    crate::widgets::wave(mouse_area(whole).on_right_press(menu)).into()
 }
 
 #[cfg(test)]

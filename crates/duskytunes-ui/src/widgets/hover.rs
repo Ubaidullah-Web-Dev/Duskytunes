@@ -163,9 +163,17 @@ pub struct Look {
 pub struct Hover<'a, M> {
     content: Element<'a, M>,
     look: Look,
+    firm: bool,
+}
+impl<M> Hover<'_, M> {
+    /// Keeps the content where it is, for rows with a control at their right edge.
+    pub fn firm(mut self) -> Self {
+        self.firm = true;
+        self
+    }
 }
 pub fn hover<'a, M>(look: Look, content: impl Into<Element<'a, M>>) -> Hover<'a, M> {
-    Hover { content: content.into(), look }
+    Hover { content: content.into(), look, firm: false }
 }
 
 #[derive(Default)]
@@ -245,7 +253,7 @@ impl Look {
             }
             Face::Comic => {
                 let line = Border { color: clear(self.ink, k), width: 3.0, radius: 0.0.into() };
-                quad(r, b, line, clear(self.loud, 0.34 * k));
+                quad(r, b, line, clear(self.loud, 0.24 * k));
             }
             Face::Ink => {
                 let (c, none) = (clear(self.ink, 0.15 * k), clear(self.ink, 0.0));
@@ -339,6 +347,12 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             shell,
             viewport,
         );
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
+            if let Some(at) = here.filter(|_| !shell.is_event_captured()) {
+                super::tap::tapped(at, b, self.look.radius);
+                shell.request_redraw();
+            }
+        }
     }
     fn draw(
         &self,
@@ -352,8 +366,22 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
     ) {
         let k = tree.state.downcast_ref::<State>().hot.at;
         let (c, t) = (self.content.as_widget(), &tree.children[0]);
+        let light = |r: &mut Renderer| {
+            GLIDE.with_borrow(|g| {
+                let b = layout.bounds();
+                if g.clear.at > 0.0 && g.shape().intersects(&b) {
+                    self.look.draw(r, b, g);
+                }
+            });
+        };
+        // Behind the words, but rows with a solid ground of their own would hide it there.
+        let solid = matches!(worn(), Face::Material | Face::Comic);
+        if !solid {
+            light(r);
+        }
         lit(k, || {
-            let aside = Vector::new(self.look.aside() * k, 0.0);
+            let aside = if self.firm { 0.0 } else { self.look.aside() * k };
+            let aside = Vector::new(aside, 0.0);
             if aside.x == 0.0 {
                 return c.draw(t, r, theme, style, layout, cursor, viewport);
             }
@@ -361,12 +389,9 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
                 c.draw(t, r, theme, style, layout, cursor, &(*viewport - aside));
             });
         });
-        GLIDE.with_borrow(|g| {
-            let b = layout.bounds();
-            if g.clear.at > 0.0 && g.shape().intersects(&b) {
-                r.with_layer(*viewport, |r| self.look.draw(r, b, g));
-            }
-        });
+        if solid {
+            r.with_layer(*viewport, light);
+        }
     }
     fn mouse_interaction(
         &self,

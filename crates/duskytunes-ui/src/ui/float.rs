@@ -59,6 +59,14 @@ fn outline(l: &Look) -> Color {
     }
 }
 
+/// How far a message travels when it comes and goes.
+pub fn toast_way() -> f32 {
+    match face::now() {
+        Face::Material | Face::Glass | Face::Comic => 130.0,
+        _ => 70.0,
+    }
+}
+
 /// Something floating with its frame around it.
 pub fn frame<'a>(
     l: &Look,
@@ -179,7 +187,8 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
     });
     container(column(rows)).padding(((menu_pad() - extra()) / 2.0).max(0.0)).into()
 }
-fn extra() -> f32 {
+/// The part of it that the frame's own lines take.
+pub fn extra() -> f32 {
     match face::now() {
         Face::Magazine => 5.0,
         Face::Arcade => 8.0,

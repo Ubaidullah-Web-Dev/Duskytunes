@@ -302,6 +302,107 @@ fn turned(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
 
 /// How a page is uncovered. p: how far, 0 to 1; the interface; a seed. ink: what covers it, the
 /// loud colour, the ink.
+/// A click. p: how far (0..1), which interface, where it was; q.x: a number to vary it.
+fn tapped(at: vec2<f32>) -> vec4<f32> {
+    let t = s.p.x;
+    let slow = 1.0 - pow(1.0 - t, 3.0);
+    let gone = 1.0 - t;
+    let v = at - s.p.zw;
+    let d = length(v);
+    let a = atan2(v.y, v.x);
+    let seed = s.q.x;
+    var c = vec4(0.0);
+    switch i32(s.p.y) {
+        case 1: {
+            // Minimal: one thin ring.
+            return over(c, s.ink[2], edge(abs(d - 6.0 - slow * 26.0) - 0.6) * gone);
+        }
+        case 2: {
+            // Material: the ripple.
+            return over(c, s.ink[2], edge(d - 8.0 - slow * 190.0) * 0.2 * gone);
+        }
+        case 3: {
+            // Glass: a drop falls into it.
+            for (var i = 0; i < 3; i++) {
+                let u = clamp((t - f32(i) * 0.14) / 0.72, 0.0, 1.0);
+                let far = (1.0 - (1.0 - u) * (1.0 - u)) * (44.0 - f32(i) * 11.0);
+                let w = (d - far) / 3.2;
+                c = over(c, vec4(1.0), exp(-w * w) * 0.6 * (1.0 - u) * step(0.001, u));
+            }
+            return c;
+        }
+        case 4: {
+            // Magazine: an asterisk that flies apart.
+            let n = 8.0;
+            let near = (fract(a / (2.0 * PI) * n) - 0.5) * 2.0 * PI / n;
+            let p = vec2(cos(near), sin(near)) * d;
+            let head = 8.0 + slow * 34.0;
+            let tail = 8.0 + t * t * 34.0;
+            let q = vec2(p.x - (head + tail) * 0.5, p.y);
+            return over(c, s.ink[0], edge(box(q, vec2((head - tail) * 0.5 + 0.6, 1.3), 0.0)));
+        }
+        case 5: {
+            // Arcade: big pixels, moving in steps.
+            let far = floor(slow * 6.0) * 7.0 + 6.0;
+            let g = (floor(v / 5.0) + 0.5) * 5.0;
+            for (var i = 0; i < 8; i++) {
+                let w = f32(i) * PI / 4.0;
+                let reach = select(far * 0.72, far, i % 2 == 0);
+                let q = abs(g - vec2(cos(w), sin(w)) * reach);
+                let half = select(2.6, 5.1, t < 0.55);
+                let ink = select(s.ink[1], s.ink[0], i % 2 == 0);
+                c = over(c, ink, step(max(q.x, q.y), half) * step(t, 0.92));
+            }
+            return c;
+        }
+        case 6: {
+            // Comic: a small star with a black edge, and lines that fly from it.
+            let spike = abs(fract(a / (2.0 * PI) * 9.0 + seed) - 0.5) * 2.0;
+            let big = (1.0 - pow(1.0 - min(t * 2.6, 1.0), 3.0)) * 25.0;
+            let hole = max(t - 0.3, 0.0) / 0.7 * 34.0;
+            let r = big * (0.62 + 0.5 * spike);
+            let hollow = edge(hole - d);
+            c = over(c, s.ink[2], edge(d - r - 3.0) * hollow);
+            c = over(c, s.ink[1], edge(d - r) * hollow);
+            let near = (fract(a / (2.0 * PI) * 9.0 + seed + 0.5) - 0.5) * 2.0 * PI / 9.0;
+            let start = 26.0 + slow * 16.0;
+            let q = vec2(cos(near) * d - start - 5.0 * gone, sin(near) * d);
+            return over(c, s.ink[2], edge(box(q, vec2(6.0 * gone, 1.6), 0.0)) * step(0.12, t));
+        }
+        case 7: {
+            // Ink: a blot with a torn edge, and drops around it.
+            let torn = (noise(a * 2.4 + 9.0, seed) - 0.5) * 9.0 + (noise(a * 7.0, seed) - 0.5) * 5.0;
+            let wet = exp(-max(0.0, t - 0.25) * 4.2) * (1.0 - smoothstep(0.7, 1.0, t));
+            c = over(c, s.ink[2], edge(d - slow * 15.0 - torn * slow) * 0.62 * wet);
+            for (var i = 0; i < 7; i++) {
+                let h = hash(vec2(f32(i), seed));
+                let w = f32(i) * 0.9 + h * 1.4;
+                let q = vec2(cos(w), sin(w)) * (14.0 + h * 26.0) * slow;
+                let ink = select(s.ink[2], s.ink[0], i % 3 == 0);
+                c = over(c, ink, edge(length(v - q) - 1.2 - h * 2.4) * wet);
+            }
+            return c;
+        }
+        default: {
+            // Lithic: chips fly off the stone and fall.
+            for (var i = 0; i < 9; i++) {
+                let h = hash(vec2(f32(i), seed));
+                let k = hash(vec2(f32(i) + 20.0, seed));
+                let w = f32(i) * 0.698 + h;
+                let fly = vec2(cos(w), sin(w) - 0.35) * (16.0 + 30.0 * k) * slow;
+                let q = turn(v - fly - vec2(0.0, t * t * 26.0), w + t * (4.0 + 5.0 * h));
+                let half = vec2(1.6 + 2.0 * k, 1.2 + 1.4 * h) * (1.0 - t * t);
+                let ink = select(s.ink[2], s.ink[0], i % 3 != 0);
+                c = over(c, ink, edge(max(abs(q.x) - half.x, abs(q.y) - half.y)));
+            }
+            // The octagon of its corners.
+            let q = abs(v);
+            let ring = max(max(q.x, q.y), (q.x + q.y) * 0.7071) - 5.0 - slow * 20.0;
+            return over(c, s.ink[0], edge(abs(ring) - 0.7) * gone * 0.8);
+        }
+    }
+}
+
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -376,7 +477,17 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[1], edge(abs(across) - thin * 2.2) * on * 0.8);
             return over(c, s.ink[2], edge(abs(across) - thin * 0.8) * on);
         }
-        default: { return vec4(0.0); }
+        default: {
+            // Lithic: two slabs with toothed edges are pushed apart.
+            let tooth = select(-7.0, 7.0, fract(at.y / 44.0) < 0.5);
+            let side = sign(v.x + 0.001);
+            let gap = slow * (size.x * 0.5 + 30.0);
+            let d = abs(v.x + tooth * side) - gap;
+            var c = vec4(veil.rgb, veil.a * edge(-d));
+            // Its edge is in the shade.
+            c = over(c, s.ink[2], step(0.0, d) * exp(-max(d, 0.0) / 40.0) * 0.12 * (1.0 - t));
+            return over(c, s.ink[1], edge(abs(d) - 1.0) * (1.0 - t));
+        }
     }
 }
 /// The trace of a blade from the left edge to the right. p: how far, how much it falls.
@@ -659,7 +770,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         case 17: { c = toggle(at, size); }
         case 18: { c = open(at, size); }
         case 19: { c = blade(at, size); }
-        default: { c = stroke(at, size); }
+        case 20: { c = stroke(at, size); }
+        default: { c = tapped(at); }
     }
     if (s.a.w > 0.0) {
         c.a *= edge(box(at - size * 0.5, size * 0.5, min(s.a.w, min(size.x, size.y) * 0.5)));
