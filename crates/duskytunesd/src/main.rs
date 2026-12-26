@@ -11,6 +11,7 @@ mod methods;
 mod offline;
 mod server;
 mod sink;
+mod tidy;
 mod tray;
 mod tray_icon;
 mod web;

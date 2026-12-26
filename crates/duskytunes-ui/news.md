@@ -9,8 +9,9 @@
 - film | Music videos | Songs that have a video get a switch on the cover. It plays right where the cover was, in the mini player too.
 - mic | Lyrics that keep up | Tighter timing, more places to find them, and a style of their own in every interface. | lyrics
 - card | Lyric cards everywhere | Turn up to five lines into a picture. Every interface draws its own.
-- sound | New shortcuts | H likes a song, L opens the lyrics, Enter opens Now Playing, E the equalizer, C changes the colours. | keys
-- settings | Settings, sorted anew | Eight clear sections and a search that finds every switch. | settings
+- sound | New shortcuts | H likes a song, L opens the lyrics, Enter opens Now Playing, E the equalizer, C changes the colours. Change any of them in Settings. | keys
+- offline | Music without internet | Your downloads keep playing, and everything else is back as soon as you are.
+- settings | Settings, sorted anew | Nine clear sections and a search that finds every switch. | settings
 - cd | Sharp covers | Spotify, SoundCloud and TIDAL covers now come in full size.
-- download | One file per download | Cover and timed lyrics are inside the song. Files beside it are a choice in Settings.
+- download | Better downloads | See how far and how fast. A cut connection only pauses them, and cover and lyrics are inside the song now.
 - check-circle | Sturdier and lighter | It rides out bad connections, mends its own library file and uses less memory.

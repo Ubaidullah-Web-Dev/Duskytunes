@@ -142,6 +142,15 @@ impl Saved {
     }
 }
 
+/// Every song in `folder` that was downloaded.
+pub fn files(folder: &Path, on_file: &mut impl FnMut(&Path)) {
+    crate::local::audio_files(folder, &mut |file| {
+        if id_in_name(file).is_some() {
+            on_file(file);
+        }
+    });
+}
+
 /// `Title [dQw4w9WgXcQ].opus`, `Title [spotify_track_4uLU6h] (1).mp3` or `Title [sc_track_12].m4a`.
 pub fn id_in_name(file: &Path) -> Option<String> {
     let mut name = file.file_stem()?.to_str()?;

@@ -68,7 +68,7 @@ pub fn view(app: &App) -> El<'_> {
     .spacing(10)
     .align_y(Center);
     if h.query.is_empty() && full_width(app) >= 700.0 {
-        bar = bar.push(eyebrow(crate::keys::key_of(crate::keys::Act::Search), l.ink_faint()));
+        bar = bar.push(eyebrow(&crate::keys::key_of(crate::keys::Act::Search), l.ink_faint()));
     }
     let bar = container(bar)
         .padding([0, 14])

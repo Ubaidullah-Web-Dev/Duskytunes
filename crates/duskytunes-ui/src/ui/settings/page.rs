@@ -2,21 +2,23 @@
 //! go through all of them.
 
 use super::*;
-use crate::keys::Act;
+use crate::keys::{self, Act};
 use crate::theme::alpha;
 use crate::ui::float::{choose, segments};
+use crate::ui::keycaps;
 use crate::widgets::pill::pill as marker;
 use iced::widget::{column, mouse_area, stack};
 use iced::Border;
 
 /// Key, name, icon, and one line about it.
-pub(super) const SECTIONS: [(&str, &str, &str, &str); 8] = [
+pub(super) const SECTIONS: [(&str, &str, &str, &str); 9] = [
     ("look", "Look", "theatre", "Interface, colours, size and motion"),
     ("sound", "Sound and playback", "sound", "Quality, crossfade and what plays next"),
     ("lyrics", "Lyrics and video", "mic", "Where words and pictures come from"),
     ("library", "Library and files", "library", "Your folders, files and playlists"),
     ("accounts", "Accounts", "account", "YouTube Music, Spotify, SoundCloud and TIDAL"),
     ("desktop", "Desktop", "dashboard", "Tray, start-up and Discord"),
+    ("keys", "Keyboard", "keyboard", "Choose which key does what"),
     ("advanced", "Advanced", "settings", "Network, storage and problem solving"),
     ("about", "About", "info", "Version, updates and shortcuts"),
 ];
@@ -79,7 +81,10 @@ fn flip<'a>(l: &Look, name: &str, desc: impl Into<String>, on: bool, msg: Set) -
     Item { click: Some(msg), ..item(name, desc, body) }
 }
 fn press(act: Act, what: &str) -> String {
-    format!("Press {} {what}", crate::keys::key_of(act))
+    match crate::keys::key_of(act).as_str() {
+        "" => String::new(),
+        key => format!("Press {key} {what}"),
+    }
 }
 /// A setting of the daemon that is on or off.
 fn switch<'a>(app: &App, key: &'static str, usual: bool, name: &str, desc: &str) -> Item<'a> {
@@ -366,6 +371,7 @@ fn groups<'a>(app: &'a App, section: &str) -> Vec<Group<'a>> {
         "library" => library(app),
         "accounts" => accounts(app),
         "desktop" => desktop(app),
+        "keys" => shortcuts(app),
         "advanced" => advanced(app),
         "about" => about(app),
         _ => look(app),
@@ -830,6 +836,23 @@ fn downloads(app: &App) -> Vec<Item<'_>> {
             "A song you give a heart is also kept on this computer.",
         ),
     ];
+    let (extra, much) = s.extra;
+    if extra > 0 && !s.form_saved.get("separateFiles").and_then(Value::as_bool).unwrap_or(false) {
+        let word = if s.tidying { "Cleaning up\u{2026}" } else { "Clean up" };
+        let go = (online && !s.tidying).then_some(Message::OpenDialog(crate::app::Dialog::Tidy));
+        let files = match extra {
+            1 => "1 cover or lyrics file".to_string(),
+            n => format!("{n} cover and lyrics files"),
+        };
+        let about = format!(
+            "{files} beside your songs, {}. Songs carry those inside now.",
+            super::fmt_bytes(much)
+        );
+        out.push(
+            item("Extra files", about, Body::Side(maybe_btn(l, None, word, go)))
+                .also("tidy delete lrc jpg sidecar"),
+        );
+    }
     if !online {
         let m = "Reconnect to Duskytunes to change how files are saved.";
         out.push(item("", "", Body::Bare(small(l, m))));
@@ -1308,6 +1331,68 @@ fn log(app: &App) -> Item<'_> {
 }
 
 // --- about --------------------------------------------------------------------------------------
+
+fn shortcuts(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let all = Message::Set(Set::UsualKey(None));
+    let all = maybe_btn(l, None, "Reset all", keys::any_changed().then_some(all));
+    let how = "Then press the new one. Esc leaves it as it was, Backspace switches it off.";
+    let mut out =
+        vec![group("Your own keys", vec![item("Click a key to change it", how, Body::Side(all))])];
+    for (n, (title, rows)) in keys::SHEET.iter().enumerate() {
+        let loud = keycaps::loud(l, n);
+        let items = rows.iter().filter(|r| r.listed()).map(|r| {
+            let mut own = r.places().map(|p| own_key(app, p, loud)).peekable();
+            let side: El = if own.peek().is_some() {
+                row(own).spacing(6).align_y(Center).into()
+            } else {
+                container(keycaps::caps(l, &r.shown(), loud)).padding([0, 9]).into()
+            };
+            item(r.what, "", Body::Side(side)).also("shortcut key")
+        });
+        out.push(group(title, items.collect()));
+    }
+    out
+}
+
+/// A key that can be changed, with the way back beside it once it was.
+fn own_key<'a>(app: &App, place: &'static str, loud: Color) -> El<'a> {
+    let l = &app.look;
+    let hears = app.settings.hearing == Some(place);
+    let inside: El = if hears {
+        label("Press a key\u{2026}").size(fs::SM).color(l.accent).into()
+    } else {
+        keycaps::caps(l, &keys::now(place), loud)
+    };
+    let (ink, accent, radius) = (l.p.ink, l.accent, l.radius());
+    let b = button(container(inside).height(Fill).align_y(Center))
+        .height(38)
+        .padding([0, 9])
+        .on_press(Message::Set(Set::Hear(place)))
+        .style(move |_, st| {
+            let near = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            let line = match (hears, near) {
+                (true, _) => accent,
+                (_, true) => alpha(ink, 0.45),
+                _ => alpha(ink, 0.12),
+            };
+            let back = if hears { alpha(accent, 0.12) } else { alpha(ink, 0.0) };
+            looks::Style {
+                background: Some(back.into()),
+                text_color: ink,
+                border: Border { color: line, width: 1.0, radius: radius.into() },
+                ..looks::Style::default()
+            }
+        });
+    if !keys::changed(place) || hears {
+        return b.into();
+    }
+    let back = ib("jump-back").size(fs::SM).dia(28.0).tip(format!("Back to {place}"));
+    row![back.on(l, Some(Message::Set(Set::UsualKey(Some(place))))), b]
+        .spacing(2)
+        .align_y(Center)
+        .into()
+}
 
 fn about(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;

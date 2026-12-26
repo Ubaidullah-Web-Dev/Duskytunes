@@ -1249,6 +1249,18 @@ impl Dispatch for Methods {
                 self.downloads.open(&arg::<String>(&params, "id")?).map_err(err)?;
                 null()
             }
+            "get_extra_files" => {
+                let folder = self.downloads.folder();
+                let found = tokio::task::spawn_blocking(move || crate::tidy::look(&folder));
+                Ok(json!(found.await.map_err(err)?))
+            }
+            "tidy_downloads" => {
+                let folder = self.downloads.folder();
+                let work = move || crate::tidy::tidy(&folder, crate::tidy::to_trash);
+                let done = tokio::task::spawn_blocking(work).await.map_err(err)?;
+                self.downloads.look_again();
+                Ok(json!(done))
+            }
             "open_download_folder" => {
                 self.downloads.open_folder().map_err(err)?;
                 null()

@@ -138,8 +138,13 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
 }
 /// The same with a button to close it.
 pub fn head<'a>(l: &Look, words: &str, close: Message) -> El<'a> {
+    head_with(l, words, None, close)
+}
+/// With something to do beside the way out.
+pub fn head_with<'a>(l: &Look, words: &str, more: Option<El<'a>>, close: Message) -> El<'a> {
     let close = ib("close").size(fs::MD).on(l, Some(close));
-    row![container(title(l, words)).width(Fill), close].spacing(8).align_y(Center).into()
+    let r = row![container(title(l, words)).width(Fill)].push(more).push(close);
+    r.spacing(8).align_y(Center).into()
 }
 
 pub fn row_h() -> f32 {

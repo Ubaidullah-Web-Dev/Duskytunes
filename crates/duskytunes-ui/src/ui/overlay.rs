@@ -216,6 +216,16 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         ]
         .spacing(12)
         .into(),
+        Dialog::Tidy => column![
+            title("Clean up extra files?"),
+            small(
+                "The cover and lyrics files beside your songs go to the trash. A file that isn't \
+                 the same as what is inside the song stays where it is."
+            ),
+            actions("Clean up", true)
+        ]
+        .spacing(12)
+        .into(),
         Dialog::AddTo { songs } => {
             let head = float::head(l, "Add to playlist", Message::CloseOverlay);
             let new = Message::OpenDialog(Dialog::NewPlaylist {

@@ -45,6 +45,10 @@ pub enum Update {
 #[derive(Debug, Clone)]
 pub enum Set {
     Section(&'static str),
+    /// The next key pressed is for this place in the list of shortcuts.
+    Hear(&'static str),
+    /// Back to the usual key, or all of them.
+    UsualKey(Option<&'static str>),
     Find(String),
     AllSkins,
     Animations(bool),
@@ -66,6 +70,7 @@ pub enum Set {
     Proxy(String),
     ProxySave,
     ClearCaches,
+    Tidy,
     Client(String),
     UseAccount(String),
     Browse(Pick),
@@ -98,6 +103,8 @@ pub enum Got {
     Quality,
     Proxy,
     Caches,
+    Extra,
+    Tidied,
     Identities,
     Switched,
     Folders,
@@ -112,6 +119,8 @@ pub enum Got {
 #[derive(Default)]
 pub struct Settings {
     pub section: &'static str,
+    /// Which shortcut is getting a new key.
+    pub hearing: Option<&'static str>,
     pub loaded: bool,
     find: String,
     all_skins: bool,
@@ -125,6 +134,9 @@ pub struct Settings {
     folders: Vec<String>,
     identities: Vec<Value>,
     clearing: bool,
+    /// How many covers and lyrics lie beside the songs, and their size.
+    extra: (u64, u64),
+    tidying: bool,
     importing: bool,
     exporting: bool,
     form: Value,
@@ -309,6 +321,7 @@ impl App {
             "accounts" => self.ask("get_account_identities", json!({}), Got::Identities),
             "library" => {
                 self.ask("get_local_library", json!({}), Got::Folders);
+                self.ask("get_extra_files", json!({}), Got::Extra);
                 // Keep what was typed but not saved yet.
                 if self.settings.form == self.settings.form_saved {
                     self.ask("get_download_settings", json!({}), Got::Form);
@@ -342,6 +355,11 @@ impl App {
                 }
             }
             Set::AllSkins => s.all_skins = !s.all_skins,
+            Set::Hear(place) => s.hearing = (s.hearing != Some(place)).then_some(place),
+            Set::UsualKey(place) => {
+                s.hearing = None;
+                return self.usual_key(place);
+            }
             Set::Animations(on) => {
                 self.prefs.set("animations", on);
                 self.prefs.save();
@@ -442,6 +460,10 @@ impl App {
                 let p = s.proxy.trim().to_string();
                 s.proxy = p.clone();
                 self.put("proxy", &p, Pending::Set(Got::Proxy));
+            }
+            Set::Tidy => {
+                s.tidying = true;
+                self.ask("tidy_downloads", json!({}), Got::Tidied);
             }
             Set::ClearCaches => {
                 s.clearing = true;
@@ -575,7 +597,7 @@ impl App {
             Err(e) => {
                 match got {
                     Got::Values => s.loaded = true,
-                    Got::Clients | Got::Discord => {}
+                    Got::Clients | Got::Discord | Got::Extra => {}
                     Got::Identities => s.identities.clear(),
                     Got::Autostart(before) => {
                         self.apply_setting("autostart", &before);
@@ -595,6 +617,7 @@ impl App {
                     }
                     _ => {
                         s.clearing = false;
+                        s.tidying = false;
                         s.importing = false;
                         s.exporting = false;
                         return self.say(e, ToastKind::Error);
@@ -629,6 +652,24 @@ impl App {
                 "Audio quality updated".into()
             }
             Got::Proxy => "Proxy saved \u{2014} restart to apply".into(),
+            Got::Extra => {
+                s.extra = (num(&v, "count"), num(&v, "size"));
+                return Task::none();
+            }
+            Got::Tidied => {
+                s.tidying = false;
+                let (removed, kept) = (num(&v, "removed"), num(&v, "kept"));
+                let said = tidied(removed, kept, num(&v, "size"));
+                let error = text(&v, "error").to_string();
+                self.ask("get_extra_files", json!({}), Got::Extra);
+                if !error.is_empty() {
+                    return self.say(error, ToastKind::Error);
+                }
+                if removed == 0 {
+                    return self.say(said, ToastKind::Info);
+                }
+                said
+            }
             Got::Caches => {
                 s.clearing = false;
                 if v.get("visitorDataRefreshed") == Some(&json!(false)) {
@@ -863,6 +904,24 @@ fn update_message(s: &Settings) -> String {
                 "You're on the latest version.".into()
             }
         }
+    }
+}
+
+fn num(v: &Value, k: &str) -> u64 {
+    v.get(k).and_then(Value::as_u64).unwrap_or(0)
+}
+fn tidied(removed: u64, kept: u64, size: u64) -> String {
+    let files = |n: u64| if n == 1 { "1 file".to_string() } else { format!("{n} files") };
+    let why = format!("{} stayed, not the same as in the song", files(kept));
+    match (removed, kept) {
+        (0, 0) => "Nothing to clean up".into(),
+        (0, _) => why,
+        (_, 0) => format!(
+            "{} moved to the trash, {} free once it is empty",
+            files(removed),
+            fmt_bytes(size)
+        ),
+        _ => format!("{} moved to the trash. {why}", files(removed)),
     }
 }
 

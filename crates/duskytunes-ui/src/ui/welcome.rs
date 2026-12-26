@@ -479,9 +479,8 @@ fn shortcuts<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
         let some = some.iter().enumerate().map(|(c, (act, what, _))| {
             let i = r * across + c;
             let on = w.lit & (1 << i) != 0;
-            let caps = keys::key_of(*act).split(' ');
-            let caps = caps.map(|k| keycaps::cap(l, k, chord[i % chord.len()]));
-            let mut top = row![row(caps).spacing(4), space::horizontal()].align_y(Center);
+            let caps = keycaps::caps(l, &keys::key_of(*act), chord[i % chord.len()]);
+            let mut top = row![caps, space::horizontal()].align_y(Center);
             if on {
                 let tick = icon("check-circle", fs::XL).color(l.accent);
                 top = top.push(drift(("lit", i), 0, (0.0, -16.0), tick));

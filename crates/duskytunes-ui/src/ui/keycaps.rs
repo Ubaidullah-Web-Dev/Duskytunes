@@ -2,13 +2,14 @@
 
 use super::float;
 use super::kit::*;
-use crate::app::{App, Message};
+use crate::app::{App, Message, Page};
 use crate::face::{self, Face, BANG, DIDONE_IT, PRESS};
 use crate::keys::SHEET;
 use crate::theme::{self, alpha, fs};
 use crate::widgets::label;
 use iced::widget::{column, container, row, space, text as para};
 use iced::{Border, Center, Color, Fill, Font, Length, Shadow, Vector};
+use serde_json::json;
 
 const GAP: f32 = 28.0;
 /// Room for the longest combination.
@@ -99,19 +100,29 @@ fn dark(c: Color) -> Color {
 }
 
 /// Two spaces part keys that do different things, one space keys that are pressed together.
-fn caps<'a>(l: &Look, keys: &str, loud: Color) -> El<'a> {
+pub fn caps<'a>(l: &Look, keys: &str, loud: Color) -> El<'a> {
+    if keys.is_empty() {
+        return label("None").size(fs::SM).color(l.ink_faint()).into();
+    }
     let sets = keys.split("  ").map(|set| {
+        if set == crate::keys::NO_KEY {
+            return container(label(set).size(fs::MD).color(l.ink_faint())).padding([0, 6]).into();
+        }
         let set = set.split(' ').map(|k| cap(l, k, loud));
         row(set).spacing(4).align_y(Center).into()
     });
-    row(sets).spacing(9).align_y(Center).into()
+    row(sets).spacing(9).align_y(Center).wrap().vertical_spacing(4).into()
+}
+
+/// The colour of a group's keys where an interface uses several.
+pub fn loud(l: &Look, group: usize) -> Color {
+    face::chord(&l.t, l.accent)[[0, 2, 4, 1][group % 4]]
 }
 
 fn group<'a>(l: &Look, n: usize) -> El<'a> {
     let f = face::now();
     let (name, rows) = SHEET[n];
-    let chord = face::chord(&l.t, l.accent);
-    let loud = chord[[0, 2, 4, 1][n % 4]];
+    let loud = loud(l, n);
     let title = |font: Font, size: f32, c: Color| label(name).font(font).size(size).color(c);
     let head: El = match f {
         Face::Lithic => title(theme::display(), 19.0, l.p.ink).into(),
@@ -179,5 +190,8 @@ pub fn view(app: &App) -> El<'_> {
     } else {
         body
     };
-    column![float::head(l, "Keyboard", Message::CloseOverlay), body].spacing(18).into()
+    let to = Message::Nav(Page::Settings, json!({ "section": "keys" }));
+    let change = btn(l, None, "Change keys", false, to);
+    let head = float::head_with(l, "Keyboard", Some(change), Message::CloseOverlay);
+    column![head, body].spacing(18).into()
 }

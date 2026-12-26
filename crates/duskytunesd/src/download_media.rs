@@ -425,7 +425,7 @@ async fn fetch_bounded(url: &str, max: usize, timeout: Duration) -> Result<Vec<u
 
 /// JPEG/PNG detection by magic bytes. Deliberately narrow: only these two formats are embedded and
 /// written as sidecars.
-fn detect_image(bytes: &[u8]) -> Option<MimeType> {
+pub fn detect_image(bytes: &[u8]) -> Option<MimeType> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some(MimeType::Jpeg)
     } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {

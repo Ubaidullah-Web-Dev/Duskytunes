@@ -86,7 +86,7 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 
 **Appearance.** The whole interface takes its colours from your wallpaper, or from the album cover if you prefer. Choose from eleven engraved statues and twelve visualizer styles, in a dark or a light theme.
 
-**Downloads.** Save songs in their original format or as MP3, Opus or FLAC, with cover art and synced lyrics.
+**Downloads.** Save songs in their original format or as MP3, Opus or FLAC, with cover art and synced lyrics. They keep playing without internet, and a cut connection only pauses a download.
 
 **Desktop.** Media keys, a tray icon, Discord status, Last.fm scrobbling and Listen Together. Music keeps playing when you close the window.
 
@@ -113,6 +113,8 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 | `D` | Dark or light |
 | `V` `Shift V` | Next visualizer, previous |
 | `?` | All shortcuts |
+
+You can change every shortcut in **Settings**, under **Keyboard**.
 
 ## Update
 

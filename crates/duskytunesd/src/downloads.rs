@@ -657,6 +657,10 @@ impl Downloads {
         open_path(path.parent().ok_or("The download has no parent folder.")?)
     }
 
+    pub fn folder(&self) -> PathBuf {
+        self.inner.state.lock().settings.path.clone().into()
+    }
+
     pub fn open_folder(&self) -> Result<(), String> {
         let path = self.inner.state.lock().settings.path.clone();
         std::fs::create_dir_all(&path).map_err(|error| error.to_string())?;

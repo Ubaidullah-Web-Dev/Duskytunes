@@ -136,6 +136,7 @@ pub enum Dialog {
     DeletePlaylist {
         id: String,
     },
+    Tidy,
     AddTo {
         songs: Vec<Value>,
     },
@@ -633,6 +634,7 @@ impl Edits {
 impl App {
     pub fn new() -> (App, Task<Message>) {
         let mut prefs = Prefs::load();
+        crate::keys::wear(&prefs.keys());
         // Before anything writes the settings file.
         let start = match cfg!(test) {
             true => Start::Nothing,
@@ -1833,6 +1835,7 @@ impl App {
                     );
                     return self.apply(Message::Back);
                 }
+                Some(Dialog::Tidy) => return self.set(Set::Tidy),
                 Some(Dialog::EditPlaylist { id, name, public, device })
                     if !name.trim().is_empty() =>
                 {
@@ -3434,6 +3437,13 @@ impl App {
         };
         if self.welcome.is_some() {
             return self.welcome_key(&ev);
+        }
+        let there = self.page() == Page::Settings && self.dialog.is_none() && !self.quick_open();
+        if !there {
+            self.settings.hearing = None;
+        }
+        if let Some(task) = self.choose_key(&ev) {
+            return task;
         }
         match key.as_ref() {
             Key::Named(Named::ArrowDown) if self.quick_open() => self.quick(Q::Step(1)),

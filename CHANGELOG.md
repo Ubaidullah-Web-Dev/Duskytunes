@@ -9,9 +9,13 @@
 - Lithic has light and dark of its own and shows the cover or the video among the statues.
 - Lyrics are timed tighter and come from more sources.
 - Lyric cards in the style of every interface.
-- Settings are sorted anew into eight sections, with a search.
-- New keyboard shortcuts. Press `?` for the list.
-- Downloads are one file per song now, with the cover and the timed lyrics inside. If you want the picture and the lyrics as files too, turn that on in Settings ▸ Library and files.
+- Settings are sorted anew into nine sections, with a search.
+- New keyboard shortcuts. Press `?` for the list, and change any of them in Settings ▸ Keyboard.
+- Offline mode. Without internet your downloaded songs keep playing, everything out of reach is dimmed, and it goes on by itself once you are back. Downloads have a playlist of their own in the library.
+- Downloads show how far they are and how fast they go. If the internet is cut they wait, then go on where they stopped, after a restart too.
+- Downloads get the song themselves first, and use yt-dlp when that does not work.
+- A song that is cut off by a bad connection goes on where it was, instead of skipping or starting over.
+- Downloads are one file per song now, with the cover and the timed lyrics inside. If you want the picture and the lyrics as files too, turn that on in Settings ▸ Library and files. A button there moves the extra files of earlier versions to the trash.
 - Spotify, SoundCloud and TIDAL covers come in full size.
 - The service rides out bad connections, repairs a damaged library file and always starts again. The first start of the window no longer waits for the graphics driver.
 - Less memory is used.

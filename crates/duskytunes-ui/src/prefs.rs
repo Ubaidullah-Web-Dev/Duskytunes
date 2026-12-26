@@ -100,6 +100,10 @@ impl Prefs {
             all.insert(id.into(), ms.into());
         }
     }
+    /// The shortcuts the user changed.
+    pub fn keys(&self) -> Value {
+        self.get("keys").cloned().unwrap_or_default()
+    }
     /// `Some(false)` while the welcome is open.
     pub fn welcomed(&self) -> Option<bool> {
         self.get("welcomed").and_then(Value::as_bool)

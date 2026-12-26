@@ -1,5 +1,6 @@
 //! Every keyboard shortcut. [`SHEET`] is the only place that says which key does what: the list on
-//! screen, the hints on the buttons and the keys themselves all read it.
+//! screen, the hints on the buttons and the keys themselves all read it. [`Own`] holds what the
+//! user changed about it.
 
 use crate::app::{App, Dialog, Message, Page, Pending};
 use crate::face::{self, Face};
@@ -7,7 +8,9 @@ use crate::playback::ToastKind;
 use crate::ui::{kit::sentence, quick::Q, settings::Set, sound::Snd};
 use iced::keyboard::{key::Named, key::Physical, Event, Key, Modifiers};
 use iced::Task;
-use serde_json::json;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// What a key does. `true` goes backwards.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,18 +81,126 @@ pub struct Row {
     short: &'static str,
     keys: &'static [(&'static str, Act)],
 }
+pub const NO_KEY: &str = "\u{2013}";
+
 impl Row {
     /// Two spaces part keys that do different things, one space keys that are pressed together.
     pub fn shown(&self) -> String {
-        if self.short.is_empty() {
-            self.keys.iter().map(|k| k.0).collect::<Vec<_>>().join("  ")
-        } else {
-            self.short.into()
+        let own = own();
+        if !self.short.is_empty() && !self.keys.iter().any(|k| own.changed(k.0)) {
+            return self.short.into();
         }
+        if self.keys.iter().all(|k| own.key(k.0).is_empty()) {
+            return String::new();
+        }
+        // With "next, previous" the place of a missing key says which of them has none.
+        let same = self.keys.iter().all(|k| k.1 == self.keys[0].1);
+        let keys = self.keys.iter().map(|k| own.key(k.0)).filter(|k| !same || !k.is_empty());
+        let keys = keys.map(|k| if k.is_empty() { NO_KEY } else { k });
+        keys.collect::<Vec<_>>().join("  ")
     }
     pub fn listed(&self) -> bool {
         !matches!(self.keys[0].1, Act::Statue(_)) || face::now() == Face::Lithic
     }
+    /// The usual keys, which also name the places where the user's own go. Empty where they
+    /// cannot be changed.
+    pub fn places(&self) -> impl Iterator<Item = &'static str> {
+        self.keys.iter().filter(|k| !fixed(k.1)).map(|k| k.0)
+    }
+}
+
+/// Esc always gets one out of everything, and the digits belong together.
+fn fixed(act: Act) -> bool {
+    matches!(act, Act::Close | Act::Tenth(_))
+}
+
+/// Keys the user chose, by the usual key for the same thing. An empty one is switched off.
+#[derive(Default)]
+pub struct Own(BTreeMap<&'static str, String>);
+
+static OWN: RwLock<Own> = RwLock::new(Own(BTreeMap::new()));
+fn own() -> RwLockReadGuard<'static, Own> {
+    OWN.read().unwrap_or_else(PoisonError::into_inner)
+}
+fn own_mut() -> RwLockWriteGuard<'static, Own> {
+    OWN.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Own {
+    /// Takes over what was saved. What makes no sense any more is left out.
+    fn from(saved: &Value) -> Self {
+        let mut own = Self::default();
+        for (place, key) in saved.as_object().into_iter().flatten() {
+            let (Some(place), Some(key)) = (place_of(place), key.as_str()) else { continue };
+            if key.is_empty() {
+                own.0.insert(place, String::new());
+            } else {
+                let _ = own.give(place, key);
+            }
+        }
+        own
+    }
+    fn saved(&self) -> Value {
+        Value::Object(self.0.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<Map<_, _>>())
+    }
+    fn changed(&self, place: &str) -> bool {
+        self.0.contains_key(place)
+    }
+    fn key(&self, place: &'static str) -> &str {
+        self.0.get(place).map_or(place, String::as_str)
+    }
+    fn find(&self, key: &str) -> Option<(&'static str, Act)> {
+        usual().find(|k| self.key(k.0) == key).copied()
+    }
+    /// Gives `key` to a place. If something else had it, that has none now and is returned.
+    fn give(&mut self, place: &'static str, key: &str) -> Result<Option<Act>, &'static str> {
+        if let Some(why) = taken(key) {
+            return Err(why);
+        }
+        let before = self.find(key).filter(|b| b.0 != place);
+        if before.is_some_and(|b| fixed(b.1)) {
+            return Err("That key always does the same thing");
+        }
+        if let Some((other, _)) = before {
+            self.0.insert(other, String::new());
+        }
+        if key == place {
+            self.0.remove(place);
+        } else {
+            self.0.insert(place, key.into());
+        }
+        Ok(before.map(|b| b.1))
+    }
+}
+
+/// Text fields need these.
+fn taken(key: &str) -> Option<&'static str> {
+    let rest = key.strip_prefix("Ctrl ")?;
+    let rest = rest.strip_prefix("Shift ").unwrap_or(rest);
+    let used = ["A", "C", "V", "X", "Z", "\u{2190}", "\u{2192}", "Home", "End", "Delete"];
+    used.contains(&rest).then_some("That key is needed for writing text")
+}
+fn place_of(key: &str) -> Option<&'static str> {
+    usual().find(|k| k.0 == key && !fixed(k.1)).map(|k| k.0)
+}
+
+/// Reads the user's own keys at the start.
+pub fn wear(saved: &Value) {
+    *own_mut() = Own::from(saved);
+}
+pub fn now(place: &'static str) -> String {
+    own().key(place).to_string()
+}
+pub fn changed(place: &str) -> bool {
+    own().changed(place)
+}
+pub fn any_changed() -> bool {
+    !own().0.is_empty()
+}
+/// What does this, in the words of the list.
+fn name_of(act: Act) -> &'static str {
+    let rows = SHEET.iter().flat_map(|g| g.1);
+    rows.into_iter().find(|r| r.keys.iter().any(|k| k.1 == act)).map_or("", |r| r.what)
 }
 
 const fn row(what: &'static str, keys: &'static [(&'static str, Act)]) -> Row {
@@ -208,20 +319,22 @@ pub const SHEET: &[(&str, &[Row])] = &[
     ),
 ];
 
-fn all() -> impl Iterator<Item = &'static (&'static str, Act)> {
+fn usual() -> impl Iterator<Item = &'static (&'static str, Act)> {
     SHEET.iter().flat_map(|g| g.1).flat_map(|r| r.keys)
 }
 
 /// "Queue \u{b7} Q", for the hint on a button.
 pub fn hint(what: &str, act: Act) -> String {
-    match all().find(|k| k.1 == act) {
-        Some((key, _)) => format!("{what} \u{b7} {key}"),
-        None => what.into(),
+    match key_of(act).as_str() {
+        "" => what.into(),
+        key => format!("{what} \u{b7} {key}"),
     }
 }
-/// The first key that does it.
-pub fn key_of(act: Act) -> &'static str {
-    all().find(|k| k.1 == act).map_or("", |k| k.0)
+/// The first key that does it. Empty if the user switched it off.
+pub fn key_of(act: Act) -> String {
+    let own = own();
+    let mut keys = usual().filter(|k| k.1 == act).map(|k| own.key(k.0));
+    keys.find(|k| !k.is_empty()).unwrap_or_default().to_string()
 }
 
 /// How [`SHEET`] writes this combination.
@@ -238,8 +351,25 @@ fn written(key: &Key, typed: &Key, physical: Physical, mods: Modifiers) -> Optio
             Named::ArrowDown => "\u{2193}",
             Named::Space => "Space",
             Named::Enter => "Enter",
-            Named::F5 => "F5",
             Named::Escape => "Esc",
+            Named::Home => "Home",
+            Named::End => "End",
+            Named::PageUp => "Page up",
+            Named::PageDown => "Page down",
+            Named::Insert => "Insert",
+            Named::Delete => "Delete",
+            Named::F1 => "F1",
+            Named::F2 => "F2",
+            Named::F3 => "F3",
+            Named::F4 => "F4",
+            Named::F5 => "F5",
+            Named::F6 => "F6",
+            Named::F7 => "F7",
+            Named::F8 => "F8",
+            Named::F9 => "F9",
+            Named::F10 => "F10",
+            Named::F11 => "F11",
+            Named::F12 => "F12",
             _ => return None,
         }
         .to_string(),
@@ -284,17 +414,93 @@ pub fn find(ev: &Event) -> Option<Act> {
         return Some(Act::Play);
     }
     let name = written(key, modified_key, *physical_key, *modifiers)?;
-    let get = |n: &str| all().find(|k| k.0 == n).map(|k| k.1);
+    let own = own();
+    let get = |n: &str| own.find(n).map(|k| k.1);
     get(&name).or_else(|| get(&name.replacen("Shift ", "", 1)))
+}
+
+/// The key that was pressed, for choosing a new one. Shift or Ctrl alone is not one yet.
+fn pressed(ev: &Event) -> Option<String> {
+    let Event::KeyPressed { key, modified_key, physical_key, modifiers, repeat: false, .. } = ev
+    else {
+        return None;
+    };
+    written(key, modified_key, *physical_key, *modifiers)
 }
 
 /// Works while typing too, so a text field must not take it.
 pub fn even_typing(ev: &Event) -> bool {
     let Event::KeyPressed { key, modifiers, .. } = ev else { return false };
-    (modifiers.control() || modifiers.alt() || *key == Key::Named(Named::F5)) && find(ev).is_some()
+    let types = !modifiers.control() && !modifiers.alt();
+    let high = pressed(ev).is_some_and(|k| {
+        let last = k.rsplit(' ').next().unwrap_or_default();
+        last.len() > 1 && last.starts_with('F')
+    });
+    let moves = matches!(
+        key.as_ref(),
+        Key::Named(Named::Home | Named::End | Named::Delete | Named::Insert)
+    );
+    (!types || high) && !(moves && types) && find(ev).is_some()
 }
 
 impl App {
+    /// The next key is for `place`: what it usually has, as in [`SHEET`].
+    pub fn choose_key(&mut self, ev: &Event) -> Option<Task<Message>> {
+        let place = self.settings.hearing?;
+        let Event::KeyPressed { key, modifiers, .. } = ev else { return None };
+        let plain = modifiers.is_empty();
+        let said = match key.as_ref() {
+            Key::Named(Named::Escape) => {
+                self.settings.hearing = None;
+                return Some(Task::none());
+            }
+            Key::Named(Named::Backspace) if plain => {
+                own_mut().0.insert(place, String::new());
+                ("Switched off".to_string(), ToastKind::Info)
+            }
+            _ => {
+                let Some(new) = pressed(ev) else { return Some(Task::none()) };
+                match own_mut().give(place, &new) {
+                    Ok(None) => (format!("{new} it is"), ToastKind::Success),
+                    Ok(Some(act)) => {
+                        let from = format!("{new}, taken from \u{201c}{}\u{201d}", name_of(act));
+                        (from, ToastKind::Info)
+                    }
+                    // Keep listening for another one.
+                    Err(why) => return Some(self.say(why, ToastKind::Error)),
+                }
+            }
+        };
+        self.settings.hearing = None;
+        self.save_keys();
+        Some(self.say(said.0, said.1))
+    }
+    fn save_keys(&mut self) {
+        self.prefs.set("keys", own().saved());
+        self.prefs.save();
+    }
+    /// Back to the usual key, everywhere or in one place.
+    pub fn usual_key(&mut self, place: Option<&'static str>) -> Task<Message> {
+        let taken = {
+            let mut own = own_mut();
+            match place {
+                Some(p) => own.give(p, p).ok().flatten(),
+                None => {
+                    own.0.clear();
+                    None
+                }
+            }
+        };
+        self.save_keys();
+        match taken {
+            Some(act) => {
+                let from = format!("Taken from \u{201c}{}\u{201d}", name_of(act));
+                self.say(from, ToastKind::Info)
+            }
+            None => Task::none(),
+        }
+    }
+
     fn nudge(&mut self, by: f64) -> Task<Message> {
         let to = (self.pb.shown_position() + by).clamp(0.0, (self.pb.duration - 1.0).max(0.0));
         self.jump(to)
@@ -498,7 +704,7 @@ mod tests {
     #[test]
     fn no_key_does_two_things() {
         let mut seen = std::collections::HashMap::new();
-        for (key, act) in all() {
+        for (key, act) in usual() {
             assert!(seen.insert(key, act).is_none(), "{key} is listed twice");
         }
         // Text fields need these.
@@ -509,8 +715,8 @@ mod tests {
 
     #[test]
     fn shift_goes_back() {
-        for (key, act) in all() {
-            let there = |a: Act| all().find(|k| k.1 == a).map(|k| k.0);
+        for (key, act) in usual() {
+            let there = |a: Act| usual().find(|k| k.1 == a).map(|k| k.0);
             let back = match act {
                 Act::Interface(false) => there(Act::Interface(true)),
                 Act::Colours(false) => there(Act::Colours(true)),
@@ -524,7 +730,7 @@ mod tests {
 
     #[test]
     fn every_listed_key_is_found_when_pressed() {
-        for (key, act) in all().filter(|k| k.0.is_ascii()) {
+        for (key, act) in usual().filter(|k| k.0.is_ascii()) {
             let (mut mods, mut name) = (NONE, *key);
             for (word, m) in
                 [("Ctrl ", Modifiers::CTRL), ("Alt ", Modifiers::ALT), ("Shift ", Modifiers::SHIFT)]
@@ -546,6 +752,39 @@ mod tests {
             }
             assert_eq!(find(&ev), Some(*act), "{key}");
         }
+    }
+
+    #[test]
+    fn a_key_of_ones_own_takes_the_place_of_the_usual_one() {
+        let mut own = Own::default();
+        assert_eq!(own.give("N", "J"), Ok(None));
+        assert_eq!(own.find("J").map(|k| k.1), Some(Act::Next));
+        assert_eq!(own.find("N").map(|k| k.1), None);
+        // Mute loses its key, and gets it back when Next goes back to the usual one.
+        assert_eq!(own.give("N", "M"), Ok(Some(Act::Mute)));
+        assert_eq!((own.key("M"), own.find("M").map(|k| k.1)), ("", Some(Act::Next)));
+        assert_eq!(own.give("N", "N"), Ok(None));
+        assert_eq!(own.give("M", "M"), Ok(None));
+        assert!(own.0.is_empty());
+
+        assert!(own.give("N", "Ctrl C").is_err() && own.give("N", "Ctrl Shift V").is_err());
+        assert!(own.give("N", "5").is_err() && own.give("N", "Esc").is_err());
+        assert!(own.0.is_empty(), "a refused key changes nothing");
+    }
+
+    #[test]
+    fn saved_keys_come_back_and_nonsense_does_not() {
+        let mut own = Own::default();
+        own.give("Ctrl 1", "F2").unwrap();
+        own.give("Q", "Alt Q").unwrap();
+        own.0.insert("M", String::new());
+        assert_eq!(Own::from(&own.saved()).0, own.0);
+        let odd = json!({ "5": "J", "Esc": "", "gone": "K", "L": 3, "H": "Ctrl V", "S": "F6" });
+        assert_eq!(Own::from(&odd).0, BTreeMap::from([("S", "F6".to_string())]));
+        assert!(Own::from(&json!(null)).0.is_empty());
+        // Two places with the same key: only one of them keeps it.
+        let twice = Own::from(&json!({ "N": "J", "P": "J" }));
+        assert_eq!(usual().filter(|k| twice.key(k.0) == "J").count(), 1);
     }
 
     #[test]
