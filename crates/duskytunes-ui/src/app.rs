@@ -1300,9 +1300,15 @@ impl App {
                 }
             }
 
-            Message::Nav(page, params) => self.navigate(page, params),
+            Message::Nav(page, params) => {
+                self.navigate(page, params);
+                if self.theatre {
+                    return self.theatre(false);
+                }
+            }
             Message::Back => {
                 self.stage = false;
+                self.focus = false;
                 if self.stack.len() > 1 {
                     self.stack.pop();
                 }
@@ -2038,8 +2044,9 @@ impl App {
 
     fn navigate(&mut self, page: Page, params: Value) {
         let q = text(&params, "q").to_string();
-        // Close Now Playing, or the new page would open behind it.
+        // Close Now Playing and Focus Mode, or the new page would open behind them.
         self.stage = false;
+        self.focus = false;
         self.quick_close();
         self.home.query.clear();
         self.next_uid += 1;
@@ -3695,8 +3702,11 @@ mod tests {
             assert_eq!((a.sound.is_some(), a.focus, a.stage), want);
         }
         let _ = a.apply(Message::Stage(true));
+        let _ = a.apply(Message::Focus(true));
+        let _ = a.apply(Message::Theatre(true));
+        assert!(a.stage && a.focus && a.theatre);
         let _ = a.apply(Message::Nav(Page::Radio, json!({})));
-        assert!(!a.stage);
+        assert!(!a.stage && !a.focus && !a.theatre, "the page would open behind them");
     }
 
     #[test]

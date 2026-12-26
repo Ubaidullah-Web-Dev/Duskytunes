@@ -18,6 +18,7 @@
 - Fixed: downloaded songs had a tiny, blurry cover. They get the full size now.
 - Fixed: the like button showed twice on some songs.
 - Fixed: the first start after switching the computer on took several seconds with many fonts installed.
+- Fixed: a page opened from Focus Mode or the whole screen stayed hidden behind it.
 - Fixed: long log lines ran out of the window.
 
 ## v3.0.1 - 2026-12-25
