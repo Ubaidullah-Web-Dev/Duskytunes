@@ -1,5 +1,6 @@
 //! The window around the pages: title bar, navigation, queue, player bar and notices.
 
+use super::faces::side;
 use super::kit::*;
 use super::{home, lab, search};
 use crate::app::{text, App, Dialog, MenuFor, Message, Page};
@@ -85,13 +86,9 @@ fn toast<'a>(l: &Look, msg: &str, kind: ToastKind) -> El<'a> {
         ToastKind::Success => ("check-circle", l.p.sun),
         ToastKind::Info => ("info", l.ink_muted()),
     };
-    let pill = container(
-        row![icon(name, fs::MD).color(c), label(msg).size(fs::MD).color(l.p.ink)]
-            .spacing(8)
-            .align_y(Center),
-    )
-    .padding([10, 16])
-    .style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
+    let words = row![icon(name, fs::MD).color(c), label(msg).size(fs::MD).color(l.p.ink)];
+    let words = container(words.spacing(8).align_y(Center)).padding([10, 16]);
+    let pill = super::float::frame(l, false, words).width(iced::Shrink);
     container(pill)
         .width(Fill)
         .height(Fill)
@@ -550,20 +547,6 @@ pub fn panel(app: &App) -> El<'_> {
 fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: bool) -> El<'a> {
     let l = &app.look;
     let t = Track(item);
-    let mut title =
-        row![label(t.title()).size(fs::MD).color(l.p.ink).fill()].spacing(4).align_y(Center);
-    if t.explicit() {
-        title = title.push(explicit(l));
-    }
-    let info = |tail: El<'a>| {
-        row![
-            artwork(app, &t.thumbnail(), 48.0, l.radius(), "music"),
-            column![title, label(t.artists()).size(fs::SM).color(l.ink_muted()).fill()].width(Fill),
-            tail
-        ]
-        .spacing(8)
-        .align_y(Center)
-    };
     let time = label(t.duration())
         .font(theme::mono())
         .size(fs::XS)
@@ -571,7 +554,8 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
         .width(36)
         .align_right();
     let held = app.drag.as_ref().is_some_and(|d| d.from == index);
-    let base = container(info(time.into())).padding(pad(0.0, 28.0, 0.0, 0.0));
+    let away = index.saturating_sub(app.pb.current_index);
+    let base = container(side::song(app, &t, away, time.into())).padding(pad(0.0, 28.0, 0.0, 0.0));
     let base = row_btn(
         l,
         base,
@@ -605,35 +589,27 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
     mouse_area(reveal(base, remove).from(40.0, 0.0)).on_right_press(Message::OpenMenu(menu)).into()
 }
 
-fn queue(app: &App) -> El<'_> {
+pub fn queue(app: &App) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;
     let q = app.queue_query.trim().to_lowercase();
-    let search = container(typed(
-        l,
-        container(
-            row![
-                icon("search", fs::SM).color(l.ink_muted()),
-                field(
-                    l,
-                    "queue-search",
-                    "Search queue",
-                    &app.queue_query,
-                    fs::SM,
-                    Message::QueueQuery,
-                    Message::Noop
-                )
-            ]
-            .spacing(8)
-            .align_y(Center),
+    let search = row![
+        icon("search", fs::SM).color(l.ink_muted()),
+        field(
+            l,
+            "queue-search",
+            "Search queue",
+            &app.queue_query,
+            fs::SM,
+            Message::QueueQuery,
+            Message::Noop
         )
-        .padding([0, 8])
-        .height(size::CTL_H)
-        .align_y(Center)
-        .style(plate(l.tint5(), l.line_soft(), l.radius())),
-    ))
-    .padding(pad(12.0, 12.0, 4.0, 12.0));
-    let head = |s: &str| container(eyebrow(s, l.ink_faint())).padding(pad(4.0, 16.0, 4.0, 16.0));
+    ]
+    .spacing(8)
+    .align_y(Center);
+    let search = typed(l, boxed(l, search.into()).width(Fill));
+    let search = container(search).padding(pad(12.0, 12.0, 4.0, 12.0));
+    let head = |s: &str| side::part(l, s);
 
     let mut col = column![search];
     if q.is_empty() {
@@ -651,7 +627,9 @@ fn queue(app: &App) -> El<'_> {
             .spacing(8)
             .align_y(Center);
             col = col.push(head("Now playing"));
-            col = col.push(
+            col = col.push(if face::now() != Face::Lithic {
+                side::now(app, &t)
+            } else {
                 container(
                     mouse_area(
                         container(content)
@@ -662,8 +640,9 @@ fn queue(app: &App) -> El<'_> {
                     )
                     .on_right_press(Message::NowMenu),
                 )
-                .padding([0, 8]),
-            );
+                .padding([0, 8])
+                .into()
+            });
             col = col.push(container(head("Up next")).padding(pad(8.0, 0.0, 0.0, 0.0)));
         }
     }
@@ -704,6 +683,10 @@ fn queue(app: &App) -> El<'_> {
                     let at = if d.to > d.from { iced::Bottom } else { iced::Top };
                     over(r, container(bar).width(Fill).height(H - 2.0).align_y(at))
                 }
+                None => r,
+            };
+            let r = match side::between(l) {
+                Some(line) => stack![container(r)].push_under(line).into(),
                 None => r,
             };
             list = list.push(container(r).height(H));

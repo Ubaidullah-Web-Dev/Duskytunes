@@ -443,7 +443,7 @@ pub fn floating(app: &App) -> Option<El<'_>> {
         || app.theatre
         || app.focus
         || (app.page() == Page::Home
-            && face::now() != Face::Lithic
+            && (face::now() != Face::Lithic || app.statue_choice() == "cover")
             && app.route().media.scroll < 420.0);
     let now = app.pb.now.as_ref().filter(|_| app.film.showing() && !front)?;
     let w = (app.size.width * 0.23).clamp(200.0, 380.0).round();

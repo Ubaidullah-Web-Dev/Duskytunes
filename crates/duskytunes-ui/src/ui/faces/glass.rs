@@ -24,7 +24,7 @@ pub fn light(app: &App) -> Scene {
 fn sheet<'a>(app: &App, round: f32, content: impl Into<El<'a>>) -> El<'a> {
     pane(app, round, [0.26, 0.07, 0.125], Color::TRANSPARENT, content)
 }
-fn pane<'a>(
+pub(super) fn pane<'a>(
     app: &App,
     round: f32,
     k: [f32; 3],
@@ -422,7 +422,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.padding(pad(22.0, 0.0, 0.0, 0.0)))
         }
     };
-    column![head, answer(app, (full - w) / 2.0, body)].into()
+    column![head, answer(app, ((full - w) / 2.0, (full - w) / 2.0), body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

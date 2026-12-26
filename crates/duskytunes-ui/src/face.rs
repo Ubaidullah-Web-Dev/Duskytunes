@@ -93,6 +93,23 @@ impl Face {
             Ink => "Ink",
         }
     }
+    /// What it draws to the sound on its home page.
+    pub fn picture(self) -> &'static str {
+        match self {
+            Lithic => "",
+            Minimal => "the thread",
+            Material => "soft pillars",
+            Glass => "glass bars",
+            Magazine => "letter stems",
+            Arcade => "the level",
+            Comic => "the big bang",
+            Ink => "the brush circle",
+        }
+    }
+    pub fn step(self, back: bool) -> Face {
+        let n = Face::ALL.len();
+        Face::ALL[(self as usize + if back { n - 1 } else { 1 }) % n]
+    }
     pub fn words(self) -> &'static str {
         match self {
             Lithic => "Cut stone and statues",
@@ -183,13 +200,17 @@ impl Face {
     }
 
     pub fn drawn_dark(self) -> bool {
-        matches!(self, Glass | Arcade)
+        matches!(self, Lithic | Glass | Arcade)
     }
     pub fn colours(self, dark: bool) -> Option<Palette> {
         // In order: background, raised background, text, quiet text, buttons, text on buttons,
         // accent.
         let (day, night) = match self {
-            Lithic => return None,
+            // Limestone and terracotta by day, basalt and bronze by night.
+            Lithic => (
+                ["#e8e3d8", "#f4f0e7", "#24201a", "#665e52", "#3a342b", "#f4f0e7", "#9c4f28"],
+                ["#131315", "#1d1d20", "#ebe6da", "#a39c8e", "#ebe6da", "#131315", "#cfa66a"],
+            ),
             Minimal => (
                 ["#f6f6f4", "#ededea", "#111111", "#6f6f6b", "#111111", "#f6f6f4", "#111111"],
                 ["#0f0f0f", "#1b1b1a", "#f3f3f0", "#9b9b96", "#f3f3f0", "#0f0f0f", "#f3f3f0"],
@@ -235,7 +256,7 @@ impl Face {
             p,
             accent_policy: AccentPolicy::Fixed(p.sun),
             wallpaper_theme: false,
-            shape: Shape { radius: 8.0, radius_card: 12.0 },
+            shape: if self == Lithic { t.shape } else { Shape { radius: 8.0, radius_card: 12.0 } },
             skin_id: format!("own:{}", self.key()),
             ..t
         }
@@ -249,7 +270,7 @@ pub enum Wear {
 }
 
 pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
-    if t.skin_id.starts_with("own:") {
+    if t.skin_id.starts_with("own:") && now() != Lithic {
         return match now() {
             Glass => ["#ff3d81", "#7b3cff", "#ff9a3d", "#2f5bff", "#e23b9c", "#7b3cff"],
             Material => ["#6b3fa0", "#a03f6b", "#3f6ba0", "#a0703f", "#3f8f7a", "#8a4fc0"],
@@ -343,7 +364,9 @@ mod tests {
     fn a_skin_gives_every_interface_its_colours() {
         let t = Theme::default();
         let own = |dark| Wear::Own { dark };
-        assert_eq!(Lithic.dress(t.clone(), own(true)), t);
+        assert_eq!(Lithic.dress(t.clone(), Wear::Skin), t);
+        let stone = Lithic.dress(t.clone(), own(true));
+        assert!(stone.paper_dark() && stone.shape == t.shape, "new colours, the same cut");
         assert_eq!(Comic.dress(t.clone(), Wear::Skin).p, t.p);
         assert_eq!(Comic.dress(t.clone(), own(false)).p.sun, hex("#ff3b2f"));
         assert!(Ink.dress(t.clone(), own(true)).paper_dark());

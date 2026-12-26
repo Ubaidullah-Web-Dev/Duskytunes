@@ -120,6 +120,27 @@ fn weight(word: &str, last: bool) -> f64 {
     beats
 }
 
+/// The words of `text`, sung one after the other between `at` and `end`. Long ones take longer.
+fn spread(text: &str, at: f64, end: f64, gap: bool) -> Vec<Word> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let n = words.len();
+    if n == 1 {
+        return vec![Word { text: words[0].into(), from: at, to: end, gap }];
+    }
+    let weigh = |i: usize| weight(words[i], i + 1 == n);
+    let all: f64 = (0..n).map(weigh).sum();
+    let over = (BEAT * all).max(500.0).min((end - at).max(0.0) * 0.92);
+    let mut done = 0.0;
+    (0..n)
+        .map(|i| {
+            let from = at + over * done / all;
+            done += weigh(i);
+            let to = (at + over * done / all).max(from + 1.0);
+            Word { text: words[i].into(), from, to, gap: gap || i + 1 < n }
+        })
+        .collect()
+}
+
 fn from_right(s: &str) -> bool {
     s.chars().any(|c| matches!(c as u32, 0x0590..=0x08ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff))
 }
@@ -159,37 +180,29 @@ impl Song {
                     // Some sources split words into syllables and mark where the spaces go.
                     let spaced = ws.iter().any(|w| raw(w).ends_with(' '));
                     ws.iter()
-                        .map(|w| {
+                        .flat_map(|w| {
                             let t = raw(w);
                             let from = num(w, "start_ms").unwrap_or(at);
-                            Word {
-                                gap: !spaced || t.ends_with(' '),
-                                text: t.trim().to_string(),
-                                from,
-                                to: num(w, "end_ms").unwrap_or(from).max(from + 1.0),
-                            }
+                            let to = num(w, "end_ms").unwrap_or(from).max(from + 1.0);
+                            let gap = !spaced || t.ends_with(' ');
+                            // Some only say when each half of a line starts.
+                            spread(&t, from, to, gap)
                         })
                         .collect()
                 }
                 _ if rtl => vec![Word { text: line.clone(), gap: true, ..Word::default() }],
-                _ => line
-                    .split_whitespace()
-                    .map(|w| Word { text: w.into(), gap: true, ..Word::default() })
-                    .collect(),
+                _ => spread(&line, 0.0, 0.0, true),
             };
             words.retain(|w| !w.text.is_empty());
             if let (Some(at), None) = (at, timed) {
-                // No timing for single words, so estimate it. Long words take longer.
-                let n = words.len();
-                let weigh = |i: usize, w: &Word| weight(&w.text, i + 1 == n);
-                let all: f64 = words.iter().enumerate().map(|(i, w)| weigh(i, w)).sum();
+                // No timing for single words, so estimate it.
                 let end = num(row, "end_time_ms").filter(|e| *e > at).unwrap_or(until).min(until);
-                let over = (BEAT * all).max(500.0).min((end - at).max(0.0) * 0.92);
-                let mut done = 0.0;
-                for i in 0..n {
-                    words[i].from = at + over * done / all;
-                    done += weigh(i, &words[i]);
-                    words[i].to = (at + over * done / all).max(words[i].from + 1.0);
+                let one = std::mem::take(&mut words);
+                words = spread(&line, at, end, true);
+                if rtl {
+                    // Kept in one piece, or the words would stand in the wrong order.
+                    let to = words.last().map_or(end, |w| w.to);
+                    words = one.into_iter().map(|w| Word { from: at, to, ..w }).collect();
                 }
             }
             if let (Some(at), Some(q), false) = (at, quiet, words.is_empty()) {
@@ -287,6 +300,21 @@ impl Song {
     fn singing(&self, ms: f64) -> Option<usize> {
         self.lines.iter().rposition(|l| l.at.is_some_and(|t| t <= ms))
     }
+    /// The line to show as the current one. It moves into place a moment before it is sung, or it
+    /// would always look late, but not while the line before is still going.
+    fn facing(&self, ms: f64) -> Option<usize> {
+        const EARLY: f64 = 260.0;
+        let now = self.singing(ms);
+        let next = now.map_or(0, |i| i + 1);
+        let sung = now.and_then(|i| self.lines[i].words.last()).map_or(0.0, |w| w.to);
+        let at = self.lines.get(next).and_then(|l| l.at);
+        let soon = at.is_some_and(|t| t - EARLY.min(t - sung).max(90.0) <= ms);
+        if soon {
+            Some(next)
+        } else {
+            now
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,7 +329,12 @@ impl Sing {
     fn size(self, w: f32) -> f32 {
         match self {
             Sing::Mini => 19.0,
-            Sing::Panel => 23.0,
+            Sing::Panel => match face::now() {
+                Face::Arcade => 14.0,
+                Face::Comic | Face::Magazine => 25.0,
+                Face::Minimal => 21.0,
+                _ => 23.0,
+            },
             Sing::Stage if face::now() != Face::Lithic => (w * 0.042).clamp(22.0, 42.0),
             Sing::Stage => (w * 0.052).clamp(26.0, 46.0),
             Sing::Focus => (w * 0.056).clamp(28.0, 54.0),
@@ -327,7 +360,7 @@ impl Sing {
     }
     /// The blackletter font needs space to be readable, so narrow views use the text font.
     fn font(self) -> Font {
-        if self.large() {
+        if self.large() || face::now() != Face::Lithic {
             theme::display()
         } else {
             theme::bold()
@@ -338,6 +371,8 @@ impl Sing {
 pub struct Verse {
     song: Arc<Song>,
     pos: f64,
+    /// Playback speed.
+    pace: f64,
     at: Instant,
     live: bool,
     held: bool,
@@ -353,11 +388,26 @@ impl Verse {
         let solid = face::now() == Face::Material;
         let on = if solid { l.on_accent(l.accent) } else { accent };
         let accent = if solid { l.accent } else { accent };
-        Verse { song, pos, at: Instant::now(), live, held, sing, ink: l.p.ink, accent, on }
+        Verse {
+            song,
+            pos,
+            pace: 1.0,
+            at: Instant::now(),
+            live,
+            held,
+            sing,
+            ink: l.p.ink,
+            accent,
+            on,
+        }
+    }
+    pub fn pace(mut self, speed: f64) -> Self {
+        self.pace = speed;
+        self
     }
     fn clock(&self, now: Instant) -> f64 {
         let on = now.saturating_duration_since(self.at).as_secs_f64().min(3.0);
-        self.pos + if self.live { on * 1000.0 } else { 0.0 }
+        self.pos + if self.live { on * 1000.0 * self.pace } else { 0.0 }
     }
 }
 
@@ -438,7 +488,12 @@ fn spec(s: &str, size: f32, font: Font, w: f32) -> text::Text<String, Font> {
 
 fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
     let pitch = size * 1.2;
-    let space = size * if font.family == theme::bold().family { 0.27 } else { 0.22 };
+    let space = size
+        * match face::now() {
+            Face::Arcade => 0.75,
+            _ if font.family == theme::bold().family => 0.27,
+            _ => 0.22,
+        };
     let (mut pieces, mut x, mut top, mut wide) = (Vec::new(), 0.0f32, 0.0f32, 0.0f32);
     let mut tall = pitch;
     // A word can come in syllables that must stay together.
@@ -512,7 +567,7 @@ impl State {
         self.last = Some(now);
         let ms = v.clock(now);
         self.ms = if ms < self.ms && self.ms - ms < 400.0 && v.live { self.ms } else { ms };
-        self.active = v.song.singing(self.ms).filter(|_| v.song.synced);
+        self.active = v.song.facing(self.ms).filter(|_| v.song.synced);
         let (lo, hi) = self.ends(v.song.synced, v.sing.anchor(), h);
         let free = v.held || !v.song.synced;
         self.hand = self.hand.clamp(lo, hi.max(lo));
@@ -637,7 +692,7 @@ impl Widget<Message, Theme, Renderer> for Verse {
                     let next = self.song.lines[s.active.map_or(0, |i| i + 1)..]
                         .iter()
                         .find_map(|l| l.at)
-                        .map_or(2000.0, |t| (t - s.ms).clamp(8.0, 2000.0));
+                        .map_or(2000.0, |t| (t - 260.0 - s.ms).clamp(8.0, 2000.0));
                     shell.request_redraw_at(now + Duration::from_millis(next as u64));
                 }
                 if self.held && s.touched.is_some_and(|t| now.saturating_duration_since(t) >= HOLD)
@@ -868,7 +923,21 @@ impl Verse {
             let c = mix(alpha(self.ink, 0.28), self.accent, full);
             let x = at.x + size * 0.5 + i as f32 * size * 1.7;
             let bounds = Rectangle { x: x - d / 2.0, y: at.y - d / 2.0, width: d, height: d };
-            let border = Border { radius: (-d / 2.0).into(), ..Border::default() };
+            let round = |radius: f32| Border { radius: radius.into(), ..Border::default() };
+            let (bounds, border) = match face::now() {
+                Face::Lithic => (bounds, round(-d / 2.0)),
+                // Three strokes that fill one after the other.
+                Face::Minimal | Face::Magazine => {
+                    let (w, h) = (size * 1.4, if face::now() == Face::Minimal { 2.0 } else { 5.0 });
+                    let x = at.x + i as f32 * size * 1.7;
+                    (Rectangle { x, y: at.y - h / 2.0, width: w, height: h }, round(0.0))
+                }
+                Face::Arcade => (bounds, round(0.0)),
+                Face::Comic => {
+                    (bounds, Border { width: 2.0, color: alpha(self.ink, a), ..round(d / 2.0) })
+                }
+                _ => (bounds, round(d / 2.0)),
+            };
             r.fill_quad(
                 renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() },
                 alpha(c, c.a * a),
@@ -1519,10 +1588,11 @@ mod tests {
 
     #[test]
     fn it_glides_to_the_next_line_and_rests() {
-        let (v, t) = (verse(11990.0, false, false), Instant::now());
+        let (v, t) = (verse(11700.0, false, false), Instant::now());
         let mut s = state(&v);
         s.step(&v, t, 600.0);
-        let v = verse(12010.0, false, false);
+        // A moment before 12000, when the line starts.
+        let v = verse(11760.0, false, false);
         let ms = |n: u64| t + Duration::from_millis(n);
         assert!(s.step(&v, ms(16), 600.0));
         let (from, to) = (s.rows[1].mid(), s.rows[2].mid());

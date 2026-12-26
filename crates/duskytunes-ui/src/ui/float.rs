@@ -1,0 +1,359 @@
+//! What floats above a page or opens from it: menus, lists of choices, dialogs, tooltips and messages.
+//! Each interface frames them its own way.
+
+use super::kit::*;
+use crate::app::{MenuFor, MenuItem, Message};
+use crate::face::{self, Face};
+use crate::theme::{alpha, fs, mix};
+use crate::widgets::pill::pill;
+use crate::widgets::{anchor, button, icon, label, pop};
+use iced::widget::{button as looks, center, column, container, row, space, stack};
+use iced::{Border, Center, Color, Fill, Shadow, Vector};
+
+fn hard(c: Color, by: f32) -> Shadow {
+    Shadow { color: c, offset: Vector::new(by, by), blur_radius: 0.0 }
+}
+fn soft(a: f32, down: f32, blur: f32) -> Shadow {
+    Shadow { color: alpha(Color::BLACK, a), offset: Vector::new(0.0, down), blur_radius: blur }
+}
+
+/// The corner of something floating. `large`: a dialog.
+pub fn corner(l: &Look, large: bool) -> f32 {
+    match face::now() {
+        Face::Material if large => 32.0,
+        Face::Material => 22.0,
+        Face::Glass if large => 34.0,
+        Face::Glass => 22.0,
+        _ => l.radius(),
+    }
+}
+fn ground(l: &Look) -> Color {
+    match face::now() {
+        Face::Material => mix(l.p.paper_lift, l.accent, 0.08),
+        Face::Minimal | Face::Magazine => l.p.paper,
+        _ => l.p.paper_lift,
+    }
+}
+
+fn frame_style(l: &Look, large: bool) -> container::Style {
+    let edge = |color, width| Border { color, width, radius: corner(l, large).into() };
+    let none = Shadow::default();
+    let (border, shadow) = match face::now() {
+        Face::Lithic => (edge(l.line_strong(), 1.0), none),
+        Face::Minimal => (edge(l.p.ink, 1.0), none),
+        Face::Material => (edge(Color::TRANSPARENT, 0.0), soft(0.34, 6.0, 22.0)),
+        Face::Glass => (edge(alpha(l.p.ink, 0.3), 1.0), soft(0.36, 14.0, 44.0)),
+        Face::Magazine => (edge(l.p.ink, 1.0), soft(0.2, 8.0, 26.0)),
+        Face::Arcade => (edge(l.p.ink, 4.0), hard(alpha(Color::BLACK, 0.6), 6.0)),
+        Face::Comic => (edge(outline(l), 3.0), hard(outline(l), 6.0)),
+        Face::Ink => (edge(alpha(l.p.ink, 0.35), 1.0), soft(0.24, 6.0, 24.0)),
+    };
+    container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
+}
+/// Comics are drawn with black lines, also at night.
+fn outline(l: &Look) -> Color {
+    if l.paper_dark() {
+        Color::BLACK
+    } else {
+        l.p.ink
+    }
+}
+
+/// Something floating with its frame around it.
+pub fn frame<'a>(
+    l: &Look,
+    large: bool,
+    content: impl Into<El<'a>>,
+) -> container::Container<'a, Message> {
+    let style = frame_style(l, large);
+    let content = content.into();
+    let content: El = match face::now() {
+        // A thick rule above, like the head of a column.
+        Face::Magazine => {
+            column![container(space()).width(Fill).height(5).style(bg(l.accent)), content].into()
+        }
+        Face::Arcade => container(content).padding(4).into(),
+        Face::Comic => container(content).padding(3).into(),
+        _ => content,
+    };
+    container(content).style(move |_| style)
+}
+
+/// Lets it open the way the interface does.
+pub fn opening<'a>(
+    l: &Look,
+    large: bool,
+    content: impl Into<El<'a>>,
+) -> crate::widgets::pop::Pop<'a, Message> {
+    let edge = match face::now() {
+        Face::Magazine => l.accent,
+        Face::Ink => mix(l.p.ink, l.p.paper, 0.25),
+        Face::Arcade => face::chord(&l.t, l.accent)[2],
+        _ => l.p.ink,
+    };
+    pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
+}
+
+pub fn row_h() -> f32 {
+    match face::now() {
+        Face::Lithic => 34.0,
+        Face::Material => 44.0,
+        Face::Minimal | Face::Arcade => 36.0,
+        _ => 40.0,
+    }
+}
+pub fn menu_w() -> f32 {
+    match face::now() {
+        Face::Lithic => 224.0,
+        Face::Material | Face::Magazine => 256.0,
+        _ => 244.0,
+    }
+}
+fn side() -> f32 {
+    match face::now() {
+        Face::Material | Face::Glass => 14.0,
+        Face::Minimal | Face::Magazine => 14.0,
+        _ => 10.0,
+    }
+}
+/// What a menu's frame adds to the height of its rows.
+pub fn menu_pad() -> f32 {
+    match face::now() {
+        Face::Lithic => 8.0,
+        Face::Magazine => 17.0,
+        Face::Arcade => 20.0,
+        Face::Comic => 18.0,
+        _ => 16.0,
+    }
+}
+
+/// The sign beside the choice that is taken.
+fn mark<'a>(l: &Look) -> El<'a> {
+    let dot = |w: f32, h: f32, c: Color, r: f32| -> El<'a> {
+        container(space()).width(w).height(h).style(plate_bare(c, r)).into()
+    };
+    match face::now() {
+        Face::Lithic => dot(9.0, 9.0, l.accent, -4.5),
+        Face::Minimal => dot(7.0, 7.0, l.accent, 3.5),
+        Face::Material | Face::Glass => icon("check-circle", fs::LG).color(l.accent).into(),
+        Face::Magazine => dot(18.0, 3.0, l.accent, 0.0),
+        Face::Arcade => dot(10.0, 10.0, face::chord(&l.t, l.accent)[2], 0.0),
+        Face::Comic => icon("heart-filled", fs::LG).color(l.accent).into(),
+        Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
+    }
+}
+
+pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
+    let f = face::now();
+    let choices = items.iter().any(|i| i.on);
+    let last = items.len();
+    let rows = items.iter().enumerate().map(|(i, it)| {
+        let ink = if it.danger { l.p.alert } else { l.p.ink };
+        let dim = if it.danger { l.p.alert } else { l.p.ink_dim };
+        let mut words = label(it.label.as_str()).size(fs::MD).color(ink).fill();
+        if it.on {
+            words = words.font(crate::theme::bold());
+        }
+        let mut r = row![].spacing(10).align_y(Center);
+        // Minimal and Magazine speak through type alone.
+        if !it.icon.is_empty() && !matches!(f, Face::Minimal | Face::Magazine) {
+            r = r.push(icon(it.icon, fs::MD).color(dim));
+        }
+        r = r.push(words);
+        if choices && it.on {
+            r = r.push(mark(l));
+        }
+        let c = container(r).padding([0.0, side()]);
+        let b = row_btn(l, c, row_h(), None, None, Message::MenuPick(i));
+        if f == Face::Magazine && i + 1 < last {
+            return stack![
+                b,
+                container(hline(l.line_soft()))
+                    .height(Fill)
+                    .align_y(iced::Bottom)
+                    .padding([0.0, side()])
+            ]
+            .into();
+        }
+        b
+    });
+    container(column(rows)).padding(((menu_pad() - extra()) / 2.0).max(0.0)).into()
+}
+fn extra() -> f32 {
+    match face::now() {
+        Face::Magazine => 5.0,
+        Face::Arcade => 8.0,
+        Face::Comic => 6.0,
+        _ => 0.0,
+    }
+}
+
+pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, Message> {
+    let f = face::now();
+    let (back, ink) = match f {
+        Face::Lithic | Face::Arcade | Face::Ink => (l.p.paper_lift, l.p.ink),
+        Face::Glass => (l.p.paper_lift, l.p.ink),
+        Face::Comic => (face::chord(&l.t, l.accent)[2], Color::BLACK),
+        // Turned around, so it stands out without a frame.
+        _ => (l.p.ink, l.p.paper),
+    };
+    let line = match f {
+        Face::Lithic => Border { color: l.line_strong(), width: 1.0, radius: l.radius().into() },
+        Face::Material => Border { radius: 9.0.into(), ..Border::default() },
+        Face::Glass => Border { color: alpha(l.p.ink, 0.3), width: 1.0, radius: 13.0.into() },
+        Face::Arcade => Border { color: l.p.ink, width: 3.0, radius: 0.0.into() },
+        Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
+        Face::Ink => Border { color: l.accent, width: 1.0, radius: 2.0.into() },
+        _ => Border::default(),
+    };
+    let shadow = if f == Face::Comic { hard(Color::BLACK, 3.0) } else { Shadow::default() };
+    let style = container::Style {
+        background: Some(back.into()),
+        border: line,
+        shadow,
+        ..Default::default()
+    };
+    container(label(words).size(size).color(ink)).padding([5, 10]).style(move |_| style)
+}
+
+/// A button that shows what is chosen and drops down the list of choices.
+pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<'a> {
+    let f = face::now();
+    let (t, accent, loud) = (l.t.clone(), l.accent, face::chord(&l.t, l.accent)[2]);
+    let black = outline(l);
+    let r = row![
+        label(now).size(fs::MD).color(if f == Face::Comic && l.paper_dark() {
+            Color::WHITE
+        } else {
+            l.p.ink
+        }),
+        icon("chevron-down", fs::SM).color(l.ink_muted())
+    ]
+    .spacing(10)
+    .align_y(Center);
+    let b = button(center(r).width(iced::Shrink).height(Fill))
+        .padding([0.0, side() + 2.0])
+        .height(36)
+        .on_press(Message::OpenMenu(MenuFor::Pick(all)))
+        .style(move |_, st| {
+            let hot = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            let edge =
+                |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
+            let line = if hot { accent } else { t.line() };
+            let (back, border, shadow) = match f {
+                Face::Lithic => (t.p.paper_lift, edge(line, 1.0, t.radius()), Shadow::default()),
+                Face::Minimal | Face::Magazine => (
+                    if hot { t.tint5() } else { Color::TRANSPARENT },
+                    edge(if hot { accent } else { t.p.ink }, 1.0, 0.0),
+                    Shadow::default(),
+                ),
+                Face::Material => (
+                    alpha(accent, if hot { 0.26 } else { 0.16 }),
+                    edge(Color::TRANSPARENT, 0.0, if hot { 11.0 } else { 18.0 }),
+                    Shadow::default(),
+                ),
+                Face::Glass => (
+                    alpha(t.p.ink, if hot { 0.2 } else { 0.12 }),
+                    edge(alpha(t.p.ink, 0.22), 1.0, 18.0),
+                    Shadow::default(),
+                ),
+                Face::Arcade => {
+                    (t.p.paper, edge(if hot { loud } else { t.p.ink }, 3.0, 0.0), Shadow::default())
+                }
+                Face::Comic => (
+                    t.p.paper_lift,
+                    edge(black, 3.0, 0.0),
+                    hard(black, if hot { 5.0 } else { 3.0 }),
+                ),
+                Face::Ink => (
+                    if hot { t.tint5() } else { Color::TRANSPARENT },
+                    edge(if hot { accent } else { alpha(t.p.ink, 0.4) }, 1.0, 3.0),
+                    Shadow::default(),
+                ),
+            };
+            looks::Style {
+                background: Some(back.into()),
+                text_color: t.p.ink,
+                border,
+                shadow,
+                snap: true,
+            }
+        });
+    anchor(b).into()
+}
+
+/// A few choices side by side. The marker slides to the one that is taken; `name` tells the markers
+/// of different rows apart.
+pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Message)>) -> El<'a> {
+    let f = face::now();
+    let loud = face::chord(&l.t, l.accent)[2];
+    let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
+    let none = Border::default();
+    // The marker: its colour, its border, and whether it is only a line below.
+    let (mark, line, under) = match f {
+        Face::Lithic => (l.accent, edge(Color::TRANSPARENT, 0.0, -6.0), None),
+        Face::Minimal => (l.accent, none, Some(2.0)),
+        Face::Material => (l.accent, edge(Color::TRANSPARENT, 0.0, 16.0), None),
+        Face::Glass => (alpha(l.accent, 0.92), edge(Color::TRANSPARENT, 0.0, 16.0), None),
+        Face::Magazine => (l.accent, none, Some(4.0)),
+        Face::Arcade => (loud, none, None),
+        Face::Comic => (loud, edge(outline(l), 3.0, 0.0), None),
+        Face::Ink => (l.accent, edge(Color::TRANSPARENT, 0.0, 1.5), Some(3.0)),
+    };
+    let on_mark = match f {
+        _ if under.is_some() => l.p.ink,
+        Face::Arcade | Face::Comic => face::on(loud),
+        _ => l.on_accent(l.accent),
+    };
+    let dim = l.ink_muted();
+    let ink = l.p.ink;
+    let cells = all.into_iter().map(|(words, on, msg)| -> El<'a> {
+        let mut text = label(words).size(fs::MD);
+        if on && under.is_some() {
+            text = text.font(crate::theme::bold());
+        }
+        let b = button(center(text).width(iced::Shrink).height(Fill))
+            .padding([0, 14])
+            .height(32)
+            .on_press(msg)
+            .style(move |_, st| looks::Style {
+                background: None,
+                text_color: match (on, st) {
+                    (true, _) => on_mark,
+                    (_, looks::Status::Hovered | looks::Status::Pressed) => ink,
+                    _ => dim,
+                },
+                border: Border::default(),
+                shadow: Shadow::default(),
+                snap: true,
+            });
+        if !on {
+            return b.into();
+        }
+        let m = pill(name, mark, line);
+        let m: El = match under {
+            Some(h) => container(m.height(h)).height(Fill).align_y(iced::Bottom).into(),
+            None => m.into(),
+        };
+        stack![b].push_under(m).into()
+    });
+    let r = container(row(cells).spacing(if under.is_some() { 4 } else { 0 }));
+    match f {
+        Face::Lithic => r.padding(2).style(plate(l.p.paper_lift, l.line(), l.radius())),
+        Face::Material => r.padding(2).style(plate_bare(alpha(l.accent, 0.14), 18.0)),
+        Face::Glass => r.padding(2).style(plate(alpha(l.p.ink, 0.1), alpha(l.p.ink, 0.2), 18.0)),
+        Face::Arcade => r.padding(3).style(|_| Default::default()).style({
+            let (paper, ink) = (l.p.paper, l.p.ink);
+            move |_| fill_style(paper, Border { color: ink, width: 3.0, radius: 0.0.into() })
+        }),
+        Face::Comic => r.style({
+            let (paper, black) = (l.p.paper_lift, outline(l));
+            move |_| container::Style {
+                shadow: hard(black, 3.0),
+                ..fill_style(paper, Border { color: black, width: 3.0, radius: 0.0.into() })
+            }
+        }),
+        _ => r,
+    }
+    .into()
+}

@@ -1,0 +1,1352 @@
+//! What the settings page looks like. Everything on it is an `Item` in a `Group`, so the search can
+//! go through all of them.
+
+use super::*;
+use crate::theme::alpha;
+use crate::ui::float::{choose, segments};
+use crate::widgets::pill::pill as marker;
+use iced::widget::{column, mouse_area, stack};
+use iced::Border;
+
+/// Key, name, icon, and one line about it.
+pub(super) const SECTIONS: [(&str, &str, &str, &str); 8] = [
+    ("look", "Look", "theatre", "Interface, colours, size and motion"),
+    ("sound", "Sound and playback", "sound", "Quality, crossfade and what plays next"),
+    ("lyrics", "Lyrics and video", "mic", "Where words and pictures come from"),
+    ("library", "Library and files", "library", "Your folders, files and playlists"),
+    ("accounts", "Accounts", "account", "YouTube Music, Spotify, SoundCloud and TIDAL"),
+    ("desktop", "Desktop", "dashboard", "Tray, start-up and Discord"),
+    ("advanced", "Advanced", "settings", "Network, storage and problem solving"),
+    ("about", "About", "info", "Version, updates and shortcuts"),
+];
+
+/// Other pages still ask for sections by their old names.
+pub(super) fn section(k: &str) -> &'static str {
+    let k = match k {
+        "general" | "" => "look",
+        "playback" | "audiophile" => "sound",
+        "downloads" | "local" | "playlists" => "library",
+        "account" => "accounts",
+        "data" | "diagnostics" => "advanced",
+        k => k,
+    };
+    SECTIONS.iter().find(|s| s.0 == k).map_or("look", |s| s.0)
+}
+
+enum Body<'a> {
+    /// The control stands to the right of the words.
+    Side(El<'a>),
+    /// It needs the whole width and stands below them.
+    Under(El<'a>),
+    /// No words at all.
+    Bare(El<'a>),
+}
+struct Item<'a> {
+    name: String,
+    desc: String,
+    /// More words the search should find it by.
+    also: &'static str,
+    body: Body<'a>,
+    /// What a click anywhere on the row does.
+    click: Option<Message>,
+}
+struct Group<'a> {
+    title: &'static str,
+    items: Vec<Item<'a>>,
+}
+
+fn item<'a>(name: &str, desc: impl Into<String>, body: Body<'a>) -> Item<'a> {
+    Item { name: name.into(), desc: desc.into(), also: "", body, click: None }
+}
+impl Item<'_> {
+    fn also(mut self, words: &'static str) -> Self {
+        self.also = words;
+        self
+    }
+    fn matches(&self, group: &str, find: &str) -> bool {
+        let all = format!("{} {} {} {group}", self.name, self.desc, self.also).to_lowercase();
+        find.split_whitespace().all(|w| all.contains(w))
+    }
+}
+fn group<'a>(title: &'static str, items: Vec<Item<'a>>) -> Group<'a> {
+    Group { title, items }
+}
+
+fn flip<'a>(l: &Look, name: &str, desc: &str, on: bool, msg: Set) -> Item<'a> {
+    let msg = Message::Set(msg);
+    let body = Body::Side(toggle(l, on, msg.clone()));
+    Item { click: Some(msg), ..item(name, desc, body) }
+}
+/// A setting of the daemon that is on or off.
+fn switch<'a>(app: &App, key: &'static str, usual: bool, name: &str, desc: &str) -> Item<'a> {
+    let on = match app.setting(key) {
+        "" => usual,
+        v => v == "true",
+    };
+    flip(&app.look, name, desc, on, Set::Put(key, tf(!on)))
+}
+
+type Choice = (String, bool, Message);
+fn choices(
+    all: &[(&'static str, &str)],
+    now: &str,
+    msg: impl Fn(&'static str) -> Set,
+) -> Vec<Choice> {
+    all.iter().map(|(k, name)| (name.to_string(), now == *k, Message::Set(msg(k)))).collect()
+}
+/// A drop-down list. Its button shows what is chosen.
+fn list<'a>(l: &Look, all: Vec<Choice>) -> El<'a> {
+    let now = all.iter().find(|c| c.1).map_or("Choose", |c| c.0.as_str()).to_string();
+    choose(l, &now, all)
+}
+
+pub fn view(app: &App) -> El<'_> {
+    let l = &app.look;
+    let s = &app.settings;
+    let slim = app.size.width < 900.0;
+    let find = s.find.trim().to_lowercase();
+    let search = row![
+        icon("search", fs::MD).color(l.ink_muted()),
+        field(
+            l,
+            "settings-search",
+            "Find a setting",
+            &s.find,
+            fs::MD,
+            |q| Message::Set(Set::Find(q)),
+            Message::Noop
+        )
+    ]
+    .spacing(8)
+    .align_y(Center);
+    let search = typed(l, boxed(l, search.into()).width(Fill));
+    let places = SECTIONS.iter().map(|(k, name, glyph, _)| {
+        place(
+            l,
+            name,
+            glyph,
+            s.section == *k && find.is_empty(),
+            slim,
+            Message::Set(Set::Section(k)),
+        )
+    });
+
+    let (key, name, about) = SECTIONS
+        .iter()
+        .find(|x| x.0 == s.section)
+        .map_or(("look", "Look", ""), |x| (x.0, x.1, x.3));
+    let mut col = column![].spacing(if face::now() == Face::Minimal { 34 } else { 26 });
+    if !s.loaded {
+        col = col.push(small(l, "Loading\u{2026}"));
+    } else if find.is_empty() {
+        col = col.push(head(l, name, about));
+        for g in groups(app, key) {
+            col = col.push(card(app, g.title, g.items));
+        }
+    } else {
+        col = col.push(head(l, "Search", "Settings from every section"));
+        let mut any = false;
+        for (k, name, ..) in SECTIONS {
+            let mut hits = Vec::new();
+            for g in groups(app, k) {
+                let title = g.title;
+                hits.extend(g.items.into_iter().filter(|i| i.matches(title, &find)));
+            }
+            if !hits.is_empty() {
+                any = true;
+                col = col.push(card(app, name, hits));
+            }
+        }
+        if !any {
+            col = col.push(small(l, "Nothing by that name. Try a shorter word."));
+        }
+    }
+    let shown = if find.is_empty() { key } else { "search" };
+    let page = crate::widgets::arrive(("settings", shown), (0.0, 22.0), Some(l.p.paper), col);
+    let sides = if slim { 16.0 } else { 28.0 };
+    let page = container(page).max_width(900).padding(pad(18.0, sides, 72.0, sides));
+    let page = vscroll(l, "page", container(page).center_x(Fill));
+    if slim {
+        let bar = iced::widget::scrollable(row(places).spacing(4))
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::hidden(),
+            ))
+            .width(Fill);
+        let top = column![search, bar].spacing(8).padding(pad(10.0, 16.0, 6.0, 16.0));
+        return column![top, hline(l.line_soft()), page].height(Fill).into();
+    }
+    let size = if face::now() == Face::Arcade { 20.0 } else { fs::XL + 6.0 };
+    let title = label("Settings").font(theme::display()).size(size).color(l.p.ink);
+    let rail = column![title, space().height(6), search, space().height(8)]
+        .extend(places)
+        .spacing(4)
+        .padding(pad(14.0, 12.0, 12.0, 12.0));
+    row![container(rail).width(236), page].height(Fill).into()
+}
+
+fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
+    let size = match face::now() {
+        Face::Arcade => 26.0,
+        Face::Comic => 48.0,
+        _ => 38.0,
+    };
+    column![
+        label(name).font(theme::display()).size(size).color(l.p.ink).fill(),
+        label(about).size(fs::MD).color(l.ink_muted()).fill()
+    ]
+    .spacing(6)
+    .into()
+}
+
+/// A section in the list on the left, or in the row on top of a narrow window.
+fn place<'a>(
+    l: &Look,
+    name: &str,
+    glyph: &'static str,
+    on: bool,
+    slim: bool,
+    msg: Message,
+) -> El<'a> {
+    let f = face::now();
+    let (accent, ink, dim) = (l.accent, l.p.ink, l.ink_muted());
+    let loud = face::chord(&l.t, accent)[2];
+    // The marker, and the colour of the words on it.
+    let (back, on_it, line, bar) = match f {
+        Face::Lithic => (accent, l.on_accent(accent), border(accent, 0.0, l.radius()), false),
+        Face::Material => (alpha(accent, 0.24), ink, border(accent, 0.0, 20.0), false),
+        Face::Glass => (alpha(ink, 0.18), ink, border(alpha(ink, 0.25), 1.0, 18.0), false),
+        Face::Arcade => (loud, face::on(loud), Border::default(), false),
+        Face::Comic => (loud, face::on(loud), border(Color::BLACK, 1.0, 0.0), false),
+        Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
+        Face::Minimal | Face::Magazine => (accent, ink, Border::default(), true),
+    };
+    let c = if on { on_it } else { dim };
+    let mut words = label(name).size(fs::MD).color(c);
+    if on {
+        words = words.font(theme::bold());
+    }
+    if !slim {
+        words = words.fill();
+    }
+    let mut r = row![].spacing(12).align_y(Center);
+    if !matches!(f, Face::Minimal | Face::Magazine) {
+        r = r.push(icon(glyph, fs::LG).color(if on && bar { accent } else { c }));
+    }
+    let b = button(container(r.push(words)).height(Fill).align_y(Center))
+        .padding([0, 14])
+        .width(if slim { iced::Shrink } else { Fill })
+        .height(40)
+        .on_press(msg)
+        .style(move |_, _| looks::Style { text_color: c, ..looks::Style::default() });
+    if !on {
+        return hovered_row(l, b);
+    }
+    let m = marker("settings", back, line);
+    let m: El = match (bar, slim) {
+        (true, true) => container(m.height(3)).height(Fill).align_y(iced::Bottom).into(),
+        (true, false) => container(m).width(3).height(Fill).padding([8, 0]).into(),
+        _ => m.into(),
+    };
+    stack![b].push_under(m).into()
+}
+
+/// The items of a group on one surface.
+fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
+    let l = &app.look;
+    let f = face::now();
+    let dark = l.paper_dark();
+    let n = items.len();
+    let side = match f {
+        Face::Minimal | Face::Magazine => 0.0,
+        Face::Material | Face::Glass => 22.0,
+        _ => 18.0,
+    };
+    // Material has a tile for every item. The others draw a line between them.
+    let tiles = f == Face::Material;
+    let tile = alpha(l.accent, if dark { 0.09 } else { 0.07 });
+    let rows = items.into_iter().enumerate().map(|(i, it)| {
+        let r = line(l, it, side);
+        if tiles {
+            let (big, little) = (24.0, 6.0);
+            let (top, end) =
+                (if i == 0 { big } else { little }, if i + 1 == n { big } else { little });
+            let round = iced::border::Radius::default().top(top).bottom(end);
+            return container(r).width(Fill).style(plate_bare(tile, round)).into();
+        }
+        if i + 1 == n {
+            return r;
+        }
+        let rule = container(hline(if f == Face::Comic || f == Face::Arcade {
+            alpha(l.p.ink, 0.35)
+        } else {
+            l.line_soft()
+        }));
+        column![r, rule.padding([0.0, side])].into()
+    });
+    let body = container(column(rows).spacing(if tiles { 4 } else { 0 })).width(Fill);
+    let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
+    let black = if dark { Color::BLACK } else { l.p.ink };
+    let (paper, lift, ink) = (l.p.paper, l.p.paper_lift, l.p.ink);
+    let hard = move |by: f32| Shadow {
+        color: alpha(black, 0.9),
+        offset: iced::Vector::new(by, by),
+        blur_radius: 0.0,
+    };
+    let body: El = match f {
+        Face::Lithic => body.style(plate(lift, l.line(), l.slab())).into(),
+        Face::Material => body.into(),
+        Face::Minimal => column![hline(l.p.ink), body].into(),
+        Face::Magazine => {
+            column![container(space()).width(Fill).height(4).style(bg(l.p.ink)), body].into()
+        }
+        Face::Glass => {
+            let back = alpha(l.p.ink, if dark { 0.09 } else { 0.05 });
+            body.style(plate(back, alpha(l.p.ink, 0.18), 28.0)).into()
+        }
+        Face::Arcade => {
+            body.padding(4).style(move |_| fill_style(paper, edge(ink, 4.0, 0.0))).into()
+        }
+        Face::Comic => body
+            .padding(3)
+            .style(move |_| container::Style {
+                shadow: hard(6.0),
+                ..fill_style(lift, edge(black, 3.0, 0.0))
+            })
+            .into(),
+        Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
+    };
+    let name = label(title).font(theme::bold()).size(fs::LG);
+    let name = name.color(if f == Face::Material { l.accent } else { l.p.ink });
+    column![name, body].spacing(if f == Face::Comic { 12 } else { 10 }).into()
+}
+
+fn line<'a>(l: &Look, it: Item<'a>, side: f32) -> El<'a> {
+    let mut words = column![].spacing(3).width(Fill);
+    if !it.name.is_empty() {
+        words = words.push(title(l, it.name));
+    }
+    if !it.desc.is_empty() {
+        words = words.push(small(l, it.desc));
+    }
+    let body: El = match it.body {
+        Body::Side(control) => row![words, control].spacing(20).align_y(Center).into(),
+        Body::Under(control) => column![words, control].spacing(12).into(),
+        Body::Bare(control) => control,
+    };
+    let body = container(body).width(Fill).padding([14.0, side.max(4.0)]);
+    match it.click {
+        Some(msg) => mouse_area(hovered_row(l, body))
+            .on_press(msg)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into(),
+        None => body.into(),
+    }
+}
+
+fn groups<'a>(app: &'a App, section: &str) -> Vec<Group<'a>> {
+    match section {
+        "sound" => sound(app),
+        "lyrics" => lyrics(app),
+        "library" => library(app),
+        "accounts" => accounts(app),
+        "desktop" => desktop(app),
+        "advanced" => advanced(app),
+        "about" => about(app),
+        _ => look(app),
+    }
+}
+
+// --- look ---------------------------------------------------------------------------------------
+
+fn look(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let s = &app.settings;
+    let worn = face::now();
+    let own = app.prefs.own_colours();
+    // As many in a row as fit, all of them equally wide.
+    let across = match app.size.width - if app.panel_shown() { 340.0 } else { 0.0 } {
+        w if w >= 1240.0 => 4,
+        w if w >= 760.0 => 2,
+        _ => 1,
+    };
+    let previews = Face::ALL
+        .chunks(across)
+        .map(|some| row(some.iter().map(|f| face_card(app, *f, *f == worn))).spacing(14).into());
+    let mut out = vec![group(
+        "Interface",
+        vec![Item {
+            also: "theme skin layout",
+            ..item("", "", Body::Bare(column(previews).spacing(14).into()))
+        }],
+    )];
+
+    let colours = [("own", "Its own"), ("skin", "My skin")];
+    let key = app.prefs.colours_key();
+    let now = if own { "own" } else { "skin" };
+    let tones = [("system", "Follow the desktop"), ("light", "Light"), ("dark", "Dark")];
+    let (tone_key, tone) = if own {
+        ("interfaceTone", app.prefs.interface_tone())
+    } else {
+        ("themeMode", app.prefs.theme_mode())
+    };
+    let album = app.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
+    let mut paint = vec![
+        item(
+            "Colours",
+            format!("Wear the colours made for {}, or those of a skin.", worn.name()),
+            Body::Side(segments(
+                l,
+                "set-colours",
+                choices(&colours, now, |k| Set::Pref(key, json!(k))),
+            )),
+        )
+        .also("palette theme"),
+        item(
+            "Light or dark",
+            "Press D anywhere to switch.",
+            Body::Side(segments(
+                l,
+                "set-tone",
+                choices(&tones, &tone, |k| Set::Pref(tone_key, json!(k))),
+            )),
+        )
+        .also("theme mode night day"),
+        flip(
+            l,
+            "Colours from the album cover",
+            "The window takes on the colours of the song that plays.",
+            album,
+            Set::Pref("albumColors", json!(!album)),
+        ),
+    ];
+    if !own {
+        paint.insert(1, skins(app));
+    }
+    out.push(group("Colours", paint));
+
+    if worn == Face::Lithic {
+        let choice = app.statue_choice();
+        let mut all = vec![("", "By itself"), ("each", "One for each song")];
+        all.extend(crate::stone::FIGURES.iter().map(|f| (f.key, f.name)));
+        all.push(("cover", "Album cover and video"));
+        let all = all.into_iter().map(|(k, n)| (n.into(), choice == k, Message::StatueIs(k)));
+        out.push(group(
+            "Home",
+            vec![item(
+                "Who stands on Home",
+                "A statue, or the cover of the song with its video. Press G to go through them.",
+                Body::Side(list(l, all.collect())),
+            )
+            .also("statue cover video")],
+        ));
+    }
+
+    let scale = if app.setting("ui_scale").is_empty() { "110" } else { app.setting("ui_scale") };
+    let scales = ["80", "90", "100", "110", "120", "130", "140"]
+        .map(|n| (format!("{n}%"), scale == n, Message::Set(Set::Put("ui_scale", n.into()))));
+    let factor = app.prefs.scroll_factor();
+    let round = |v: f64| json!((v * 10.0).round() / 10.0);
+    let speed = track(
+        l,
+        4.5,
+        factor as f64 - 0.5,
+        move |v| Message::Set(Set::Drag("scrollFactor", round(v + 0.5))),
+        Message::Set(Set::SavePrefs),
+    );
+    let speed = row![
+        container(speed).width(200),
+        container(label(format!("{factor:.1}x")).size(fs::MD).color(l.p.ink)).width(38)
+    ];
+    let moves = app.prefs.animations();
+    let still = app.setting("low_resource_mode") == "true";
+    out.push(group(
+        "Size and motion",
+        vec![
+            item("Size", "Of everything in the window.", Body::Side(list(l, scales.into())))
+                .also("interface scale zoom"),
+            item("Scroll speed", "", Body::Side(speed.spacing(12).align_y(Center).into()))
+                .also("wheel trackpad factor"),
+            flip(
+                l,
+                "Animations",
+                if still {
+                    "Off, because low resource mode is on."
+                } else {
+                    "Menus, pages and lyrics move."
+                },
+                moves && !still,
+                Set::Animations(!moves),
+            )
+            .also("motion transitions"),
+        ],
+    ));
+    if !s.skin_error.is_empty() {
+        out[1].items.push(item("", "", Body::Bare(prose(s.skin_error.clone(), fs::SM, l.p.alert))));
+    }
+    out
+}
+
+fn skins(app: &App) -> Item<'_> {
+    const FEW: usize = 7;
+    let l = &app.look;
+    let s = &app.settings;
+    let skin = app.prefs.skin();
+    let pick = |id: &str| Message::Set(Set::Pref("skin", json!(id)));
+    let desk = "Follow the Dusky desktop";
+    let mut cards = vec![skin_card(l, "System", desk, &l.p, "", skin == "system", pick("system"))];
+    let chosen = s.skins.iter().position(|f| f.id == skin);
+    for (i, f) in s.skins.iter().enumerate() {
+        if !s.all_skins && i >= FEW && chosen != Some(i) {
+            continue;
+        }
+        let author = match text(&f.manifest, "author") {
+            "" => "unknown",
+            a => a,
+        };
+        let made = f.manifest.get("generated");
+        let made = made.is_some_and(|g| !matches!(g, Value::Null | Value::Bool(false)));
+        let badge = if made { "Generated".into() } else { sentence(&f.source.to_uppercase()) };
+        cards.push(skin_card(l, &f.name, author, &f.palette(), &badge, skin == f.id, pick(&f.id)));
+    }
+    let mut col = column![wrapped(cards, 12.0)].spacing(12);
+    let mode = app.prefs.theme_mode();
+    match chosen.map(|i| &s.skins[i]) {
+        None if skin != "system" => {
+            let m = format!("Skin \u{201c}{skin}\u{201d} is not installed; showing Paper.");
+            col = col.push(prose(m, fs::SM, l.p.alert));
+        }
+        Some(f) if mode != "system" && !f.has_mode(&mode) => {
+            let other = if mode == "dark" { "light" } else { "dark" };
+            col = col.push(faint(l, format!("This skin has no {mode} mode; showing its {other}.")));
+        }
+        _ => {}
+    }
+    let mut tools = Vec::new();
+    if s.skins.len() > FEW {
+        let words = if s.all_skins {
+            "Show fewer".to_string()
+        } else {
+            format!("Show all {}", s.skins.len() + 1)
+        };
+        tools.push(btn(l, None, &words, false, Message::Set(Set::AllSkins)));
+    }
+    tools.extend([
+        btn(l, Some("add"), "New from these colours", false, Message::Set(Set::Fork)),
+        btn(l, Some("folder"), "Open folder", false, Message::Set(Set::OpenSkins)),
+        btn(l, Some("repeat"), "Reload", false, Message::ThemeChanged),
+        link(l, "Guide", &format!("{REPO}/blob/main/docs/SKINS.md")),
+    ]);
+    col = col.push(wrapped(tools, 8.0));
+    if let Some(name) = &s.fork {
+        let f = field(
+            l,
+            "fork",
+            "my-skin-name",
+            name,
+            fs::MD,
+            |n| Message::Set(Set::ForkName(n)),
+            Message::Set(Set::ForkCreate),
+        );
+        let go = btn(l, None, "Create", true, Message::Set(Set::ForkCreate));
+        col = col.push(row![typed(l, boxed(l, f).max_width(320)), go].spacing(8));
+    }
+    let about = "The palette of the window. System follows your Dusky desktop and its wallpaper. Press J to go through them.";
+    item("Skin", about, Body::Under(col.into())).also("theme matugen palette")
+}
+
+// --- sound --------------------------------------------------------------------------------------
+
+fn sound(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let or = |k: &str, d: &'static str| match app.setting(k) {
+        "" => d.to_string(),
+        v => v.to_string(),
+    };
+    let qualities = [("AUTO", "Auto"), ("MAX", "Best"), ("HIGH", "High"), ("LOW", "Save data")];
+    let fades =
+        [("0", "Off"), ("2", "2 s"), ("4", "4 s"), ("6", "6 s"), ("8", "8 s"), ("12", "12 s")];
+    let now = app.stream_words().map_or("Nothing is playing.".into(), |w| format!("Now: {w}"));
+    let lab = app.prefs.audiophile_mode();
+    let show = |m| pill(l, None, "Show", false, Some(Message::LabMode(m)));
+    let mut tools = vec![
+        item(
+            "Equalizer and effects",
+            "Curves, bass, width, headphone blend, tempo, pitch and reverb.",
+            Body::Side(btn(l, Some("sound"), "Open", false, Message::Sound(Snd::Open))),
+        )
+        .also("eq parametric 20-band"),
+        flip(
+            l,
+            "Audio lab",
+            "Extra instruments on every page: spectrum, oscilloscope and vectorscope. Press A to show or hide them.",
+            lab,
+            Set::Pref("audiophileMode", json!(!lab)),
+        )
+        .also("audiophile mode visualiser visualizer"),
+    ];
+    if lab {
+        tools.push(item(
+            "Spectrum analyser",
+            "40 real bands, as bars or a curve.",
+            Body::Side(show(Lab::Spectrum)),
+        ));
+        tools.push(item(
+            "Oscilloscope and vectorscope",
+            "Drawn from the real stereo signal.",
+            Body::Side(show(Lab::Oscilloscope)),
+        ));
+    }
+    vec![
+        group(
+            "Quality",
+            vec![
+                item(
+                    "Audio quality",
+                    format!("Best is 256 kbps with YouTube Premium and about 160 without. {now}"),
+                    Body::Side(segments(
+                        l,
+                        "set-quality",
+                        choices(&qualities, &or("quality", "MAX"), Set::Quality),
+                    )),
+                )
+                .also("bitrate engine stream"),
+                switch(
+                    app,
+                    "official_audio",
+                    false,
+                    "Prefer the song over its video",
+                    "Plays the song's own recording when a music video comes up. No intros, and usually a better master.",
+                )
+                .also("official audio"),
+                switch(
+                    app,
+                    "sponsorblock",
+                    false,
+                    "Skip parts without music",
+                    "Jumps over intros and talking in videos. Asks sponsor.ajay.app without telling it which video.",
+                )
+                .also("sponsorblock"),
+            ],
+        ),
+        group(
+            "Between songs",
+            vec![
+                item(
+                    "Crossfade",
+                    "The end of one song runs into the next. Albums played in order keep their own transitions.",
+                    Body::Side(list(
+                        l,
+                        choices(&fades, &or("crossfade", "0"), |s| Set::Put("crossfade", s.into())),
+                    )),
+                )
+                .also("fade gapless"),
+                switch(app, "autoplay", true, "Autoplay", "Goes on with similar songs when the queue ends."),
+                switch(
+                    app,
+                    "prevent_duplicates",
+                    false,
+                    "No duplicates in the queue",
+                    "Adding a song that is already there moves it instead.",
+                ),
+                switch(
+                    app,
+                    "enable_history",
+                    true,
+                    "Watch history",
+                    if app.signed_in() {
+                        "Songs you finish show up in your YouTube Music history."
+                    } else {
+                        "Songs you finish show up in your YouTube Music history, once you sign in."
+                    },
+                ),
+            ],
+        ),
+        group("Tools", tools),
+    ]
+}
+
+// --- lyrics and video ---------------------------------------------------------------------------
+
+fn lyrics(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let height = app.film_height().to_string();
+    vec![
+        group(
+            "Lyrics",
+            vec![
+                switch(
+                    app,
+                    "lyrics_boidu",
+                    true,
+                    "Word by word",
+                    "Asks LyricsPlus, Boidu, Unison and Kugou when each word is sung. Turned off, those services never see what you play; lyrics then follow line by line.",
+                )
+                .also("sync karaoke source provider"),
+                switch(
+                    app,
+                    "lyrics_romanize",
+                    false,
+                    "Latin letters below",
+                    "For Japanese, Korean, Chinese, Cyrillic, Hindi and Punjabi. Worked out on this computer.",
+                )
+                .also("romanized romanization"),
+                item(
+                    "Timing and source",
+                    "Are the words early or late? Press [ or ] while a song plays. It is remembered for each song. The name of the source under the lyrics lets you pick another one.",
+                    Body::Side(space().into()),
+                )
+                .also("sync offset delay"),
+            ],
+        ),
+        group(
+            "Video",
+            vec![item(
+                "Video quality",
+                "At most. Lower needs less internet and memory; the sound always comes from the song.",
+                Body::Side(segments(
+                    l,
+                    "set-video",
+                    choices(&VIDEO, &height, |s| {
+                        Set::Pref("videoHeight", json!(s.parse::<i64>().unwrap_or(720)))
+                    }),
+                )),
+            )
+            .also("resolution 1080p 720p")],
+        ),
+    ]
+}
+
+// --- library ------------------------------------------------------------------------------------
+
+fn library(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let s = &app.settings;
+    let mut col = column![].spacing(8);
+    for f in &s.folders {
+        let r = row![
+            icon("folder", fs::MD).color(l.ink_muted()),
+            label(f.as_str()).font(theme::mono()).size(fs::SM).color(l.p.ink_dim).fill(),
+            ib("close")
+                .size(fs::SM)
+                .dia(28.0)
+                .tip("Stop watching this folder")
+                .on(l, Some(Message::Set(Set::RemoveFolder(f.clone()))))
+        ];
+        col = col.push(boxed(l, r.spacing(8).align_y(Center).into()).width(Fill));
+    }
+    let tools = row![
+        pill(
+            l,
+            Some("add"),
+            "Add folder",
+            true,
+            Some(Message::Set(Set::Browse(Pick::MusicFolder)))
+        ),
+        pill(l, Some("repeat"), "Look again", false, Some(Message::Set(Set::Rescan)))
+    ];
+    let about = if s.folders.is_empty() {
+        "Add the folder your own music is in, and it joins your library."
+    } else {
+        "The music in these is part of your library."
+    };
+    let folders = item("Music folders", about, Body::Under(col.push(tools.spacing(8)).into()))
+        .also("local files watched rescan");
+
+    let import = if s.importing { "Importing\u{2026}" } else { "Choose a file" };
+    let export = if s.exporting { "Exporting\u{2026}" } else { "Save as file" };
+    let can_import =
+        (!s.importing && app.signed_in()).then_some(Message::Set(Set::Browse(Pick::Import)));
+    let can_export = (!s.exporting && !app.pb.queue_items.is_empty())
+        .then_some(Message::Set(Set::Browse(Pick::Export)));
+    vec![
+        group("On this computer", vec![folders]),
+        group("Downloads", downloads(app)),
+        group(
+            "Playlist files",
+            vec![
+                item(
+                    "Import a playlist",
+                    if app.signed_in() {
+                        "Its songs land in a new playlist in your library."
+                    } else {
+                        "Its songs land in a new playlist in your library. Sign in first."
+                    },
+                    Body::Side(pill(l, Some("add"), import, false, can_import)),
+                ),
+                item(
+                    "Export the queue",
+                    "Writes the songs in the queue to a file you can keep or share.",
+                    Body::Side(pill(l, Some("playlist"), export, false, can_export)),
+                ),
+            ],
+        ),
+    ]
+}
+
+fn downloads(app: &App) -> Vec<Item<'_>> {
+    let l = &app.look;
+    let s = &app.settings;
+    let online = app.connected();
+    let open = online.then(|| Message::Call("open_download_folder", json!({})));
+    let history = Message::Nav(Page::Downloads, json!({}));
+    let mut out = vec![
+        item(
+            "Your downloads",
+            "The arrow beside a song's heart saves it. Downloads go on when you close the window.",
+            Body::Side(
+                row![
+                    btn(l, Some("download"), "Show", false, history),
+                    maybe_btn(l, Some("folder"), "Open folder", open)
+                ]
+                .spacing(8)
+                .into(),
+            ),
+        ),
+        switch(
+            app,
+            "download_liked",
+            false,
+            "Download what you like",
+            "A song you give a heart is also kept on this computer.",
+        ),
+    ];
+    if !online {
+        let m = "Reconnect to Duskytunes to change how files are saved.";
+        out.push(item("", "", Body::Bare(small(l, m))));
+    } else if !s.form_error.is_empty() {
+        out.push(item("", "", Body::Bare(prose(s.form_error.clone(), fs::SM, l.p.alert))));
+    }
+    if !s.form.is_object() {
+        out.push(item("", "", Body::Bare(small(l, "Loading\u{2026}"))));
+        return out;
+    }
+    let form = |k: &'static str, v: Value| Message::Set(Set::Form(k, v));
+    let path = field(
+        l,
+        "folder",
+        "~/Music/Duskytunes",
+        text(&s.form, "path"),
+        fs::MD,
+        move |p| form("path", json!(p)),
+        Message::Set(Set::FormSave),
+    );
+    let browse =
+        btn(l, Some("folder"), "Browse", false, Message::Set(Set::Browse(Pick::DownloadFolder)));
+    let format = text(&s.form, "format");
+    let about = match format {
+        "mp3" => "Plays everywhere. Converted to 320 kbps, which cannot improve the source.",
+        "flac" => {
+            "For players that want FLAC. Several times larger, but only as good as the source."
+        }
+        "opus" => "Small files. Opus sources are kept as they are, others become 160 kbps.",
+        _ => "The source as it is. Fastest, and nothing is lost.",
+    };
+    let formats = [("original", "Original"), ("mp3", "MP3"), ("opus", "Opus"), ("flac", "FLAC")];
+    let formats = choices(&formats, format, |f| Set::Form("format", json!(f)));
+    let workers = s.form.get("workers").and_then(Value::as_u64).unwrap_or(1);
+    let count =
+        (1..=4u64).map(|n| (n.to_string(), workers == n, form("workers", json!(n)))).collect();
+    let is = |k: &str| s.form.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let part = |k: &'static str, name: &str, desc: &str| {
+        flip(l, name, desc, is(k), Set::Form(k, json!(!is(k))))
+    };
+    let dirty = s.form != s.form_saved;
+    let can_save = (dirty && !s.form_busy).then_some(Message::Set(Set::FormSave));
+    let save = if s.form_busy { "Saving\u{2026}" } else { "Save" };
+    out.extend([
+        item(
+            "Folder",
+            "",
+            Body::Under(row![typed(l, boxed(l, path).width(Fill)), browse].spacing(8).into()),
+        )
+        .also("download path"),
+        item("Format", about, Body::Side(segments(l, "set-format", formats))).also("mp3 flac opus"),
+        item(
+            "At the same time",
+            "More are faster, one is the quietest.",
+            Body::Side(segments(l, "set-workers", count)),
+        )
+        .also("simultaneous downloads workers parallel"),
+        part("organizeByArtist", "A folder for each artist", ""),
+        part(
+            "embedMetadata",
+            "Cover and lyrics in the file",
+            "Written into the song and saved beside it. What is missing is fetched from free services.",
+        ),
+        item(
+            if dirty { "Not saved yet" } else { "Saved" },
+            "These apply to new downloads.",
+            Body::Side(maybe_primary(l, None, save, can_save)),
+        ),
+        item("", "", Body::Bare(faint(l, "Spotify songs are matched on YouTube and can be another version. Radio cannot be saved. Needs yt-dlp and FFmpeg. Only download music you have permission to save."))),
+    ]);
+    out
+}
+
+// --- accounts -----------------------------------------------------------------------------------
+
+fn accounts(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let mut all = services(app);
+    let bridge = app.prefs.soloist_bridge();
+    all.push(
+        flip(
+            l,
+            "Control Spotify Soloist",
+            "Plays Spotify through a Spotify Soloist app that runs on this computer, instead of here.",
+            bridge,
+            Set::Pref("soloistBridge", json!(!bridge)),
+        )
+        .also("bridge"),
+    );
+    let mut out = vec![group("Music services", all)];
+    let ids = &app.settings.identities;
+    if ids.is_empty() {
+        return out;
+    }
+    let rows = ids.iter().map(|id| {
+        let on = id.get("selected").and_then(Value::as_bool).unwrap_or(false);
+        let mut words = column![title(l, text(id, "name"))].width(Fill);
+        if !text(id, "handle").is_empty() {
+            words = words.push(small(l, text(id, "handle")));
+        }
+        let go = (!on).then(|| Message::Set(Set::UseAccount(text(id, "selectionKey").into())));
+        let r = row![
+            artwork(app, text(id, "thumbnail"), 36.0, 18.0, "account"),
+            words,
+            pill(l, None, if on { "In use" } else { "Use" }, false, go)
+        ];
+        item("", "", Body::Bare(r.spacing(12).align_y(Center).into())).also("channel brand account")
+    });
+    out.push(group("YouTube channels", rows.collect()));
+    out
+}
+
+fn services<'a>(app: &'a App) -> Vec<Item<'a>> {
+    let l = &app.look;
+    let pb = &app.pb;
+    let is = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
+    let glyph = |name: &'static str, lit: bool| -> El<'a> {
+        let c = if lit { theme::provider_color(name) } else { l.ink_muted() };
+        container(icon(name, 34.0).color(c)).center(44).into()
+    };
+    let named = |v: &Value, guest: &str| match (is(v), text(v, "name")) {
+        (true, "") => "Signed in".to_string(),
+        (true, n) => n.to_string(),
+        _ => guest.to_string(),
+    };
+    let avatar = text(&pb.auth, "avatar");
+    let (yt, sp, sc, td) = (is(&pb.auth), is(&pb.spotify), is(&pb.soundcloud), is(&pb.tidal));
+    let err = |v: &Value| text(v, "error").to_string();
+    let row = |glyph: El<'a>,
+               service: &str,
+               who: String,
+               state: String,
+               bad: bool,
+               on: bool,
+               calls: (&'static str, &'static str)| {
+        let words = column![
+            title(l, format!("{service} \u{b7} {who}")),
+            prose(state, fs::SM, if bad { l.p.alert } else { l.ink_muted() })
+        ];
+        let b = if on {
+            pill(l, None, "Sign out", false, Some(Message::Call(calls.1, json!({}))))
+        } else {
+            pill(l, None, "Sign in", true, Some(Message::Call(calls.0, json!({}))))
+        };
+        let r = row![glyph, words.spacing(3).width(Fill), b].spacing(14).align_y(Center);
+        // The words are inside the body, so the search is told about them here.
+        item("", "", Body::Bare(r.into()))
+            .also("account sign in youtube google spotify soundcloud tidal")
+    };
+    vec![
+        row(
+            if avatar.is_empty() {
+                glyph("youtube-music", yt)
+            } else {
+                artwork(app, avatar, 44.0, 22.0, "account")
+            },
+            "YouTube Music",
+            named(&pb.auth, "Not signed in"),
+            if yt { "Your library, likes and mixes" } else { "Sign in to bring your library" }
+                .into(),
+            false,
+            yt,
+            ("sign_in", "sign_out"),
+        ),
+        row(
+            glyph("spotify", sp),
+            "Spotify",
+            named(&pb.spotify, "Not signed in"),
+            match (sp, err(&pb.spotify), text(&pb.spotify, "flow")) {
+                (true, ..) if free(&pb.spotify) => "Free account, played from YouTube Music".into(),
+                (true, ..) => "Premium".into(),
+                (_, e, _) if !e.is_empty() => e,
+                (_, _, "browser") => "Waiting for your browser\u{2026}".into(),
+                _ => "Works with Premium and with free accounts".into(),
+            },
+            !sp && !err(&pb.spotify).is_empty(),
+            sp,
+            ("spotify_sign_in", "spotify_sign_out"),
+        ),
+        row(
+            glyph("soundcloud", pb.provider == "soundcloud" || sc),
+            "SoundCloud",
+            named(&pb.soundcloud, "Guest"),
+            match (sc, err(&pb.soundcloud)) {
+                (true, _) => "Your playlists and likes are on Home".into(),
+                (_, e) if !e.is_empty() => e,
+                _ => "Plays without an account. Sign in for your playlists".into(),
+            },
+            !sc && !err(&pb.soundcloud).is_empty(),
+            sc,
+            ("soundcloud_sign_in", "soundcloud_sign_out"),
+        ),
+        row(
+            glyph("tidal", td),
+            "TIDAL",
+            named(&pb.tidal, "Not signed in"),
+            match (text(&pb.tidal, "code"), td, err(&pb.tidal)) {
+                (code, ..) if !code.is_empty() => {
+                    let url = text(&pb.tidal, "url");
+                    format!(
+                        "Enter {code} at {}",
+                        if url.is_empty() { "link.tidal.com" } else { url }
+                    )
+                }
+                (_, true, _) => {
+                    let q = text(&pb.tidal, "quality");
+                    format!("Best quality: {}", if q.is_empty() { "unknown" } else { q })
+                }
+                (_, _, e) if !e.is_empty() => e,
+                _ => "Needs an account to browse and play".into(),
+            },
+            !td && !err(&pb.tidal).is_empty(),
+            td,
+            ("tidal_sign_in", "tidal_sign_out"),
+        ),
+    ]
+}
+
+// --- desktop ------------------------------------------------------------------------------------
+
+fn desktop(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let s = &app.settings;
+    let auto = app.setting("autostart") == "true";
+    let state = match s.discord.as_str() {
+        "connected" => "Connected.",
+        "connecting" => "Connecting\u{2026}",
+        "unavailable" => "Discord is not running.",
+        _ => "",
+    };
+    let on = app.setting("discord_rpc") == "true";
+    let name = field(
+        l,
+        "discord-name",
+        DEFAULT_NAME,
+        &s.discord_name,
+        fs::MD,
+        |n| Message::Set(Set::DiscordName(n)),
+        Message::Set(Set::DiscordSave),
+    );
+    let shown = if s.discord_name.trim().is_empty() { DEFAULT_NAME } else { s.discord_name.trim() };
+    let save = (!s.discord_name.trim().is_empty()).then_some(Message::Set(Set::DiscordSave));
+    let reset = (s.discord_name != DEFAULT_NAME).then_some(Message::Set(Set::DiscordReset));
+    let mut discord = vec![flip(
+        l,
+        "Show what you listen to",
+        format!("On your Discord profile. {state}").trim_end(),
+        on,
+        Set::Discord(!on),
+    )
+    .also("discord rich presence")];
+    if on {
+        let r = row![
+            typed(l, boxed(l, name).width(240)),
+            pill(l, None, "Save", false, save),
+            pill(l, None, "Reset", false, reset)
+        ];
+        discord.push(
+            item(
+                "Name on your profile",
+                format!("Friends see \u{201c}Listening to {shown}\u{201d}."),
+                Body::Under(r.spacing(8).align_y(Center).into()),
+            )
+            .also("presence title"),
+        );
+    }
+    vec![
+        group(
+            "Window",
+            vec![
+                switch(
+                    app,
+                    "close_to_tray",
+                    true,
+                    "Close to tray",
+                    "The music goes on when you close the window.",
+                ),
+                flip(
+                    l,
+                    "Start on login",
+                    "Duskytunes is there when you log in.",
+                    auto,
+                    Set::Autostart(!auto),
+                )
+                .also("autostart boot"),
+                switch(
+                    app,
+                    "low_resource_mode",
+                    false,
+                    "Low resource mode",
+                    "For slow computers. No animations, and less is loaded ahead.",
+                )
+                .also("performance memory ram cpu"),
+            ],
+        ),
+        group("Discord", discord),
+    ]
+}
+
+// --- advanced -----------------------------------------------------------------------------------
+
+fn advanced(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let s = &app.settings;
+    let proxy = field(
+        l,
+        "proxy",
+        "http://host:port",
+        &s.proxy,
+        fs::MD,
+        |p| Message::Set(Set::Proxy(p)),
+        Message::Set(Set::ProxySave),
+    );
+    let save = pill(l, None, "Save", false, Some(Message::Set(Set::ProxySave)));
+    let clear = if s.clearing { "Clearing\u{2026}" } else { "Clear" };
+    let off: Vec<&str> = app.setting("disabled_stream_clients").split(',').map(str::trim).collect();
+    let mut out = vec![group(
+        "Network and storage",
+        vec![
+            item(
+                "Proxy",
+                "For everything from YouTube. Leave it empty for none; takes effect after a restart.",
+                Body::Under(row![typed(l, boxed(l, proxy).max_width(420)), save].spacing(8).into()),
+            ),
+            item(
+                "Playback cache",
+                "Clear it when songs refuse to play. Your library stays as it is.",
+                Body::Side(pill(
+                    l,
+                    Some("trash"),
+                    clear,
+                    false,
+                    (!s.clearing).then_some(Message::Set(Set::ClearCaches)),
+                )),
+            )
+            .also("storage reset its stream link was refused"),
+        ],
+    )];
+    if !s.clients.is_empty() {
+        let all = s.clients.iter().map(|c| {
+            flip(l, c, "", !off.contains(&c.as_str()), Set::Client(c.clone()))
+                .also("stream clients")
+        });
+        let mut all: Vec<Item> = all.collect();
+        let m = "The ways Duskytunes asks YouTube for a song. Turn one off to skip it.";
+        all.insert(0, item("", "", Body::Bare(small(l, m))));
+        out.push(group("Stream clients", all));
+    }
+    out.push(group("Problems", vec![log(app)]));
+    out
+}
+
+fn log(app: &App) -> Item<'_> {
+    let l = &app.look;
+    let s = &app.settings;
+    let all = entries(&s.log);
+    let n = |k: &str| s.log.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let counts = if s.log.is_object() {
+        format!("{} errors and {} warnings, newest first.", n("errors"), n("warnings"))
+    } else {
+        "What went wrong, newest first.".into()
+    };
+    let file = match text(&s.log, "path") {
+        "" => String::new(),
+        p => format!("{p} ({})", fmt_bytes(n("fileBytes"))),
+    };
+    let level = if s.log_level.is_empty() { "warn" } else { s.log_level };
+    let source = if s.log_source.is_empty() { "all" } else { s.log_source };
+    let query = field(
+        l,
+        "log-search",
+        "Search messages",
+        &s.log_query,
+        fs::SM,
+        |q| Message::Set(Set::LogQuery(q)),
+        Message::Set(Set::LogRefresh),
+    );
+    let levels = [("all", "Everything"), ("warn", "Warnings"), ("error", "Errors")];
+    let sources = [("all", "Both"), ("daemon", "Background"), ("client", "Window")];
+    let refresh = if s.log_loading { "Refreshing\u{2026}" } else { "Refresh" };
+    let tools = wrapped(
+        vec![
+            segments(l, "set-level", choices(&levels, level, Set::LogLevel)),
+            segments(l, "set-from", choices(&sources, source, Set::LogSource)),
+            typed(l, boxed(l, query).width(200)),
+        ],
+        10.0,
+    );
+    let more = wrapped(
+        vec![
+            maybe_btn(
+                l,
+                Some("repeat"),
+                refresh,
+                (!s.log_loading).then_some(Message::Set(Set::LogRefresh)),
+            ),
+            maybe_btn(
+                l,
+                Some("link"),
+                "Copy all",
+                (!all.is_empty()).then_some(Message::Set(Set::LogCopy)),
+            ),
+            btn(
+                l,
+                Some("folder"),
+                "Open folder",
+                false,
+                Message::Call("open_logs_folder", json!({})),
+            ),
+        ],
+        8.0,
+    );
+    let mut col = column![tools, more].spacing(12);
+    if !file.is_empty() {
+        col = col.push(label(file).font(theme::mono()).size(fs::XS).color(l.ink_faint()).fill());
+    }
+    if !s.log_error.is_empty() {
+        col = col.push(prose(s.log_error.clone(), fs::SM, l.p.alert));
+    } else if !s.log_loading && all.is_empty() {
+        col = col.push(small(l, "Nothing went wrong. That is good news."));
+    }
+    let mono = |t: String, c: Color| label(t).font(theme::mono()).size(fs::XS).color(c);
+    let rows = all.iter().take(200).map(|e| {
+        let c = if text(e, "level") == "error" { l.p.alert } else { l.p.sun };
+        let dot = container(container(space()).width(8).height(8).style(plate_bare(c, 4.0)))
+            .padding(pad(4.0, 0.0, 0.0, 0.0));
+        let at = crate::clock::stamp(e.get("ts").and_then(Value::as_f64).unwrap_or(0.0));
+        let from = format!("{} {}", text(e, "source"), text(e, "target"));
+        let message =
+            para(text(e, "message")).font(theme::mono()).size(fs::XS).color(l.p.ink).width(Fill);
+        row![
+            dot,
+            mono(at, l.ink_faint()),
+            container(mono(from, l.p.ink_dim)).max_width(184),
+            message
+        ]
+        .spacing(8)
+        .into()
+    });
+    col = col.push(column(rows).spacing(4));
+    if all.len() > 200 {
+        let m = format!("The newest 200 of {}. The filters or the file show the rest.", all.len());
+        col = col.push(faint(l, m));
+    }
+    item("Log", counts, Body::Under(col.into())).also("diagnostics errors warnings")
+}
+
+// --- about --------------------------------------------------------------------------------------
+
+fn about(app: &App) -> Vec<Group<'_>> {
+    let l = &app.look;
+    let s = &app.settings;
+    let info = s.update_info.as_ref();
+    let is = |k: &str| info.and_then(|i| i.get(k)).and_then(Value::as_bool).unwrap_or(false);
+    let idle = !matches!(s.update, Update::Checking | Update::Installing | Update::Installed);
+    let checking =
+        if s.update == Update::Checking { "Checking\u{2026}" } else { "Check for updates" };
+    let releases = info
+        .map(|i| text(i, "releaseUrl"))
+        .filter(|u| !u.is_empty())
+        .map_or(format!("{REPO}/releases"), str::to_string);
+    let mut buttons = vec![
+        maybe_btn(l, Some("repeat"), checking, idle.then_some(Message::Set(Set::CheckUpdate))),
+        link(l, "What changed", &releases),
+    ];
+    if s.update == Update::Installed || (is("available") && is("restartPending")) {
+        buttons.push(btn(l, Some("repeat"), "Restart now", true, Message::Set(Set::Restart)));
+    } else if is("available") && is("canInstall") {
+        let latest = info.map(|i| text(i, "latestVersion")).unwrap_or_default();
+        let word = if s.update == Update::Installing {
+            "Installing\u{2026}".into()
+        } else {
+            format!("Update to {latest}")
+        };
+        let go = idle.then_some(Message::Set(Set::Install));
+        buttons.push(maybe_primary(l, Some("download"), &word, go));
+    }
+    let mut col = column![wrapped(buttons, 8.0)].spacing(10);
+    let words = update_message(s);
+    if !words.is_empty() {
+        let c = match s.update {
+            Update::Failed => l.p.alert,
+            Update::Idle if is("available") => l.p.sun,
+            _ => l.ink_muted(),
+        };
+        col = col.push(prose(words, fs::SM, c));
+    }
+    let notes = info.map(|i| text(i, "notes")).unwrap_or_default();
+    if !notes.is_empty() {
+        let word = if s.notes { "Hide the notes" } else { "Show the notes" };
+        col = col.push(btn(l, None, word, false, Message::Set(Set::Notes)));
+        if s.notes {
+            let style = plate(Color::TRANSPARENT, l.line(), l.radius());
+            col = col.push(container(small(l, notes)).padding(12).width(Fill).style(style));
+        }
+    }
+    let fact = |k: &str, v: String| -> Item<'_> {
+        item(k, "", Body::Side(label(v).size(fs::MD).color(l.ink_muted()).into()))
+    };
+    vec![
+        group(
+            "Updates",
+            vec![item(
+                &format!("Duskytunes {VERSION}"),
+                "Looks for a new version only when you ask.",
+                Body::Under(col.into()),
+            )
+            .also("update version release")],
+        ),
+        group(
+            "Help",
+            vec![
+                item(
+                    "Keyboard shortcuts",
+                    "Press ? anywhere to see them.",
+                    Body::Side(btn(
+                        l,
+                        None,
+                        "Show",
+                        false,
+                        Message::OpenDialog(crate::app::Dialog::Keys),
+                    )),
+                )
+                .also("keys"),
+                item(
+                    "Project page",
+                    "Source code, guides and bug reports.",
+                    Body::Side(link(l, "Open", REPO)),
+                ),
+            ],
+        ),
+        group(
+            "Versions",
+            vec![
+                fact("Window", format!("{VERSION}, Rust and iced")),
+                fact("Background service", format!("{}, Rust and mpv", app.daemon_version)),
+            ],
+        ),
+    ]
+}

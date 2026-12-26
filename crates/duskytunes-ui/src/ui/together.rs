@@ -383,7 +383,7 @@ pub fn view(app: &App) -> El<'_> {
     )
     .max_height((app.size.height - 160.0).max(160.0));
     let sheet = column![head, hline(l.line()), body].width(w);
-    container(sheet).style(plate(l.p.paper_lift, l.line_strong(), l.radius())).into()
+    super::float::frame(l, true, sheet).into()
 }
 
 #[cfg(test)]

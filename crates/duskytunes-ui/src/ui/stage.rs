@@ -161,7 +161,7 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     .spacing(4)
     .width(art);
     let body = row![
-        column![cover, words].spacing(20).width(col_w),
+        container(column![cover, words].spacing(20)).width(col_w).height(Fill).align_y(Center),
         container(super::lyrics::view(app, super::verse::Sing::Stage)).width(Fill).height(Fill)
     ]
     .spacing(48)
@@ -196,7 +196,15 @@ pub fn focus(app: &App) -> El<'_> {
     let Some(now) = &app.pb.now else { return space().into() };
     let t = Track(now);
     let (w, h) = (app.size.width, app.size.height);
-    let art = (w * 0.34).round().min((h * 0.48).round()).clamp(160.0, 440.0);
+    // What is left for the cover and the words between the two lines, and how high the words are.
+    let (above, below) = (101.0, 185.0);
+    let room = h - above - below;
+    let art = (w * 0.31).min(room - 150.0).clamp(160.0, 560.0).round();
+    let (name, big) = two_lines(&t.title(), fs::TITLE, art.max(260.0));
+    let wide = name.chars().count() as f32 * big * theme::letter(theme::display());
+    let lines = if wide > art.max(260.0) { 2.0 } else { 1.0 };
+    let words_h =
+        lines * big * theme::natural_line(theme::display()) + 1.3 * (fs::MD + fs::XS) + 8.0;
     let icon_now = match app.flash {
         "" if app.pb.paused => "play",
         "" => "pause",
@@ -225,10 +233,9 @@ pub fn focus(app: &App) -> El<'_> {
     .spacing(4)
     .align_x(Center)
     .width(art.max(260.0));
-    let left = column![space().height((h * 0.05).round().clamp(8.0, 64.0)), cover, words]
-        .spacing(12)
-        .align_x(Center)
-        .width((w * 0.39).round().max(art));
+    let left_w = (w * 0.39).round().max(art);
+    let left =
+        container(column![cover, words].spacing(16).align_x(Center)).center(Fill).width(left_w);
 
     let brand = label("Duskytunes").font(theme::display()).size(26.0).color(l.p.ink);
     let head = row![
@@ -275,7 +282,7 @@ pub fn focus(app: &App) -> El<'_> {
             left,
             container(super::lyrics::view(app, super::verse::Sing::Focus)).width(Fill).height(Fill)
         ]
-        .spacing(48)
+        .spacing(20)
         .height(Fill),
         hline(l.line()),
         column![seek, container(buttons).center_x(Fill)].spacing(12)
@@ -293,9 +300,9 @@ pub fn focus(app: &App) -> El<'_> {
         pic.strength = 0.5;
         let round = app.viz.shape == super::viz::Shape::Radial;
         if round {
-            let left_w = (w * 0.39).round().max(art);
-            let top = 24.0 + 36.0 + 20.0 + 1.0 + 20.0 + (h * 0.05).round().clamp(8.0, 64.0) + 12.0;
-            pic.ring = Some((Point::new(40.0 + left_w / 2.0, top + art / 2.0), art * 0.74));
+            let tall = super::film::size(app, art).1;
+            let y = above + (room - 16.0 - words_h) / 2.0;
+            pic.ring = Some((Point::new(40.0 + left_w / 2.0, y), tall * 0.74));
         }
         let pic = pic.view(if round { Fill } else { iced::Length::Fixed((h * 0.38).round()) });
         container(pic).height(Fill).align_y(iced::Bottom).into()

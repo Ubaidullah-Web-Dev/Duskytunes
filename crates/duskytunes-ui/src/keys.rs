@@ -3,7 +3,7 @@
 use crate::app::{App, Dialog, Message, Page, Pending};
 use crate::face::{self, Face};
 use crate::playback::ToastKind;
-use crate::ui::{quick::Q, sound::Snd};
+use crate::ui::{kit::sentence, quick::Q, settings::Set, sound::Snd};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::Task;
 use serde_json::json;
@@ -37,6 +37,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("C", "Lyric card"),
             ("W", "Watch the video, where there is one"),
             ("X", "Sound and equalizer"),
+            ("[  ]", "Lyrics earlier, later"),
         ],
     ),
     (
@@ -45,6 +46,9 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl K  /", "Search everything"),
             ("Ctrl 1 \u{2013} 6", "Home, search, library, radio, downloads, settings"),
             ("Alt \u{2190}", "Back"),
+            ("U  Shift U", "Next interface, previous"),
+            ("J  Shift J", "Next colours, previous"),
+            ("D", "Light or dark"),
             ("B", "Sidebar"),
             ("F5", "Reload the page"),
             ("Esc", "Close what is open"),
@@ -154,6 +158,18 @@ impl App {
             _ if small => return Task::none(),
             _ if typed == Key::Character("?") => Message::OpenDialog(Dialog::Keys),
             Key::Character("/") => return self.quick(Q::Palette),
+            Key::Character("u") => {
+                let next = face::now().step(mods.shift());
+                let say = self.say(format!("Interface: {}", next.name()), ToastKind::Info);
+                return Task::batch([self.update(Message::Interface(next)), say]);
+            }
+            Key::Character("j") => return self.next_colours(mods.shift()),
+            Key::Character("d") => return self.day_or_night(),
+            Key::Character(k @ ("[" | "]")) if playing => {
+                let _ = self.update(Message::LyricsNudge(if k == "[" { -100 } else { 100 }));
+                let by = crate::ui::lyrics::offset(self.lyrics.offset_ms);
+                return self.say(format!("Lyrics {by}"), ToastKind::Info);
+            }
             Key::Character("t") if playing => Message::Theatre(!self.theatre),
             Key::Character("g") if Face::Lithic == face::now() => Message::StatueNext,
             Key::Character("w") if playing => Message::Film(crate::ui::film::F::Toggle),
@@ -184,6 +200,28 @@ impl App {
         self.update(msg)
     }
 
+    /// The interface's own colours, the desktop's, then every skin.
+    fn next_colours(&mut self, back: bool) -> Task<Message> {
+        self.scan_skins();
+        let mut all = vec![("own".to_string(), "its own".to_string())];
+        all.push(("system".into(), "the desktop's".into()));
+        all.extend(self.settings.skins().iter().map(|f| (f.id.clone(), f.name.clone())));
+        let now = if self.prefs.own_colours() { "own".into() } else { self.prefs.skin() };
+        let at = all.iter().position(|a| a.0 == now).unwrap_or(0);
+        let (id, name) = all.swap_remove((at + if back { all.len() - 1 } else { 1 }) % all.len());
+        let key = self.prefs.colours_key();
+        self.prefs.set(key, if id == "own" { "own" } else { "skin" });
+        let skin = if id == "own" { self.prefs.skin() } else { id };
+        let put = self.update(Message::Set(Set::Pref("skin", json!(skin))));
+        Task::batch([put, self.say(format!("Colours: {name}"), ToastKind::Info)])
+    }
+    fn day_or_night(&mut self) -> Task<Message> {
+        let to = if self.look.t.paper_dark() { "light" } else { "dark" };
+        let key = if self.prefs.own_colours() { "interfaceTone" } else { "themeMode" };
+        let put = self.update(Message::Set(Set::Pref(key, json!(to))));
+        Task::batch([put, self.say(sentence(to), ToastKind::Info)])
+    }
+
     pub(crate) fn next_style(&mut self) -> Task<Message> {
         use crate::app::Lab;
         use crate::ui::viz::Shape;
@@ -209,7 +247,7 @@ impl App {
                 Some(s) if s.next() == Shape::default() => None,
                 Some(s) => Some(s.next()),
             };
-            v.face.map_or("the interface's own", Shape::key)
+            v.face.map_or(face::now().picture(), Shape::key)
         } else if on_home || self.theatre {
             let next = hero.next();
             v.hero = Some(next);

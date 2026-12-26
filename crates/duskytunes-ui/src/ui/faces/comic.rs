@@ -45,7 +45,7 @@ fn cry(s: &str) -> String {
     }
 }
 
-fn panel<'a>(
+pub(super) fn panel<'a>(
     app: &App,
     c: Color,
     h: Option<f32>,
@@ -66,7 +66,7 @@ fn panel<'a>(
 fn plate_line(c: Color, line: Color, w: f32) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| fill_style(c, border(line, w, 0.0))
 }
-fn rays(app: &App, c: Color, x: f32, y: f32, dots: bool) -> Scene {
+pub(super) fn rays(app: &App, c: Color, x: f32, y: f32, dots: bool) -> Scene {
     let dark = mix(c, outline(app), 0.42);
     let inks = [c, mix(c, Color::WHITE, 0.26), alpha(dark, 0.33)];
     let on = if dots { 1.0 } else { 0.0 };
@@ -413,7 +413,8 @@ fn hero(app: &App, w: f32) -> El<'_> {
         key(app, t.icon, 92.0, (page(app), l.p.ink), t.play),
         key(app, "next", 66.0, (black(app), page(app)), call("next_track")),
     ]
-    .spacing(16);
+    .spacing(16)
+    .align_x(Center);
     let r = row![keys, space::horizontal(), star].align_y(Center);
     let one = container(r).padding([0, 22]).height(Fill).align_y(Center);
     let one = panel(app, c[2], Some(h / 2.0 - 8.0), Some(dots(alpha(c[4], 0.55))), one);
@@ -536,7 +537,7 @@ pub fn search(app: &App) -> El<'_> {
         Ok(f) => f,
         Err(e) => {
             let body = container(e).padding(pad(20.0, 0.0, 0.0, 0.0)).height(Fill);
-            return column![field, answer(app, 0.0, body)]
+            return column![field, answer(app, (0.0, 0.0), body)]
                 .padding(pad(4.0, edge, 0.0, edge))
                 .into();
         }
@@ -584,7 +585,7 @@ pub fn search(app: &App) -> El<'_> {
         right = right.push(table(cards.collect(), n, cell, 16.0, 16.0));
     }
     let right = scrolled(app, right.push(space().height(under(app))));
-    let right = column![field, answer(app, 0.0, right)].spacing(16).width(Fill);
+    let right = column![field, answer(app, (0.0, 0.0), right)].spacing(16).width(Fill);
     let body: El = match f.top.as_ref().filter(|_| two) {
         Some(t) => {
             let area = app.size.height - top() - foot() - 24.0;

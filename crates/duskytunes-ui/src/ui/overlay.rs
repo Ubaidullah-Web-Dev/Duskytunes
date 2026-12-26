@@ -1,17 +1,16 @@
 //! Context menus and dialogs.
 
+use super::float;
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message};
 use crate::theme::{alpha, fs};
-use crate::widgets::{icon, label, pop, shade};
+use crate::widgets::{label, shade};
 use iced::widget::{column, container, mouse_area, opaque, row, space, stack, text as para};
 use iced::{Center, Color, Fill};
 
-pub const MENU_W: f32 = 216.0;
-
 /// Keeps a menu inside the window by moving it left or flipping it above the pointer.
-pub fn place(x: f32, y: f32, h: f32, win: iced::Size) -> (f32, f32) {
-    let left = x.min(win.width - MENU_W - 8.0).max(8.0);
+pub fn place(x: f32, y: f32, (w, h): (f32, f32), win: iced::Size) -> (f32, f32) {
+    let left = x.min(win.width - w - 8.0).max(8.0);
     let top = if y + h > win.height - 8.0 { (y - h).max(8.0) } else { y };
     (left, top)
 }
@@ -72,7 +71,8 @@ fn catcher<'a>(tint: Color, msg: Message, closing: bool) -> El<'a> {
 
 pub fn sheet<'a>(l: &Look, content: impl Into<El<'a>>, radius: f32, closing: bool) -> El<'a> {
     let content = if closing { content.into() } else { opaque(content) };
-    let content = pop(content).from(0.5, 0.62).veil(l.p.paper, radius).closing(closing);
+    let content =
+        float::opening(l, true, content).from(0.5, 0.5).veil(l.p.paper, radius).closing(closing);
     container(content).center(Fill).into()
 }
 
@@ -102,30 +102,33 @@ pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Han
 
 fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size, closing: bool) -> El<'a> {
     let l = &app.look;
-    let rows = m.items.iter().enumerate().map(|(i, it)| {
-        let (ink, tint) = if it.danger { (l.p.alert, l.p.alert) } else { (l.p.ink, l.p.ink_dim) };
-        let content = row![
-            icon(it.icon, fs::MD).color(tint),
-            label(it.label.as_str()).size(fs::MD).color(ink).fill()
-        ]
-        .spacing(8)
-        .align_y(Center);
-        row_btn(l, container(content).padding([0, 8]), 32.0, None, None, Message::MenuPick(i))
-    });
-    let h = m.items.len() as f32 * 32.0 + 8.0;
-    let (x, y) = place(m.at.x, m.at.y, h, win);
-    let panel = container(column(rows)).padding(4).width(MENU_W).style(plate(
-        l.p.paper_lift,
-        l.line_strong(),
-        l.radius(),
-    ));
+    let rows = float::menu_rows(l, &m.items);
+    let all = m.items.len() as f32 * float::row_h() + float::menu_pad();
+    let h = all.min(win.height - 24.0);
+    let rows: El = if all > h { super::frame::vscroll(l, "menu", rows).into() } else { rows };
+    // A list of choices hangs below its button, or above it where there is no room.
+    let (w, x, y, up) = match m.under {
+        Some(b) => {
+            const GAP: f32 = 6.0;
+            let w = b.width.max(float::menu_w() * 0.8);
+            let below = m.at.y + b.height + GAP;
+            let up = below + h > win.height - 8.0 && m.at.y - GAP - h > 8.0;
+            let y = if up { m.at.y - GAP - h } else { below.min(win.height - 8.0 - h).max(8.0) };
+            let right = m.at.x + b.width - w;
+            // Buttons on the right edge line up with the right side of the list.
+            let x = if m.at.x + w > win.width - 24.0 { right } else { m.at.x };
+            (w, x.max(8.0), y, up)
+        }
+        None => {
+            let w = float::menu_w();
+            let (x, y) = place(m.at.x, m.at.y, (w, h), win);
+            (w, x, y, y < m.at.y)
+        }
+    };
+    let panel = float::frame(l, false, rows).width(w).height(h);
     let panel: El = if closing { panel.into() } else { opaque(panel) };
-    let from = (((m.at.x - x) / MENU_W).clamp(0.0, 1.0), if y < m.at.y { 1.0 } else { 0.0 });
-    let panel = pop(panel)
-        .from(from.0, from.1)
-        .small(0.82)
-        .veil(l.p.paper_lift, l.radius())
-        .closing(closing);
+    let from = (((m.at.x - x) / w).clamp(0.0, 1.0), if up { 1.0 } else { 0.0 });
+    let panel = float::opening(l, false, panel).from(from.0, from.1).closing(closing);
     stack![
         catcher(Color::TRANSPARENT, Message::CloseOverlay, closing),
         container(panel).padding(pad(y, 0.0, 0.0, x))
@@ -262,11 +265,10 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         Dialog::EditPlaylist { .. } => 400.0,
         _ => 360.0,
     };
-    let body =
-        container(body).padding(24).width(wide).style(plate(l.p.paper, l.line(), l.radius()));
+    let body = float::frame(l, true, container(body).padding(24)).width(wide);
     stack![
         catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay, closing),
-        sheet(l, body, l.radius(), closing)
+        sheet(l, body, float::corner(l, true), closing)
     ]
     .width(Fill)
     .height(Fill)
@@ -326,9 +328,10 @@ mod tests {
     #[test]
     fn menus_stay_inside_the_window() {
         let win = iced::Size::new(1000.0, 700.0);
-        assert_eq!(place(100.0, 100.0, 200.0, win), (100.0, 100.0));
-        assert_eq!(place(990.0, 100.0, 200.0, win).0, 1000.0 - MENU_W - 8.0);
-        assert_eq!(place(100.0, 650.0, 200.0, win).1, 450.0, "flips above the pointer");
-        assert_eq!(place(100.0, 690.0, 900.0, win).1, 8.0);
+        let at = |x, y, h| place(x, y, (224.0, h), win);
+        assert_eq!(at(100.0, 100.0, 200.0), (100.0, 100.0));
+        assert_eq!(at(990.0, 100.0, 200.0).0, 1000.0 - 224.0 - 8.0);
+        assert_eq!(at(100.0, 650.0, 200.0).1, 450.0, "flips above the pointer");
+        assert_eq!(at(100.0, 690.0, 900.0).1, 8.0);
     }
 }

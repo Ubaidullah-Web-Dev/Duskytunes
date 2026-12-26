@@ -1,0 +1,209 @@
+//! The queue and the lyrics beside the page. Lithic has its own in `frame.rs`.
+
+use super::*;
+use crate::theme::size::PANEL_W;
+use crate::ui::{float, frame};
+use iced::widget::column;
+
+/// The floating bars of Material and Glass can reach under the panel, which then ends above them.
+fn above_bar(app: &App) -> f32 {
+    let win = app.size.width;
+    let (gap, h, room) = match face::now() {
+        Face::Material => (26.0, 88.0, win - rail() - 40.0),
+        Face::Glass => (32.0, 96.0, win - 60.0),
+        _ => return 16.0,
+    };
+    let beside = 20.0 + (room - room.min(1320.0)) / 2.0;
+    if app.pb.now.is_none() || beside >= PANEL_W {
+        gap
+    } else {
+        gap + h + 14.0
+    }
+}
+
+pub fn view(app: &App) -> El<'_> {
+    let l = &app.look;
+    let (f, sung) = (face::now(), app.panel_lyrics);
+    let name = |s: &str| if f == Face::Arcade { s.to_uppercase() } else { s.to_string() };
+    let go = |to: bool| if to == sung { Message::Noop } else { Message::Panel(to) };
+    let tabs = vec![(name("Queue"), !sung, go(false)), (name("Lyrics"), sung, go(true))];
+    let hide = ib("chevron-right").on(l, Some(Message::TogglePanel));
+    let head = row![float::segments(l, "side", tabs), space::horizontal(), hide].align_y(Center);
+    let content = if sung { crate::ui::lyrics::view(app, Sing::Panel) } else { frame::queue(app) };
+    let way = if sung { 26.0 } else { -26.0 };
+    let content = arrive(("side", sung), (way, 0.0), None, content);
+    let all = column![container(head).padding(pad(14.0, 10.0, 6.0, 14.0)), content].height(Fill);
+
+    let below = above_bar(app);
+    let line = l.p.ink;
+    let body: El = match f {
+        Face::Minimal => {
+            return row![
+                container(space()).width(1).height(Fill).style(bg(alpha(line, 0.16))),
+                container(all).padding([0, 8])
+            ]
+            .width(PANEL_W)
+            .into()
+        }
+        Face::Magazine => {
+            let rule = |h: f32| container(space()).width(Fill).height(h).style(bg(line));
+            return container(column![rule(5.0), space().height(3), rule(1.0), all])
+                .padding(pad(14.0, 26.0, 0.0, 0.0))
+                .width(PANEL_W)
+                .into();
+        }
+        Face::Material => {
+            let c = mix(l.p.paper, l.accent, if l.paper_dark() { 0.08 } else { 0.06 });
+            container(all).style(plate_bare(c, 30.0)).into()
+        }
+        Face::Glass => {
+            let under = alpha(l.p.paper, if l.paper_dark() { 0.34 } else { 0.2 });
+            glass::pane(app, 32.0, [0.26, 0.07, 0.125], under, all)
+        }
+        Face::Arcade => {
+            let back = l.p.paper_lift;
+            container(all)
+                .padding(4)
+                .style(move |_| fill_style(back, border(line, 4.0, 0.0)))
+                .into()
+        }
+        Face::Comic => {
+            let (back, black) = (l.p.paper_lift, l.p.ink);
+            let shadow = iced::Shadow {
+                color: if l.paper_dark() { Color::BLACK } else { black },
+                offset: iced::Vector::new(6.0, 6.0),
+                blur_radius: 0.0,
+            };
+            let style = container::Style { shadow, ..fill_style(back, border(black, 4.0, 0.0)) };
+            container(all).padding(4).style(move |_| style).into()
+        }
+        // A hanging scroll with a rod at each end.
+        _ => {
+            let rod = || container(space()).width(Fill).height(12).style(plate_bare(line, 6.0));
+            let sheet = container(all).height(Fill).style(ink::paper(app));
+            column![rod(), container(sheet).padding([0, 8]).height(Fill), rod()].into()
+        }
+    };
+    container(body).padding(pad(14.0, 18.0, below, 0.0)).width(PANEL_W).height(Fill).into()
+}
+
+/// The small words above a part of the queue.
+pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
+    let (size, c) = match face::now() {
+        Face::Lithic => return container(eyebrow(words, l.ink_faint())).padding([4, 16]).into(),
+        Face::Arcade => (12.0, l.accent),
+        Face::Material => (15.0, l.accent),
+        Face::Comic | Face::Magazine => (20.0, l.p.ink),
+        Face::Minimal => (14.0, l.ink_muted()),
+        _ => (16.0, l.p.ink),
+    };
+    let font = if face::now() == Face::Minimal { theme::ui() } else { theme::display() };
+    container(label(words).font(font).size(size).color(c)).padding(pad(6.0, 16.0, 6.0, 16.0)).into()
+}
+
+/// The song that plays, on top of the queue.
+pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
+    let l = &app.look;
+    let f = face::now();
+    let c = face::chord(&l.t, l.accent);
+    let tones = face::containers(&l.t, l.accent);
+    let (ink, size) = match f {
+        Face::Material => (tones[1], 17.0),
+        Face::Comic => (face::on(c[1]), 21.0),
+        Face::Arcade => (l.p.ink, 13.0),
+        Face::Minimal => (l.p.ink, 24.0),
+        Face::Magazine => (l.p.ink, 26.0),
+        _ => (l.p.ink, 17.0),
+    };
+    let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
+    let by = label(t.artists()).size(fs::MD).color(alpha(ink, 0.72)).fill();
+    let words = column![title, by].spacing(3).width(Fill);
+    let art = |px: f32, r: f32| artwork(app, &t.thumbnail(), px, r, "music");
+    if matches!(f, Face::Minimal | Face::Magazine) {
+        let thick = if f == Face::Minimal { 2.0 } else { 4.0 };
+        let line = container(space()).width(Fill).height(thick).style(bg(l.accent));
+        let body = column![words, line].spacing(12).padding(pad(2.0, 4.0, 4.0, 4.0));
+        return container(mouse_area(body).on_right_press(Message::NowMenu))
+            .padding([2, 12])
+            .into();
+    }
+    let card = |pic: El<'a>| row![pic, words].spacing(14).align_y(Center);
+    let body: El = match f {
+        Face::Material => {
+            container(card(art(56.0, 28.0))).padding(10).style(plate_bare(tones[0], 38.0)).into()
+        }
+        Face::Glass => container(card(art(54.0, 16.0)))
+            .padding(10)
+            .style(plate(alpha(l.p.ink, 0.12), alpha(l.p.ink, 0.2), 24.0))
+            .into(),
+        Face::Arcade => {
+            let pic = container(art(48.0, 0.0)).padding(3).style(bg(l.p.ink));
+            let edge = border(c[2], 3.0, 0.0);
+            let back = l.p.paper;
+            container(card(pic.into())).padding(10).style(move |_| fill_style(back, edge)).into()
+        }
+        Face::Comic => {
+            let pic = container(art(52.0, 0.0)).padding(3).style(bg(Color::BLACK));
+            comic::panel(
+                app,
+                c[1],
+                None,
+                Some(comic::rays(app, c[1], 0.12, 0.5, true)),
+                container(card(pic.into())).padding(10),
+            )
+        }
+        _ => {
+            let ring = ink::enso(app, 74.0, 5.0, 0.93, 3.0);
+            let pic = stack![ring, iced::widget::center(art(50.0, 25.0)).width(74).height(74)];
+            card(pic.into()).into()
+        }
+    };
+    container(mouse_area(body).on_right_press(Message::NowMenu)).padding([2, 12]).into()
+}
+
+/// Cover, name and artist of a song that is still to come. `n`: how many songs away it is.
+pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
+    let l = &app.look;
+    let f = face::now();
+    let art = |px: f32, r: f32| artwork(app, &t.thumbnail(), px, r, "music");
+    let number = |font: Font, size: f32, c: Color| -> El<'a> {
+        container(label(n.to_string()).font(font).size(size).color(c)).center_x(44).into()
+    };
+    let pic: El = match f {
+        Face::Minimal => number(theme::ui(), 15.0, l.ink_faint()),
+        Face::Magazine => number(theme::display(), 27.0, l.accent),
+        Face::Material => art(48.0, if n % 2 == 1 { 24.0 } else { 14.0 }),
+        Face::Glass => art(46.0, 14.0),
+        Face::Arcade => container(art(42.0, 0.0)).padding(2).style(bg(l.p.ink)).into(),
+        Face::Comic => container(art(44.0, 0.0)).padding(2).style(bg(Color::BLACK)).into(),
+        Face::Ink => art(44.0, 22.0),
+        Face::Lithic => art(48.0, l.radius()),
+    };
+    let mut title = label(t.title()).size(fs::MD).color(l.p.ink).fill();
+    if !matches!(f, Face::Lithic | Face::Minimal) {
+        title = title.font(theme::bold());
+    }
+    let mut first = row![title].spacing(4).align_y(Center);
+    if t.explicit() {
+        first = first.push(explicit(l));
+    }
+    let by = label(t.artists()).size(fs::SM).color(l.ink_muted()).fill();
+    let gap = if f == Face::Lithic { 8 } else { 12 };
+    let r = row![pic, column![first, by].spacing(1).width(Fill), tail];
+    let left = if f == Face::Lithic { 0.0 } else { 6.0 };
+    container(r.spacing(gap).align_y(Center)).padding(pad(0.0, 0.0, 0.0, left)).into()
+}
+
+/// What separates two songs.
+pub fn between<'a>(l: &Look) -> Option<El<'a>> {
+    let (c, h) = match face::now() {
+        Face::Minimal => (l.line_soft(), 1.0),
+        Face::Magazine => (alpha(l.p.ink, 0.3), 1.0),
+        Face::Comic => (alpha(l.p.ink, 0.85), 2.0),
+        Face::Arcade => (alpha(l.p.ink, 0.25), 2.0),
+        Face::Ink => (alpha(l.p.ink, 0.14), 1.0),
+        _ => return None,
+    };
+    let line = container(space()).width(Fill).height(h).style(bg(c));
+    Some(container(line).height(Fill).align_y(iced::Bottom).into())
+}

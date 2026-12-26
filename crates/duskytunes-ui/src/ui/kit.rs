@@ -192,6 +192,14 @@ impl IconBtn {
     }
 }
 
+/// The box around a text field.
+pub fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
+    container(f).padding([0, 8]).height(36).align_y(iced::Center).style(plate(
+        l.p.paper_lift,
+        l.line(),
+        l.radius(),
+    ))
+}
 pub fn typed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::ring(l.line_strong(), l.radius(), content).into()
 }
@@ -217,11 +225,7 @@ fn usual_tip(icon: &str) -> &'static str {
 
 pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: impl Into<String>) -> El<'a> {
     use iced::widget::tooltip;
-    let words = container(label(tip).size(fs::XS).color(l.p.ink)).padding([4, 8]).style(plate(
-        l.p.paper_lift,
-        l.line_strong(),
-        l.radius(),
-    ));
+    let words = super::float::tip(l, tip.into(), fs::XS);
     tooltip(what, words, tooltip::Position::Bottom)
         .gap(6)
         .delay(std::time::Duration::from_millis(450))
@@ -230,11 +234,7 @@ pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: impl Into<String>) -> 
 
 pub fn tipped_above<'a>(l: &Look, what: impl Into<El<'a>>, tip: String) -> El<'a> {
     use iced::widget::tooltip;
-    let words = container(label(tip).size(fs::SM).color(l.p.ink)).padding([6, 10]).style(plate(
-        l.p.paper_lift,
-        l.line_strong(),
-        l.radius(),
-    ));
+    let words = super::float::tip(l, tip, fs::SM);
     tooltip(what, words, tooltip::Position::Top)
         .gap(8)
         .delay(std::time::Duration::from_millis(350))
@@ -328,16 +328,17 @@ fn sized_btn<'a>(
 }
 
 pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
-    use crate::widgets::switch::{Look as Face, Switch};
-    let t = &l.t;
-    Switch {
-        on,
-        off_look: Face { ground: t.tint16(), line: t.line(), knob: t.p.ink },
-        on_look: Face { ground: l.accent, line: l.accent, knob: l.on_accent(l.accent) },
-        radius: t.radius(),
-        msg,
-    }
-    .into()
+    use crate::widgets::switch::{Inks, Switch};
+    let inks = Inks {
+        ink: l.p.ink,
+        paper: l.p.paper_lift,
+        line: l.line(),
+        tint: l.tint16(),
+        accent: l.accent,
+        on_accent: l.on_accent(l.accent),
+        loud: crate::face::chord(&l.t, l.accent)[2],
+    };
+    Switch { on, inks, msg }.into()
 }
 
 pub fn pill<'a>(
@@ -448,16 +449,13 @@ pub fn row_btn<'a>(
     msg: Message,
 ) -> El<'a> {
     let t = l.t.clone();
-    button(container(content).height(Fill).align_y(iced::Center))
+    let row = button(container(content).height(Fill).align_y(iced::Center))
         .padding(0)
         .width(Fill)
         .height(h)
         .on_press(msg)
-        .style(move |_, st| looks::Style {
-            background: base
-                .or(matches!(st, looks::Status::Hovered | looks::Status::Pressed)
-                    .then(|| t.tint5()))
-                .map(Background::Color),
+        .style(move |_, _| looks::Style {
+            background: base.map(Background::Color),
             text_color: t.p.ink,
             border: border(
                 line.unwrap_or(Color::TRANSPARENT),
@@ -466,21 +464,18 @@ pub fn row_btn<'a>(
             ),
             shadow: Shadow::default(),
             snap: true,
-        })
-        .into()
+        });
+    hovered_row(l, row)
 }
 
 pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
-    let t = l.t.clone();
-    let glow =
-        button(space().width(Fill).height(Fill)).width(Fill).height(Fill).style(move |_, _| {
-            looks::Style {
-                background: Some(t.tint5().into()),
-                border: border(Color::TRANSPARENT, 0.0, t.radius()),
-                ..looks::Style::default()
-            }
-        });
-    crate::widgets::reveal(content, glow).into()
+    let look = crate::widgets::hover::Look {
+        accent: l.accent,
+        ink: l.p.ink,
+        loud: crate::face::chord(&l.t, l.accent)[2],
+        radius: l.radius(),
+    };
+    crate::widgets::hover(look, content).into()
 }
 
 pub fn cover_key(app: &App, url: &str, px: f32) -> String {

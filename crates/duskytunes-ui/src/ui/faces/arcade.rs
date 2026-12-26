@@ -617,17 +617,16 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(0.0, 4.0, 0.0, 0.0)))
         }
     };
-    let body = answer(app, 0.0, body);
     if two {
         row![
-            column![field, board].width(Length::FillPortion(9)),
+            column![field, answer(app, (0.0, 0.0), board)].width(Length::FillPortion(9)),
             container(body).width(Length::FillPortion(11))
         ]
         .spacing(40)
         .padding(pad(26.0, edge, 0.0, edge))
         .into()
     } else {
-        column![field, body].padding(pad(20.0, edge, 0.0, edge)).into()
+        column![field, answer(app, (0.0, 0.0), body)].padding(pad(20.0, edge, 0.0, edge)).into()
     }
 }
 

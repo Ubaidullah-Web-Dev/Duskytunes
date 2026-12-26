@@ -149,7 +149,9 @@ impl<M> Widget<M, Theme, Renderer> for Reveal<'_, M> {
         }
         let up = Vector::new(0.0, -self.lift * k);
         r.with_translation(up, |r| {
-            face.draw(&tree.children[0], r, theme, style, base, cursor, viewport);
+            super::hover::lit(k, || {
+                face.draw(&tree.children[0], r, theme, style, base, cursor, viewport);
+            });
             let Some(clip) = top.bounds().intersection(&(*viewport - up)) else { return };
             r.with_layer(clip, |r| {
                 r.with_translation(self.from * (1.0 - k), |r| {

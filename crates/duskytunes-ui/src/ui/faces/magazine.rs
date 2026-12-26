@@ -340,7 +340,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(28.0, edge, 0.0, edge)))
         }
     };
-    column![head, answer(app, edge, body)].into()
+    column![head, answer(app, (edge, edge), body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

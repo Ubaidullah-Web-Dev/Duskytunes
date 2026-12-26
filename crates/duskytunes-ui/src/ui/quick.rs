@@ -1,5 +1,6 @@
 //! Search results while typing (Ctrl+K and the search fields), and the account menu.
 
+use super::float;
 use super::kit::*;
 use crate::app::{text, App, Message, Modal, Page, Pending};
 use crate::theme::{self, fs};
@@ -293,20 +294,23 @@ pub fn palette(app: &App) -> El<'_> {
         .align_y(Center);
         col = col.push(choice(l, container(all).padding([0, 12]), PALETTE_ROW, q.active == i, i));
     }
-    let card = container(col).width(640.0f32.min(app.size.width - 32.0)).clip(true).style(plate(
-        l.p.paper_lift,
-        l.line_strong(),
-        l.slab(),
-    ));
-    let card = crate::widgets::pop(opaque(card)).from(0.5, 0.0).veil(l.p.paper_lift, l.slab());
+    let card = float::frame(l, true, col).width(640.0f32.min(app.size.width - 32.0)).clip(true);
+    let card = float::opening(l, true, opaque(card)).from(0.5, 0.0);
     let card = container(card).padding(pad(80.0, 16.0, 0.0, 16.0)).center_x(Fill);
     super::overlay::modal(app, 0.45, Message::Quick(Q::Close), card)
 }
 
 pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> {
-    under_at(app, place, (0.0, 640.0), rest)
+    under_at(app, place, (0.0, 0.0), 640.0, rest)
 }
-pub fn under_at<'a>(app: &'a App, place: Place, at: (f32, f32), rest: impl Into<El<'a>>) -> El<'a> {
+/// The suggestions below a search field. `at`: how far the field is from the left and right edge.
+pub fn under_at<'a>(
+    app: &'a App,
+    place: Place,
+    at: (f32, f32),
+    wide: f32,
+    rest: impl Into<El<'a>>,
+) -> El<'a> {
     let l = &app.look;
     let q = &app.quick;
     if q.place != Some(place) || (q.items.is_empty() && q.words.is_empty() && !q.loading) {
@@ -324,13 +328,12 @@ pub fn under_at<'a>(app: &'a App, place: Place, at: (f32, f32), rest: impl Into<
         h += row_h;
         col = col.push(result(app, i, row_h, art, 8.0));
     }
-    let (left, wide) = if place == Place::Search { at } else { (0.0, f32::INFINITY) };
-    let panel = container(super::frame::vscroll(l, "suggestions", col))
-        .padding(4)
-        .height(h.min(484.0))
-        .max_width(wide)
-        .style(plate(l.p.paper_lift, l.line_strong(), l.radius()));
-    let panel = container(opaque(panel)).padding(pad(0.0, 0.0, 0.0, left));
+    let edges = if place == Place::Search { at } else { (0.0, 0.0) };
+    let list = container(super::frame::vscroll(l, "suggestions", col)).padding(4);
+    let panel = float::frame(l, false, list).width(Fill).height(h.min(484.0) + 12.0);
+    let panel = container(opaque(panel)).max_width(wide);
+    let panel = float::opening(l, true, panel).from(0.5, 0.0);
+    let panel = container(panel).padding(pad(6.0, edges.1, 0.0, edges.0));
     stack![rest.into(), panel].width(Fill).into()
 }
 
@@ -435,12 +438,9 @@ pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
         col = col.push(head(brand("tidal", td), who(&pb.tidal), sub));
     }
     col = col.push(act(td, "tidal", "Sign in to TIDAL", ("tidal_sign_in", "tidal_sign_out")));
-    let menu = container(col).padding(4).width(224).style(plate(
-        l.p.paper_lift,
-        l.line_strong(),
-        l.radius(),
-    ));
-    let x = (right - 224.0).min(app.size.width - 232.0).max(8.0);
+    const W: f32 = 248.0;
+    let menu = float::frame(l, false, container(col).padding(6)).width(W);
+    let x = (right - W).min(app.size.width - W - 8.0).max(8.0);
     let t = l.t.clone();
     let away = button(space()).width(Fill).height(Fill).on_press(Message::CloseOverlay).style(
         move |_, _| looks::Style {
@@ -452,11 +452,7 @@ pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
         },
     );
     let menu: El = if closing { menu.into() } else { opaque(menu) };
-    let menu = crate::widgets::pop(menu)
-        .from(0.85, 0.0)
-        .small(0.82)
-        .veil(l.p.paper_lift, l.radius())
-        .closing(closing);
+    let menu = float::opening(l, false, menu).from(0.85, 0.0).closing(closing);
     let away: El = if closing { space().into() } else { away.into() };
     stack![away, container(menu).padding(pad(theme::size::TITLE_BAR_H, 0.0, 0.0, x))]
         .width(Fill)

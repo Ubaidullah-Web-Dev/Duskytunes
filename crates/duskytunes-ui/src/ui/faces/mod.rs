@@ -10,6 +10,7 @@ mod ink;
 mod magazine;
 mod material;
 mod minimal;
+pub mod side;
 mod small;
 
 pub(crate) use super::film;
@@ -226,8 +227,7 @@ pub fn view(app: &App) -> El<'_> {
     }
     middle = middle.push(container(page).width(Fill).height(Fill));
     if app.panel_shown() {
-        let side = arrive("panel", (28.0, 0.0), None, super::frame::panel(app));
-        middle = middle.push(container(side).style(bg(l.p.paper)));
+        middle = middle.push(arrive("panel", (60.0, 0.0), None, side::view(app)));
     }
     let mut all = column![];
     if f != Face::Material && !nav_on_page(app) {
@@ -784,8 +784,9 @@ pub fn ask<'a>(app: &'a App, size: f32, font: Font, hint: &str) -> El<'a> {
     let enter = Message::Quick(super::quick::Q::Enter);
     field_in(&app.look, "search", hint, &app.search.query, size, font, Message::SearchQuery, enter)
 }
-pub fn answer<'a>(app: &'a App, left: f32, body: impl Into<El<'a>>) -> El<'a> {
-    super::quick::under_at(app, super::quick::Place::Search, (left, 720.0), body.into())
+/// Suggestions over the results, as wide as the search field above them.
+pub fn answer<'a>(app: &'a App, at: (f32, f32), body: impl Into<El<'a>>) -> El<'a> {
+    super::quick::under_at(app, super::quick::Place::Search, at, f32::INFINITY, body.into())
 }
 
 pub fn song_press<'a>(app: &'a App, s: &Value, face: impl Into<El<'a>>) -> El<'a> {
@@ -1103,7 +1104,8 @@ pub fn sung(app: &App, step: i32, size: f32, font: Font, inks: (Color, Color)) -
         app.playing() && app.pb.seek_drag.is_none(),
         false,
         Sing::Stage,
-    );
+    )
+    .pace(app.pb.speed());
     Sung::new(v, step, size, font, inks)
 }
 pub fn beside_words<'a>(song: impl Into<El<'a>>) -> El<'a> {
@@ -1113,15 +1115,22 @@ pub fn lyric_tools<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     let ly = &app.lyrics;
     let word = |s: String| label(s).size(15.0);
     let nudge = |s: &str, d: i64| {
-        container(link(word(s.into()), ink, hot, Message::LyricsNudge(d))).padding([6, 8])
+        container(link(word(s.into()), ink, hot, Message::LyricsNudge(d))).padding([6, 6])
     };
     let mut r = row![].spacing(6).align_y(Center);
     if let Some(d) = ly.doubt() {
         r = r.push(word(d.into()).color(alpha(ink, ink.a * 0.75)));
     }
-    r.push(nudge("\u{2212}0.5", -500))
+    r = r.push(crate::widgets::anchor(link(
+        word(super::lyrics::credit(ly)),
+        ink,
+        hot,
+        super::lyrics::sources(ly),
+    )));
+    r.push(space().width(6))
+        .push(nudge("\u{2212}", -100))
         .push(link(word(super::lyrics::offset(ly.offset_ms)), ink, hot, Message::LyricsNudge(0)))
-        .push(nudge("+0.5", 500))
+        .push(nudge("+", 100))
         .push(sign("card", 21.0, ink, hot, Message::Card(super::card::C::Open)))
         .into()
 }

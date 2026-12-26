@@ -213,8 +213,27 @@ fn picture(app: &App, h: f32) -> El<'_> {
             .add_stop(to, alpha(paper, far));
         fill_style(g, iced::Border::default())
     });
-    let statue: El = match &app.statue {
-        Some(s) => {
+    let cover = app.pb.now.as_ref().filter(|_| app.statue_choice() == "cover" && !small);
+    let statue: El = match (&app.statue, cover) {
+        (_, Some(now)) => {
+            let px = (h * 0.6).min(page * 0.36);
+            let pic = playing_cover(
+                app,
+                crate::widgets::cover::FRONT,
+                &Track(now).thumbnail(),
+                px,
+                l.slab(),
+            );
+            let pic = super::faces::to_stage(pic, Message::Stage(true));
+            let wide = super::film::size(app, px).0;
+            container(on_plinth(l, pic, wide))
+                .padding(pad(0.0, 0.0, 0.0, (at - wide / 2.0 - MAT).min(w - wide - 60.0).max(0.0)))
+                .width(Fill)
+                .height(h)
+                .align_y(iced::Bottom)
+                .into()
+        }
+        (Some(s), _) => {
             let tall = statue_height(app).min(page * 0.44 / s.aspect);
             let wide = tall * s.aspect;
             let img = image(s.handle.clone()).width(wide).height(tall);
@@ -226,9 +245,37 @@ fn picture(app: &App, h: f32) -> El<'_> {
                 .clip(true)
                 .into()
         }
-        None => space().into(),
+        _ => space().into(),
     };
     stack![pic, veil, statue].width(Fill).height(h).into()
+}
+
+const MAT: f32 = 12.0;
+/// The cover in a cut stone frame, standing on two steps where the statue would be.
+fn on_plinth<'a>(l: &Look, pic: El<'a>, wide: f32) -> El<'a> {
+    let slab = |w: f32, h: f32, top: Color, foot: Color| {
+        container(space()).width(w).height(h).style(move |_| {
+            let g = gradient::Linear::new(Radians(std::f32::consts::PI))
+                .add_stop(0.0, top)
+                .add_stop(1.0, foot);
+            fill_style(g, iced::Border::default())
+        })
+    };
+    let (lift, ink, paper) = (l.p.paper_lift, l.p.ink, l.p.paper);
+    let stone = crate::theme::mix(lift, ink, 0.12);
+    let lit = crate::theme::mix(lift, ink, 0.24);
+    let frame = container(pic).padding(MAT).style(plate(lift, l.line_strong(), l.slab() - 4.0));
+    let w = wide + 2.0 * MAT;
+    column![
+        frame,
+        space().height(10),
+        slab(w + 26.0, 2.0, lit, lit),
+        slab(w + 26.0, 20.0, stone, lift),
+        slab(w + 74.0, 2.0, lit, lit),
+        slab(w + 74.0, 30.0, lift, paper)
+    ]
+    .align_x(Center)
+    .into()
 }
 
 fn hero(app: &App) -> El<'_> {

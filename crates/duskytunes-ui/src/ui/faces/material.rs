@@ -333,7 +333,15 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
         Some(p) => {
             stack![container(p).height(Fill).align_y(iced::Bottom).padding([0, 40]), main].into()
         }
-        None => main.into(),
+        None => {
+            // Soft pillars that rise behind the song.
+            let ink = |c: Color| alpha(mix(pc, c, 0.5), 0.55);
+            let bars = scene(Pic::Bars, &[22.0, 0.72, 0.02, 0.0, 1.0], &[ink(l.accent), ink(tc)])
+                .size(Fill, 250.0)
+                .live(app.hero_live());
+            let bars = container(bars).height(Fill).align_y(iced::Bottom).padding([0, 36]);
+            stack![main].push_under(bars).into()
+        }
     };
     let main = container(main).height(380).style(plate_bare(pc, 48.0));
     if !second {
@@ -521,7 +529,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(20.0, edge, 0.0, 4.0)))
         }
     };
-    column![head, answer(app, 4.0, body)].into()
+    column![head, answer(app, (4.0, edge), body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

@@ -30,7 +30,7 @@ fn hills(app: &App, r: Range) -> Scene {
     let [x, y, d] = r.sun;
     scene(Pic::Hills, &[r.layers, r.seed, r.mist, r.fade, x, y, d, r.over.max(1150.0)], &brush(app))
 }
-fn enso(app: &App, d: f32, thick: f32, round: f32, seed: f32) -> Scene {
+pub(super) fn enso(app: &App, d: f32, thick: f32, round: f32, seed: f32) -> Scene {
     scene(Pic::Enso, &[d * 0.43, thick, round, seed], &[app.look.p.ink]).size(d, d)
 }
 fn stroke<'a>(app: &App, h: f32, thick: f32, seed: f32) -> Scene {
@@ -155,7 +155,7 @@ pub fn bar(app: &App) -> El<'_> {
     container(column![hline(alpha(l.p.ink, 0.2)), r]).height(foot()).style(bg(l.p.paper)).into()
 }
 
-fn paper(app: &App) -> impl Fn(&iced::Theme) -> container::Style {
+pub(super) fn paper(app: &App) -> impl Fn(&iced::Theme) -> container::Style {
     let c = app.look.p.paper_lift;
     let shade = Color { a: 0.13, ..Color::BLACK };
     move |_| container::Style {
@@ -441,7 +441,7 @@ pub fn search(app: &App) -> El<'_> {
             scrolled(app, all.push(space().height(under(app))).padding(pad(24.0, edge, 0.0, edge)))
         }
     };
-    column![head, answer(app, edge, body)].into()
+    column![head, answer(app, (edge, edge), body)].into()
 }
 
 pub fn lyrics(app: &App) -> El<'_> {

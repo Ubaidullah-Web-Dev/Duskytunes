@@ -1,7 +1,8 @@
-//! An on/off switch with a sliding knob.
+//! The on/off switch. Each interface draws its own.
 
 use super::fade::Fade;
-use crate::theme::mix;
+use crate::face::{self, Face};
+use crate::theme::{alpha, mix};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
@@ -9,22 +10,35 @@ use iced::{window, Border, Color, Element, Event, Length, Rectangle, Renderer, S
 use std::time::Duration;
 
 const SLIDE: Duration = Duration::from_millis(230);
-const W: f32 = 46.0;
-const H: f32 = 26.0;
-const KNOB: f32 = 18.0;
+
+fn measure(f: Face) -> Size {
+    let (w, h) = match f {
+        Face::Lithic => (48.0, 26.0),
+        Face::Minimal => (44.0, 26.0),
+        Face::Material => (54.0, 32.0),
+        Face::Glass => (54.0, 30.0),
+        Face::Magazine => (52.0, 24.0),
+        Face::Arcade => (56.0, 28.0),
+        Face::Comic => (58.0, 33.0),
+        Face::Ink => (56.0, 28.0),
+    };
+    Size::new(w, h)
+}
 
 #[derive(Clone, Copy)]
-pub struct Look {
-    pub ground: Color,
+pub struct Inks {
+    pub ink: Color,
+    pub paper: Color,
     pub line: Color,
-    pub knob: Color,
+    pub tint: Color,
+    pub accent: Color,
+    pub on_accent: Color,
+    pub loud: Color,
 }
 
 pub struct Switch<M> {
     pub on: bool,
-    pub off_look: Look,
-    pub on_look: Look,
-    pub radius: f32,
+    pub inks: Inks,
     pub msg: M,
 }
 
@@ -33,6 +47,104 @@ struct State {
     hot: Fade,
     over: bool,
     pressed: bool,
+}
+
+/// `k`: how far it is on. `hot`: how far the pointer has lit it.
+fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32, f32, bool)) {
+    let mut quad = |x: f32, y: f32, w: f32, h: f32, ground: Color, border: Border| {
+        let bounds = Rectangle { x: b.x + x, y: b.y + y, width: w, height: h };
+        r.fill_quad(renderer::Quad { bounds, border, ..renderer::Quad::default() }, ground);
+    };
+    let edge =
+        |color: Color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
+    let bare = |radius: f32| edge(Color::TRANSPARENT, 0.0, radius);
+    let (w, h) = (b.width, b.height);
+    // 1 in the middle of the way, 0 at both ends.
+    let mid = 1.0 - (2.0 * k - 1.0).powi(2);
+    let at = |from: f32, to: f32| from + (to - from) * k;
+    match f {
+        Face::Lithic => {
+            let line = mix(mix(c.line, c.accent, k), c.accent, hot * 0.5);
+            quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 1.0, -8.0));
+            // The groove the stone slides in.
+            let groove = mix(c.line, alpha(c.on_accent, 0.35), k);
+            quad(10.0, h / 2.0 - 1.0, w - 20.0, 2.0, groove, bare(0.0));
+            let (kw, kh) = (18.0 + 9.0 * mid, 18.0 - 4.0 * mid);
+            let x = at(4.0, w - 4.0 - kw);
+            quad(x, (h - kh) / 2.0, kw, kh, mix(c.ink, c.on_accent, k), bare(-6.0));
+        }
+        Face::Minimal => {
+            let d = 12.0 + 2.0 * hot;
+            let x = at(0.0, w - d);
+            quad(0.0, h / 2.0 - 0.5, w, 1.0, c.line, bare(0.0));
+            quad(0.0, h / 2.0 - 1.0, x, 2.0, c.accent, bare(0.0));
+            let line = mix(alpha(c.ink, 0.7), c.accent, k);
+            quad(x, (h - d) / 2.0, d, d, mix(c.paper, c.accent, k), edge(line, 1.5, d / 2.0));
+        }
+        Face::Material => {
+            let line = mix(alpha(c.ink, 0.55), c.accent, k);
+            quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 2.0, h / 2.0));
+            let d = at(16.0, 24.0) + if held { 4.0 } else { 0.0 };
+            let long = d + 12.0 * mid;
+            let x = at(16.0, w - 16.0) - long / 2.0;
+            let glow = alpha(mix(c.ink, c.accent, k), 0.14 * hot);
+            quad(x - 8.0, (h - d) / 2.0 - 8.0, long + 16.0, d + 16.0, glow, bare(d / 2.0 + 8.0));
+            let knob = mix(alpha(c.ink, 0.7), c.on_accent, k);
+            quad(x, (h - d) / 2.0, long, d, knob, bare(d / 2.0));
+        }
+        Face::Glass => {
+            let ground = mix(alpha(c.ink, 0.16 + 0.06 * hot), alpha(c.accent, 0.92), k);
+            quad(0.0, 0.0, w, h, ground, edge(alpha(c.ink, 0.28), 1.0, h / 2.0));
+            let (kw, kh) = (24.0 + 9.0 * mid, 24.0);
+            let x = at(3.0, w - 3.0 - kw);
+            let shade = alpha(Color::BLACK, 0.18);
+            quad(x - 1.0, 4.0, kw + 2.0, kh + 1.0, shade, bare(kh / 2.0));
+            let knob = mix(Color::WHITE, c.on_accent, k);
+            quad(x, 3.0, kw, kh, knob, bare(kh / 2.0));
+            // The light on its upper edge.
+            quad(x + 6.0, 5.0, kw - 12.0, 5.0, alpha(Color::WHITE, 0.35), bare(2.5));
+        }
+        Face::Magazine => {
+            quad(0.0, 0.0, w, h, alpha(c.accent, 0.14 * k), edge(c.ink, 1.0, 0.0));
+            let kw = w / 2.0 - 3.0 + 8.0 * mid;
+            let x = at(3.0, w - 3.0 - kw);
+            quad(x, 3.0, kw, h - 6.0, mix(alpha(c.ink, 0.55 + 0.2 * hot), c.accent, k), bare(0.0));
+        }
+        Face::Arcade => {
+            // It moves in steps of one big pixel.
+            let step = |v: f32| (v / 4.0).round() * 4.0;
+            quad(4.0, 0.0, w - 8.0, h, c.ink, bare(0.0));
+            quad(0.0, 4.0, w, h - 8.0, c.ink, bare(0.0));
+            quad(4.0, 4.0, w - 8.0, h - 8.0, c.paper, bare(0.0));
+            let x = step(at(4.0, w - 24.0));
+            quad(4.0, 4.0, x, h - 8.0, c.accent, bare(0.0));
+            quad(x, 4.0, 20.0, h - 8.0, mix(c.ink, c.loud, k.max(hot * 0.5)), bare(0.0));
+            quad(x + 4.0, 8.0, 4.0, 4.0, alpha(Color::WHITE, 0.6), bare(0.0));
+        }
+        Face::Comic => {
+            let (w, h) = (w - 3.0, h - 3.0);
+            let down = if held { 2.0 } else { 0.0 };
+            quad(3.0, 3.0, w, h, c.ink, bare(h / 2.0));
+            quad(down, down, w, h, mix(c.paper, c.accent, k), edge(c.ink, 3.0, h / 2.0));
+            let past = k + 0.16 * (k * std::f32::consts::PI).sin();
+            let (kw, kh) = (24.0 + 6.0 * mid, 24.0 - 5.0 * mid + 2.0 * hot);
+            let x = 3.0 + (w - 6.0 - kw) * past;
+            let knob = mix(c.loud, Color::WHITE, k);
+            quad(x + down, (h - kh) / 2.0 + down, kw, kh, knob, edge(c.ink, 3.0, kh / 2.0));
+        }
+        Face::Ink => {
+            // One stroke of the brush, heavier at its start, and a seal that is pressed on it.
+            let stroke = alpha(c.ink, 0.28 + 0.12 * hot);
+            quad(2.0, h / 2.0 - 3.0, w * 0.6, 6.0, stroke, bare(3.0));
+            quad(w * 0.3, h / 2.0 - 1.5, w * 0.7 - 2.0, 3.0, stroke, bare(1.5));
+            let d = 20.0 + 3.0 * mid;
+            let x = at(0.0, w - d);
+            quad(2.0, h / 2.0 - 3.0, x, 6.0, alpha(c.accent, 0.55 * k), bare(3.0));
+            let line = mix(alpha(c.ink, 0.75), c.accent, k);
+            quad(x, (h - d) / 2.0, d, d, mix(c.paper, c.accent, k), edge(line, 2.0, 5.0));
+            quad(x + 7.0, h / 2.0 - 3.0, d - 14.0, 6.0, alpha(c.paper, k), bare(1.0));
+        }
+    }
 }
 
 impl<M: Clone> Widget<M, Theme, Renderer> for Switch<M> {
@@ -48,10 +160,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Switch<M> {
         })
     }
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(W), Length::Fixed(H))
+        {
+            let s = measure(face::now());
+            Size::new(Length::Fixed(s.width), Length::Fixed(s.height))
+        }
     }
     fn layout(&mut self, _: &mut Tree, _: &Renderer, _: &layout::Limits) -> layout::Node {
-        layout::Node::new(Size::new(W, H))
+        layout::Node::new(measure(face::now()))
     }
     fn update(
         &mut self,
@@ -102,20 +217,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Switch<M> {
         _: &Rectangle,
     ) {
         let (b, s) = (layout.bounds(), tree.state.downcast_ref::<State>());
-        let k = s.slide.at;
-        let (a, z) = (self.off_look, self.on_look);
-        let line = mix(mix(a.line, z.line, k), z.line, s.hot.at * 0.5);
-        let border = Border { color: line, width: 1.0, radius: self.radius.into() };
-        let q = renderer::Quad { bounds: b, border, ..renderer::Quad::default() };
-        r.fill_quad(q, mix(a.ground, z.ground, k));
-        let mid = 1.0 - (2.0 * k - 1.0).powi(2);
-        let (w, h) = (KNOB + 9.0 * mid, KNOB - 4.0 * mid);
-        let room = W - 8.0 - w;
-        let bounds =
-            Rectangle { x: b.x + 4.0 + room * k, y: b.y + (H - h) / 2.0, width: w, height: h };
-        let border = Border { radius: (-6.0).into(), ..Border::default() };
-        let q = renderer::Quad { bounds, border, ..renderer::Quad::default() };
-        r.fill_quad(q, mix(a.knob, z.knob, k));
+        paint(r, b, face::now(), self.inks, (s.slide.at, s.hot.at, s.pressed));
     }
     fn mouse_interaction(
         &self,

@@ -55,7 +55,19 @@ impl Prefs {
         crate::face::Face::parse(&own.unwrap_or_else(|| self.str_or("interface", "lithic")))
     }
     pub fn own_colours(&self) -> bool {
-        self.str_or("interfaceColours", "own") != "skin"
+        // Lithic always wore the skin, so its own colours are something to ask for.
+        let lithic = crate::face::now() == crate::face::Face::Lithic;
+        self.str_or(self.colours_key(), if lithic { "skin" } else { "own" }) != "skin"
+    }
+    pub fn colours_key(&self) -> &'static str {
+        if crate::face::now() == crate::face::Face::Lithic {
+            "lithicColours"
+        } else {
+            "interfaceColours"
+        }
+    }
+    pub fn animations(&self) -> bool {
+        self.bool_or("animations", true)
     }
 
     pub fn wear(&self, skin: &crate::theme::Theme) -> crate::face::Wear {
@@ -70,6 +82,23 @@ impl Prefs {
             _ => crate::theme::resolve("system", "system").paper_dark(),
         };
         Wear::Own { dark }
+    }
+    /// How much later than usual the lyrics of this song should show, in ms.
+    pub fn offset(&self, id: &str) -> i64 {
+        self.raw.get("lyricOffsets").and_then(|o| o.get(id)).and_then(Value::as_i64).unwrap_or(0)
+    }
+    pub fn keep_offset(&mut self, id: &str, ms: i64) {
+        const MOST: usize = 400;
+        let all = self.raw.entry("lyricOffsets").or_insert_with(|| Value::Object(Map::new()));
+        let Some(all) = all.as_object_mut().filter(|_| !id.is_empty()) else { return };
+        all.remove(id);
+        if ms != 0 {
+            while all.len() >= MOST {
+                let Some(first) = all.keys().next().cloned() else { break };
+                all.remove(&first);
+            }
+            all.insert(id.into(), ms.into());
+        }
     }
     pub fn interface_tone(&self) -> String {
         self.str_or("interfaceTone", "system")

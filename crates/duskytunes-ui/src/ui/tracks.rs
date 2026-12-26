@@ -7,7 +7,7 @@ use crate::ids;
 use crate::playback::Track;
 use crate::theme::{self, fs, size, Theme};
 use crate::widgets::{icon, label, reveal};
-use iced::widget::{column, container, mouse_area, row, space, stack};
+use iced::widget::{column, container, mouse_area, row, space};
 use iced::{Center, Fill};
 use serde_json::Value;
 use std::ops::Range;
@@ -94,7 +94,9 @@ fn track_row<'a>(
         title = title.push(icon(glyph, 14.0).color(theme::provider_color(ids::provider_of(&id))));
     }
     let cell = |s: String| label(s).size(fs::SM).color(l.ink_muted());
-    let mut r = row![container(lead).center_x(40)].spacing(12).align_y(Center);
+    let hint = icon("play", fs::MD).color(if on { l.accent } else { l.p.ink });
+    let lead = crate::widgets::swap(iced::Size::new(40.0, 24.0), lead, hint);
+    let mut r = row![lead].spacing(12).align_y(Center);
     if o.thumbs {
         r = r.push(artwork(app, &t.thumbnail(), 40.0, l.radius(), "music"));
     }
@@ -156,12 +158,8 @@ fn track_row<'a>(
         play,
     );
     let base = if liked { over(base, tail(space().into())) } else { base };
-    let hint: El = if on { space().into() } else { icon("play", fs::MD).color(l.p.ink).into() };
     let more = ib("more").size(fs::MD).dia(36.0).on(l, Some(menu.clone()));
-    let top = stack![
-        container(container(hint).center_x(40)).padding([0, 8]).width(Fill).center_y(h),
-        tail(more)
-    ];
+    let top = tail(more);
     let line: El = if on {
         space().height(1).into()
     } else {

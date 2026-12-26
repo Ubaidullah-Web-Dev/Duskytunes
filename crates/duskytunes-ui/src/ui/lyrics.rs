@@ -18,7 +18,10 @@ pub struct Lyrics {
     pub song: Arc<Song>,
     pub loading: bool,
     pub offset_ms: i64,
+    /// When `position` was last known to be right.
     pub heard: Option<Instant>,
+    /// The source chosen by hand.
+    pub asked: &'static str,
     /// After scrolling by hand, wait a bit before following the song again.
     pub held: bool,
 }
@@ -93,7 +96,14 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
         .spacing(6)
         .align_x(Center);
         if now.is_some() && !instrumental {
-            c = c.push(btn(l, Some("loading"), "Retry lookup", false, Message::LyricsRetry));
+            let other = maybe_btn(l, Some("search"), "Another source", Some(sources(ly)));
+            c = c.push(space().height(6)).push(
+                row![
+                    btn(l, Some("loading"), "Look again", false, Message::LyricsFrom("auto")),
+                    crate::widgets::anchor(other)
+                ]
+                .spacing(8),
+            );
         }
         return container(c).padding(16).center(Fill).into();
     }
@@ -105,7 +115,8 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
         app.playing() && app.pb.seek_drag.is_none(),
         ly.held,
         sing,
-    );
+    )
+    .pace(app.pb.speed());
     let hint: El = if ly.held && ly.synced() {
         let back = row![
             icon("loading", fs::SM).color(l.on_accent(l.accent)),
@@ -131,49 +142,71 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     if matches!(sing, Sing::Focus | Sing::Mini) {
         return stack![verse, hint].width(Fill).height(Fill).into();
     }
-    let source = ly.data.as_ref().map(|d| text(d, "source")).unwrap_or_default();
-    let credit = match source {
-        "" => String::new(),
-        s if s.starts_with("Source:") => s.to_string(),
-        s => format!("Lyrics from {}", s),
+    let from = match ly.doubt() {
+        Some(d) => format!("{}, {d}", credit(ly)),
+        None => credit(ly),
     };
-    let credit = match ly.doubt() {
-        Some(d) => format!("{credit}, {d}"),
-        None => credit,
+    let long = from.chars().count() > 34;
+    let from = label(from).font(theme::mono()).size(fs::XS).color(l.ink_muted());
+    let from = if long { from.fill() } else { from };
+    let more = icon("chevron-down", fs::XS).color(l.ink_faint());
+    let from = container(row![from, more].spacing(6).align_y(Center)).padding([0, 6]);
+    let from = crate::widgets::anchor(row_btn(l, from, 24.0, None, None, sources(ly)));
+    let card = ib("card")
+        .dia(26.0)
+        .size(fs::MD)
+        .tip("Lyric card \u{b7} C")
+        .on(l, Some(Message::Card(super::card::C::Open)));
+    let first = row![container(from).width(Fill), card];
+    let nudge = |s: &str, w: f32, d: i64| {
+        let t = label(s).size(fs::XS).color(l.p.ink_dim);
+        let b = row_btn(l, container(t).center_x(Fill), 26.0, None, None, Message::LyricsNudge(d));
+        container(b).width(w)
     };
-    let mut foot =
-        row![label(credit).font(theme::mono()).size(fs::MICRO).color(l.ink_faint()).fill()]
-            .spacing(4)
-            .align_y(Center);
-    foot = foot.push(
-        ib("card")
-            .dia(24.0)
-            .size(fs::MD)
-            .tip("Lyric card \u{b7} C")
-            .on(l, Some(Message::Card(super::card::C::Open))),
-    );
-    if ly.synced() {
-        let nudge = |s: &str, d: i64| {
-            let t = label(s).font(theme::mono()).size(fs::MICRO).color(l.p.ink_dim);
-            row_btn(l, container(t).center_x(Fill), 24.0, None, None, Message::LyricsNudge(d))
-        };
-        foot = foot
-            .push(
-                label(format!("Timing {}", offset(ly.offset_ms)))
-                    .font(theme::mono())
-                    .size(fs::MICRO)
-                    .color(l.ink_faint()),
-            )
-            .push(container(nudge("\u{2212}0.5", -500)).width(34))
-            .push(container(nudge("Reset", 0)).width(40))
-            .push(container(nudge("+0.5", 500)).width(34));
-    }
+    let timing = ly.synced().then(|| {
+        let now = label(format!("Timing {}", offset(ly.offset_ms))).size(fs::XS);
+        row![
+            container(now.color(l.ink_muted())).padding([0, 6]),
+            space::horizontal(),
+            nudge("\u{2212}0.1", 38.0, -100),
+            nudge("Reset", 48.0, 0),
+            nudge("+0.1", 38.0, 100)
+        ]
+        .align_y(Center)
+    });
+    let foot = column![first.spacing(4).align_y(Center)].push(timing).spacing(2);
     column![
         stack![verse, hint].width(Fill).height(Fill),
-        hline(l.line_soft()),
-        container(foot).padding([8, 12])
+        container(hline(l.line_soft())).padding([0, 12]),
+        container(foot).padding(pad(8.0, 10.0, 12.0, 10.0))
     ]
     .into()
+}
+
+/// Where lyrics can come from: the key the daemon knows, and the name.
+const SOURCES: [(&str, &str); 10] = [
+    ("auto", "The best match"),
+    ("lyricsplus", "LyricsPlus (Apple, Musixmatch, QQ)"),
+    ("boidu", "Boidu"),
+    ("unison", "Unison"),
+    ("lrclib", "LRCLIB"),
+    ("youtube", "YouTube Music"),
+    ("netease", "Netease"),
+    ("qq", "QQ Music"),
+    ("kugou", "Kugou"),
+    ("ovh", "lyrics.ovh (words only)"),
+];
+pub fn sources(ly: &Lyrics) -> Message {
+    let now = if ly.asked.is_empty() { "auto" } else { ly.asked };
+    let all = SOURCES.iter().map(|(k, name)| (name.to_string(), *k == now, Message::LyricsFrom(k)));
+    Message::OpenMenu(crate::app::MenuFor::Pick(all.collect()))
+}
+pub fn credit(ly: &Lyrics) -> String {
+    match ly.data.as_ref().map(|d| text(d, "source")).unwrap_or_default() {
+        "" => "Lyrics source".into(),
+        s if s.starts_with("Source:") => s.to_string(),
+        s => format!("Lyrics from {s}"),
+    }
 }
 
 pub fn offset(ms: i64) -> String {

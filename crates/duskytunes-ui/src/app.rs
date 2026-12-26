@@ -95,11 +95,17 @@ pub const SORTS: [(&str, &str); 6] = [
 
 #[derive(Debug, Clone)]
 pub enum MenuFor {
-    Track { song: Value, source: String, remove: Option<usize> },
+    Track {
+        song: Value,
+        source: String,
+        remove: Option<usize>,
+    },
     Card(Value),
     Page,
     Sort,
     App,
+    /// A list of choices: name, whether it is chosen now, and what choosing it does.
+    Pick(Vec<(String, bool, Message)>),
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +113,8 @@ pub struct MenuItem {
     pub icon: &'static str,
     pub label: String,
     pub danger: bool,
+    /// Chosen now, in a list of choices.
+    pub on: bool,
     pub msg: Message,
 }
 
@@ -114,6 +122,8 @@ pub struct MenuItem {
 pub struct Menu {
     pub at: Point,
     pub items: Vec<MenuItem>,
+    /// The size of the button it drops from. Then `at` is that button's corner.
+    pub under: Option<Size>,
 }
 
 #[derive(Debug, Clone)]
@@ -256,6 +266,7 @@ pub enum Message {
     LyricsHold(bool),
     LyricsSeek(f64),
     LyricsNudge(i64),
+    LyricsFrom(&'static str),
     ToggleLab,
     LabMode(Lab),
     LabShape(Shape),
@@ -798,7 +809,9 @@ impl App {
         if now != scale {
             self.size = Size::new(self.size.width * scale / now, self.size.height * scale / now);
         }
-        crate::widgets::fade::set_still(self.setting("low_resource_mode") == "true");
+        crate::widgets::fade::set_still(
+            self.setting("low_resource_mode") == "true" || !self.prefs.animations(),
+        );
         if self.route().uid != before {
             let y = self.route().media.scroll;
             task = Task::batch([
@@ -833,7 +846,8 @@ impl App {
         let new = match m {
             Message::FaceReady(f) => *f != face::now(),
             Message::Set(Set::Pref(k, v)) => {
-                let looks = ["skin", "themeMode", "interfaceTone", "interfaceColours"];
+                let looks =
+                    ["skin", "themeMode", "interfaceTone", "interfaceColours", "lithicColours"];
                 looks.contains(k) && self.prefs.get(k) != Some(v)
             }
             _ => false,
@@ -1272,11 +1286,23 @@ impl App {
             Message::LyricsHold(on) => self.lyrics.held = on,
             Message::LyricsSeek(ms) => {
                 self.lyrics.held = false;
-                self.pb.seek_drag = Some(((ms + self.lyrics.offset_ms as f64) / 1000.0).max(0.0));
+                // Lines move into place a little early, so start there and hear the first word.
+                let ms = ms - 120.0 + self.lyrics.offset_ms as f64;
+                self.pb.seek_drag = Some((ms / 1000.0).max(0.0));
                 return self.apply(Message::SeekDone);
             }
             Message::LyricsNudge(d) => {
-                self.lyrics.offset_ms = if d == 0 { 0 } else { self.lyrics.offset_ms + d };
+                let ms =
+                    if d == 0 { 0 } else { (self.lyrics.offset_ms + d).clamp(-30_000, 30_000) };
+                self.lyrics.offset_ms = ms;
+                let id = self.lyrics.id.clone();
+                self.prefs.keep_offset(&id, ms);
+                self.prefs.save();
+            }
+            Message::LyricsFrom(source) => {
+                self.lyrics.loading = true;
+                self.lyrics.asked = source;
+                self.ask_lyrics(Some(source));
             }
             Message::ToggleLab => {
                 let on = !self.prefs.audiophile_mode();
@@ -1386,7 +1412,7 @@ impl App {
             Message::Wearing => {}
             Message::SleepMenu => {
                 let at = self.pressed.get();
-                self.menu = Some(Menu { at, items: self.sleep_items() });
+                self.menu = Some(Menu { at, items: self.sleep_items(), under: None });
             }
             Message::Sleep(minutes) => {
                 self.request("set_sleep_timer", json!({ "minutes": minutes }), Pending::Report);
@@ -1700,8 +1726,12 @@ impl App {
             }
 
             Message::OpenMenu(about) => {
+                let picks = matches!(about, MenuFor::Pick(_));
                 let items = self.menu_items(about);
-                self.menu = (!items.is_empty()).then(|| Menu { at: self.pressed.get(), items });
+                let from = crate::widgets::anchor::last().filter(|_| picks);
+                let at = self.pressed.get();
+                let (at, under) = from.map_or((at, None), |(by, size)| (at - by, Some(size)));
+                self.menu = (!items.is_empty()).then_some(Menu { at, items, under });
             }
             Message::MenuPick(i) => {
                 if let Some(m) = self.menu.take().and_then(|m| m.items.into_iter().nth(i)) {
@@ -1902,7 +1932,8 @@ impl App {
         (left > 0.0).then(|| (left / 60_000.0).ceil() as u64)
     }
     fn sleep_items(&self) -> Vec<MenuItem> {
-        let item = |icon, label: String, msg| MenuItem { icon, label, danger: false, msg };
+        let item =
+            |icon, label: String, msg| MenuItem { icon, label, danger: false, on: false, msg };
         let mut all: Vec<MenuItem> = [15, 30, 45, 60, 90]
             .into_iter()
             .map(|m| item("moon", format!("In {m} minutes"), Message::Sleep(Some(m))))
@@ -2125,14 +2156,16 @@ impl App {
     }
     /// The position now: the last one from the daemon plus the time since, minus the lyrics offset.
     pub fn lyric_pos_ms(&self) -> f64 {
-        let since = self
-            .lyrics
-            .heard
-            .filter(|_| self.playing())
-            .map_or(0.0, |t| t.elapsed().as_secs_f64().min(2.0));
-        (self.pb.shown_position() + since) * 1000.0 - self.lyrics.offset_ms as f64
+        (self.pb.shown_position() + self.since_heard()) * 1000.0 - self.lyrics.offset_ms as f64
+    }
+    fn since_heard(&self) -> f64 {
+        let on = self.lyrics.heard.filter(|_| self.playing() && self.pb.seek_drag.is_none());
+        on.map_or(0.0, |t| t.elapsed().as_secs_f64().min(2.0)) * self.pb.speed()
     }
     fn request_lyrics(&mut self) {
+        self.ask_lyrics(None);
+    }
+    fn ask_lyrics(&mut self, source: Option<&str>) {
         let Some(now) = &self.pb.now else { return };
         let id = self.lyrics.id.clone();
         if id.is_empty() || !self.lyrics_wanted() {
@@ -2146,7 +2179,7 @@ impl App {
             .map(|i| text(i, "album"))
             .filter(|a| !a.is_empty());
         let mut p = json!({ "videoId": id, "title": text(now, "title"), "artists": text(now, "artists"),
-            "album": album, "duration": crate::playback::duration_to_seconds(text(now, "duration"))
+            "album": album, "source": source, "duration": crate::playback::duration_to_seconds(text(now, "duration"))
                 .or((self.pb.duration > 1.0).then_some(self.pb.duration)) });
         if let Some(o) = p.as_object_mut() {
             o.retain(|_, v| !v.is_null());
@@ -2163,6 +2196,7 @@ impl App {
         } else {
             self.lyrics = Lyrics {
                 loading: !id.is_empty(),
+                offset_ms: self.prefs.offset(&id),
                 id,
                 heard: self.lyrics.heard,
                 ..Lyrics::default()
@@ -2243,7 +2277,7 @@ impl App {
     fn menu_items(&self, about: MenuFor) -> Vec<MenuItem> {
         let mut out = Vec::new();
         let mut add = |icon, label: &str, msg| {
-            out.push(MenuItem { icon, label: label.into(), danger: false, msg })
+            out.push(MenuItem { icon, label: label.into(), danger: false, on: false, msg })
         };
         let queue = |items: Vec<Value>, from: &str, continuation, next| Message::Enqueue {
             items,
@@ -2252,6 +2286,10 @@ impl App {
             next,
         };
         match about {
+            MenuFor::Pick(all) => {
+                let item = |(label, on, msg)| MenuItem { icon: "", label, danger: false, on, msg };
+                return all.into_iter().map(item).collect();
+            }
             MenuFor::Card(it) if text(&it, "kind") == "song" => {
                 return self.menu_items(MenuFor::Track {
                     song: ids::as_song(&it),
@@ -2338,6 +2376,7 @@ impl App {
                         icon: "close",
                         label: "Remove from playlist".into(),
                         danger: true,
+                        on: false,
                         msg: Message::RemoveRow(i),
                     });
                 }
@@ -2445,6 +2484,7 @@ impl App {
                                 icon: "close",
                                 label: "Delete playlist".into(),
                                 danger: true,
+                                on: false,
                                 msg: Message::OpenDialog(Dialog::DeletePlaylist { id }),
                             });
                         }
@@ -2732,6 +2772,10 @@ impl App {
                         return self.present();
                     }
                     "position" | "playback-state" => {
+                        // Pausing and resuming say nothing about the position, so keep our own.
+                        if name == "playback-state" {
+                            self.pb.position += self.since_heard();
+                        }
                         self.lyrics.heard = Some(std::time::Instant::now());
                         if name == "position" {
                             let at = data.get("position").and_then(Value::as_f64).unwrap_or(0.0);
@@ -3404,7 +3448,7 @@ impl App {
             "close" => return self.apply(Message::CloseOverlay),
             "interface" => return self.apply(Message::Interface(Face::parse(arg))),
             "colours" => {
-                self.prefs.set("interfaceColours", arg);
+                self.prefs.set(self.prefs.colours_key(), arg);
                 self.retheme();
             }
             "tone" => {
@@ -4161,7 +4205,7 @@ mod tests {
     #[test]
     fn a_menu_stays_in_sight_while_it_closes() {
         let (mut a, _rx) = app();
-        a.menu = Some(Menu { at: Point::ORIGIN, items: Vec::new() });
+        a.menu = Some(Menu { at: Point::ORIGIN, items: Vec::new(), under: None });
         let _ = a.update(Message::CloseOverlay);
         assert!(a.menu.is_none() && matches!(a.gone, Some(ui::overlay::Gone::Menu(_))));
         let _ = a.update(Message::Out(a.gone_id));

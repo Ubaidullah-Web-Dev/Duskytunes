@@ -1,6 +1,8 @@
-//! Opens menus and dialogs out of the point they belong to, and closes them back into it.
+//! Opens menus and dialogs out of the point they belong to, and closes them back into it. Every
+//! interface has its own way of doing that.
 
 use super::fade::along;
+use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell};
@@ -14,23 +16,55 @@ use std::time::{Duration, Instant};
 pub const OPEN: Duration = Duration::from_millis(210);
 pub const CLOSE: Duration = Duration::from_millis(130);
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Manner {
+    /// Grows. How small it starts, how far it flies past its size, and how far it rises.
+    Grow { small: f32, past: f32, rise: f32 },
+    /// Uncovered from the edge it hangs on, sideways or downwards, in `steps` jumps (0 is smooth),
+    /// with a bar of this thickness on the moving edge.
+    Unroll { sideways: bool, steps: f32, bar: f32 },
+    /// A line across, which then opens up like an old television.
+    Tube,
+}
+
+fn manner(f: Face) -> (Manner, u64) {
+    match f {
+        Face::Lithic => (Manner::Grow { small: 0.82, past: 0.0, rise: 0.0 }, 210),
+        Face::Minimal => (Manner::Unroll { sideways: false, steps: 0.0, bar: 1.0 }, 240),
+        Face::Material => (Manner::Grow { small: 0.6, past: 1.2, rise: 0.0 }, 330),
+        Face::Glass => (Manner::Grow { small: 0.95, past: 0.5, rise: 26.0 }, 300),
+        Face::Magazine => (Manner::Unroll { sideways: true, steps: 0.0, bar: 5.0 }, 280),
+        Face::Arcade => (Manner::Tube, 280),
+        Face::Comic => (Manner::Grow { small: 0.35, past: 2.6, rise: 0.0 }, 340),
+        Face::Ink => (Manner::Unroll { sideways: false, steps: 0.0, bar: 11.0 }, 380),
+    }
+}
+
+/// From 0 to 1 and a little past it before it settles.
+fn back(k: f32, past: f32) -> f32 {
+    let t = k - 1.0;
+    1.0 + (past + 1.0) * t.powi(3) + past * t.powi(2)
+}
+
 pub struct Pop<'a, M> {
     content: Element<'a, M>,
     from: (f32, f32),
-    small: f32,
     veil: Option<(Color, Radius)>,
     closing: bool,
     over: Duration,
+    manner: Manner,
+    edge: Color,
 }
 
 pub fn pop<'a, M>(content: impl Into<Element<'a, M>>) -> Pop<'a, M> {
     Pop {
         content: content.into(),
         from: (0.5, 0.5),
-        small: 0.93,
         veil: None,
         closing: false,
         over: OPEN,
+        manner: Manner::Grow { small: 0.93, past: 0.0, rise: 0.0 },
+        edge: Color::TRANSPARENT,
     }
 }
 
@@ -40,7 +74,21 @@ impl<M> Pop<'_, M> {
         self
     }
     pub fn small(mut self, k: f32) -> Self {
-        self.small = k;
+        self.manner = Manner::Grow { small: k, past: 0.0, rise: 0.0 };
+        self
+    }
+    /// Opens the way the interface does. `edge`: the colour of the bar on the moving edge.
+    /// Large things start closer to their full size.
+    pub fn as_worn(mut self, edge: Color, large: bool) -> Self {
+        let (manner, ms) = manner(face::now());
+        self.manner = match manner {
+            Manner::Grow { small, past, rise } if large => {
+                Manner::Grow { small: 1.0 - (1.0 - small) * 0.45, past, rise: rise * 1.6 }
+            }
+            m => m,
+        };
+        self.over = Duration::from_millis(ms);
+        self.edge = edge;
         self
     }
     pub fn veil(mut self, c: Color, radius: impl Into<Radius>) -> Self {
@@ -62,6 +110,56 @@ struct State {
     closing: bool,
     since: Option<Instant>,
     at: f32,
+}
+
+/// The part of `b` that shows at `k`, and the bars on its moving edges.
+fn uncovered(
+    b: Rectangle,
+    from: (f32, f32),
+    k: f32,
+    how: Manner,
+) -> (Rectangle, [Option<Rectangle>; 2]) {
+    // A frame may have a hard shadow beside it.
+    const SHADOW: f32 = 12.0;
+    let (mut c, mut bars) = (b, [None, None]);
+    match how {
+        Manner::Unroll { sideways, steps, bar } => {
+            let k = if steps > 0.0 { (k * steps).ceil() / steps } else { k };
+            if sideways {
+                c.width = b.width * k;
+                bars[0] = Some(Rectangle { x: c.x + c.width - bar, width: bar, ..b });
+            } else {
+                c.height = b.height * k;
+                c.y = b.y + (b.height - c.height) * from.1;
+                let out = if bar > 8.0 { 7.0 } else { 0.0 };
+                let roll = |y: f32| Rectangle {
+                    x: b.x - out,
+                    y: y - bar / 2.0,
+                    width: b.width + 2.0 * out,
+                    height: bar,
+                };
+                bars[0] = (from.1 < 0.95).then(|| roll(c.y + c.height));
+                bars[1] = (from.1 > 0.05).then(|| roll(c.y));
+            }
+        }
+        Manner::Tube => {
+            const LINE: f32 = 4.0;
+            let wide = (k / 0.4).min(1.0);
+            let tall = (((k - 0.4) / 0.6).clamp(0.0, 1.0) * 7.0).ceil() / 7.0;
+            c.width = b.width * wide;
+            c.x = b.x + (b.width - c.width) / 2.0;
+            c.height = LINE + (b.height - LINE) * tall;
+            c.y = b.y + (b.height - c.height) * from.1;
+            if tall <= 0.0 {
+                bars[0] = Some(c);
+            }
+        }
+        Manner::Grow { .. } => {}
+    }
+    if c.width >= b.width {
+        c.width += SHADOW;
+    }
+    (c, bars)
 }
 
 impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
@@ -149,9 +247,29 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
             return;
         }
         let b = layout.bounds();
+        let (small, past, rise) = match self.manner {
+            Manner::Grow { small, past, rise } => (small, past, rise),
+            m => {
+                let (clip, bars) = uncovered(b, self.from, k, m);
+                if let Some(clip) = clip.intersection(viewport) {
+                    r.with_layer(clip, |r| {
+                        c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, &clip);
+                    });
+                }
+                r.with_layer(*viewport, |r| {
+                    for bounds in bars.into_iter().flatten() {
+                        let radius = if bounds.height > 8.0 { 4.0 } else { 0.0 };
+                        let border = Border { radius: radius.into(), ..Border::default() };
+                        let q = renderer::Quad { bounds, border, ..renderer::Quad::default() };
+                        r.fill_quad(q, self.edge);
+                    }
+                });
+                return;
+            }
+        };
         let at = Point::new(b.x + b.width * self.from.0, b.y + b.height * self.from.1);
-        let size = self.small + (1.0 - self.small) * k;
-        let place = Transformation::translate(at.x, at.y)
+        let size = small + (1.0 - small) * if self.closing { k } else { back(k, past) };
+        let place = Transformation::translate(at.x, at.y + rise * (1.0 - k))
             * Transformation::scale(size)
             * Transformation::translate(-at.x, -at.y);
         r.with_layer(*viewport, |r| {
@@ -274,5 +392,29 @@ impl<M> Widget<M, Theme, Renderer> for Shade {
 impl<'a, M: 'a> From<Shade> for Element<'a, M> {
     fn from(s: Shade) -> Self {
         Element::new(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_interface_ends_up_showing_all_of_it() {
+        let b = Rectangle { x: 10.0, y: 20.0, width: 200.0, height: 300.0 };
+        for f in Face::ALL {
+            for from in [(0.0, 0.0), (0.5, 0.5), (0.0, 1.0)] {
+                let mut last = -1.0;
+                for i in 0..=20 {
+                    let k = i as f32 / 20.0;
+                    let (c, _) = uncovered(b, from, k, manner(f).0);
+                    let area = c.width * c.height;
+                    assert!(area >= last, "{f:?} never shrinks while it opens");
+                    last = area;
+                }
+                let (c, _) = uncovered(b, from, 1.0, manner(f).0);
+                assert!(c.y <= b.y && c.height >= b.height && c.width >= b.width, "{f:?}");
+            }
+        }
+        assert!(back(1.0, 2.6) == 1.0 && back(0.7, 2.6) > 1.0 && back(0.0, 2.6).abs() < 1e-5);
     }
 }

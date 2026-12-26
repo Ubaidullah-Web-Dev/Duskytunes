@@ -298,9 +298,10 @@ impl App {
         let fx = self.fx();
         let now = fx.eq.enabled.then(|| self.name_of(&fx));
         let item = |name: &str, msg| MenuItem {
-            icon: if now.as_deref() == Some(name) { "check-circle" } else { "sound" },
+            icon: "sound",
             label: name.to_string(),
             danger: false,
+            on: now.as_deref() == Some(name),
             msg: Message::Sound(msg),
         };
         let mine = self.profiles();
@@ -312,6 +313,7 @@ impl App {
             icon: "dashboard",
             label: "Open the equalizer".into(),
             danger: false,
+            on: false,
             msg: Message::Sound(Snd::Open),
         });
         all
@@ -327,7 +329,8 @@ impl App {
                 return Task::none();
             }
             Snd::Menu => {
-                self.menu = Some(Menu { at: self.pressed.get(), items: self.sound_items() });
+                self.menu =
+                    Some(Menu { at: self.pressed.get(), items: self.sound_items(), under: None });
                 return Task::none();
             }
             Snd::Preset(_) | Snd::Mine(_) if self.sound.is_none() => {

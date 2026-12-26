@@ -51,7 +51,8 @@ pub fn figure(choice: &str, song: &str, light: bool) -> usize {
 
 pub fn next(now: &str) -> &'static str {
     match FIGURES.iter().position(|f| f.key == now) {
-        Some(i) => FIGURES.get(i + 1).map_or("", |f| f.key),
+        Some(i) => FIGURES.get(i + 1).map_or("cover", |f| f.key),
+        None if now == "cover" => "",
         None if now == "each" => FIGURES[0].key,
         None => "each",
     }
@@ -60,6 +61,7 @@ pub fn name(choice: &str) -> &'static str {
     match FIGURES.iter().find(|f| f.key == choice) {
         Some(f) => f.name,
         None if choice == "each" => "One for each song",
+        None if choice == "cover" => "Album cover and video",
         None => "By itself",
     }
 }
@@ -139,7 +141,7 @@ mod tests {
                 k => seen.push(k),
             }
         }
-        assert_eq!(seen.len(), FIGURES.len() + 2);
+        assert_eq!(seen.len(), FIGURES.len() + 3);
         assert_eq!((figure("", "a", false), figure("nobody", "a", true)), (0, 1));
         assert_eq!(FIGURES[figure("lion", "a", false)].key, "lion");
         assert_eq!(figure("each", "abc", false), figure("each", "abc", true));
