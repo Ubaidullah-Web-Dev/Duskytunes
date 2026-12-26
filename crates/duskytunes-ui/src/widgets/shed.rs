@@ -192,10 +192,9 @@ mod tests {
         let module = naga::front::wgsl::parse_str(include_str!("shed.wgsl")).expect("it reads");
         let (flags, can) = (naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
         naga::valid::Validator::new(flags, can).validate(&module).expect("it is valid");
-        for f in 1..8 {
+        for f in 1..Face::ALL.len() {
             assert!(include_str!("shed.wgsl").contains(&format!("case {f}:")), "{f}");
         }
-        assert_eq!(Face::Ink as u8, 7);
     }
     #[test]
     fn it_begins_and_ends_where_it_should() {

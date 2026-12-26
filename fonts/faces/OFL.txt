@@ -8,6 +8,7 @@ Copyright 2010 The Bangers Project Authors (https://github.com/googlefonts/bange
 Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)
 Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/ShipporiMincho)
 Copyright 2021 The Yuji Project Authors (https://github.com/Kinutafontfactory/Yuji)
+Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

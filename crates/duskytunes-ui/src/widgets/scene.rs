@@ -39,6 +39,9 @@ pub enum Kind {
     Stroke,
     Tap,
     Heart,
+    Track,
+    Net,
+    Ticket,
 }
 
 #[derive(Debug, Clone)]

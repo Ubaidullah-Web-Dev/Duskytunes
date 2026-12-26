@@ -93,6 +93,11 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             wide = 30.0 * (0.3 + run) * (1.0 - t * 0.7);
             fade = 2.0;
         }
+        // Metro: the round sign of a station, with its bar.
+        case 8: {
+            d = length(v) - far * 1.08 * t;
+            wide = select(20.0, 20.0 + 130.0 * (1.0 - t), abs(v.y) < 17.0);
+        }
         // Lithic: a cut stone.
         default: {
             let q = abs(v);
