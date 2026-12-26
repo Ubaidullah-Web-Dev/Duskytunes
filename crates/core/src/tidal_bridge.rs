@@ -23,8 +23,11 @@ const ALBUM: &str = "tidal:album:";
 const PLAYLIST: &str = "tidal:playlist:";
 
 /// Card artwork, and the larger size a page header wants.
-const CARD_ART: u32 = 320;
-const PAGE_ART: u32 = 1280;
+// TIDAL has other sizes for artists and playlists than for albums, and refuses the rest. All of
+// them have 750. The window asks for a smaller one where that is enough.
+const CARD_ART: u32 = 750;
+const ALBUM_ART: u32 = 1280;
+const PLAYLIST_ART: u32 = 1080;
 
 // --- tracks ----------------------------------------------------------------------------------
 
@@ -143,7 +146,7 @@ pub fn album_page(album: &Album, tracks: &[Track]) -> AlbumPage {
         subtitle: Some(album_line(album)),
         second_subtitle: Some(track_count_line(count)),
         description: None,
-        thumbnail: album.cover.as_deref().and_then(|c| duskytunes_tidal::cover_url(c, PAGE_ART)),
+        thumbnail: album.cover.as_deref().and_then(|c| duskytunes_tidal::cover_url(c, ALBUM_ART)),
         items: tracks.iter().map(track_to_song).collect(),
         continuation: None,
         explicit: false,
@@ -158,7 +161,7 @@ pub fn playlist_page(pl: &Playlist, tracks: &[Track]) -> PlaylistPage {
     PlaylistPage {
         title: Some(pl.title.clone()),
         subtitle: pl.track_count.map(|n| track_count_line(n as u64)),
-        thumbnail: pl.cover_url(PAGE_ART),
+        thumbnail: pl.cover_url(PLAYLIST_ART),
         description: pl.description.clone(),
         privacy: None,
         cover: None,
@@ -184,7 +187,7 @@ pub fn artist_page(artist: &Artist, top: &[Track], albums: &[Album]) -> innertub
     };
     innertube::ArtistPage {
         name: Some(artist.name.clone()),
-        thumbnail: artist.picture.as_deref().and_then(|p| duskytunes_tidal::cover_url(p, PAGE_ART)),
+        thumbnail: artist.picture.as_deref().and_then(|p| duskytunes_tidal::cover_url(p, CARD_ART)),
         description: None,
         subscribers: None,
         monthly_listeners: None,

@@ -42,7 +42,59 @@ pub fn thumb(url: &str, px: f32) -> String {
     if let Some((start, end)) = find_s(url) {
         return format!("{}=s{b}{}", &url[..start], &url[end..]);
     }
+    if let Some(at) = spotify_size(url) {
+        let artist = url[..at].ends_with("ab676161");
+        let size = match (b, artist) {
+            (..=64, false) => "00004851",
+            (..=300, false) => "00001e02",
+            (_, false) => "0000b273",
+            (..=160, true) => "0000f178",
+            (..=320, true) => "00005174",
+            (_, true) => "0000e5eb",
+        };
+        return format!("{}{size}{}{AT}{b}", &url[..at], &url[at + 8..]);
+    }
+    if let Some((before, after)) = soundcloud_size(url) {
+        let size = match b {
+            ..=120 => "t120x120",
+            ..=200 => "t200x200",
+            ..=300 => "t300x300",
+            ..=512 => "t500x500",
+            _ => "t1080x1080",
+        };
+        return format!("{before}-{size}{after}{AT}{b}");
+    }
+    if let Some((before, now)) = tidal_size(url) {
+        let size = match b {
+            ..=160 => 160,
+            ..=320 => 320,
+            ..=750 => 750,
+            _ => now.max(750),
+        };
+        return format!("{before}/{size}x{size}.jpg{AT}{b}");
+    }
     format!("{url}{AT}{b}")
+}
+
+/// A SoundCloud address without its size: `artworks-1-abc-t500x500.jpg`, or `-large.jpg`.
+fn soundcloud_size(url: &str) -> Option<(&str, &str)> {
+    let (before, name) = url.rsplit_once('-').filter(|_| url.contains(".sndcdn.com/"))?;
+    let (size, _) = name.split_once('.')?;
+    let known = size == "large" || (size.starts_with('t') && size.contains('x'));
+    known.then(|| (before, &name[size.len()..]))
+}
+/// A TIDAL address without its size, and the size: `images/1/2/3/320x320.jpg`.
+fn tidal_size(url: &str) -> Option<(&str, u32)> {
+    let (before, name) = url.rsplit_once('/').filter(|_| url.contains("//resources.tidal.com/"))?;
+    let (w, _) = name.strip_suffix(".jpg")?.split_once('x')?;
+    Some((before, w.parse().ok()?))
+}
+
+/// Where a Spotify address says how large its picture is.
+fn spotify_size(url: &str) -> Option<usize> {
+    let kinds = ["/image/ab67616d", "/image/ab676161"];
+    let at = kinds.iter().find_map(|k| url.find(k).map(|i| i + k.len()))?;
+    url.get(at..at + 8).filter(|s| s.starts_with("0000")).map(|_| at)
 }
 
 fn find_wh(url: &str) -> Option<(usize, usize)> {
@@ -352,6 +404,32 @@ fn dominant(img: &image::RgbaImage) -> Option<Color> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soundcloud_and_tidal_covers_too() {
+        let sc = |s: &str| format!("https://i1.sndcdn.com/artworks-0006-smsiqx-{s}.jpg");
+        assert_eq!(thumb(&sc("large"), 226.0), format!("{}{AT}226", sc("t300x300")));
+        assert_eq!(thumb(&sc("t500x500"), 48.0), format!("{}{AT}64", sc("t120x120")));
+        assert_eq!(thumb(&sc("t500x500"), 700.0), format!("{}{AT}800", sc("t1080x1080")));
+        let odd = "https://i1.sndcdn.com/artworks-large-id-nosize";
+        assert_eq!(thumb(odd, 48.0), format!("{odd}{AT}64"));
+        let td = |n: u32| format!("https://resources.tidal.com/images/1e/f1/{n}x{n}.jpg");
+        assert_eq!(thumb(&td(320), 48.0), format!("{}{AT}64", td(160)));
+        assert_eq!(thumb(&td(320), 560.0), format!("{}{AT}640", td(750)));
+        assert_eq!(thumb(&td(1280), 900.0), format!("{}{AT}1024", td(1280)));
+    }
+
+    #[test]
+    fn spotify_covers_are_asked_for_in_the_size_they_are_drawn() {
+        let id = "baf89eb11ec7c657805d2da0";
+        let of = |kind: &str| format!("https://i.scdn.co/image/{kind}{id}");
+        let small = of("ab67616d00004851");
+        assert_eq!(thumb(&small, 48.0), format!("{small}{AT}64"));
+        assert_eq!(thumb(&small, 226.0), format!("{}{AT}226", of("ab67616d00001e02")));
+        assert_eq!(thumb(&small, 500.0), format!("{}{AT}512", of("ab67616d0000b273")));
+        let face = of("ab6761610000f178");
+        assert_eq!(thumb(&face, 400.0), format!("{}{AT}512", of("ab6761610000e5eb")));
+    }
 
     #[test]
     fn bars_go_and_frames_stay() {

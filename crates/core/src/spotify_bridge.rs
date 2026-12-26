@@ -35,6 +35,20 @@ pub const LIKED_PLAYLIST_ID: &str = "spotify:playlist:liked";
 
 // --- tracks ----------------------------------------------------------------------------------
 
+/// Spotify lists a cover in several sizes and names the size in the middle of its address. The
+/// lists we get often only have the smallest, 64 pixels wide, so ask for the largest instead.
+fn large(url: &Option<String>) -> Option<String> {
+    let mut url = url.clone()?;
+    for (kind, size) in [("/image/ab67616d", "0000b273"), ("/image/ab676161", "0000e5eb")] {
+        if let Some(at) = url.find(kind).map(|i| i + kind.len()) {
+            if url.get(at..at + 8).is_some_and(|s| s.starts_with("0000")) {
+                url.replace_range(at..at + 8, size);
+            }
+        }
+    }
+    Some(url)
+}
+
 /// A Spotify [`Track`] as a queue/playlist [`SongItem`]. `is_upload`/`is_video` are always false
 /// (Spotify has neither), the thumbnail is the track cover, and the rating reads "indifferent" —
 /// Spotify's saved state is a library flag, not a per-row like the row UI can toggle.
@@ -49,7 +63,7 @@ pub fn track_to_song(track: &Track) -> SongItem {
         album_id: track.album_id.as_ref().map(|id| format!("{ALBUM}{id}")),
         duration: Some(fmt_duration(track.duration)),
         play_count: track.playcount.map(abbreviate),
-        thumbnail: track.cover.clone(),
+        thumbnail: large(&track.cover),
         set_video_id: None,
         added_by: None,
         added_by_avatar: None,
@@ -73,7 +87,7 @@ pub fn track_to_card(track: &Track) -> BrowseItem {
         id: format!("{TRACK}{}", track.id.clone().unwrap_or_default()),
         title: track.name.clone(),
         subtitle: (!track.artists.is_empty()).then(|| track.artists.clone()),
-        thumbnail: track.cover.clone(),
+        thumbnail: large(&track.cover),
         duration: Some(fmt_duration(track.duration)),
         artist_runs: artist_runs(&track.artist_refs),
         play_count: track.playcount.map(abbreviate),
@@ -92,7 +106,7 @@ pub fn album_to_card(album: &Album) -> BrowseItem {
         id: format!("{ALBUM}{}", album.id),
         title: album.name.clone(),
         subtitle: (!album.artists.is_empty()).then(|| album.artists.clone()),
-        thumbnail: album.cover.clone().or_else(|| album.cover_large.clone()),
+        thumbnail: large(&album.cover).or_else(|| large(&album.cover_large)),
         duration: None,
         artist_runs: Vec::new(),
         play_count: None,
@@ -109,7 +123,7 @@ pub fn saved_artist_to_card(artist: &SavedArtist) -> BrowseItem {
         id: format!("{ARTIST}{}", artist.id),
         title: artist.name.clone(),
         subtitle: None,
-        thumbnail: artist.cover.clone(),
+        thumbnail: large(&artist.cover),
         duration: None,
         artist_runs: Vec::new(),
         play_count: None,
@@ -145,7 +159,7 @@ pub fn playlist_to_card(playlist: &Playlist) -> BrowseItem {
         id: format!("{PLAYLIST}{}", playlist.id),
         title: playlist.name.clone(),
         subtitle: (!playlist.owner.is_empty()).then(|| playlist.owner.clone()),
-        thumbnail: playlist.cover.clone(),
+        thumbnail: large(&playlist.cover),
         duration: None,
         artist_runs: Vec::new(),
         play_count: None,
@@ -187,7 +201,7 @@ pub fn album_page(detail: &AlbumDetail) -> AlbumPage {
         subtitle: Some(album_type_line(album)),
         second_subtitle: Some(song_count(detail.tracks.len().max(album.track_count as usize))),
         description: None,
-        thumbnail: album.cover_large.clone().or_else(|| album.cover.clone()),
+        thumbnail: large(&album.cover_large).or_else(|| large(&album.cover)),
         items: detail.tracks.iter().map(track_to_song).collect(),
         continuation: None,
         explicit: detail.tracks.iter().any(|track| track.explicit),
@@ -202,7 +216,7 @@ pub fn album_page(detail: &AlbumDetail) -> AlbumPage {
 pub fn artist_page(id: &str, artist: &Artist) -> ArtistPage {
     ArtistPage {
         name: Some(artist.name.clone()),
-        thumbnail: artist.cover_large.clone(),
+        thumbnail: large(&artist.cover_large),
         description: artist.biography.clone(),
         subscribers: None,
         monthly_listeners: artist
@@ -245,7 +259,7 @@ pub fn playlist_page(
     PlaylistPage {
         title: Some(playlist.name.clone()),
         subtitle: (!playlist.owner.is_empty()).then(|| playlist.owner.clone()),
-        thumbnail: playlist.cover.clone(),
+        thumbnail: large(&playlist.cover),
         description: None,
         privacy: Some(if playlist.public { "PUBLIC" } else { "PRIVATE" }.to_owned()),
         cover: None,
@@ -568,6 +582,24 @@ mod tests {
             track_count: 50,
             modified_at: None,
         }
+    }
+
+    #[test]
+    fn covers_come_in_their_largest_size() {
+        let get = |u: &str| large(&Some(u.to_owned())).unwrap();
+        let id = "baf89eb11ec7c657805d2da0";
+        assert_eq!(
+            get(&format!("https://i.scdn.co/image/ab67616d00004851{id}")),
+            format!("https://i.scdn.co/image/ab67616d0000b273{id}")
+        );
+        assert_eq!(
+            get(&format!("https://i.scdn.co/image/ab6761610000f178{id}")),
+            format!("https://i.scdn.co/image/ab6761610000e5eb{id}")
+        );
+        for other in ["https://i.scdn.co/image/ab67616d", "https://mosaic.scdn.co/640/ab67616d"] {
+            assert_eq!(get(other), other);
+        }
+        assert_eq!(large(&None), None);
     }
 
     #[test]

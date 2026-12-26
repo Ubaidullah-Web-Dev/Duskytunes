@@ -8,7 +8,7 @@
 use serde::Deserialize;
 
 /// Artwork is addressed by a uuid with dashes replaced by slashes, at a size the caller picks.
-/// TIDAL serves a fixed ladder; 320 is the card size and 1280 the now-playing size.
+/// Albums, artists and playlists have different sizes. 160, 320 and 750 exist for all of them.
 pub fn cover_url(cover: &str, size: u32) -> Option<String> {
     let cover = cover.trim();
     if cover.is_empty() {
