@@ -49,13 +49,13 @@ pub fn figure(choice: &str, song: &str, light: bool) -> usize {
     usize::from(light)
 }
 
-pub fn next(now: &str) -> &'static str {
-    match FIGURES.iter().position(|f| f.key == now) {
-        Some(i) => FIGURES.get(i + 1).map_or("cover", |f| f.key),
-        None if now == "cover" => "",
-        None if now == "each" => FIGURES[0].key,
-        None => "each",
-    }
+/// By itself, one for each song, every statue, the cover, and round again.
+pub fn next(now: &str, back: bool) -> &'static str {
+    let mut all = vec!["", "each"];
+    all.extend(FIGURES.iter().map(|f| f.key));
+    all.push("cover");
+    let at = all.iter().position(|k| *k == now).unwrap_or(0);
+    all[(at + if back { all.len() - 1 } else { 1 }) % all.len()]
 }
 pub fn name(choice: &str) -> &'static str {
     match FIGURES.iter().find(|f| f.key == choice) {
@@ -136,12 +136,15 @@ mod tests {
     fn choices_go_round_and_songs_have_their_own() {
         let mut seen = vec![""];
         while seen.len() < 40 {
-            match next(seen.last().unwrap()) {
+            match next(seen.last().unwrap(), false) {
                 "" => break,
                 k => seen.push(k),
             }
         }
         assert_eq!(seen.len(), FIGURES.len() + 3);
+        for (i, k) in seen.iter().enumerate().skip(1) {
+            assert_eq!(next(k, true), seen[i - 1]);
+        }
         assert_eq!((figure("", "a", false), figure("nobody", "a", true)), (0, 1));
         assert_eq!(FIGURES[figure("lion", "a", false)].key, "lion");
         assert_eq!(figure("each", "abc", false), figure("each", "abc", true));

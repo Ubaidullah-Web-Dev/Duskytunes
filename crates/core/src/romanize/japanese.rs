@@ -11,7 +11,9 @@ use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 
 /// Where the package installs the dictionary.
 const DICT_PATH: &str = "/usr/share/duskytunes/dict/ipadic/system.dic.zst";
@@ -41,7 +43,7 @@ fn romanize_lines_with(dictionary: &Path, lines: &[&str]) -> Option<Arc<Vec<Stri
     if BROKEN.load(Ordering::Relaxed) {
         return None;
     }
-    let _loading = LOADING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _loading = LOADING.lock();
     if let Some(hit) = cached(key) {
         return Some(hit);
     }
@@ -49,7 +51,7 @@ fn romanize_lines_with(dictionary: &Path, lines: &[&str]) -> Option<Arc<Vec<Stri
         let mut worker = tokenizer.new_worker();
         lines.iter().map(|line| read_line(&mut worker, line)).collect::<Vec<_>>()
     })?);
-    let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut cache = CACHE.lock();
     if cache.len() == CACHED_SONGS {
         cache.pop_front();
     }
@@ -65,7 +67,7 @@ fn song_key(lines: &[&str]) -> u64 {
 
 /// A hit moves to the back, so the songs played most stay cached (least recently used goes first).
 fn cached(key: u64) -> Option<Arc<Vec<String>>> {
-    let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut cache = CACHE.lock();
     let at = cache.iter().position(|(k, _)| *k == key)?;
     let entry = cache.remove(at)?;
     let readings = entry.1.clone();
@@ -665,15 +667,15 @@ mod tests {
         // Keys no real song hashes to; only their relative order is checked, so tests running in
         // parallel may add entries meanwhile.
         let (older, newer) = (u64::MAX - 2, u64::MAX - 1);
-        let position = |key| CACHE.lock().unwrap().iter().position(|(k, _)| *k == key);
+        let position = |key| CACHE.lock().iter().position(|(k, _)| *k == key);
         {
-            let mut cache = CACHE.lock().unwrap();
+            let mut cache = CACHE.lock();
             cache.push_back((older, Arc::new(Vec::new())));
             cache.push_back((newer, Arc::new(Vec::new())));
         }
         assert!(cached(older).is_some());
         assert!(position(older) > position(newer), "a hit moves the song to the back");
-        CACHE.lock().unwrap().retain(|(k, _)| *k != older && *k != newer);
+        CACHE.lock().retain(|(k, _)| *k != older && *k != newer);
     }
 
     #[test]

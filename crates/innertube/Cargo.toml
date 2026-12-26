@@ -9,6 +9,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
+parking_lot = "0.12"
+futures-util = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json"] }
 tokio = { workspace = true, features = ["time"] }
 sha1 = "0.10"

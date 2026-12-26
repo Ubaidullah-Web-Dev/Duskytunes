@@ -1631,6 +1631,7 @@ dependencies = [
  "duskytunes-protocol",
  "duskytunes-soundcloud",
  "duskytunes-tidal",
+ "futures-util",
  "innertube",
  "ksni",
  "libc",
@@ -3243,7 +3244,9 @@ dependencies = [
 name = "innertube"
 version = "3.0.1"
 dependencies = [
+ "futures-util",
  "hex",
+ "parking_lot",
  "reqwest",
  "rustypipe",
  "serde",

@@ -4,7 +4,7 @@ use super::float;
 use super::kit::*;
 use crate::app::{App, Message};
 use crate::face::{self, Face, BANG, DIDONE_IT, PRESS};
-use crate::keys::{listed, SHEET};
+use crate::keys::SHEET;
 use crate::theme::{self, alpha, fs};
 use crate::widgets::label;
 use iced::widget::{column, container, row, space, text as para};
@@ -111,7 +111,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
     let f = face::now();
     let (name, rows) = SHEET[n];
     let chord = face::chord(&l.t, l.accent);
-    let loud = chord[[0, 2, 4][n % 3]];
+    let loud = chord[[0, 2, 4, 1][n % 4]];
     let title = |font: Font, size: f32, c: Color| label(name).font(font).size(size).color(c);
     let head: El = match f {
         Face::Lithic => title(theme::display(), 19.0, l.p.ink).into(),
@@ -131,9 +131,9 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
     };
     let ruled = matches!(f, Face::Magazine | Face::Ink);
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
-    for (keys, what) in rows.iter().filter(|r| listed(r.1)) {
-        let what = para(*what).font(theme::ui()).size(fs::MD).line_height(1.2).color(l.p.ink_dim);
-        let r = row![container(caps(l, keys, loud)).width(keys_w()), what.width(Fill)]
+    for r in rows.iter().filter(|r| r.listed()) {
+        let what = para(r.what).font(theme::ui()).size(fs::MD).line_height(1.2).color(l.p.ink_dim);
+        let r = row![container(caps(l, &r.shown(), loud)).width(keys_w()), what.width(Fill)]
             .spacing(10)
             .align_y(Center);
         c = c.push(container(r).padding([3, 0]).height(Length::Shrink));
@@ -162,15 +162,15 @@ pub fn view(app: &App) -> El<'_> {
             .width(Fill)
     };
     let body: El = match columns(app) {
-        3 => row![pile(&[0]), pile(&[1]), pile(&[2])].spacing(gap).into(),
-        2 => row![pile(&[0, 1]), pile(&[2])].spacing(gap).into(),
-        _ => pile(&[0, 1, 2]).into(),
+        3 => row![pile(&[0]), pile(&[1]), pile(&[2, 3])].spacing(gap).into(),
+        2 => row![pile(&[0, 2]), pile(&[1, 3])].spacing(gap).into(),
+        _ => pile(&[0, 1, 2, 3]).into(),
     };
     let count = |n: usize| SHEET[n].1.len() as f32 * if cards { 31.0 } else { 33.0 } + 84.0;
     let high = match columns(app) {
-        3 => count(1).max(count(2)),
-        2 => (count(0) + count(1)).max(count(2)),
-        _ => count(0) + count(1) + count(2),
+        3 => count(1).max(count(2) + count(3)),
+        2 => (count(0) + count(2)).max(count(1) + count(3)),
+        _ => (0..4).map(count).sum(),
     };
     let room = app.size.height - 170.0;
     let body: El = if high > room {

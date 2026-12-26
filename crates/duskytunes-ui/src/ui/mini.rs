@@ -120,7 +120,7 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     let url = app.pb.now.as_ref().map(|n| Track(n).thumbnail()).unwrap_or_default();
     if app.film.showing() {
         let name = crate::widgets::cover::MINI;
-        return super::film::switched(app, super::film::screen(app, name, &url, w, h), w);
+        return super::film::screen(app, name, &url, w, h);
     }
     let src = crate::art::thumb(&url, w.max(h) * app.density());
     let plate = move |c: Color| {
@@ -155,7 +155,6 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
             }
         }
     };
-    let pic = super::film::switched(app, pic, w);
     if !shade {
         return pic;
     }
@@ -229,6 +228,19 @@ fn like(app: &App) -> Option<El<'_>> {
             .size(16.0)
             .dia(32.0)
             .on(&app.look, Some(Message::ToggleLike))
+    })
+}
+
+/// Cover or video. A button among the others: on a cover this small the usual switch would lie on top
+/// of them.
+fn film(app: &App) -> Option<El<'_>> {
+    app.film.there().then(|| {
+        ib("film")
+            .size(16.0)
+            .dia(32.0)
+            .active(app.film.showing())
+            .tip(crate::keys::hint("Video", crate::keys::Act::Video))
+            .on(&app.look, Some(Message::Film(super::film::F::Toggle)))
     })
 }
 
@@ -430,10 +442,7 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
             row![dash, label("Duskytunes").size(8.0).color(l.p.ink_dim)].spacing(8).align_y(Center),
         );
     }
-    let mut ends = row![].spacing(6).align_y(Center);
-    if let Some(b) = like(app) {
-        ends = ends.push(b);
-    }
+    let ends = row![].spacing(6).align_y(Center).push(film(app)).push(like(app));
     let ends =
         ends.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let head =
@@ -486,10 +495,7 @@ fn tall<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let top_h = h - foot_h;
     let (title, _, _) = words(app);
     let top_round = Radius { top_left: ROUND, top_right: ROUND, ..Radius::default() };
-    let mut ends = row![].spacing(4).align_y(Center);
-    if let Some(b) = like(app) {
-        ends = ends.push(b);
-    }
+    let ends = row![].spacing(4).align_y(Center).push(film(app)).push(like(app));
     let ends =
         ends.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let head = |on: bool| {
@@ -545,6 +551,7 @@ fn bar(app: &App, w: f32, h: f32) -> El<'_> {
     if w >= 470.0 {
         tail = tail.push(volume(app, w >= 620.0));
     }
+    let tail = tail.push(film(app).filter(|_| w >= 400.0));
     let tail =
         tail.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let name = handle(container(name).width(Fill).center_y(if two { iced::Shrink } else { Fill }));

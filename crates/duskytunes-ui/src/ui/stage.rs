@@ -243,13 +243,16 @@ pub fn focus(app: &App) -> El<'_> {
         space::horizontal(),
         ib("card")
             .dia(36.0)
-            .tip("Lyric card \u{b7} C")
+            .tip(crate::keys::hint("Lyric card", crate::keys::Act::Card))
             .on(l, Some(Message::Card(super::card::C::Open))),
-        ib("theatre").dia(36.0).tip("Whole screen \u{b7} T").on(l, Some(Message::Theatre(true))),
+        ib("theatre")
+            .dia(36.0)
+            .tip(crate::keys::hint("Whole screen", crate::keys::Act::Whole))
+            .on(l, Some(Message::Theatre(true))),
         ib("close")
             .dia(36.0)
             .outlined()
-            .tip("Leave Focus Mode \u{b7} F")
+            .tip(crate::keys::hint("Leave focus mode", crate::keys::Act::Focus))
             .on(l, Some(Message::Focus(false)))
     ]
     .align_y(Center);

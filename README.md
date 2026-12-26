@@ -97,16 +97,21 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 | Key | Action |
 | --- | --- |
 | `Space` | Play or pause |
-| `N` `P` | Next or previous song |
+| `N` `P` | Next, previous song |
 | `Left` `Right` | Back or forward 5 seconds |
-| `Up` `Down` | Volume |
-| `Ctrl K` | Search |
-| `E` | Now Playing |
-| `T` | Full-screen visualizer |
-| `V` | Next visualizer style |
-| `G` | Next statue |
+| `Up` `Down` | Louder, quieter |
+| `H` | Heart: like the song |
+| `Ctrl K` `/` | Search everything |
+| `Enter` | Now Playing |
+| `L` | Lyrics |
+| `Q` | Queue |
 | `I` | Mini player |
-| `X` | Equalizer |
+| `W` | Watch the video |
+| `E` | Equalizer and sound |
+| `U` `Shift U` | Next interface, previous |
+| `C` `Shift C` | Next colours, previous |
+| `D` | Dark or light |
+| `V` `Shift V` | Next visualizer, previous |
 | `?` | All shortcuts |
 
 ## Update

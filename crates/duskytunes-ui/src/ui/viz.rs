@@ -24,8 +24,11 @@ macro_rules! choices {
             pub fn key(self) -> &'static str { match self { $($name::$v => $key),+ } }
             pub fn parse(s: &str) -> Self { Self::ALL.iter().copied().find(|x| x.key().eq_ignore_ascii_case(s)).unwrap_or_default() }
             pub fn next(self) -> Self {
-                let i = Self::ALL.iter().position(|x| *x == self).unwrap_or(0);
-                Self::ALL[(i + 1) % Self::ALL.len()]
+                self.step(false)
+            }
+            pub fn step(self, back: bool) -> Self {
+                let (i, n) = (self as usize, Self::ALL.len());
+                Self::ALL[(i + if back { n - 1 } else { 1 }) % n]
             }
         }
     };
@@ -600,6 +603,16 @@ impl canvas::Program<Message> for Chart {
 impl Shape {
     pub fn name(self) -> String {
         super::kit::sentence(self.key())
+    }
+    /// Through all of them, with none at all in between.
+    pub fn cycle(now: Option<Shape>, back: bool) -> Option<Shape> {
+        let (first, last) = (Shape::ALL[0], Shape::ALL[Shape::ALL.len() - 1]);
+        let (start, end) = if back { (last, first) } else { (first, last) };
+        match now {
+            None => Some(start),
+            Some(s) if s == end => None,
+            Some(s) => Some(s.step(back)),
+        }
     }
     pub fn free(self) -> bool {
         use Shape::*;

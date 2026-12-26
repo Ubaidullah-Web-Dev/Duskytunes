@@ -178,7 +178,8 @@ pub fn landing(app: &App) -> El<'_> {
     } else if let Some(s) = fresh {
         col = col.push(super::home::shelf(app, s));
     }
-    let hint = "Press Ctrl K to search from anywhere.";
+    let hint =
+        format!("Press {} to search from anywhere.", crate::keys::key_of(crate::keys::Act::Search));
     col = col.push(label(hint).size(fs::SM).color(l.ink_faint()));
     vscroll(l, "page", col).into()
 }

@@ -5,6 +5,7 @@
 //! own response. So it slots in at the videoId level only: "our direct clients all failed →
 //! ask rustypipe to resolve the whole id." It must be able to carry the queue SOLO.
 
+use futures_util::FutureExt;
 use rustypipe::client::RustyPipe;
 use rustypipe::error::{Error as RpError, ExtractionError, UnavailabilityReason};
 use rustypipe::model::AudioStream;
@@ -42,13 +43,16 @@ pub async fn resolve(video_id: &str, prefer_high: bool) -> Result<StreamCandidat
     // ./rustypipe_reports/, and an installed app's CWD may not be writable).
     let storage = std::env::temp_dir().join("duskytunes-rustypipe");
     std::fs::create_dir_all(&storage).ok();
-    let player = RustyPipe::builder()
+    let query = RustyPipe::builder()
         .storage_dir(storage)
         .build()
         .map_err(|e| FallbackError::RustyPipe(e.to_string()))?
-        .query()
-        .player(video_id)
+        .query();
+    // It panics when its very first request fails, so without internet.
+    let player = std::panic::AssertUnwindSafe(query.player(video_id))
+        .catch_unwind()
         .await
+        .map_err(|e| FallbackError::RustyPipe(what_panicked(&*e)))?
         .map_err(map_err)?;
 
     let best = pick_audio(&player.audio_streams, prefer_high).ok_or(FallbackError::NoAudio)?;
@@ -62,6 +66,15 @@ pub async fn resolve(video_id: &str, prefer_high: bool) -> Result<StreamCandidat
         title: player.details.name.clone(),
         duration_secs: Some(player.details.duration),
     })
+}
+
+fn what_panicked(e: &(dyn std::any::Any + Send)) -> String {
+    let said = e.downcast_ref::<String>().map_or("", String::as_str);
+    if said.contains("Http(") {
+        "network: no answer from YouTube".into()
+    } else {
+        format!("it panicked: {said}")
+    }
 }
 
 fn pick_audio(streams: &[AudioStream], prefer_high: bool) -> Option<&AudioStream> {

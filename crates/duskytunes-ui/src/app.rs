@@ -291,7 +291,7 @@ pub enum Message {
     Film(ui::film::F),
     Theatre(bool),
     TheatreWords,
-    StatueNext,
+    StatueNext(bool),
     StatueIs(&'static str),
     Wearing,
     SleepMenu,
@@ -1408,8 +1408,8 @@ impl App {
             Message::Film(m) => return self.film(m),
             Message::Theatre(on) => return self.theatre(on),
             Message::TheatreWords => self.theatre_words = !self.theatre_words,
-            Message::StatueNext => {
-                let next = stone::next(self.statue_choice());
+            Message::StatueNext(back) => {
+                let next = stone::next(self.statue_choice(), back);
                 let _ = self.apply(Message::StatueIs(next));
                 return self.say(format!("Statue: {}", stone::name(next)), ToastKind::Info);
             }
@@ -3301,13 +3301,10 @@ impl App {
     }
 
     fn key(&mut self, ev: keyboard::Event) -> Task<Message> {
-        let keyboard::Event::KeyPressed { key, modified_key, modifiers, repeat, .. } = ev else {
+        let keyboard::Event::KeyPressed { key, repeat, .. } = &ev else {
             return Task::none();
         };
         match key.as_ref() {
-            Key::Character("k") if modifiers.control() && self.mini.is_none() => {
-                self.quick(Q::Palette)
-            }
             Key::Named(Named::ArrowDown) if self.quick_open() => self.quick(Q::Step(1)),
             Key::Named(Named::ArrowUp) if self.quick_open() => self.quick(Q::Step(-1)),
             Key::Named(Named::Escape) if self.quick_open() => self.quick(Q::Close),
@@ -3328,7 +3325,10 @@ impl App {
                 Task::none()
             }
             Key::Named(Named::Escape) => Task::none(),
-            key => self.shortcut(key, modified_key.as_ref(), modifiers, repeat),
+            _ => match crate::keys::find(&ev) {
+                Some(act) => self.shortcut(act, *repeat),
+                None => Task::none(),
+            },
         }
     }
 
@@ -3441,7 +3441,7 @@ impl App {
                 self.viz.focus = true;
             }
             "tint" => self.viz.tint = Tint::parse(arg),
-            "style" => return self.next_style(),
+            "style" => return self.next_style(false),
             "keys" => return self.apply(Message::OpenDialog(Dialog::Keys)),
             "together" => {
                 return self.together(if arg.is_empty() { T::Open } else { T::Host(arg == "host") })
@@ -3505,11 +3505,11 @@ impl App {
                 iced::Event::Window(window::Event::Rescaled(s)) => Some(Message::Rescaled(id, s)),
                 _ => None,
             }),
-            // Text fields swallow Escape and Ctrl+K, so listen for them separately.
+            // A text field swallows Escape, so listen for it separately.
             iced::event::listen_with(|ev, status, _| match ev {
                 iced::Event::Keyboard(ev) => {
-                    let ours = matches!(&ev, keyboard::Event::KeyPressed { key, modifiers, .. }
-                        if *key == Key::Named(Named::Escape) || (modifiers.control() && key.as_ref() == Key::Character("k")));
+                    let ours = matches!(&ev, keyboard::Event::KeyPressed { key, .. }
+                        if *key == Key::Named(Named::Escape));
                     (ours || status == iced::event::Status::Ignored).then_some(Message::Key(ev))
                 }
                 _ => None,

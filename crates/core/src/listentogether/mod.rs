@@ -682,7 +682,7 @@ mod tests {
         let sink = std::sync::Arc::new(RecordingSink::default());
         let (session, _rx) = LtSession::new(sink.clone(), "wss://example.invalid".into());
         session.emit_state().await;
-        let events = sink.events.lock().unwrap();
+        let events = sink.events.lock();
         assert_eq!(events.last().map(|e| e.0), Some("lt-state"));
     }
 }

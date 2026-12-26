@@ -100,7 +100,10 @@ pub fn view(app: &App) -> El<'_> {
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
     let figure: El = if face::now() == Face::Lithic {
-        ib("statue").dia(42.0).tip("Next statue \u{b7} G").on(l, Some(Message::StatueNext))
+        ib("statue")
+            .dia(42.0)
+            .tip(crate::keys::hint("Next statue", crate::keys::Act::Statue(false)))
+            .on(l, Some(Message::StatueNext(false)))
     } else {
         space().into()
     };
@@ -115,13 +118,20 @@ pub fn view(app: &App) -> El<'_> {
         ib("next").dia(48.0).plated().on(l, call("next_track")),
         space::horizontal(),
         super::film::switch(app, 400.0).unwrap_or_else(|| space().into()),
-        ib("mic").dia(42.0).active(sing).tip("Lyrics \u{b7} Y").on(l, Some(Message::TheatreWords)),
+        ib("mic")
+            .dia(42.0)
+            .active(sing)
+            .tip(crate::keys::hint("Lyrics", crate::keys::Act::Lyrics))
+            .on(l, Some(Message::TheatreWords)),
         figure,
         ib("dashboard")
             .dia(42.0)
-            .tip("Next visualizer \u{b7} V")
+            .tip(crate::keys::hint("Next visualizer", crate::keys::Act::Style(false)))
             .on(l, Some(Message::HeroStyle(app.hero_shape().next()))),
-        ib("close").dia(42.0).tip("Leave \u{b7} Esc").on(l, Some(Message::Theatre(false))),
+        ib("close")
+            .dia(42.0)
+            .tip(crate::keys::hint("Leave", crate::keys::Act::Close))
+            .on(l, Some(Message::Theatre(false))),
     ]
     .spacing(8)
     .align_y(Center);

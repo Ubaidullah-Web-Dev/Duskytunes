@@ -69,7 +69,7 @@ pub fn view(app: &App) -> El<'_> {
     .spacing(10)
     .align_y(Center);
     if h.query.is_empty() && full_width(app) >= 700.0 {
-        bar = bar.push(eyebrow("Ctrl K", l.ink_faint()));
+        bar = bar.push(eyebrow(crate::keys::key_of(crate::keys::Act::Search), l.ink_faint()));
     }
     let bar = container(bar)
         .padding([0, 14])
@@ -93,12 +93,14 @@ pub fn view(app: &App) -> El<'_> {
             ..looks::Style::default()
         }
     });
-    let figure = ib("statue").tip("Next statue \u{b7} G").on(l, Some(Message::StatueNext));
+    let figure = ib("statue")
+        .tip(crate::keys::hint("Next statue", crate::keys::Act::Statue(false)))
+        .on(l, Some(Message::StatueNext(false)));
     let head = row![
         container(typed(l, bar)).max_width(420).width(Fill),
         space::horizontal(),
         figure,
-        tipped(l, style, "Next visualizer \u{b7} V")
+        tipped(l, style, crate::keys::hint("Next visualizer", crate::keys::Act::Style(false)))
     ]
     .align_y(Center);
 
@@ -357,11 +359,14 @@ fn hero(app: &App) -> El<'_> {
             .push(
                 ib("theatre")
                     .dia(42.0)
-                    .tip("Whole screen \u{b7} T")
+                    .tip(crate::keys::hint("Whole screen", crate::keys::Act::Whole))
                     .on(l, Some(Message::Theatre(true))),
             )
             .push(
-                ib("music").dia(42.0).tip("Focus Mode \u{b7} F").on(l, Some(Message::Focus(true))),
+                ib("music")
+                    .dia(42.0)
+                    .tip(crate::keys::hint("Focus mode", crate::keys::Act::Focus))
+                    .on(l, Some(Message::Focus(true))),
             );
     }
     let song = mouse_area(song).on_right_press(Message::NowMenu);

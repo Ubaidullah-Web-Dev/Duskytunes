@@ -26,6 +26,7 @@ innertube = { path = "../innertube" }
 player = { path = "../player" }
 libc = "0.2"
 parking_lot = "0.12"
+futures-util = { workspace = true }
 urlencoding = "2"
 url = "2"
 base64 = "0.22"

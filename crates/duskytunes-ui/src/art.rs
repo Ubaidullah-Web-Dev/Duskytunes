@@ -303,9 +303,14 @@ async fn load_inner(key: &str) -> Result<Art, String> {
     let (url, cap) = parts(key);
     let bytes = fetch(url).await?;
     let key = key.to_string();
-    tokio::task::spawn_blocking(move || decode(&key, &bytes, cap))
+    let art = tokio::task::spawn_blocking(move || decode(&key, &bytes, cap))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if art.is_err() && !url.starts_with("file://") {
+        // Not a picture, so ask again next time.
+        let _ = tokio::fs::remove_file(cache_path(url)).await;
+    }
+    art
 }
 
 async fn fetch(url: &str) -> Result<Vec<u8>, String> {
@@ -325,7 +330,11 @@ async fn fetch(url: &str) -> Result<Vec<u8>, String> {
                 if let Some(dir) = disk.parent() {
                     let _ = tokio::fs::create_dir_all(dir).await;
                 }
-                let _ = tokio::fs::write(&disk, &b).await;
+                // Written beside it first: half a cover would stay broken for good.
+                let tmp = disk.with_extension("tmp");
+                if tokio::fs::write(&tmp, &b).await.is_ok() {
+                    let _ = tokio::fs::rename(&tmp, &disk).await;
+                }
                 b
             }
         }

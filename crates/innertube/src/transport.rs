@@ -1,6 +1,8 @@
 //! HTTP transport. write API. Pure — no Tauri/webview/mpv.
 
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+
+use parking_lot::RwLock;
 use std::time::Duration;
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -92,39 +94,39 @@ impl InnerTube {
 
     /// True when a login cookie is set.
     pub fn is_logged_in(&self) -> bool {
-        self.session.read().unwrap().cookie.is_some()
+        self.session.read().cookie.is_some()
     }
 
     /// The current visitorData (read fresh per resolve — a login may have refreshed it).
     pub fn visitor_data(&self) -> Option<String> {
-        self.session.read().unwrap().visitor_data.clone()
+        self.session.read().visitor_data.clone()
     }
 
     /// The current cookie header, if logged in (for the stream-validation HEAD request).
     pub fn cookie(&self) -> Option<String> {
-        self.session.read().unwrap().cookie.clone()
+        self.session.read().cookie.clone()
     }
 
     pub fn set_cookie(&self, cookie: Option<String>) {
-        self.session.write().unwrap().cookie = cookie;
+        self.session.write().cookie = cookie;
     }
 
     pub fn set_data_sync_id(&self, id: Option<String>) {
-        self.session.write().unwrap().data_sync_id = id;
+        self.session.write().data_sync_id = id;
     }
 
     pub fn data_sync_id(&self) -> Option<String> {
-        self.session.read().unwrap().data_sync_id.clone()
+        self.session.read().data_sync_id.clone()
     }
 
     pub fn set_visitor_data(&self, vd: Option<String>) {
-        self.session.write().unwrap().visitor_data = vd;
+        self.session.write().visitor_data = vd;
     }
 
     /// Build the request `context` for a client from the current session. Crate-internal — the
     /// endpoints facade calls it. Reads and drops the lock synchronously (no `.await` inside).
     pub(crate) fn context_for(&self, client: &YouTubeClient) -> crate::models::context::Context {
-        let s = self.session.read().unwrap();
+        let s = self.session.read();
         // `onBehalfOfUser` makes Google *require* a credential: with no cookie it turns a request
         // that would have worked anonymously into a hard 401. Only send it when we can authenticate.
         let dsid = s.cookie.as_ref().and(s.data_sync_id.as_deref());
@@ -139,7 +141,7 @@ impl InnerTube {
         client: &YouTubeClient,
         data_sync_id: &str,
     ) -> crate::models::context::Context {
-        let s = self.session.read().unwrap();
+        let s = self.session.read();
         let dsid = s.cookie.as_ref().map(|_| data_sync_id);
         client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
     }
@@ -250,7 +252,7 @@ impl InnerTube {
         set(&mut h, "referer", REFERER);
         set(&mut h, "user-agent", &client.user_agent);
 
-        let s = self.session.read().unwrap();
+        let s = self.session.read();
         if let Some(vd) = &s.visitor_data {
             set(&mut h, "x-goog-visitor-id", vd);
         }

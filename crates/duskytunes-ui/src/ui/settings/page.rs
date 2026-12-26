@@ -2,6 +2,7 @@
 //! go through all of them.
 
 use super::*;
+use crate::keys::Act;
 use crate::theme::alpha;
 use crate::ui::float::{choose, segments};
 use crate::widgets::pill::pill as marker;
@@ -72,10 +73,13 @@ fn group<'a>(title: &'static str, items: Vec<Item<'a>>) -> Group<'a> {
     Group { title, items }
 }
 
-fn flip<'a>(l: &Look, name: &str, desc: &str, on: bool, msg: Set) -> Item<'a> {
+fn flip<'a>(l: &Look, name: &str, desc: impl Into<String>, on: bool, msg: Set) -> Item<'a> {
     let msg = Message::Set(msg);
     let body = Body::Side(toggle(l, on, msg.clone()));
     Item { click: Some(msg), ..item(name, desc, body) }
+}
+fn press(act: Act, what: &str) -> String {
+    format!("Press {} {what}", crate::keys::key_of(act))
 }
 /// A setting of the daemon that is on or off.
 fn switch<'a>(app: &App, key: &'static str, usual: bool, name: &str, desc: &str) -> Item<'a> {
@@ -403,7 +407,7 @@ fn look(app: &App) -> Vec<Group<'_>> {
         .also("palette theme"),
         item(
             "Light or dark",
-            "Press D anywhere to switch.",
+            press(Act::Tone, "anywhere to switch."),
             Body::Side(segments(
                 l,
                 "set-tone",
@@ -434,7 +438,8 @@ fn look(app: &App) -> Vec<Group<'_>> {
             "Home",
             vec![item(
                 "Who stands on Home",
-                "A statue, or the cover of the song with its video. Press G to go through them.",
+                "A statue, or the cover of the song with its video. ".to_string()
+                    + &press(Act::Statue(false), "to go through them."),
                 Body::Side(list(l, all.collect())),
             )
             .also("statue cover video")],
@@ -550,7 +555,9 @@ fn skins(app: &App) -> Item<'_> {
         let go = btn(l, None, "Create", true, Message::Set(Set::ForkCreate));
         col = col.push(row![typed(l, boxed(l, f).max_width(320)), go].spacing(8));
     }
-    let about = "The palette of the window. System follows your Dusky desktop and its wallpaper. Press J to go through them.";
+    let about = "The palette of the window. System follows your Dusky desktop and its wallpaper. "
+        .to_string()
+        + &press(Act::Colours(false), "to go through them.");
     item("Skin", about, Body::Under(col.into())).also("theme matugen palette")
 }
 
@@ -578,7 +585,8 @@ fn sound(app: &App) -> Vec<Group<'_>> {
         flip(
             l,
             "Audio lab",
-            "Extra instruments on every page: spectrum, oscilloscope and vectorscope. Press A to show or hide them.",
+            "Extra instruments on every page: spectrum, oscilloscope and vectorscope. ".to_string()
+                + &press(Act::Lab, "to show or hide them."),
             lab,
             Set::Pref("audiophileMode", json!(!lab)),
         )
@@ -1232,26 +1240,36 @@ fn log(app: &App) -> Item<'_> {
         col = col.push(small(l, "Nothing went wrong. That is good news."));
     }
     let mono = |t: String, c: Color| label(t).font(theme::mono()).size(fs::XS).color(c);
-    let rows = all.iter().take(200).map(|e| {
+    // The same thing again right after itself is one row with a number.
+    let same = |a: &Value, b: &Value| ["target", "message", "level"].iter().all(|k| a[k] == b[k]);
+    let runs: Vec<_> = all.chunk_by(same).collect();
+    let wide = app.size.width >= 1000.0;
+    let rows = runs.iter().take(200).map(|run| {
+        let e = &run[0];
         let c = if text(e, "level") == "error" { l.p.alert } else { l.p.sun };
         let dot = container(container(space()).width(8).height(8).style(plate_bare(c, 4.0)))
             .padding(pad(4.0, 0.0, 0.0, 0.0));
         let at = crate::clock::stamp(e.get("ts").and_then(Value::as_f64).unwrap_or(0.0));
         let from = format!("{} {}", text(e, "source"), text(e, "target"));
-        let message =
-            para(text(e, "message")).font(theme::mono()).size(fs::XS).color(l.p.ink).width(Fill);
-        row![
-            dot,
-            mono(at, l.ink_faint()),
-            container(mono(from, l.p.ink_dim)).max_width(184),
-            message
-        ]
-        .spacing(8)
-        .into()
+        let times = if run.len() > 1 { format!("  ({} times)", run.len()) } else { "".into() };
+        // Web addresses have no spaces to break at.
+        let message = para(format!("{}{times}", text(e, "message")))
+            .font(theme::mono())
+            .size(fs::XS)
+            .color(l.p.ink)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+            .width(Fill);
+        let (at, from) = (mono(at, l.ink_faint()), mono(from, l.p.ink_dim).fill());
+        if wide {
+            row![dot, at.width(96), container(from).width(200), message].spacing(8).into()
+        } else {
+            let head = row![at, container(from).width(Fill)].spacing(8);
+            row![dot, column![head, message].spacing(1).width(Fill)].spacing(8).into()
+        }
     });
     col = col.push(column(rows).spacing(4));
-    if all.len() > 200 {
-        let m = format!("The newest 200 of {}. The filters or the file show the rest.", all.len());
+    if runs.len() > 200 {
+        let m = format!("The newest 200 of {}. The filters or the file show the rest.", runs.len());
         col = col.push(faint(l, m));
     }
     item("Log", counts, Body::Under(col.into())).also("diagnostics errors warnings")
@@ -1324,7 +1342,7 @@ fn about(app: &App) -> Vec<Group<'_>> {
             vec![
                 item(
                     "Keyboard shortcuts",
-                    "Press ? anywhere to see them.",
+                    press(Act::Keys, "anywhere to see them."),
                     Body::Side(btn(
                         l,
                         None,

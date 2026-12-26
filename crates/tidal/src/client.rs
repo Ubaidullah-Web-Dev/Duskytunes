@@ -42,6 +42,8 @@ impl Tidal {
             http: reqwest::Client::builder()
                 .no_brotli()
                 .user_agent(USER_AGENT)
+                .connect_timeout(std::time::Duration::from_secs(12))
+                .timeout(std::time::Duration::from_secs(60))
                 .build()
                 .unwrap_or_default(),
             cache_dir,

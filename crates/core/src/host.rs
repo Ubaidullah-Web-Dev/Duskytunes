@@ -92,7 +92,7 @@ impl Paths {
 #[cfg(test)]
 pub mod test_support {
     use super::*;
-    use std::sync::Mutex;
+    use parking_lot::Mutex;
 
     /// An `EventSink` that records what was emitted, for unit tests of the core.
     #[derive(Default)]
@@ -102,7 +102,7 @@ pub mod test_support {
 
     impl EventSink for RecordingSink {
         fn emit(&self, event: &'static str, payload: Value) {
-            self.events.lock().unwrap().push((event, payload));
+            self.events.lock().push((event, payload));
         }
     }
 }
@@ -117,7 +117,7 @@ mod tests {
         let sink = RecordingSink::default();
         sink.emit("playback-state", Value::String("playing".into()));
         sink.emit("position", serde_json::json!({ "position": 1.5 }));
-        let events = sink.events.lock().unwrap();
+        let events = sink.events.lock();
         assert_eq!(events[0].0, "playback-state");
         assert_eq!(events[1].1["position"], 1.5);
     }

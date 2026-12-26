@@ -7,6 +7,7 @@ use iced::widget::{
     button as looks, center, container, image, row, sensor, space, stack, text_input,
 };
 use iced::{Background, Border, Color, Element, Fill, Length, Padding, Shadow};
+use std::borrow::Cow;
 
 pub type El<'a> = Element<'a, Message>;
 
@@ -76,7 +77,7 @@ pub struct IconBtn {
     pub fill: Option<Color>,
     pub plated: bool,
     pub width: Option<f32>,
-    pub tip: &'static str,
+    pub tip: Cow<'static, str>,
     pub likes: Option<String>,
 }
 
@@ -99,7 +100,7 @@ pub fn ib(icon: &'static str) -> IconBtn {
         fill: None,
         plated: false,
         width: None,
-        tip: "",
+        tip: "".into(),
         likes: None,
     }
 }
@@ -133,8 +134,8 @@ impl IconBtn {
         self.outlined = true;
         self
     }
-    pub fn tip(mut self, s: &'static str) -> Self {
-        self.tip = s;
+    pub fn tip(mut self, s: impl Into<Cow<'static, str>>) -> Self {
+        self.tip = s.into();
         self
     }
     pub fn on<'a>(self, l: &Look, msg: Option<Message>) -> El<'a> {
@@ -218,23 +219,25 @@ pub fn typed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::ring(l.line_strong(), l.radius(), content).into()
 }
 
-fn usual_tip(icon: &str) -> &'static str {
-    match icon {
-        "shuffle" => "Shuffle \u{b7} S",
-        "previous" => "Previous track \u{b7} P",
-        "next" => "Next track \u{b7} N",
-        "sidebar" => "Navigation \u{b7} B",
-        "arrow-left" => "Back",
-        "account" => "Accounts",
-        "rail-collapse" => "Collapse \u{b7} B",
-        "chevron-right" => "Hide this panel",
-        "mic" => "Lyrics \u{b7} Y",
-        "queue" => "Queue \u{b7} Q",
-        "expand" => "Now Playing \u{b7} E",
-        "rail-expand" => "Open full Duskytunes \u{b7} I",
-        "more" => "More",
-        _ => "",
-    }
+fn usual_tip(icon: &str) -> Cow<'static, str> {
+    use crate::keys::{hint, Act};
+    let (what, act) = match icon {
+        "shuffle" => ("Shuffle", Act::Shuffle),
+        "previous" => ("Previous song", Act::Previous),
+        "next" => ("Next song", Act::Next),
+        "sidebar" => ("Navigation", Act::Sidebar),
+        "arrow-left" => ("Back", Act::Back),
+        "account" => return "Accounts".into(),
+        "rail-collapse" => ("Collapse", Act::Sidebar),
+        "chevron-right" => return "Hide this panel".into(),
+        "mic" => ("Lyrics", Act::Lyrics),
+        "queue" => ("Queue", Act::Queue),
+        "expand" => ("Now Playing", Act::NowPlaying),
+        "rail-expand" => ("Open full Duskytunes", Act::Mini),
+        "more" => return "More".into(),
+        _ => return "".into(),
+    };
+    hint(what, act).into()
 }
 
 pub fn tipped<'a>(l: &Look, what: impl Into<El<'a>>, tip: impl Into<String>) -> El<'a> {
@@ -666,7 +669,7 @@ pub fn field_in<'a>(
 ) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
-    text_input(hint, value)
+    let field = text_input(hint, value)
         .id(id)
         .on_input(on)
         .on_submit(submit)
@@ -680,8 +683,8 @@ pub fn field_in<'a>(
             placeholder: t.ink_faint(),
             value: t.p.ink,
             selection: alpha(accent, 0.35),
-        })
-        .into()
+        });
+    crate::widgets::keep(field)
 }
 
 pub fn sentence(s: &str) -> String {

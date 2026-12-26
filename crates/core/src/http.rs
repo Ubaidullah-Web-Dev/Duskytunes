@@ -22,11 +22,14 @@ pub const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 pub fn client() -> &'static reqwest::Client {
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
     HTTP.get_or_init(|| {
-        // No default User-Agent and no default timeout: both are set per request, by the callers
-        // that actually need them.
+        // No default User-Agent: it is set per request, by the callers that need one. The two
+        // limits below catch dead connections; how long a whole request may take is up to the
+        // callers too.
         // A brotli decoder takes megabytes for every answer it unpacks, gzip a few kilobytes.
         reqwest::Client::builder()
             .no_brotli()
+            .connect_timeout(std::time::Duration::from_secs(12))
+            .read_timeout(std::time::Duration::from_secs(30))
             .pool_idle_timeout(std::time::Duration::from_secs(90))
             .pool_max_idle_per_host(4)
             .build()

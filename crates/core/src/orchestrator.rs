@@ -420,6 +420,10 @@ impl Orchestrator {
             }
             Err(error) => tracing::warn!(video_id, error, "yt-dlp fallback failed"),
         }
+        // The connection is the problem, and two ways to get there have failed already.
+        if transient_network {
+            return Err(ResolveError::TransientNetwork(video_id.to_owned()));
+        }
         let piped = match rustypipe_fallback::resolve(video_id, prefer_high).await {
             Ok(c) => match self.opens(&c.url, None).await {
                 Ok(true) => Ok(c),
@@ -449,7 +453,7 @@ impl Orchestrator {
             }),
             Err(e) => {
                 tracing::error!(video_id, error = %e, "rustypipe fallback failed");
-                if transient_network || transient_fallback_error(&e) {
+                if transient_fallback_error(&e) {
                     return Err(ResolveError::TransientNetwork(video_id.to_owned()));
                 }
                 // Surface WHY the chain died when the reason is repairable: every InnerTube

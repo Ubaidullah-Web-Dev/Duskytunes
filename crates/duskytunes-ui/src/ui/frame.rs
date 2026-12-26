@@ -217,19 +217,19 @@ fn title_bar(app: &App) -> El<'_> {
     if w >= 760.0 {
         tools = tools.push(
             tool(ib("dashboard"), app.lab_on())
-                .tip("Audio Lab \u{b7} A")
+                .tip(crate::keys::hint("Audio lab", crate::keys::Act::Lab))
                 .on(l, Some(Message::ToggleLab)),
         );
     }
     tools = tools
         .push(
             tool(ib("sound"), false)
-                .tip("Sound \u{b7} X")
+                .tip(crate::keys::hint("Sound", crate::keys::Act::Sound))
                 .on(l, Some(Message::Sound(super::sound::Snd::Open))),
         )
         .push(
             tool(ib("minimize"), false)
-                .tip("Mini player \u{b7} I")
+                .tip(crate::keys::hint("Mini player", crate::keys::Act::Mini))
                 .on(l, Some(Message::Mini(super::mini::M::Toggle))),
         );
     let avatar = text(&app.pb.auth, "avatar");
@@ -380,7 +380,7 @@ fn initial<'a>(l: &Look) -> El<'a> {
             text_color: if st == looks::Status::Active { t.p.ink } else { accent },
             ..looks::Style::default()
         });
-    tipped(l, d, "Navigation \u{b7} B")
+    tipped(l, d, crate::keys::hint("Navigation", crate::keys::Act::Sidebar))
 }
 
 fn compact_nav(app: &App) -> El<'_> {
@@ -809,7 +809,7 @@ fn player_bar(app: &App) -> El<'_> {
             ib("film")
                 .size(fs::MD)
                 .active(app.film.showing())
-                .tip("Video \u{b7} W")
+                .tip(crate::keys::hint("Video", crate::keys::Act::Video))
                 .on(l, Some(Message::Film(super::film::F::Toggle))),
         );
     }
@@ -913,7 +913,10 @@ fn sound_button(app: &App) -> El<'_> {
     use super::sound::Snd;
     let name = app.sound_name();
     let on = name.is_some();
-    let tip = name.map_or("Sound \u{b7} X".into(), |n| format!("Sound: {n} \u{b7} X"));
+    let tip = crate::keys::hint(
+        &name.map_or("Sound".into(), |n| format!("Sound: {n}")),
+        crate::keys::Act::Sound,
+    );
     let b = ib("sound").active(on).on(&app.look, Some(Message::Sound(Snd::Open)));
     tipped(&app.look, mouse_area(b).on_right_press(Message::Sound(Snd::Menu)), tip)
 }

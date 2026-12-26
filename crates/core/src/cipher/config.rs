@@ -17,10 +17,10 @@
 //! come from the two community registries Metrolist uses; both are polled and merged, so one going
 //! stale or offline is survivable. A fetch failure is non-fatal — the store keeps what it has.
 
+use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -136,7 +136,7 @@ impl PlayerConfigStore {
     }
 
     pub fn get(&self, hash: &str) -> Option<PlayerConfig> {
-        self.entries.read().unwrap().get(hash).cloned()
+        self.entries.read().get(hash).cloned()
     }
 
     /// Increments whenever the table changes — the cipher webview watches this to rebuild.
@@ -195,7 +195,7 @@ impl PlayerConfigStore {
         // old signal — misses an in-place correction of the current player, which is precisely the
         // case the self-heal path exists to recover from.
         let changed = {
-            let mut entries = self.entries.write().unwrap();
+            let mut entries = self.entries.write();
             let changed = incoming.iter().any(|(k, v)| {
                 entries.get(k).is_none_or(|old| {
                     old.sig_expr != v.sig_expr || old.n_class != v.n_class || old.sts != v.sts
@@ -206,7 +206,7 @@ impl PlayerConfigStore {
         };
         if changed {
             if let Some(raw) = newest_raw {
-                let _ = std::fs::write(&self.cache_file, raw);
+                let _ = crate::files::write_whole(&self.cache_file, raw);
             }
             self.epoch.fetch_add(1, Ordering::SeqCst);
             tracing::info!("player config table updated → cipher rebuild");

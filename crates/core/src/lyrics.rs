@@ -1512,6 +1512,73 @@ fn strip_xml_tags(s: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Lyrics come from ten strangers' servers. Whatever they send, reading it must not panic.
+    #[test]
+    fn damaged_lyrics_never_panic() {
+        use rand::{rngs::StdRng, Rng, SeedableRng};
+        const SOUND: [&str; 6] = [
+            "[ti:Song]\n[00:12.34] Synced w\u{f6}rds\n[01:02:03]\u{6b4c}\u{8bcd}\n[00:15.00][00:20.5]Twice",
+            "[00:12.34]<00:12.34>Synced <00:12.90>w\u{f6}rds<00:13.20>\n[00:14.00]v1:<00:14.00>\u{1f3b5}",
+            "[1200,900]<0,300,0>Syn<300,200,0>ced<500,400,0> \u{6b4c}\n[2300,100]<0,100,0>x",
+            "<tt xml:lang=\"ja\"><body dur=\"3:10.5\"><div><p begin=\"12.34\" end='13.0s' ttm:agent=\"v2\"><span begin=\"12.34\" end=\"12.9\">Syn</span><span ttm:role=\"x-bg\"><span begin=\"00:12.9\">\u{6b4c}</span></span></p></div></body></tt>",
+            "\u{53}\u{430}\u{43c} \u{c0ac}\u{b791} \u{3042}\u{3044} \u{0645}\u{0631}\u{062d}\u{0628}\u{0627} \u{0928}\u{092e}\u{0938}\u{094d}\u{0924}\u{0947}",
+            "<p begin=\"99999999999999999999h\">[9999999999:99.999]<999999999999999999999,9,9>",
+        ];
+        const BITS: [&str; 16] = [
+            "<",
+            ">",
+            "[",
+            "]",
+            "\"",
+            "</p>",
+            "<p",
+            "<span",
+            "</span>",
+            ":",
+            ",",
+            ".",
+            "\n",
+            "\u{1f468}\u{200d}\u{1f469}",
+            "\u{0301}",
+            "\u{0}",
+        ];
+        let mut rng = StdRng::seed_from_u64(5);
+        for round in 0..6000 {
+            let mut c: Vec<char> = SOUND[round % SOUND.len()].chars().collect();
+            for _ in 0..rng.gen_range(0..6) {
+                let at = rng.gen_range(0..=c.len());
+                let to = (at + rng.gen_range(0..12)).min(c.len());
+                match rng.gen_range(0..4) {
+                    0 => c.truncate(at),
+                    1 => drop(c.drain(at..to)),
+                    2 => {
+                        let again: Vec<char> = c[at..to].to_vec();
+                        c.splice(at..at, again);
+                    }
+                    _ => drop(c.splice(at..at, BITS[rng.gen_range(0..BITS.len())].chars())),
+                }
+            }
+            let text: String = c.into_iter().collect();
+            let mut all = vec![
+                parse_lrc(&text),
+                parse_krc(&text),
+                parse_elrc(&text),
+                parse_lrc_or_ttml(&text),
+                parse_ttml_aaml(&text),
+            ];
+            let _ =
+                (duration_str_secs(&text), parse_xml_attr(&text, "begin"), parse_ttml_time(&text));
+            for lines in all.drain(..) {
+                if let Some(mut l) = from_parsed("test", lines) {
+                    crate::romanize::romanize_lyrics(&mut l);
+                }
+            }
+            if let Some(mut l) = plain_from_text(Some(&text), "test") {
+                crate::romanize::romanize_lyrics(&mut l);
+            }
+        }
+    }
+
     #[test]
     fn local_companions_preserve_timing_and_reject_oversized_text() {
         struct Temp(std::path::PathBuf);

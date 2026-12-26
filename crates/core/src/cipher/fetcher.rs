@@ -10,6 +10,7 @@ use regex::Regex;
 
 // Desktop web UA: YouTube serves the web `player.js` to this (cipher runtime). Sent per request rather
 // than baked into a client, so it stays visible at the fetch whose answer it decides.
+use crate::files::write_whole;
 use crate::http::WEB_UA;
 
 const IFRAME_API: &str = "https://www.youtube.com/iframe_api";
@@ -52,7 +53,7 @@ impl PlayerJsFetcher {
         let url =
             format!("https://www.youtube.com/s/player/{hash}/player_ias.vflset/en_GB/base.js");
         let js = get(&url).await?.error_for_status()?.text().await?;
-        std::fs::write(&cached, &js)?;
+        write_whole(&cached, &js)?;
         tracing::info!(hash, bytes = js.len(), "fetched fresh player.js");
         Ok(PlayerJs { js, hash })
     }
@@ -85,7 +86,7 @@ impl PlayerJsFetcher {
         }
         let body = get(IFRAME_API).await?.error_for_status()?.text().await?;
         let hash = extract_hash(&body).ok_or(Error::NoHash)?;
-        std::fs::write(&pin, format!("{hash}\n{}", now_secs()))?;
+        write_whole(&pin, format!("{hash}\n{}", now_secs()))?;
         Ok(hash)
     }
 }

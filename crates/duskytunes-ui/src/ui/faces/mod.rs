@@ -1045,6 +1045,7 @@ pub fn extras(app: &App, w: f32) -> El<'_> {
     extras_in(app, w, app.look.p.ink, app.look.accent)
 }
 pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
+    use crate::keys::{hint, Act};
     let (l, pb) = (&app.look, &app.pb);
     let b = |n: &'static str, on: bool, tip: &str, msg: Message| {
         tipped_above(l, sign(n, 18.0, if on { hot } else { ink }, hot, msg), tip.to_string())
@@ -1053,27 +1054,24 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     let youtube =
         pb.now.as_ref().is_some_and(|n| crate::ids::provider_of(&Track(n).id()) == "youtube");
     if w >= 760.0 && youtube {
-        r = r.push(tipped_above(l, like(app, 18.0, (ink, hot, hot)), "Like".to_string()));
+        r = r.push(tipped_above(l, like(app, 18.0, (ink, hot, hot)), hint("Like", Act::Like)));
     }
     if app.film.there() {
         let on = app.film.showing();
-        r = r.push(b("film", on, "Video \u{b7} W", Message::Film(film::F::Toggle)));
+        r = r.push(b("film", on, &hint("Video", Act::Video), Message::Film(film::F::Toggle)));
     }
     if w >= 1240.0 {
         let again = if pb.repeat == "one" { "repeat-one" } else { "repeat" };
-        r = r.push(b("shuffle", pb.shuffle, "Shuffle", call("toggle_shuffle"))).push(b(
-            again,
-            pb.repeat != "off",
-            "Repeat",
-            Message::CycleRepeat,
-        ));
+        r = r
+            .push(b("shuffle", pb.shuffle, &hint("Shuffle", Act::Shuffle), call("toggle_shuffle")))
+            .push(b(again, pb.repeat != "off", &hint("Repeat", Act::Repeat), Message::CycleRepeat));
     }
     if w >= 1000.0 {
         let on = app.panel_shown() && !app.panel_lyrics;
-        r = r.push(b("queue", on, "Queue \u{b7} Q", Message::Panel(false)));
+        r = r.push(b("queue", on, &hint("Queue", Act::Queue), Message::Panel(false)));
     }
     let on = app.stage && !app.poster;
-    r = r.push(b("mic", on, "Lyrics \u{b7} E", Message::Stage(!on)));
+    r = r.push(b("mic", on, &hint("Now Playing and lyrics", Act::NowPlaying), Message::Stage(!on)));
     if w >= 1380.0 {
         r = r.push(volume(app, ink, hot));
     }
@@ -1105,7 +1103,9 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
         };
         let bar = container(El::from(bar)).width(84);
         let mute = sign(mute, 18.0, ink, hot, Message::ToggleMute);
-        row![tipped_above(l, mute, "Mute \u{b7} M".to_string()), bar].align_y(Center).into()
+        row![tipped_above(l, mute, crate::keys::hint("Mute", crate::keys::Act::Mute)), bar]
+            .align_y(Center)
+            .into()
     }
 }
 

@@ -11,7 +11,7 @@ use crate::widgets::{icon, label};
 use iced::advanced::graphics::text::{cosmic_text as ct, font_system};
 use iced::widget::image::Handle;
 use iced::widget::{column, container, image as picture, row};
-use iced::{Center, Color, ContentFit, Fill, Task};
+use iced::{Color, ContentFit, Fill, Task};
 use image::RgbaImage;
 use serde_json::Value;
 use std::path::PathBuf;

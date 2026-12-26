@@ -9,7 +9,9 @@
 //! invalidating stale timers through an epoch counter (the same trick `main_window.rs` uses).
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -142,7 +144,7 @@ impl Lifecycle {
     /// waiter no-ops when it wakes.
     fn apply(self: &Arc<Self>, f: impl FnOnce(&mut IdleTimer, Instant)) {
         let (before, after) = {
-            let mut timer = self.inner.lock().unwrap();
+            let mut timer = self.inner.lock();
             let before = timer.deadline;
             f(&mut timer, Instant::now());
             (before, timer.deadline)
@@ -166,7 +168,7 @@ impl Lifecycle {
             if this.epoch.load(Ordering::Acquire) != epoch {
                 return; // a later arm/cancel superseded this deadline
             }
-            let expired = this.inner.lock().unwrap().expired(Instant::now());
+            let expired = this.inner.lock().expired(Instant::now());
             if expired {
                 tracing::info!(
                     "idle grace elapsed with no subscriber and nothing playing; exiting"

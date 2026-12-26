@@ -988,6 +988,8 @@ impl Inner {
     fn persist_locked(&self, state: &State) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.data_dir)?;
         let temporary = self.data_dir.join("downloads.json.tmp");
+        // Left behind by a power cut, it would make this save fail.
+        let _ = std::fs::remove_file(&temporary);
         let result = (|| {
             use std::os::unix::fs::OpenOptionsExt;
             let mut file = std::fs::OpenOptions::new()

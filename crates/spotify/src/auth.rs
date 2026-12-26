@@ -170,7 +170,7 @@ where
         .map_err(|_| anyhow::Error::new(SignInFailure(SignInProblem::Cancelled)))
         .context("no Spotify redirect arrived in time")??;
 
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?;
     let token = client
         .exchange_code(AuthorizationCode::new(code))
         .set_pkce_verifier(verifier)

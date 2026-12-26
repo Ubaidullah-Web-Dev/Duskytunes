@@ -155,7 +155,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     let card = ib("card")
         .dia(26.0)
         .size(fs::MD)
-        .tip("Lyric card \u{b7} C")
+        .tip(crate::keys::hint("Lyric card", crate::keys::Act::Card))
         .on(l, Some(Message::Card(super::card::C::Open)));
     let first = row![container(from).width(Fill), card];
     let nudge = |s: &str, w: f32, d: i64| {

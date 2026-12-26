@@ -5,6 +5,7 @@ pub mod host;
 pub mod cipher;
 pub mod db;
 pub mod discord;
+pub mod files;
 pub mod http;
 pub mod lastfm;
 pub mod listentogether;

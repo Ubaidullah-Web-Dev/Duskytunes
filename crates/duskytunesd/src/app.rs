@@ -3,6 +3,7 @@
 //! everything else is the same construction the Tauri app runs, so the daemon opens the app's
 //! existing database, cookies and caches.
 
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use duskytunes_core::potoken::PoTokenGenerator;
 use duskytunes_core::state::{self, AppState};
 use duskytunes_core::{discord, lastfm, media};
 use duskytunes_protocol::shed;
+use futures_util::FutureExt;
 use innertube::{Clients, InnerTube, Locale, Session};
 use player::{Player, PlayerEvent};
 use tokio::runtime::Handle;
@@ -104,6 +106,18 @@ pub fn build(
         let _ = std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600));
     }
 
+    // Once things have settled, keep a copy to go back to.
+    {
+        let path = db_path.clone();
+        rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(90)).await;
+            let made = tokio::task::spawn_blocking(move || duskytunes_core::db::keep_copy(&path));
+            if let Ok(Err(error)) = made.await {
+                tracing::warn!(%error, "no copy of the database was made");
+            }
+        });
+    }
+
     // Session bootstrap: persisted proxy + login session (cookie/dataSyncId/visitorData). A missing
     // visitorData is fetched anonymously in the background after construction.
     let proxy = db.get_setting("proxy").and_then(|raw| match normalize_proxy_setting(&raw) {
@@ -134,7 +148,8 @@ pub fn build(
     };
     let clients = Clients::bundled();
 
-    let mut player = Player::new(cache_dir.to_str().unwrap()).expect("init libmpv");
+    let mut player = Player::new(&cache_dir.to_string_lossy())
+        .map_err(|e| anyhow::anyhow!("libmpv does not start: {e}"))?;
     let _ = player.set_volume(state::saved_volume(&db));
     let events = player.take_events().expect("player events");
 
@@ -276,6 +291,13 @@ pub fn build(
 /// How long a hidden webview waits for more work.
 const WEBVIEW_IDLE: Duration = Duration::from_secs(30);
 
+/// These loops carry all of playback. A bug in one event must cost that event, not every later one.
+async fn sturdy(what: &str, work: impl std::future::Future<Output = ()>) {
+    if AssertUnwindSafe(work).catch_unwind().await.is_err() {
+        tracing::error!("a {what} was dropped after a panic");
+    }
+}
+
 /// Spawn the three drains that feed `AppState`: the mpv event pump, the OS media-control drain, and
 /// the Listen Together sync bridge. Ports `src-tauri/src/lib.rs` `spawn_event_pump` and the two
 /// `setup` drains, with `has_ui()` replaced by "any connection subscribed" and the Tauri-only tray
@@ -295,7 +317,7 @@ pub fn spawn_pumps(
         let lifecycle = lifecycle.clone();
         tokio::spawn(async move {
             while let Some(ev) = media_rx.recv().await {
-                handle_media_event(&st, ev, &lifecycle).await;
+                sturdy("media key", handle_media_event(&st, ev, &lifecycle)).await;
             }
         });
     }
@@ -303,7 +325,7 @@ pub fn spawn_pumps(
         let st = state;
         tokio::spawn(async move {
             while let Some(cmd) = lt_rx.recv().await {
-                st.apply_sync(cmd).await;
+                sturdy("listen together", st.apply_sync(cmd)).await;
             }
         });
     }
@@ -318,70 +340,74 @@ fn spawn_event_pump(
     tokio::spawn(async move {
         let mut throttle = PositionThrottle::new();
         while let Some(ev) = events.recv().await {
-            // A subscribed connection is the daemon's equivalent of a visible UI: with none, the
-            // pump drops to ~1 Hz and emits no socket event, only the backend bookkeeping.
-            let ui = sink.subscriber_count() > 0;
-            match ev {
-                PlayerEvent::Position(p) => {
-                    state.note_position_sample(p);
-                    let cadence = if ui {
-                        if state.low_resource_mode() {
-                            Duration::from_millis(500)
+            sturdy("player event", async {
+                // A subscribed connection is the daemon's equivalent of a visible UI: with none, the
+                // pump drops to ~1 Hz and emits no socket event, only the backend bookkeeping.
+                let ui = sink.subscriber_count() > 0;
+                match ev {
+                    PlayerEvent::Position(p) => {
+                        state.note_position_sample(p);
+                        let cadence = if ui {
+                            if state.low_resource_mode() {
+                                Duration::from_millis(500)
+                            } else {
+                                Duration::from_millis(250)
+                            }
                         } else {
-                            Duration::from_millis(250)
+                            Duration::from_secs(1)
+                        };
+                        if throttle.should_emit(p, Instant::now(), cadence) {
+                            if ui {
+                                state.emit("position", serde_json::json!({ "position": p }));
+                            }
+                            state.on_position(p).await;
                         }
-                    } else {
-                        Duration::from_secs(1)
-                    };
-                    if throttle.should_emit(p, Instant::now(), cadence) {
+                    }
+                    PlayerEvent::Duration(d) => {
                         if ui {
-                            state.emit("position", serde_json::json!({ "position": p }));
+                            state.emit("duration", serde_json::json!({ "duration": d }));
                         }
-                        state.on_position(p).await;
+                        state.on_duration(d).await;
                     }
-                }
-                PlayerEvent::Duration(d) => {
-                    if ui {
-                        state.emit("duration", serde_json::json!({ "duration": d }));
-                    }
-                    state.on_duration(d).await;
-                }
-                PlayerEvent::Playing(playing) => {
-                    if ui {
-                        state.emit("playback-state", if playing { "playing" } else { "paused" });
-                    }
-                    if !playing {
-                        state.flush_position();
+                    PlayerEvent::Playing(playing) => {
                         if ui {
-                            state.emit(
-                                "position",
-                                serde_json::json!({ "position": state.current_position() }),
-                            );
+                            state
+                                .emit("playback-state", if playing { "playing" } else { "paused" });
+                        }
+                        if !playing {
+                            state.flush_position();
+                            if ui {
+                                state.emit(
+                                    "position",
+                                    serde_json::json!({ "position": state.current_position() }),
+                                );
+                            }
+                        }
+                        state.media_set_playing(playing);
+                        state.lt_on_play_state(playing).await;
+                        // Task 5: keep the tray label and idle-exit deadline in step with playback,
+                        // where the Tauri host called `tray::set_playing` / `schedule_idle_exit`.
+                        crate::tray::set_playing(playing);
+                        lifecycle.playing_changed(playing);
+                    }
+                    PlayerEvent::TrackEnded => {
+                        state.on_track_ended().await;
+                    }
+                    PlayerEvent::TrackFailed(msg) => {
+                        tracing::warn!(error = %msg, "track failed");
+                        if !state.on_track_failed().await && ui {
+                            state.emit("playback-error", serde_json::json!({ "message": msg }));
                         }
                     }
-                    state.media_set_playing(playing);
-                    state.lt_on_play_state(playing).await;
-                    // Task 5: keep the tray label and idle-exit deadline in step with playback,
-                    // where the Tauri host called `tray::set_playing` / `schedule_idle_exit`.
-                    crate::tray::set_playing(playing);
-                    lifecycle.playing_changed(playing);
-                }
-                PlayerEvent::TrackEnded => {
-                    state.on_track_ended().await;
-                }
-                PlayerEvent::TrackFailed(msg) => {
-                    tracing::warn!(error = %msg, "track failed");
-                    if !state.on_track_failed().await && ui {
-                        state.emit("playback-error", serde_json::json!({ "message": msg }));
+                    PlayerEvent::Error(msg) => {
+                        tracing::error!(error = %msg, "player error");
+                        if ui {
+                            state.emit("playback-error", serde_json::json!({ "message": msg }));
+                        }
                     }
                 }
-                PlayerEvent::Error(msg) => {
-                    tracing::error!(error = %msg, "player error");
-                    if ui {
-                        state.emit("playback-error", serde_json::json!({ "message": msg }));
-                    }
-                }
-            }
+            })
+            .await;
         }
     });
 }

@@ -147,7 +147,7 @@ pub struct AppState {
     /// A one-shot resume position `(videoId, secs)` set by `restore_queue` and consumed by the
     /// next `start_current` — applied only when that track is the one being started, so jumping to
     /// a different track first doesn't inherit the old position (UI state).
-    pending_seek: std::sync::Mutex<Option<(String, f64)>>,
+    pending_seek: parking_lot::Mutex<Option<(String, f64)>>,
     /// Mirror of mpv's pause flag (set in `media_set_playing`). Position ticks must consult this
     /// instead of assuming "playing" — mpv fires `time-pos` on seeks while paused too.
     is_playing: AtomicBool,
@@ -683,7 +683,7 @@ impl AppState {
             is_playing: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             rate_epoch: AtomicU64::new(0),
-            pending_seek: std::sync::Mutex::new(None),
+            pending_seek: parking_lot::Mutex::new(None),
             latest_position: AtomicU64::new(0),
             last_pos_persist: AtomicU64::new(0),
             last_media_push: AtomicU64::new(0),
@@ -2302,7 +2302,7 @@ impl AppState {
                 // The connection broke in the middle of the song: go on from there.
                 let heard = self.current_position();
                 if started && heard > 3.0 {
-                    *self.pending_seek.lock().unwrap() = Some((vid.clone(), heard));
+                    *self.pending_seek.lock() = Some((vid.clone(), heard));
                 }
                 {
                     let mut q = self.queue.lock().await;
@@ -2311,9 +2311,13 @@ impl AppState {
                 }
                 tracing::info!(video_id = %vid, "retrying failed track via fallback clients");
                 let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-                if self.start_current(gen).await {
-                    self.prime_lookahead(gen).await;
-                }
+                // Off the pump, as in `on_track_ended`.
+                let me = self.clone();
+                tokio::spawn(async move {
+                    if me.start_current(gen).await {
+                        me.prime_lookahead(gen).await;
+                    }
+                });
                 return true;
             }
         }
@@ -2462,7 +2466,7 @@ impl AppState {
         // It is kept until the song gets there, so a load that fails and is tried again still
         // starts at the right place.
         let seek = {
-            let mut p = self.pending_seek.lock().unwrap();
+            let mut p = self.pending_seek.lock();
             *p = p.take().filter(|(vid, _)| *vid == item.video_id);
             p.as_ref().map(|(_, pos)| *pos)
         };
@@ -3115,7 +3119,7 @@ impl AppState {
     /// gated on the `enable_history` setting + being logged in. Best-effort (errors logged).
     pub async fn on_position(self: &std::sync::Arc<Self>, pos: f64) {
         {
-            let mut p = self.pending_seek.lock().unwrap();
+            let mut p = self.pending_seek.lock();
             if p.as_ref().is_some_and(|(_, to)| (pos - to).abs() < 3.0) {
                 *p = None;
             }
@@ -3680,7 +3684,7 @@ impl AppState {
         }
         let pos = self.db.get_setting("queue_position").and_then(|s| s.parse::<f64>().ok());
         if let Some(p) = pos.filter(|p| *p > 0.0) {
-            *self.pending_seek.lock().unwrap() = Some((items[current].video_id.clone(), p));
+            *self.pending_seek.lock() = Some((items[current].video_id.clone(), p));
         }
         {
             let mut q = self.queue.lock().await;
@@ -4004,7 +4008,7 @@ impl AppState {
             let Some(item) = item else { return Err(e) };
             // Nothing is loaded yet (slow connection, or a session just restored): start here
             // once the song is.
-            *self.pending_seek.lock().unwrap() = Some((item.video_id, position));
+            *self.pending_seek.lock() = Some((item.video_id, position));
             self.note_position_sample(position);
             return Ok(());
         }

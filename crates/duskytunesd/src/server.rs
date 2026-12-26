@@ -3,18 +3,23 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::FromRawFd;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use duskytunes_protocol::{ErrorBody, Incoming, Outgoing, Request, Response};
+use futures_util::FutureExt;
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::mpsc;
 
 use crate::lifecycle::Lifecycle;
-use crate::sink::SocketSink;
+use crate::sink::{Out, SocketSink};
+
+/// The longest request. Imported playlists and the personal store are the big ones, and stay far
+/// below.
+const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// Told when a large answer went out: making it left a lot of memory to hand back.
 pub static BIG_ANSWER: tokio::sync::Notify = tokio::sync::Notify::const_new();
@@ -31,7 +36,7 @@ pub trait Dispatch: Send + Sync + 'static {
 
 /// What a method handler may do to the connection it arrived on.
 pub struct Connection {
-    pub tx: mpsc::UnboundedSender<String>,
+    pub tx: Out,
     pub sink: Arc<SocketSink>,
     lifecycle: Arc<Lifecycle>,
     /// Set once so a connection counts as at most one subscriber for the idle-exit lifecycle, and so
@@ -95,7 +100,11 @@ impl Server {
                         self.lifecycle.clone(),
                     ));
                 }
-                Err(e) => tracing::warn!(error = %e, "accept failed"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "accept failed");
+                    // Out of file handles, it would fail again at once and keep a core busy.
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
             }
         }
     }
@@ -121,6 +130,35 @@ fn systemd_listener() -> std::io::Result<Option<UnixListener>> {
     Ok(Some(UnixListener::from_std(std_listener)?))
 }
 
+/// Reads up to the next line break. `Some(false)`: the line was too long and is gone.
+async fn next_line(
+    rd: &mut (impl AsyncBufRead + Unpin),
+    line: &mut Vec<u8>,
+) -> std::io::Result<Option<bool>> {
+    line.clear();
+    // A long request leaves a long buffer behind.
+    line.shrink_to(64 * 1024);
+    let mut whole = true;
+    loop {
+        let part = rd.fill_buf().await?;
+        if part.is_empty() {
+            return Ok(None);
+        }
+        let end = part.iter().position(|b| *b == b'\n');
+        let n = end.unwrap_or(part.len());
+        whole &= line.len() + n <= MAX_LINE;
+        if whole {
+            line.extend_from_slice(&part[..n]);
+        } else {
+            line.clear();
+        }
+        rd.consume(end.map_or(n, |n| n + 1));
+        if end.is_some() {
+            return Ok(Some(whole));
+        }
+    }
+}
+
 async fn handle(
     stream: UnixStream,
     dispatch: Arc<dyn Dispatch>,
@@ -128,11 +166,15 @@ async fn handle(
     lifecycle: Arc<Lifecycle>,
 ) {
     let (rd, mut wr) = stream.into_split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    let writer = tokio::spawn(async move {
-        while let Some(line) = rx.recv().await {
-            if wr.write_all(line.as_bytes()).await.is_err() {
-                break;
+    let (tx, mut rx) = Out::new();
+    let writer = tokio::spawn({
+        let tx = tx.clone();
+        async move {
+            while let Some(line) = rx.recv().await {
+                if wr.write_all(line.as_bytes()).await.is_err() {
+                    break;
+                }
+                tx.written(line.len());
             }
         }
     });
@@ -142,9 +184,25 @@ async fn handle(
         lifecycle: lifecycle.clone(),
         subscribed: AtomicBool::new(false),
     });
-    let mut lines = BufReader::new(rd).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        let req = match serde_json::from_str::<Incoming>(&line) {
+    let mut rd = BufReader::new(rd);
+    let mut line = Vec::new();
+    loop {
+        let whole = tokio::select! {
+            read = next_line(&mut rd, &mut line) => match read {
+                Ok(Some(whole)) => whole,
+                _ => break,
+            },
+            _ = tx.gave_up() => {
+                tracing::warn!("a client stopped reading, closing its connection");
+                break;
+            }
+        };
+        let parsed = if whole {
+            serde_json::from_slice::<Incoming>(&line).map_err(|e| e.to_string())
+        } else {
+            Err(format!("a request may have {MAX_LINE} bytes"))
+        };
+        let req = match parsed {
             Ok(Incoming::Request(r)) => r,
             Err(e) => {
                 crate::diagnostics::record(
@@ -153,9 +211,8 @@ async fn handle(
                     "rpc:framing",
                     &format!("unparsable request line: {e}"),
                 );
-                let _ = tx.send(
-                    Outgoing::Response(Response::err(0, "bad_request", e.to_string())).to_line(),
-                );
+                let bad = Response::err(0, "bad_request", e);
+                tx.send(Outgoing::Response(bad).to_line());
                 continue;
             }
         };
@@ -164,7 +221,13 @@ async fn handle(
         let tx = tx.clone();
         tokio::spawn(async move {
             let Request { id, method, params } = req;
-            let resp = match dispatch.call(&method, params, &conn).await {
+            // Somebody waits for this answer, so there has to be one. The panic itself is in the log.
+            let answer = AssertUnwindSafe(dispatch.call(&method, params, &conn)).catch_unwind();
+            let answer = answer.await.unwrap_or_else(|_| {
+                let message = "Something went wrong inside Duskytunes. The log has the details.";
+                Err(ErrorBody { code: "internal".into(), message: message.into() })
+            });
+            let resp = match answer {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => {
                     // The one chokepoint every RPC error passes: record it (minus codes that
@@ -185,7 +248,7 @@ async fn handle(
             if line.len() > 48 * 1024 {
                 BIG_ANSWER.notify_one();
             }
-            let _ = tx.send(line);
+            tx.send(line);
         });
     }
     // The client is gone: if it had subscribed, its departure may re-arm the idle-exit deadline.
@@ -206,6 +269,7 @@ async fn handle(
 mod tests {
     use super::*;
     use duskytunes_core::host::EventSink;
+    use tokio::sync::mpsc;
 
     struct Echo;
     #[async_trait::async_trait]
@@ -218,6 +282,7 @@ mod tests {
         ) -> Result<Value, ErrorBody> {
             match method {
                 "echo" => Ok(params),
+                "panic" => panic!("on purpose"),
                 "subscribe" => {
                     conn.subscribe();
                     Ok(Value::Null)
@@ -277,6 +342,64 @@ mod tests {
         let meta = std::fs::metadata(&path).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
+    async fn served() -> (std::path::PathBuf, Arc<SocketSink>) {
+        let path = tempfile_dir().join("duskytunesd.sock");
+        let sink = Arc::new(SocketSink::default());
+        let (quit_tx, _quit_rx) = mpsc::unbounded_channel();
+        let server = Server::bind(&path, sink.clone(), Lifecycle::new(quit_tx)).unwrap();
+        tokio::spawn(server.run(Arc::new(Echo)));
+        (path, sink)
+    }
+    async fn soon<T>(what: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(std::time::Duration::from_secs(5), what).await.expect("in time")
+    }
+
+    #[tokio::test]
+    async fn a_request_that_panics_is_answered() {
+        let (path, _) = served().await;
+        let (rd, mut wr) = UnixStream::connect(&path).await.unwrap().into_split();
+        let mut lines = BufReader::new(rd).lines();
+        wr.write_all(b"{\"id\":5,\"method\":\"panic\"}\n").await.unwrap();
+        let l = soon(lines.next_line()).await.unwrap().unwrap();
+        assert!(l.contains("\"id\":5") && l.contains("\"internal\""), "{l}");
+        wr.write_all(b"{\"id\":6,\"method\":\"echo\",\"params\":1}\n").await.unwrap();
+        assert_eq!(soon(lines.next_line()).await.unwrap().unwrap(), "{\"id\":6,\"result\":1}");
+    }
+
+    #[tokio::test]
+    async fn garbage_never_ends_the_connection() {
+        let (path, _) = served().await;
+        let (rd, mut wr) = UnixStream::connect(&path).await.unwrap().into_split();
+        let mut lines = BufReader::new(rd).lines();
+        let endless = vec![b'x'; MAX_LINE + 10];
+        for junk in [&b"\xff\xfe\x00"[..], b"{", b"[]", b"", &endless] {
+            wr.write_all(junk).await.unwrap();
+            wr.write_all(b"\n").await.unwrap();
+            let l = soon(lines.next_line()).await.unwrap().unwrap();
+            assert!(l.contains("bad_request"), "{l}");
+        }
+        wr.write_all(b"{\"id\":6,\"method\":\"echo\",\"params\":1}\n").await.unwrap();
+        assert_eq!(soon(lines.next_line()).await.unwrap().unwrap(), "{\"id\":6,\"result\":1}");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_never_reads_is_let_go() {
+        let (path, sink) = served().await;
+        let mut frozen = UnixStream::connect(&path).await.unwrap();
+        frozen.write_all(b"{\"id\":1,\"method\":\"subscribe\"}\n").await.unwrap();
+        soon(async {
+            while sink.subscriber_count() == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        let big = "x".repeat(1024 * 1024);
+        for _ in 0..crate::sink::MAX_WAITING / big.len() + 4 {
+            sink.emit("lyrics", big.clone().into());
+        }
+        assert_eq!(sink.subscriber_count(), 0, "still collecting events for it");
     }
 
     fn tempfile_dir() -> std::path::PathBuf {
