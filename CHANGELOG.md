@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Seven new interfaces beside Lithic: Minimal, Material You, Glass, Magazine, Arcade, Comic and Ink. Each has its own pages, menus, dialogs, lyrics, mini player and movement, light and dark. Change them in Settings or with `U`, and their colours with `C`.
+- A welcome for new users: pick a look, connect your services, try the shortcuts. It opens once, and again from Settings ▸ About.
+- After an update a small window shows what is new.
+- Music videos play where the cover is, with a switch on every song that has one. The mini player shows them too.
+- Lithic has light and dark of its own and shows the cover or the video among the statues.
+- Lyrics are timed tighter and come from more sources.
+- Lyric cards in the style of every interface.
+- Settings are sorted anew into eight sections, with a search.
+- New keyboard shortcuts. Press `?` for the list.
+- Downloads are one file per song now, with the cover and the timed lyrics inside. If you want the picture and the lyrics as files too, turn that on in Settings ▸ Library and files.
+- Spotify, SoundCloud and TIDAL covers come in full size.
+- The service rides out bad connections, repairs a damaged library file and always starts again. The first start of the window no longer waits for the graphics driver.
+- Less memory is used.
+- Fixed: downloaded songs had a tiny, blurry cover. They get the full size now.
+- Fixed: the like button showed twice on some songs.
+- Fixed: long log lines ran out of the window.
+
 ## v3.0.1 - 2026-12-25
 
 - Fixed: an update that failed part way could leave Duskytunes removed, gone from the app menu too. The installer now downloads and checks the new version first and removes the old one only when it is ready.

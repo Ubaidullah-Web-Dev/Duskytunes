@@ -229,10 +229,11 @@ fn local_lyrics(audio: &std::path::Path) -> Option<Lyrics> {
     }
     if let Ok(tagged) = lofty::probe::Probe::open(audio).and_then(|probe| probe.read()) {
         for tag in tagged.tags() {
-            if let Some(lyrics) =
-                plain_from_text(tag.get_string(&ItemKey::Lyrics), "Embedded lyrics")
-            {
-                return Some(lyrics);
+            let Some(text) = tag.get_string(&ItemKey::Lyrics) else { continue };
+            let found = from_parsed("Embedded lyrics", parse_lrc(text))
+                .or_else(|| plain_from_text(Some(text), "Embedded lyrics"));
+            if found.is_some() {
+                return found;
             }
         }
     }
@@ -1609,6 +1610,24 @@ mod tests {
             .set_len(512 * 1024 + 1)
             .unwrap();
         assert!(local_lyrics(&audio).is_none());
+
+        // Inside the song they keep their times. The song is one silent WAV sample.
+        use lofty::file::AudioFile;
+        use lofty::tag::{ItemKey, Tag, TagType};
+        let audio = directory.0.join("inside.wav");
+        let mut wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend(b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0");
+        std::fs::write(&audio, wav).unwrap();
+        for (text, time) in [("[00:12.34]Synced words", Some(12340)), ("Synced words", None)] {
+            let mut song = lofty::read_from_path(&audio).unwrap();
+            let mut tag = Tag::new(TagType::Id3v2);
+            tag.insert_text(ItemKey::Lyrics, text.into());
+            lofty::file::TaggedFileExt::insert_tag(&mut song, tag);
+            song.save_to_path(&audio, lofty::config::WriteOptions::default()).unwrap();
+            let lyrics = local_lyrics(&audio).unwrap();
+            assert_eq!(lyrics.lines[0].time_ms, time);
+            assert_eq!(lyrics.lines[0].text, "Synced words");
+        }
     }
 
     #[test]

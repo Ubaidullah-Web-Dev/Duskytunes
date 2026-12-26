@@ -64,9 +64,8 @@ pub struct Server {
 }
 
 impl Server {
-    /// Adopt the systemd socket when socket-activated, otherwise bind the path with the directory at
-    /// 0700 and the socket at 0700 (a socket's base mode is 0777, so under umask 077 it lands
-    /// owner-only, 0700).
+    /// Adopt the systemd socket when socket-activated, otherwise bind the path with the directory and the
+    /// socket at 0700, for the owner only.
     pub fn bind(
         path: &Path,
         sink: Arc<SocketSink>,
@@ -81,12 +80,11 @@ impl Server {
         std::fs::create_dir_all(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         let _ = std::fs::remove_file(path);
-        // Safe: umask is process-global and we restore it immediately; nothing else creates
-        // files during this window (the daemon is single-threaded until `run`).
-        let old = unsafe { libc::umask(0o077) };
-        let listener = UnixListener::bind(path);
-        unsafe { libc::umask(old) };
-        Ok(Server { listener: listener?, sink, lifecycle })
+        // The folder keeps everyone else out already, so there is no moment where the socket is
+        // open to them.
+        let listener = UnixListener::bind(path)?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+        Ok(Server { listener, sink, lifecycle })
     }
 
     pub async fn run(self, dispatch: Arc<dyn Dispatch>) {
@@ -338,7 +336,6 @@ mod tests {
         }
         assert!(pruned, "closed subscriber was never pruned");
 
-        // A socket's base mode is 0777, so under umask 077 the file lands at 0700 (owner-only).
         let meta = std::fs::metadata(&path).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);

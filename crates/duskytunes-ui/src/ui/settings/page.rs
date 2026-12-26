@@ -879,8 +879,17 @@ fn downloads(app: &App) -> Vec<Item<'_>> {
         part(
             "embedMetadata",
             "Cover and lyrics in the file",
-            "Written into the song and saved beside it. What is missing is fetched from free services.",
+            "What is missing is fetched from free services.",
         ),
+    ]);
+    if is("embedMetadata") {
+        out.push(part(
+            "separateFiles",
+            "Cover and lyrics as files too",
+            "Saves a picture and a lyrics file beside every song, for players that look for them.",
+        ));
+    }
+    out.extend([
         item(
             if dirty { "Not saved yet" } else { "Saved" },
             "These apply to new downloads.",

@@ -322,7 +322,7 @@ fn loud(s: &str) -> String {
 
 /// Little height, so things move closer together.
 fn low(app: &App) -> bool {
-    app.size.height < 700.0
+    app.size.height < 780.0
 }
 
 fn head<'a>(app: &App, w: &Welcome, title: &str, sub: &str) -> El<'a> {

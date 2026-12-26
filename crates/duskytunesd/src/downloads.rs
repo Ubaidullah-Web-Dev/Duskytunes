@@ -74,6 +74,9 @@ pub struct DownloadSettings {
     pub workers: u32,
     pub organize_by_artist: bool,
     pub embed_metadata: bool,
+    /// Cover and lyrics as files of their own too. They are in the song already.
+    #[serde(default)]
+    pub separate_files: bool,
 }
 
 impl DownloadSettings {
@@ -87,6 +90,7 @@ impl DownloadSettings {
             workers: 1,
             organize_by_artist: true,
             embed_metadata: true,
+            separate_files: false,
         }
     }
 }
@@ -1740,7 +1744,14 @@ mod tests {
             format: DownloadFormat::Original,
             organize_by_artist: false,
             embed_metadata: true,
+            separate_files: false,
         }
+    }
+    #[test]
+    fn settings_saved_by_an_older_version_mean_one_file_per_song() {
+        let mut old = serde_json::to_value(DownloadSettings::defaults()).unwrap();
+        old.as_object_mut().unwrap().remove("separateFiles").unwrap();
+        assert!(!serde_json::from_value::<DownloadSettings>(old).unwrap().separate_files);
     }
     fn job(directory: &Path) -> DownloadJob {
         DownloadJob {

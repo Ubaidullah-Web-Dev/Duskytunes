@@ -12,4 +12,5 @@
 - sound | New shortcuts | H likes a song, L opens the lyrics, Enter opens Now Playing, E the equalizer, C changes the colours. | keys
 - settings | Settings, sorted anew | Eight clear sections and a search that finds every switch. | settings
 - cd | Sharp covers | Spotify, SoundCloud and TIDAL covers now come in full size.
+- download | One file per download | Cover and timed lyrics are inside the song. Files beside it are a choice in Settings.
 - check-circle | Sturdier and lighter | It rides out bad connections, mends its own library file and uses less memory.

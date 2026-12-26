@@ -12,8 +12,9 @@
 //! live cuts next to the original.
 //!
 //! Lyrics reuse [`duskytunes_core::lyrics::get_lyrics`] and its cache/provider chain (LRCLIB and the
-//! rest) under one overall timeout. The plain text is embedded in the audio tag; a synced `.lrc`
-//! (or plain `.txt`) sidecar is written next to it.
+//! rest) under one overall timeout. They are embedded in the audio tag, with their times when they
+//! have some. Files beside the song (cover, `.lrc` or `.txt`) are only written when the user wants
+//! them, or when the song could not take the tags.
 //!
 //! Tag mutation happens on an isolated temp copy inside the staging directory and only replaces
 //! the staged audio on success, so a failed embed can never corrupt the download. No re-encode.
@@ -62,6 +63,7 @@ const ARTWORK_TIMEOUT: Duration = Duration::from_secs(30);
 const LYRICS_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Validated cover art ready to embed and write as a sidecar.
+#[derive(Clone)]
 struct Artwork {
     bytes: Vec<u8>,
     mime: MimeType,
@@ -96,8 +98,8 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
     warnings.extend(art_warn);
     warnings.extend(lyric_warn);
 
-    // Shape the lyric outputs: the tag always carries plain text; the sidecar is synced `.lrc`
-    // when we have timings, otherwise plain `.txt`.
+    // With times both the tag and the sidecar are LRC, otherwise plain text. The tag has to carry
+    // the times, or a song without a sidecar would lose them offline.
     let mut lyric_tag: Option<String> = None;
     let mut lyric_sidecar: Option<(PathBuf, String)> = None;
     if let Some(found) = &lyrics {
@@ -105,11 +107,12 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
         if plain.trim().is_empty() {
             warnings.push("No lyrics were found for this track.".to_string());
         } else {
-            lyric_tag = Some(plain.clone());
-            lyric_sidecar = Some(match to_lrc(found) {
-                Some(lrc) => (audio.with_extension("lrc"), lrc),
-                None => (audio.with_extension("txt"), plain),
-            });
+            let (ext, text) = match to_lrc(found) {
+                Some(lrc) => ("lrc", lrc),
+                None => ("txt", plain),
+            };
+            lyric_tag = Some(text.clone());
+            lyric_sidecar = Some((audio.with_extension(ext), text));
         }
     }
 
@@ -118,8 +121,9 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
     let audio_buf = audio.to_path_buf();
     let title = job.title.clone();
     let artist = job.artists.clone();
+    let separate = job.settings.separate_files;
     match tokio::task::spawn_blocking(move || {
-        write_media(&audio_buf, &title, &artist, artwork, lyric_tag, lyric_sidecar)
+        write_media(&audio_buf, &title, &artist, artwork, lyric_tag, lyric_sidecar, separate)
     })
     .await
     {
@@ -157,12 +161,10 @@ async fn resolve_artwork(
     artists: &str,
     duration: Option<f64>,
 ) -> (Option<Artwork>, Option<String>) {
-    if let Some(url) = trusted_thumbnail(thumbnail) {
+    for url in trusted_thumbnail(thumbnail).map(|url| largest_first(&url)).unwrap_or_default() {
         match fetch_image(&url).await {
             Ok(art) => return (Some(art), None),
-            Err(error) => {
-                tracing::debug!(%error, "download: provider thumbnail unusable, trying iTunes");
-            }
+            Err(error) => tracing::debug!(%error, "download: provider thumbnail unusable"),
         }
     }
     match itunes_artwork(title, artists, duration).await {
@@ -203,6 +205,53 @@ async fn resolve_lyrics(
 fn trusted_thumbnail(raw: &str) -> Option<String> {
     let raw = raw.trim();
     (!raw.is_empty() && trusted_image_host(raw, &TRUSTED_ART_SUFFIXES)).then(|| raw.to_string())
+}
+
+/// Songs come with the thumbnail of the list they were in, often 60 to 120 pixels wide. These are
+/// the addresses of the same cover in its best sizes, ending with the one we were given.
+fn largest_first(url: &str) -> Vec<String> {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    let host = host.unwrap_or_default();
+    let mut all = Vec::new();
+    if host.ends_with(".googleusercontent.com") || host.ends_with(".ggpht.com") {
+        if let Some((before, how)) = url.rsplit_once('=') {
+            let big = |part: &str| match part.split_at_checked(1) {
+                Some((k @ ("w" | "h" | "s"), n)) if n.parse::<u32>().is_ok() => format!("{k}1200"),
+                _ => part.to_string(),
+            };
+            let how: Vec<String> = how.split('-').map(big).collect();
+            all.push(format!("{before}={}", how.join("-")));
+        }
+    } else if host.ends_with(".ytimg.com") {
+        let plain = url.split('?').next().unwrap_or(url);
+        if let Some((before, _)) = plain.rsplit_once('/') {
+            all.push(format!("{before}/maxresdefault.jpg"));
+            all.push(format!("{before}/sddefault.jpg"));
+        }
+    } else if host.ends_with(".sndcdn.com") {
+        if let Some((before, name)) = url.rsplit_once('-') {
+            if let Some((size, ext)) = name.split_once('.') {
+                if size == "large" || (size.starts_with('t') && size.contains('x')) {
+                    all.push(format!("{before}-t1080x1080.{ext}"));
+                    all.push(format!("{before}-t500x500.{ext}"));
+                }
+            }
+        }
+    } else if host.ends_with(".scdn.co") {
+        for small in ["00001e02", "00004851"] {
+            all.extend(url.contains(small).then(|| url.replace(small, "0000b273")));
+        }
+    } else if host.ends_with(".tidal.com") {
+        if let Some((before, name)) = url.rsplit_once('/') {
+            if name.contains('x') && name.ends_with(".jpg") {
+                all.push(format!("{before}/1280x1280.jpg"));
+                all.push(format!("{before}/640x640.jpg"));
+            }
+        }
+    }
+    all.retain(|u| u != url);
+    all.push(url.to_string());
+    all
 }
 
 /// HTTPS URL whose host ends with one of `suffixes`. Rejects non-HTTPS, IP literals, localhost,
@@ -417,7 +466,7 @@ fn plain_text(lyrics: &Lyrics) -> String {
     out
 }
 
-/// Write the sidecars and embed the tags. Returns the sidecar paths that were actually written and
+/// Embed the tags and, if wanted or if that failed, write the sidecars. Returns the sidecar paths that were actually written and
 /// any warnings; a failed step degrades to a warning without failing the download.
 fn write_media(
     audio: &Path,
@@ -426,10 +475,18 @@ fn write_media(
     artwork: Option<Artwork>,
     lyric_tag: Option<String>,
     lyric_sidecar: Option<(PathBuf, String)>,
+    separate: bool,
 ) -> (Vec<PathBuf>, Vec<String>) {
     let mut sidecars = Vec::new();
     let mut warnings = Vec::new();
 
+    let embedded = embed_tags(audio, title, artist, artwork.clone(), lyric_tag.as_deref());
+    if let Err(error) = &embedded {
+        warnings.push(format!("Could not embed metadata into the audio file: {error}"));
+    }
+    if embedded.is_ok() && !separate {
+        return (sidecars, warnings);
+    }
     if let Some(art) = &artwork {
         let path = audio.with_extension(art.ext);
         match std::fs::write(&path, &art.bytes) {
@@ -442,9 +499,6 @@ fn write_media(
             Ok(()) => sidecars.push(path.clone()),
             Err(error) => warnings.push(format!("Could not save the lyrics file: {error}")),
         }
-    }
-    if let Err(error) = embed_tags(audio, title, artist, artwork, lyric_tag.as_deref()) {
-        warnings.push(format!("Could not embed metadata into the audio file: {error}"));
     }
     (sidecars, warnings)
 }
@@ -614,13 +668,28 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
         ];
         let art = Artwork { bytes: png, mime: MimeType::Png, ext: "png" };
-        embed_tags(&audio, "Saved title", "Saved artist", Some(art), Some("first line")).unwrap();
+        let around = || std::fs::read_dir(&dir.0).unwrap().count();
+        let save = |audio: &Path, separate: bool| {
+            let words = "[00:01.00]first line\n".to_string();
+            let beside = Some((audio.with_extension("lrc"), words.clone()));
+            let art = Some(art.clone());
+            write_media(audio, "Saved title", "Saved artist", art, Some(words), beside, separate)
+        };
+        let (files, warnings) = save(&audio, false);
+        assert!(files.is_empty() && warnings.is_empty());
+        assert_eq!(around(), 1, "one song is one file");
         let tagged = lofty::read_from_path(&audio).unwrap();
         let tag = tagged.primary_tag().unwrap();
         assert_eq!(tag.title().as_deref(), Some("Saved title"));
         assert_eq!(tag.artist().as_deref(), Some("Saved artist"));
-        assert_eq!(tag.get_string(&ItemKey::Lyrics), Some("first line"));
+        assert_eq!(tag.get_string(&ItemKey::Lyrics), Some("[00:01.00]first line\n"));
         assert!(tag.pictures().iter().any(|p| p.pic_type() == PictureType::CoverFront));
+
+        assert_eq!(save(&audio, true).0.len(), 2, "a picture and the lyrics, when asked for");
+        let odd = dir.0.join("odd.flac");
+        std::fs::write(&odd, b"not music").unwrap();
+        let (files, warnings) = save(&odd, false);
+        assert_eq!((files.len(), warnings.len()), (2, 1), "nothing is lost if tags do not fit");
     }
 
     fn result(track: &str, artist: &str, ms: Option<i64>, art: Option<&str>) -> ItunesResult {
@@ -749,6 +818,40 @@ mod tests {
         assert!(trusted_thumbnail("https://evil.example.com/cover.jpg").is_none());
         assert!(trusted_thumbnail("https://evil-scdn.co/cover.jpg").is_none());
         assert!(trusted_thumbnail("").is_none());
+    }
+
+    #[test]
+    fn covers_are_asked_for_in_their_largest_size_first() {
+        for (small, big) in [
+            (
+                "https://yt3.googleusercontent.com/a-b=w120-h120-l90-rj",
+                "https://yt3.googleusercontent.com/a-b=w1200-h1200-l90-rj",
+            ),
+            ("https://yt3.ggpht.com/y=s88", "https://yt3.ggpht.com/y=s1200"),
+            (
+                "https://i.ytimg.com/vi/abc/hqdefault.jpg?sqp=x&rs=y/z",
+                "https://i.ytimg.com/vi/abc/maxresdefault.jpg",
+            ),
+            (
+                "https://i1.sndcdn.com/artworks-x-0-large.jpg",
+                "https://i1.sndcdn.com/artworks-x-0-t1080x1080.jpg",
+            ),
+            (
+                "https://i.scdn.co/image/ab67616d00004851abcd",
+                "https://i.scdn.co/image/ab67616d0000b273abcd",
+            ),
+            (
+                "https://resources.tidal.com/images/1/2/320x320.jpg",
+                "https://resources.tidal.com/images/1/2/1280x1280.jpg",
+            ),
+        ] {
+            let all = largest_first(small);
+            assert_eq!(all[0], big);
+            assert_eq!(all.last().unwrap(), small, "what we were given is still tried");
+            assert!(all.iter().all(|u| trusted_thumbnail(u).is_some()));
+        }
+        let odd = "https://i.scdn.co/image/abc";
+        assert_eq!(largest_first(odd), [odd]);
     }
 
     #[test]
