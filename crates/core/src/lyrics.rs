@@ -1,16 +1,11 @@
-//! Lyrics fetching. Provider chain (plan `graceful-kindling`):
+//! Lyrics fetching.
 //!
-//! 1. **Boidu** (`lyrics-api.boidu.dev`) → word-level timings, which nothing else here returns and
-//!    the karaoke sweep needs. First because of that, and behind the `lyrics_boidu` setting
-//!    because first also means it sees every track played.
-//! 2. **LRCLIB** `/api/get` (exact match) → synced LRC lyrics. Free, no key, best coverage —
-//!    what Metrolist defaults to.
-//! 3. **YouTube Music timed** — `next(videoId)` → lyrics browseId → mobile-client browse
-//!    (`timedLyricsData`). The same real-time lyrics the YTM app shows.
-//! 4. **Netease / QQ / Kugou** → synced LRC, plus translations from Netease. Search hits are
-//!    matched on length (`best_by_duration`); these catalogues rank remixes next to originals.
-//! 5. Plain fallbacks: LRCLIB fuzzy search → LRCLIB plain (from step 2's response) → YT plain
-//!    (WEB_REMIX browse) → the fuzzy search's plain text.
+//! 1. LyricsPlus, Boidu and Unison (word by word) and LRCLIB are asked together, and the timing most
+//!    of them agree on wins (`sources.rs`). The first three are behind the `lyrics_boidu` setting,
+//!    because they see every song played.
+//! 2. YouTube Music's own timed lyrics.
+//! 3. Netease, QQ and Kugou, matched on length (`best_by_duration`).
+//! 4. Words without times: LRCLIB, YouTube Music, lyrics.ovh.
 //!
 //! Results are cached in SQLite (`lyrics_cache`): hits forever, "no lyrics" verdicts for 24h.
 //! A run where every provider merely *errored* (offline) caches nothing, so lyrics come back
@@ -21,6 +16,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::state::AppState;
+
+mod sources;
+
+/// Goes up when lyrics are matched better than before, so what was kept is looked up again.
+const REVISION: &str = "2";
 
 /// How long a cached "no lyrics found" verdict suppresses refetching.
 const MISS_TTL_SECS: i64 = 24 * 3600;
@@ -88,6 +88,8 @@ pub struct LyricsRequest {
     pub album: Option<String>,
     /// Track length in seconds (mpv's), tightens LRCLIB matching. `None`/0 when unknown yet.
     pub duration: Option<f64>,
+    /// The one source the listener chose, or "auto" to look everything up again.
+    pub source: Option<String>,
 }
 
 /// `DUSKYTUNES_LYRICS_ONLY=<boidu|netease|qq|kugou>` pins the chain to that one provider and bypasses
@@ -128,6 +130,11 @@ fn is_credit(line: &str) -> bool {
         "词",
         "曲",
     ];
+    // QQ Music lists the writers as one long word: `Abel"TheWeeknd"Tesfaye/MaxMartin/OscarHolter`.
+    if line.matches('/').count() >= 2 && !line.contains(" /") && !line.contains("/ ") {
+        let names = line.split('/').filter(|n| n.chars().next().is_some_and(char::is_uppercase));
+        return names.count() == line.split('/').count();
+    }
     let Some((role, _)) = line.split_once([':', '\u{ff1a}']) else { return false };
     let role = role.trim();
     role.chars().count() <= 10 && ROLES.iter().any(|r| role.starts_with(r))
@@ -150,8 +157,21 @@ async fn known_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyrics
     }
     let now = now_secs();
     let video_id = req.video_id.clone();
+    let auto = req.source.as_deref() == Some("auto");
+    let picked = req.source.clone().filter(|_| !auto);
+    if let Some(only) = &picked {
+        let found = pinned(state, &req, only).await;
+        if let Some(json) = found.as_ref().and_then(|l| serde_json::to_string(l).ok()) {
+            state.db.put_lyrics(&video_id, Some(&json), now);
+        }
+        return found;
+    }
+    if state.db.get_setting("lyrics_revision").as_deref() != Some(REVISION) {
+        state.db.clear_lyrics_cache();
+        state.db.set_setting("lyrics_revision", REVISION);
+    }
     let forced = forced_provider();
-    if forced.is_none() {
+    if forced.is_none() && !auto {
         if let Some(cached) = state.db.get_lyrics(&video_id, now, MISS_TTL_SECS) {
             let mut lyrics: Lyrics = cached.and_then(|json| serde_json::from_str(&json).ok())?;
             if borrow_times(&mut lyrics, &req).await {
@@ -258,43 +278,15 @@ async fn fetch(state: &AppState, req: &mut LyricsRequest) -> (Option<Lyrics>, bo
     }
     let req = &*req;
 
-    // Pinned to one provider: run it alone and report whatever it says, hit or miss, so a silent
-    // fallthrough to LRCLIB can't be mistaken for the pinned provider working. Sits below the
-    // duration lookup above on purpose, so the match tightening gets exercised too.
+    // Pinned to one provider: run it alone and report whatever it says, hit or miss.
     if let Some(only) = forced_provider() {
-        let hit = match only.as_str() {
-            "boidu" => boidu_get(req).await,
-            "netease" => netease_get(req).await,
-            "qq" => qqmusic_get(req).await,
-            "kugou" => kugou_get(req).await,
-            other => {
-                tracing::warn!(provider = other, "DUSKYTUNES_LYRICS_ONLY: unknown provider");
-                Ok(None)
-            }
-        };
-        match &hit {
-            Ok(Some(l)) => tracing::info!(provider = only, lines = l.lines.len(), "pinned: hit"),
-            Ok(None) => tracing::info!(provider = only, "pinned: no lyrics"),
-            Err(e) => tracing::warn!(provider = only, error = %e, "pinned: failed"),
-        }
-        return (hit.ok().flatten(), false);
+        return (pinned(state, req, &only).await, false);
     }
 
-    // 1. Boidu, ahead of LRCLIB because it is the only provider here that returns word-level
-    //    timings, and those are what the karaoke sweep renders. Going first also means it is the
-    //    one provider that sees every track played rather than only the ones LRCLIB misses, so it
-    //    is behind a setting. Off falls straight through to the chain as it was before.
-    if state.db.get_setting("lyrics_boidu").as_deref() != Some("false") {
-        if let Ok(Some(l)) = boidu_get(req).await {
-            return (Some(l), req.duration.is_some());
-        }
-        // "Song (feat. B) [Remastered]" by "A, B & C" is often only known as "Song" by "A".
-        let plain = plainer(req);
-        if (&plain.title, &plain.artists) != (&req.title, &req.artists) {
-            if let Ok(Some(l)) = boidu_get(&plain).await {
-                return (Some(l), req.duration.is_some());
-            }
-        }
+    // 1. The sources that time words, checked against every copy on LRCLIB.
+    let words = state.db.get_setting("lyrics_boidu").as_deref() != Some("false");
+    if let Some(l) = sources::agreed(req, words).await {
+        return (Some(l), req.duration.is_some());
     }
 
     // 2. LRCLIB exact match.
@@ -394,7 +386,50 @@ async fn fetch(state: &AppState, req: &mut LyricsRequest) -> (Option<Lyrics>, bo
         }
     }
 
+    if let Some(l) = sources::ovh(req).await {
+        return (Some(l), req.duration.is_some());
+    }
+
     (None, definitive)
+}
+
+/// Asks a single source.
+async fn pinned(state: &AppState, req: &LyricsRequest, only: &str) -> Option<Lyrics> {
+    let plain = plainer(req);
+    let hit = match only {
+        "lyricsplus" => sources::lyricsplus(&plain).await.map(|t| t.lyrics),
+        "boidu" => boidu_get(req).await.ok().flatten(),
+        "unison" => sources::unison(&plain).await.map(|t| t.lyrics),
+        "ovh" => sources::ovh(req).await,
+        "lrclib" => match lrclib_get(req).await {
+            Ok(Some(t)) if t.synced_lyrics.is_some() => lrclib_to_lyrics(&t),
+            _ => lrclib_search(&plain).await.ok().flatten().as_ref().and_then(lrclib_to_lyrics),
+        },
+        "youtube" => youtube(state, req).await,
+        "netease" => netease_get(req).await.ok().flatten(),
+        "qq" => qqmusic_get(req).await.ok().flatten(),
+        "kugou" => kugou_get(req).await.ok().flatten(),
+        other => {
+            tracing::warn!(provider = other, "lyrics: unknown source");
+            None
+        }
+    };
+    tracing::debug!(provider = only, lines = hit.as_ref().map_or(0, |l| l.lines.len()), "pinned");
+    hit
+}
+
+async fn youtube(state: &AppState, req: &LyricsRequest) -> Option<Lyrics> {
+    let meta = state.clients.get(innertube::METADATA_CLIENT)?;
+    let bid = state.it.next(meta, Some(&req.video_id), None).await.ok()?.lyrics_browse_id?;
+    if let Some(client) = state.clients.get(innertube::LYRICS_TIMED_CLIENT) {
+        let lines = state.it.lyrics_timed(client, &bid).await.unwrap_or_default();
+        let lines = lines.into_iter().map(|l| LyricLine::simple(Some(l.time_ms), l.text));
+        if let Some(l) = from_parsed("YouTube Music", lines.collect()) {
+            return Some(l);
+        }
+    }
+    let p = state.it.lyrics_plain(meta, &bid).await.ok()??;
+    plain_from_text(Some(&p.text), p.footer.as_deref().unwrap_or("YouTube Music"))
 }
 
 // --- times of another recording -------------------------------------------------------------
@@ -737,6 +772,9 @@ fn now_secs() -> i64 {
 
 /// Boidu provider (boidu.dev / Better Lyrics API)
 async fn boidu_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
+    Ok(boidu_timed(req).await.map(|t| t.lyrics))
+}
+async fn boidu_timed(req: &LyricsRequest) -> Option<sources::Timed> {
     let mut q: Vec<(&str, String)> = vec![("s", req.title.clone()), ("a", req.artists.clone())];
     if let Some(album) = &req.album {
         q.push(("al", album.clone()));
@@ -759,12 +797,12 @@ async fn boidu_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error
             Ok(j) => j,
             Err(e) => {
                 tracing::debug!(error = %e, "lyrics: Boidu json parse failed");
-                return Ok(None);
+                return None;
             }
         },
         Err(e) => {
             tracing::debug!(error = %e, "lyrics: Boidu request failed");
-            return Ok(None);
+            return None;
         }
     };
 
@@ -785,12 +823,13 @@ async fn boidu_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error
             None
         });
 
+    let secs = lrc_str.as_deref().and_then(sources::ttml_secs);
     let hit = lrc_str.and_then(|lrc| from_parsed("Boidu", parse_lrc_or_ttml(&lrc)));
     match &hit {
         Some(l) => tracing::debug!(count = l.lines.len(), synced = l.synced, "lyrics: Boidu hit"),
         None => tracing::debug!("lyrics: Boidu returned no lines"),
     }
-    Ok(hit)
+    hit.map(|lyrics| sources::Timed { lyrics, secs })
 }
 
 /// How far a search hit's length may sit from the track we're actually playing. Same tolerance the
@@ -978,7 +1017,9 @@ fn plainer(req: &LyricsRequest) -> LyricsRequest {
 }
 
 fn has_words(l: &Lyrics) -> bool {
-    l.lines.iter().any(|l| l.words.as_ref().is_some_and(|w| w.len() > 1))
+    // A "word" with spaces inside is half a line. That is worth less than real word times.
+    let one = |w: &LyricWord| !w.text.trim().contains(' ');
+    l.lines.iter().filter_map(|l| l.words.as_ref()).any(|w| !w.is_empty() && w.iter().all(one))
 }
 
 /// Kugou's own format, which times every word: `krc1`, then zlib under a repeating key.
@@ -1588,6 +1629,7 @@ mod tests {
             artists: artists.into(),
             album: None,
             duration: Some(161.0),
+            source: None,
         };
         let first = |t, a| originals(&req(t, a)).remove(0);
         let is = |by: &str, name: &str| (by.to_string(), name.to_string());
@@ -1606,6 +1648,8 @@ mod tests {
         assert!(is_credit("作词 : Selena Gomez/Abel Tesfaye") && is_credit("曲：A"));
         assert!(!is_credit("Listen: I'm on my 14 carats") && !is_credit("作词"));
         assert!(!is_credit("我说:你好"));
+        assert!(is_credit("Abel\"TheWeeknd\"Tesfaye/AhmadBalshe/MaxMartin"));
+        assert!(!is_credit("and/or/if you go") && !is_credit("24/7 I think of you"));
     }
 
     #[test]
@@ -1722,6 +1766,7 @@ mod tests {
             artists: "Ed Sheeran".into(),
             album: None,
             duration: Some(233.0),
+            source: None,
         };
         let mut alive = 0;
         for (name, hit) in [

@@ -972,7 +972,9 @@ impl Dispatch for Methods {
             // --- lyrics + misc ---------------------------------------------------------------
             "get_lyrics" => {
                 let video_id = arg::<String>(&params, "videoId")?;
-                if let Some(tid) = spotify_track_id(&video_id) {
+                let source = arg::<Option<String>>(&params, "source")?;
+                let own = source.as_deref().is_none_or(|s| s == "auto");
+                if let Some(tid) = spotify_track_id(&video_id).filter(|_| own) {
                     let Some(client) = st.spotify.client().await else {
                         return null();
                     };
@@ -991,6 +993,7 @@ impl Dispatch for Methods {
                         artists: arg::<String>(&params, "artists")?,
                         album: arg::<Option<String>>(&params, "album")?,
                         duration: arg::<Option<f64>>(&params, "duration")?,
+                        source,
                     },
                 )
                 .await;

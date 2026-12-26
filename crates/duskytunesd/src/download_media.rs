@@ -41,8 +41,8 @@ pub struct Enrichment {
 
 /// Provider image CDNs the app itself already serves thumbnails from. Matched as domain suffixes
 /// (leading dot), so `evil-scdn.co` and bare IPs/localhost never qualify.
-const TRUSTED_ART_SUFFIXES: [&str; 5] =
-    [".ytimg.com", ".ggpht.com", ".googleusercontent.com", ".sndcdn.com", ".scdn.co"];
+const TRUSTED_ART_SUFFIXES: [&str; 6] =
+    [".ytimg.com", ".ggpht.com", ".googleusercontent.com", ".sndcdn.com", ".scdn.co", ".tidal.com"];
 
 /// Apple's artwork CDN. The iTunes Search API returns URLs here; we still verify the host before
 /// fetching rather than trusting whatever the response points at.
@@ -188,6 +188,7 @@ async fn resolve_lyrics(
         artists: job.artists.clone(),
         album: None,
         duration,
+        source: None,
     };
     match tokio::time::timeout(LYRICS_TIMEOUT, get_lyrics(state, req)).await {
         Ok(Some(lyrics)) if lyrics.instrumental => (None, None),
