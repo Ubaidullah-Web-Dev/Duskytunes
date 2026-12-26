@@ -288,6 +288,13 @@ impl App {
         self.ask("get_stream_clients", json!({}), Got::Clients);
         self.enter(section);
     }
+    /// Brings the open section into view where the sections are a row.
+    pub fn show_section(&self) -> Task<Message> {
+        if self.page() != Page::Settings {
+            return Task::none();
+        }
+        page::show_place(self.settings.section)
+    }
     pub fn scan_skins(&mut self) {
         (self.settings.skins, self.settings.skin_error) = theme::scan_skins();
     }
@@ -346,7 +353,10 @@ impl App {
                 s.find.clear();
                 self.enter(k);
                 let top = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 };
-                return iced::widget::operation::scroll_to("page", top);
+                return Task::batch([
+                    iced::widget::operation::scroll_to("page", top),
+                    page::show_place(k),
+                ]);
             }
             Set::Put(k, v) => self.put(k, &v, Pending::Report),
             Set::Pref(k, v) => {

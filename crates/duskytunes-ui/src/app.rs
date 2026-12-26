@@ -1179,7 +1179,10 @@ impl App {
             Message::Monitor(None) => {}
             Message::Resized(id, s) => match &mut self.mini {
                 Some(m) if m.id == id => m.size = s,
-                _ if self.window == Some(id) => self.size = s,
+                _ if self.window == Some(id) => {
+                    self.size = s;
+                    return self.show_section();
+                }
                 _ => {}
             },
             Message::Mini(m) => return self.mini(m),
@@ -1302,9 +1305,11 @@ impl App {
 
             Message::Nav(page, params) => {
                 self.navigate(page, params);
+                let place = self.show_section();
                 if self.theatre {
-                    return self.theatre(false);
+                    return Task::batch([place, self.theatre(false)]);
                 }
+                return place;
             }
             Message::Back => {
                 self.stage = false;
@@ -3376,7 +3381,8 @@ impl App {
             "nav" => {
                 let (page, params) = arg.split_once(' ').unwrap_or((arg, "{}"));
                 if let Some(p) = Page::parse(page) {
-                    self.navigate(p, serde_json::from_str(params).unwrap_or(json!({})));
+                    let params = serde_json::from_str(params).unwrap_or(json!({}));
+                    return self.apply(Message::Nav(p, params));
                 }
             }
             "sidebar" => self.sidebar_open = arg == "on",

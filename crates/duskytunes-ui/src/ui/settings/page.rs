@@ -104,10 +104,21 @@ fn list<'a>(l: &Look, all: Vec<Choice>) -> El<'a> {
     choose(l, &now, all)
 }
 
+/// Below this width the sections are a row on top.
+const SLIM: f32 = 900.0;
+
+/// Scrolls that row to the open section.
+pub fn show_place(section: &str) -> iced::Task<Message> {
+    let i = SECTIONS.iter().position(|x| x.0 == section).unwrap_or(0);
+    let x = i as f32 / (SECTIONS.len() - 1) as f32;
+    let to = iced::widget::scrollable::RelativeOffset { x, y: 0.0 };
+    iced::widget::operation::snap_to("settings-places", to)
+}
+
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let s = &app.settings;
-    let slim = app.size.width < 900.0;
+    let slim = app.size.width < SLIM;
     let find = s.find.trim().to_lowercase();
     let search = row![
         icon("search", fs::MD).color(l.ink_muted()),
@@ -172,6 +183,7 @@ pub fn view(app: &App) -> El<'_> {
     let page = vscroll(l, "page", container(page).center_x(Fill));
     if slim {
         let bar = iced::widget::scrollable(row(places).spacing(4))
+            .id("settings-places")
             .direction(iced::widget::scrollable::Direction::Horizontal(
                 iced::widget::scrollable::Scrollbar::hidden(),
             ))
@@ -1262,7 +1274,8 @@ fn log(app: &App) -> Item<'_> {
     // The same thing again right after itself is one row with a number.
     let same = |a: &Value, b: &Value| ["target", "message", "level"].iter().all(|k| a[k] == b[k]);
     let runs: Vec<_> = all.chunk_by(same).collect();
-    let wide = app.size.width >= 1000.0;
+    let panel = if app.panel_shown() { theme::size::PANEL_W } else { 0.0 };
+    let wide = app.size.width - panel >= 1200.0;
     let rows = runs.iter().take(200).map(|run| {
         let e = &run[0];
         let c = if text(e, "level") == "error" { l.p.alert } else { l.p.sun };
