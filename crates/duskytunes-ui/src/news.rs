@@ -74,6 +74,8 @@ fn newer<'a>(all: &'a [Release], seen: &str) -> &'a [Release] {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
     Welcome,
+    /// The same tour for people who know Duskytunes from before it had one.
+    Tour,
     News,
     Nothing,
 }
@@ -83,7 +85,8 @@ pub fn start(prefs: &Prefs, used: bool) -> Start {
     match prefs.welcomed() {
         // It was closed in the middle of the welcome.
         Some(false) => Start::Welcome,
-        None if !used => Start::Welcome,
+        None if used => Start::Tour,
+        None => Start::Welcome,
         _ if since(&prefs.news_seen()).is_empty() => Start::Nothing,
         _ => Start::News,
     }
@@ -131,15 +134,19 @@ mod tests {
         assert_eq!(names(""), ["3"], "coming from a version that did not keep this");
     }
     #[test]
-    fn welcome_for_new_people_and_news_for_the_others() {
+    fn everyone_gets_the_tour_once_and_then_only_the_news() {
         let mut p = Prefs::default();
         assert_eq!(start(&p, false), Start::Welcome);
+        assert_eq!(start(&p, true), Start::Tour, "3.0.1 and older never wrote this down");
+        p.set("interface", "ink");
+        assert_eq!(start(&p, true), Start::Tour, "also when closed half way");
+        p.set("welcomed", false);
+        assert_eq!(start(&p, true), Start::Welcome, "a new user who closed it half way");
+        p.set("welcomed", true);
         assert_eq!(start(&p, true), Start::News);
         p.set("newsSeen", latest());
         assert_eq!(start(&p, true), Start::Nothing);
-        p.set("welcomed", false);
-        assert_eq!(start(&p, true), Start::Welcome, "closed half way");
-        p.set("welcomed", true);
-        assert_eq!(start(&p, true), Start::Nothing);
+        p.set("newsSeen", "0.0.1");
+        assert_eq!(start(&p, true), Start::News, "the next update");
     }
 }

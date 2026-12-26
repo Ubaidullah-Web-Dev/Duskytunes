@@ -63,6 +63,9 @@ then you can use the unsafe [`Database::make_shared_face_data`] function.
 
 extern crate alloc;
 
+#[cfg(feature = "fs")]
+mod remembered;
+
 #[cfg(not(feature = "std"))]
 use alloc::{
     string::{String, ToString},
@@ -156,6 +159,9 @@ pub struct Database {
     family_cursive: String,
     family_fantasy: String,
     family_monospace: String,
+    /// The font folders looked at, for `remembered`.
+    #[cfg(feature = "fs")]
+    walked: Vec<remembered::Watched>,
 }
 
 impl Default for Database {
@@ -186,6 +192,8 @@ impl Database {
             #[cfg(target_os = "macos")]
             family_fantasy: "Papyrus".to_string(),
             family_monospace: "Courier New".to_string(),
+            #[cfg(feature = "fs")]
+            walked: Vec::new(),
         }
     }
 
@@ -358,6 +366,8 @@ impl Database {
         dir: &std::path::Path,
         seen: &mut std::collections::HashSet<std::path::PathBuf>,
     ) {
+        // Before it is read, so that a change meanwhile is noticed.
+        self.walked.push(remembered::watch(dir));
         let fonts_dir = match std::fs::read_dir(dir) {
             Ok(dir) => dir,
             Err(_) => return,
@@ -460,6 +470,12 @@ impl Database {
         // Linux.
         #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
         {
+            let settings = remembered::settings();
+            let kept = remembered::file().filter(|_| settings.is_some());
+            if kept.as_ref().is_some_and(|f| self.recall(f)) {
+                return;
+            }
+            self.walked = settings.unwrap_or_default();
             #[cfg(feature = "fontconfig")]
             {
                 if !self.load_fontconfig() {
@@ -473,6 +489,10 @@ impl Database {
                 self.load_no_fontconfig();
             }
             self.keep_one_of_each();
+            let walked = std::mem::take(&mut self.walked);
+            if let Some(file) = kept {
+                self.remember(&file, &walked);
+            }
         }
     }
 

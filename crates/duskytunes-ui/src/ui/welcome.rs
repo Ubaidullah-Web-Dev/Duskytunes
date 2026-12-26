@@ -54,9 +54,16 @@ pub enum W {
     /// The old step has left the screen.
     There(u64),
     Press(usize),
-    /// `true`: go on to the search.
-    Leave(bool),
-    Gone(u64, bool),
+    Leave(Then),
+    Gone(u64, Then),
+}
+
+/// What opens after the welcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Then {
+    Nothing,
+    Search,
+    News,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,10 +75,22 @@ pub struct Welcome {
     taps: u32,
     tapped_at: f32,
     pub leaving: bool,
+    /// For somebody who used an older Duskytunes. Only the words differ.
+    knows: bool,
     id: u64,
 }
 
 impl Welcome {
+    pub fn again() -> Welcome {
+        Welcome { knows: true, ..Welcome::default() }
+    }
+    fn then(&self) -> Then {
+        if self.knows {
+            Then::News
+        } else {
+            Then::Search
+        }
+    }
     fn form(&self) -> Form {
         if self.leaving {
             return Form::Away;
@@ -116,19 +135,21 @@ impl App {
                 w.taps += 1;
                 w.tapped_at = TRY[i].2;
             }
-            W::Leave(find) => {
+            W::Leave(then) => {
                 w.leaving = true;
                 w.id += 1;
                 let id = w.id;
                 self.prefs.set("welcomed", true);
                 self.prefs.set("newsSeen", news::latest());
                 self.prefs.save();
-                return after(LEAVE, W::Gone(id, find));
+                return after(LEAVE, W::Gone(id, then));
             }
-            W::Gone(id, find) if id == w.id => {
+            W::Gone(id, then) if id == w.id => {
                 self.welcome = None;
-                if find {
-                    return self.quick(super::quick::Q::Palette);
+                match then {
+                    Then::Nothing => {}
+                    Then::Search => return self.quick(super::quick::Q::Palette),
+                    Then::News => return self.news(None),
                 }
             }
             _ => {}
@@ -139,15 +160,15 @@ impl App {
     pub fn welcome_key(&mut self, ev: &Event) -> Task<Message> {
         let Event::KeyPressed { key, repeat: false, .. } = ev else { return Task::none() };
         let Some(w) = &self.welcome else { return Task::none() };
-        let (step, act) = (w.step, keys::find(ev));
+        let (step, then, act) = (w.step, w.then(), keys::find(ev));
         if step == KEYS {
             if let Some(i) = TRY.iter().position(|t| Some(t.0) == act) {
                 return self.welcome(W::Press(i));
             }
         }
         match key.as_ref() {
-            Key::Named(Named::Escape) => self.welcome(W::Leave(false)),
-            Key::Named(Named::Enter) if step == READY => self.welcome(W::Leave(true)),
+            Key::Named(Named::Escape) => self.welcome(W::Leave(Then::Nothing)),
+            Key::Named(Named::Enter) if step == READY => self.welcome(W::Leave(then)),
             Key::Named(Named::Enter | Named::ArrowRight) => self.welcome(W::To(step + 1)),
             Key::Named(Named::ArrowLeft) if step > 0 => self.welcome(W::To(step - 1)),
             _ => match act {
@@ -209,7 +230,7 @@ pub fn view<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
     let shy = |name: &'static str, on: bool, b: El<'a>| -> El<'a> {
         drift(name, 0, (0.0, 12.0), b).out(!on).into()
     };
-    let skip = btn(l, None, "Skip", false, Message::Welcome(W::Leave(false)));
+    let skip = btn(l, None, "Skip", false, Message::Welcome(W::Leave(Then::Nothing)));
     let skip = shy("skip", to < READY, skip);
     let back = btn(l, None, "Back", false, go(w.step.saturating_sub(1)));
     let back = shy("back", to > HELLO, back);
@@ -350,14 +371,27 @@ fn hello<'a>(app: &'a App, w: &Welcome) -> El<'a> {
     let fits = room / (NAME.len() as f32 * theme::letter(f) * 1.14);
     let size = fits.min(app.size.height * 0.26).min(236.0);
     let name = letters(loud(NAME), f, size, l.p.ink).gone(w.leaving);
-    let hi = label("Welcome to").size(fs::XL).color(l.p.ink_dim);
-    let sub = para("Your music, dressed the way you like it. Setting it up takes a minute.")
+    let (hi, sub, go) = if w.knows {
+        (
+            "Say hello to the new",
+            "Eight interfaces, music videos, better lyrics and new shortcuts. Take a quick look around.",
+            "Show me",
+        )
+    } else {
+        (
+            "Welcome to",
+            "Your music, dressed the way you like it. Setting it up takes a minute.",
+            "Let's go",
+        )
+    };
+    let hi = label(hi).size(fs::XL).color(l.p.ink_dim);
+    let sub = para(sub)
         .font(theme::ui())
         .size(fs::LG)
         .line_height(1.4)
         .color(l.p.ink_dim)
         .align_x(Center);
-    let go = wide_plate(l, w, (0, 1), (None, "Let's go"), true, W::To(LOOK));
+    let go = wide_plate(l, w, (0, 1), (None, go), true, W::To(LOOK));
     // Not to be seen. It makes the graphics driver prepare the pictures of the next step.
     let warm = scene(Kind::Dots, &[], &[]).size(1.0, 1.0);
     let col = column![
@@ -401,7 +435,11 @@ fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
     let tones = tones
         .map(|(k, name)| (name.to_string(), tone == k, Message::Set(Set::Pref(key, json!(k)))));
     let tones = float::segments(l, "welcome-tone", tones.into());
-    let sub = "The whole app changes with it: pages, menus, lyrics, even how things move.";
+    let sub = if w.knows {
+        "Lithic is the one you know. The other seven change the whole app, even how things move."
+    } else {
+        "The whole app changes with it: pages, menus, lyrics, even how things move."
+    };
     let col = column![
         head(app, w, "Pick your look", sub),
         space().height(8),
@@ -420,7 +458,11 @@ fn music<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
         let r = container(r).padding([if low(app) { 9 } else { 14 }, 18]).width(Fill);
         on_plate(w, (i, 4), (alpha(l.p.paper_lift, 0.92), l.line(), l.slab()), r).into()
     });
-    let sub = "Everything plays without an account. Sign in to bring your likes and playlists.";
+    let sub = if w.knows {
+        "Your accounts are as you left them. You can add another here."
+    } else {
+        "Everything plays without an account. Sign in to bring your likes and playlists."
+    };
     let col = column![
         head(app, w, "Bring your music", sub),
         space().height(8),
@@ -462,6 +504,8 @@ fn shortcuts<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
     });
     let sub = if w.all_lit() {
         "That was all of them. Press ? any time to see the whole list."
+    } else if w.knows {
+        "Many of them are new. Go on, press them. Here they only light up."
     } else {
         "Go on, press them. Here they only light up."
     };
@@ -477,16 +521,20 @@ fn shortcuts<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
 
 fn ready<'a>(app: &'a App, w: &Welcome) -> El<'a> {
     let l = &app.look;
-    let find = wide_plate(l, w, (0, 2), (Some("search"), "Find a song"), true, W::Leave(true));
-    let around = wide_plate(l, w, (1, 2), (None, "Look around"), false, W::Leave(false));
-    column![
-        head(app, w, "You're all set", "Now find a song you love and press play."),
-        space().height(8),
-        row![find, around].spacing(12)
-    ]
-    .spacing(12)
-    .align_x(Center)
-    .into()
+    let (sub, words) = if w.knows {
+        (
+            "There is more: sharper covers, tidier downloads, a new Settings.",
+            (None, "See what's new"),
+        )
+    } else {
+        ("Now find a song you love and press play.", (Some("search"), "Find a song"))
+    };
+    let find = wide_plate(l, w, (0, 2), words, true, W::Leave(w.then()));
+    let around = wide_plate(l, w, (1, 2), (None, "Look around"), false, W::Leave(Then::Nothing));
+    column![head(app, w, "You're all set", sub), space().height(8), row![find, around].spacing(12)]
+        .spacing(12)
+        .align_x(Center)
+        .into()
 }
 
 pub const NEWS_W: f32 = 620.0;
@@ -574,12 +622,23 @@ mod tests {
         assert_eq!(at(&a), Some((LOOK, None)));
         let _ = a.welcome(W::To(STEPS));
         assert_eq!(at(&a), Some((LOOK, None)));
-        let _ = a.welcome(W::Leave(false));
+        let _ = a.welcome(W::Leave(Then::Nothing));
         let _ = a.welcome(W::To(HELLO));
         assert!(a.welcome.as_ref().is_some_and(|w| w.leaving && w.to.is_none()));
         assert_eq!(a.prefs.welcomed(), Some(true));
-        let _ = a.welcome(W::Gone(2, false));
+        let _ = a.welcome(W::Gone(2, Then::Nothing));
         assert!(a.welcome.is_none());
+    }
+    #[test]
+    fn who_knows_duskytunes_ends_at_the_news() {
+        let mut a = App::new().0;
+        a.welcome = Some(Welcome { step: READY, ..Welcome::again() });
+        let then = a.welcome.as_ref().map(|w| w.then());
+        assert_eq!(then, Some(Then::News));
+        let _ = a.welcome(W::Leave(Then::News));
+        let _ = a.welcome(W::Gone(1, Then::News));
+        assert!(a.welcome.is_none() && a.dialog.is_some());
+        assert_eq!(a.prefs.news_seen(), news::latest(), "not a second time at the next start");
     }
     #[test]
     fn keys_light_up_and_all_of_them_exist() {
@@ -599,8 +658,8 @@ mod tests {
             face::put_on(f);
             for (w, h) in [(1920.0, 1080.0), (900.0, 600.0), (480.0, 420.0)] {
                 a.size = iced::Size::new(w, h);
-                for step in 0..STEPS {
-                    let w = Welcome { step, ..Welcome::default() };
+                for (step, knows) in (0..STEPS).flat_map(|s| [(s, false), (s, true)]) {
+                    let w = Welcome { step, knows, ..Welcome::default() };
                     let _ = view(&a, &w);
                 }
                 let _ = news_view(&a);

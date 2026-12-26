@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Seven new interfaces beside Lithic: Minimal, Material You, Glass, Magazine, Arcade, Comic and Ink. Each has its own pages, menus, dialogs, lyrics, mini player and movement, light and dark. Change them in Settings or with `U`, and their colours with `C`.
-- A welcome for new users: pick a look, connect your services, try the shortcuts. It opens once, and again from Settings ▸ About.
-- After an update a small window shows what is new.
+- A welcome: pick a look, connect your services, try the shortcuts. New users see it once, and so does everyone who updates from 3.0.1 or older. It opens again from Settings ▸ About.
+- After later updates a small window shows what is new.
 - Music videos play where the cover is, with a switch on every song that has one. The mini player shows them too.
 - Lithic has light and dark of its own and shows the cover or the video among the statues.
 - Lyrics are timed tighter and come from more sources.
@@ -17,6 +17,7 @@
 - Less memory is used.
 - Fixed: downloaded songs had a tiny, blurry cover. They get the full size now.
 - Fixed: the like button showed twice on some songs.
+- Fixed: the first start after switching the computer on took several seconds with many fonts installed.
 - Fixed: long log lines ran out of the window.
 
 ## v3.0.1 - 2026-12-25

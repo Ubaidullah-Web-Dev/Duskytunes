@@ -705,7 +705,11 @@ impl App {
             gone_id: 0,
             way: 1.0,
             dialog: None,
-            welcome: (start == Start::Welcome).then(Default::default),
+            welcome: match start {
+                Start::Welcome => Some(Default::default()),
+                Start::Tour => Some(ui::welcome::Welcome::again()),
+                _ => None,
+            },
             news_due: start == Start::News,
             news_from: String::new(),
             queue_scroll: 0.0,
