@@ -100,6 +100,14 @@ impl Prefs {
             all.insert(id.into(), ms.into());
         }
     }
+    /// `Some(false)` while the welcome is open.
+    pub fn welcomed(&self) -> Option<bool> {
+        self.get("welcomed").and_then(Value::as_bool)
+    }
+    /// The newest release whose news were shown.
+    pub fn news_seen(&self) -> String {
+        self.str_or("newsSeen", "")
+    }
     pub fn interface_tone(&self) -> String {
         self.str_or("interfaceTone", "system")
     }

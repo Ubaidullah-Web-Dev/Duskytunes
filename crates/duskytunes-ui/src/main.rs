@@ -11,6 +11,7 @@ mod ids;
 mod keys;
 mod links;
 mod live;
+mod news;
 mod personal;
 mod playback;
 mod prefs;

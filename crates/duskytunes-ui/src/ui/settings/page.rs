@@ -373,9 +373,9 @@ fn look(app: &App) -> Vec<Group<'_>> {
         w if w >= 760.0 => 2,
         _ => 1,
     };
-    let previews = Face::ALL
-        .chunks(across)
-        .map(|some| row(some.iter().map(|f| face_card(app, *f, *f == worn))).spacing(14).into());
+    let previews = Face::ALL.chunks(across).map(|some| {
+        row(some.iter().map(|f| face_card(app, *f, *f == worn, false))).spacing(14).into()
+    });
     let mut out = vec![group(
         "Interface",
         vec![Item {
@@ -930,6 +930,16 @@ fn accounts(app: &App) -> Vec<Group<'_>> {
     out
 }
 
+/// The music services alone, for the welcome.
+pub fn service_rows(app: &App) -> Vec<El<'_>> {
+    fn bare(i: Item<'_>) -> El<'_> {
+        match i.body {
+            Body::Side(e) | Body::Under(e) | Body::Bare(e) => e,
+        }
+    }
+    services(app).into_iter().map(bare).collect()
+}
+
 fn services<'a>(app: &'a App) -> Vec<Item<'a>> {
     let l = &app.look;
     let pb = &app.pb;
@@ -1352,6 +1362,24 @@ fn about(app: &App) -> Vec<Group<'_>> {
                     )),
                 )
                 .also("keys"),
+                item(
+                    "What's new",
+                    "What the last update brought.",
+                    Body::Side(btn(l, None, "Show", false, Message::News(None))),
+                )
+                .also("changes news changelog"),
+                item(
+                    "Welcome tour",
+                    "Looks, music services and keys, step by step.",
+                    Body::Side(btn(
+                        l,
+                        None,
+                        "Start",
+                        false,
+                        Message::Welcome(crate::ui::welcome::W::Open),
+                    )),
+                )
+                .also("onboarding introduction help"),
                 item(
                     "Project page",
                     "Source code, guides and bug reports.",

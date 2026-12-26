@@ -34,7 +34,7 @@ pub fn width(app: &App) -> f32 {
 }
 
 /// One key. `loud`: the colour its group has where an interface uses several.
-fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
+pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
     let f = face::now();
     let one = key.chars().count() == 1;
     let (font, size, ink): (Font, f32, Color) = match f {

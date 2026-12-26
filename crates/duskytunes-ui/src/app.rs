@@ -2,6 +2,7 @@
 
 use crate::daemon::{self, Link};
 use crate::face::{self, Face};
+use crate::news::{self, Start};
 use crate::playback::{Playback, ToastKind};
 use crate::soloist::{self, Soloist};
 use crate::ui::card::{Card, C};
@@ -149,6 +150,7 @@ pub enum Dialog {
     },
     Shortcuts,
     Card,
+    News,
 }
 
 struct Adding {
@@ -353,6 +355,8 @@ pub enum Message {
     Interface(Face),
     Shed(window::Screenshot, Box<Message>),
     ShedDone,
+    Welcome(ui::welcome::W),
+    News(Option<crate::news::Go>),
     FaceReady(Face),
     Hearts(f64),
     Focus(bool),
@@ -476,6 +480,10 @@ pub struct App {
     gone_id: u64,
     pub way: f32,
     pub dialog: Option<Dialog>,
+    pub welcome: Option<ui::welcome::Welcome>,
+    pub news_due: bool,
+    /// The news shown start after this release.
+    pub news_from: String,
     pub queue_scroll: f32,
     pub pressed: Rc<Cell<Point>>,
     adding: Option<Adding>,
@@ -619,7 +627,15 @@ impl Edits {
 
 impl App {
     pub fn new() -> (App, Task<Message>) {
-        let prefs = Prefs::load();
+        let mut prefs = Prefs::load();
+        // Before anything writes the settings file.
+        let start = match cfg!(test) {
+            true => Start::Nothing,
+            false => news::start(&prefs, news::used_before()),
+        };
+        if start == Start::Welcome {
+            prefs.set("welcomed", false);
+        }
         let history = kept_searches(&prefs);
         let t = theme::resolve(&prefs.skin(), &prefs.theme_mode());
         let wear = prefs.wear(&t);
@@ -689,6 +705,9 @@ impl App {
             gone_id: 0,
             way: 1.0,
             dialog: None,
+            welcome: (start == Start::Welcome).then(Default::default),
+            news_due: start == Start::News,
+            news_from: String::new(),
             queue_scroll: 0.0,
             pressed: Rc::default(),
             adding: None,
@@ -1143,7 +1162,9 @@ impl App {
                     return Task::batch([again, left]);
                 }
                 let scale = window::scale_factor(id).map(move |s| Message::Rescaled(id, s));
-                return Task::batch([window::monitor_size(id).map(Message::Monitor), scale, left]);
+                let news = self.tell_news();
+                let size = window::monitor_size(id).map(Message::Monitor);
+                return Task::batch([size, scale, left, news]);
             }
             Message::Monitor(Some(screen)) => {
                 let want = window_size(screen);
@@ -1405,6 +1426,8 @@ impl App {
                 return self.apply(*change);
             }
             Message::ShedDone => self.shed = None,
+            Message::Welcome(w) => return self.welcome(w),
+            Message::News(go) => return self.news(go),
             Message::Film(m) => return self.film(m),
             Message::Theatre(on) => return self.theatre(on),
             Message::TheatreWords => self.theatre_words = !self.theatre_words,
@@ -3304,6 +3327,9 @@ impl App {
         let keyboard::Event::KeyPressed { key, repeat, .. } = &ev else {
             return Task::none();
         };
+        if self.welcome.is_some() {
+            return self.welcome_key(&ev);
+        }
         match key.as_ref() {
             Key::Named(Named::ArrowDown) if self.quick_open() => self.quick(Q::Step(1)),
             Key::Named(Named::ArrowUp) if self.quick_open() => self.quick(Q::Step(-1)),
@@ -3457,6 +3483,11 @@ impl App {
                     .find(|k| *k == arg)
                     .unwrap_or("songs")
             }
+            "welcome" => {
+                use crate::ui::welcome::W;
+                return self.welcome(arg.parse().map_or(W::Open, W::To));
+            }
+            "news" => return self.news(None),
             "close" => return self.apply(Message::CloseOverlay),
             "interface" => return self.apply(Message::Interface(Face::parse(arg))),
             "colours" => {
@@ -3516,8 +3547,11 @@ impl App {
             }),
         ];
         // The analyser only runs while a visualizer is visible and music plays.
-        let covered =
-            self.focus || self.theatre || self.sound.is_some() || self.modal_open(Modal::Palette);
+        let covered = self.welcome.is_some()
+            || self.focus
+            || self.theatre
+            || self.sound.is_some()
+            || self.modal_open(Modal::Palette);
         let open = self.window.is_some();
         let lab_seen = self.lab_on() && !covered && open;
         let lab = lab_seen && self.lab == Lab::Spectrum;

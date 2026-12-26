@@ -106,6 +106,33 @@ pub fn mini_size() -> Size {
     }
 }
 
+/// What stands behind a full page of the interface that has nothing else to show.
+pub fn backdrop(app: &App) -> El<'_> {
+    let (w, h) = (app.size.width, app.size.height);
+    match face::now() {
+        Face::Glass => glass::light(app).into(),
+        Face::Arcade => arcade::land(app, 0, 4.0, (h * 0.03, h * 0.022, 0.84, 0.0)).into(),
+        Face::Comic => {
+            // Fainter than on its own pages, because text stands right on it.
+            let (paper, accent) = (app.look.p.paper, app.look.accent);
+            let inks = [mix(paper, accent, 0.07), mix(paper, accent, 0.2), alpha(accent, 0.12)];
+            scene(Pic::Rays, &[0.5, 0.46, 15f32.to_radians(), 1.0, 14.0, 0.32], &inks).into()
+        }
+        Face::Ink => {
+            let r = ink::Range {
+                layers: 4.0,
+                seed: 5.1,
+                mist: 0.7,
+                fade: 1.0,
+                sun: [w * 0.86, h * 0.17, 46.0],
+                over: w,
+            };
+            ink::hills(app, r).into()
+        }
+        _ => space().into(),
+    }
+}
+
 pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
     use crate::theme::hex;
     let a = p.sun;

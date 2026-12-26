@@ -26,3 +26,4 @@ pub mod together;
 pub mod tracks;
 pub mod verse;
 pub mod viz;
+pub mod welcome;

@@ -94,6 +94,9 @@ if "## Unreleased" not in s:
     raise SystemExit("CHANGELOG.md has no '## Unreleased' section")
 today = datetime.date.today().isoformat()
 p.write_text(s.replace("## Unreleased", f"## Unreleased\n\n## v{ver} - {today}", 1))
+# The news shown in the app after an update carry the version too.
+n = Path("crates/duskytunes-ui/news.md")
+n.write_text(n.read_text().replace("\n## Next\n", f"\n## {ver}\n", 1))
 PY
 fi
 

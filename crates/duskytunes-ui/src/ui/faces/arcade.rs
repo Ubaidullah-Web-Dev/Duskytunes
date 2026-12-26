@@ -69,7 +69,7 @@ pub fn wood(app: &App) -> (Color, Color) {
     }
     (mix(l.accent, l.p.paper, 0.35), mix(l.accent, Color::BLACK, 0.5))
 }
-fn land<'a>(
+pub(super) fn land<'a>(
     app: &App,
     i: usize,
     px: f32,

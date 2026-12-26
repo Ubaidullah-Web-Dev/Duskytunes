@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 mod page;
-pub use page::view;
+pub use page::{service_rows, view};
 
 const REPO: &str = "https://github.com/Ubaidullah-Web-Dev/Duskytunes";
 const LATEST: &str = "https://api.github.com/repos/Ubaidullah-Web-Dev/Duskytunes/releases/latest";
@@ -716,7 +716,7 @@ fn title<'a>(l: &Look, s: impl Into<String>) -> El<'a> {
 fn wrapped<'a>(items: Vec<El<'a>>, gap: f32) -> El<'a> {
     row(items).spacing(gap).wrap().vertical_spacing(gap).into()
 }
-fn link<'a>(l: &Look, name: &str, url: &str) -> El<'a> {
+pub fn link<'a>(l: &Look, name: &str, url: &str) -> El<'a> {
     btn(l, Some("link"), name, false, Message::Call("open_external", json!({ "url": url })))
 }
 pub fn free(spotify: &Value) -> bool {
@@ -787,7 +787,8 @@ fn skin_card<'a>(
         .into()
 }
 
-fn face_card<'a>(app: &App, f: Face, on: bool) -> El<'a> {
+/// `low`: only the picture and the name, for where there is little room.
+pub fn face_card<'a>(app: &App, f: Face, on: bool, low: bool) -> El<'a> {
     let l = &app.look;
     let (t, accent) = (l.t.clone(), l.accent);
     let dark = f.drawn_dark();
@@ -798,11 +799,13 @@ fn face_card<'a>(app: &App, f: Face, on: bool) -> El<'a> {
         head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
     let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(36);
-    let pic = container(super::faces::preview(f, &p)).width(Fill).height(104).clip(true);
-    let b = button(column![pic.style(bg(p.paper)), head, words].spacing(8))
-        .padding(12)
-        .width(Fill)
-        .on_press(Message::Interface(f));
+    let pic = container(super::faces::preview(f, &p)).width(Fill).clip(true);
+    let pic = pic.height(if low { 84 } else { 104 });
+    let mut all = column![pic.style(bg(p.paper)), head].spacing(8);
+    if !low {
+        all = all.push(words);
+    }
+    let b = button(all).padding(12).width(Fill).on_press(Message::Interface(f));
     b.style(move |_, st| {
         let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
         let line = match (on, hovered) {

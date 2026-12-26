@@ -5,12 +5,12 @@ use crate::app::Message;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Shell};
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
+use iced::{window, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
 use iced_wgpu::graphics::Viewport;
 use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// What each picture's numbers mean is written next to its function in `scene.wgsl`.
@@ -89,8 +89,10 @@ impl Scene {
             return;
         }
         static START: OnceLock<Instant> = OnceLock::new();
-        let (mut f, seen) = ([0.0f32; FLOATS], iced_wgpu::fading::seen());
-        f[4] = self.kind as u8 as f32;
+        let (mut f, seen) = ([0.0f32; FLOATS], iced_wgpu::fading::seen() * arrived());
+        // Kind and visibility share a number. Fading each ink instead would leave the pictures
+        // with several layers visible for longer than the rest.
+        f[4] = self.kind as u8 as f32 + seen * 0.5;
         f[6] = if self.live {
             START.get_or_init(Instant::now).elapsed().as_secs_f32() % 3600.0
         } else {
@@ -99,7 +101,7 @@ impl Scene {
         f[7] = self.round;
         f[8..16].copy_from_slice(&self.p);
         for (i, c) in self.inks.iter().enumerate() {
-            f[16 + i * 4..20 + i * 4].copy_from_slice(&[c.r, c.g, c.b, c.a * seen]);
+            f[16 + i * 4..20 + i * 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
         }
         if self.live {
             let levels = crate::ui::viz::levels();
@@ -131,6 +133,11 @@ impl Widget<Message, Theme, Renderer> for Scene {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let waits =
+            arrived() < 1.0 && matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        if waits {
+            shell.request_redraw();
+        }
         if self.live && layout.bounds().intersects(viewport) {
             if let Some(a) = crate::ui::viz::beat(true, event) {
                 shell.request_redraw_at(a.into_inner().1);
@@ -168,8 +175,23 @@ struct Sheet {
     slot: AtomicU32,
 }
 
+/// Set once the shader is ready, for the whole program.
+static READY: OnceLock<Instant> = OnceLock::new();
+static ASKED: OnceLock<Instant> = OnceLock::new();
+
+/// Fades the pictures in if they had to wait for the shader. 1 when it was quick.
+fn arrived() -> f32 {
+    match (ASKED.get(), READY.get()) {
+        (Some(a), Some(r)) if *r - *a > std::time::Duration::from_millis(90) => {
+            (r.elapsed().as_secs_f32() / 0.35).min(1.0)
+        }
+        (_, Some(_)) => 1.0,
+        _ => 0.0,
+    }
+}
+
 struct Press {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
     layout: wgpu::BindGroupLayout,
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -207,10 +229,6 @@ fn hold(
 
 impl Pipeline for Press {
     fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("duskytunes scenes"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("duskytunes scenes"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -229,30 +247,44 @@ impl Pipeline for Press {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("duskytunes scenes"),
-            layout: Some(&all),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
+        // The very first time, before the graphics driver knows it, this takes about a second. The
+        // window must not stand still for that.
+        let pipeline = Arc::new(OnceLock::new());
+        let (slot, gpu) = (pipeline.clone(), device.clone());
+        ASKED.get_or_init(Instant::now);
+        std::thread::spawn(move || {
+            let device = gpu;
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("duskytunes scenes"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
+            });
+            let made = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("duskytunes scenes"),
+                layout: Some(&all),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+            let _ = slot.set(made);
+            READY.get_or_init(Instant::now);
         });
         let least = device.limits().min_uniform_buffer_offset_alignment as u64;
         let (step, room) = (BYTES.next_multiple_of(least.max(16)), 32);
@@ -296,7 +328,8 @@ impl Primitive for Sheet {
 
     fn draw(&self, press: &Press, pass: &mut wgpu::RenderPass<'_>) -> bool {
         let at = self.slot.load(Ordering::Relaxed) as u64 * press.step;
-        pass.set_pipeline(&press.pipeline);
+        let Some(pipeline) = press.pipeline.get() else { return true };
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &press.group, &[at as u32]);
         pass.draw(0..3, 0..1);
         true

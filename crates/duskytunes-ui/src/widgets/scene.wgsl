@@ -996,5 +996,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return done(c);
 }
 fn done(c: vec4<f32>) -> vec4<f32> {
-    return vec4(c.rgb * c.a, c.a);
+    // The part behind the point is how visible the whole picture is.
+    let a = c.a * fract(s.a.x) * 2.0;
+    return vec4(c.rgb * a, a);
 }

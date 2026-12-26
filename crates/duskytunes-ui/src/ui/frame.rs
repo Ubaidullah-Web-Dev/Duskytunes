@@ -15,15 +15,21 @@ use iced::{Border, Center, Color, Fill, Shadow};
 use serde_json::json;
 
 pub fn view(app: &App) -> El<'_> {
+    let Some(w) = &app.welcome else { return layered(app, rooms(app)) };
+    // The app itself appears behind the welcome only when that leaves.
+    let behind = if w.leaving { rooms(app) } else { space().into() };
+    layered(app, stack![behind, super::welcome::view(app, w)].width(Fill).height(Fill).into())
+}
+
+fn rooms(app: &App) -> El<'_> {
     if app.theatre {
-        return layered(app, super::theatre::view(app));
+        return super::theatre::view(app);
     }
     if app.focus {
-        let front = crate::widgets::wheel(app.prefs.scroll_factor(), super::stage::focus(app));
-        return layered(app, front.into());
+        return crate::widgets::wheel(app.prefs.scroll_factor(), super::stage::focus(app)).into();
     }
     if face::now() != Face::Lithic {
-        return layered(app, super::faces::view(app));
+        return super::faces::view(app);
     }
     let l = &app.look;
     let nav = if nav_width(app) == size::SIDEBAR_W { sidebar(app) } else { compact_nav(app) };
@@ -36,7 +42,7 @@ pub fn view(app: &App) -> El<'_> {
     if app.pb.now.is_some() {
         frame = frame.push(player_bar(app));
     }
-    layered(app, container(frame).width(Fill).height(Fill).style(bg(l.p.paper)).into())
+    container(frame).width(Fill).height(Fill).style(bg(l.p.paper)).into()
 }
 
 fn layered<'a>(app: &'a App, frame: El<'a>) -> El<'a> {

@@ -18,15 +18,15 @@ fn brush(app: &App) -> [Color; 3] {
     let ink = alpha(app.look.p.ink, if app.look.paper_dark() { 0.55 } else { 1.0 });
     [ink, app.look.p.paper, seal_ink(app)]
 }
-struct Range {
-    layers: f32,
-    seed: f32,
-    mist: f32,
-    fade: f32,
-    sun: [f32; 3],
-    over: f32,
+pub(super) struct Range {
+    pub layers: f32,
+    pub seed: f32,
+    pub mist: f32,
+    pub fade: f32,
+    pub sun: [f32; 3],
+    pub over: f32,
 }
-fn hills(app: &App, r: Range) -> Scene {
+pub(super) fn hills(app: &App, r: Range) -> Scene {
     let [x, y, d] = r.sun;
     scene(Pic::Hills, &[r.layers, r.seed, r.mist, r.fade, x, y, d, r.over.max(1150.0)], &brush(app))
 }
