@@ -44,7 +44,21 @@ pub fn view(app: &App) -> El<'_> {
     }
     let pic = pic.view(h);
 
+    let framed = face::now() == Face::Lithic && app.statue_choice() == "cover";
     let statue: El = match &app.statue {
+        _ if framed => {
+            let px = (h * 0.52).min(w * 0.34).round();
+            let pic = playing_cover(app, cover::FRONT, &t.thumbnail(), px, l.slab());
+            let wide = super::film::size(app, px).0 + 2.0 * super::home::MAT;
+            // The lowest step is 74 wider than the frame.
+            let x = (at - wide / 2.0 - 37.0).max(0.0);
+            container(super::home::on_plinth(l, pic, wide - 2.0 * super::home::MAT))
+                .padding(pad((h * 0.43 - px / 2.0).max(0.0), 0.0, 0.0, x))
+                .width(Fill)
+                .height(h)
+                .clip(true)
+                .into()
+        }
         Some(s) => {
             let tall = statue_height(app).min(w * if sing { 0.48 } else { 0.62 } / s.aspect);
             let wide = tall * s.aspect;

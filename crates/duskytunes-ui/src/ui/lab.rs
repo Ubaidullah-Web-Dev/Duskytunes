@@ -1,4 +1,4 @@
-//! The Audio Lab on Home, with its spectrum.
+//! The Audio Lab, a strip above the page.
 
 use super::kit::*;
 use super::viz::{Phase, Shape, Tint, Trace};

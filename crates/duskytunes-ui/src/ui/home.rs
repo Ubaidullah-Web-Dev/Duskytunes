@@ -2,7 +2,6 @@
 
 use super::frame::{hscroll, vscroll};
 use super::kit::*;
-use super::lab;
 use super::viz::Shape;
 use crate::app::{text, App, Message};
 use crate::playback::{fmt_time, Track};
@@ -114,9 +113,6 @@ pub fn view(app: &App) -> El<'_> {
         if let Some(tiles) = super::shortcuts::grid(app) {
             col = col.push(tiles);
         }
-    }
-    if app.lab_on() {
-        col = col.push(lab::view(app, 260.0));
     }
     if !h.chips.is_empty() || h.selected.is_empty() {
         let mut chips = row![].spacing(8);
@@ -252,9 +248,9 @@ fn picture(app: &App, h: f32) -> El<'_> {
     stack![pic, veil, statue].width(Fill).height(h).into()
 }
 
-const MAT: f32 = 12.0;
+pub const MAT: f32 = 12.0;
 /// The cover in a cut stone frame, standing on two steps where the statue would be.
-fn on_plinth<'a>(l: &Look, pic: El<'a>, wide: f32) -> El<'a> {
+pub fn on_plinth<'a>(l: &Look, pic: El<'a>, wide: f32) -> El<'a> {
     let slab = |w: f32, h: f32, top: Color, foot: Color| {
         container(space()).width(w).height(h).style(move |_| {
             let g = gradient::Linear::new(Radians(std::f32::consts::PI))

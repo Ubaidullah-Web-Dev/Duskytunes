@@ -298,7 +298,7 @@ fn tabs(app: &App, view: View) -> El<'_> {
     let l = &app.look;
     let tab = |v: View, name: &'static str| -> El<'_> {
         let on = view == v;
-        let glyph = icon(name, 16.0).color(if on { l.p.ink } else { l.ink_faint() });
+        let glyph = icon(name, 16.0).color(if on { l.p.ink } else { l.ink_muted() });
         let mark = container(space())
             .width(10)
             .height(2)
@@ -324,7 +324,7 @@ fn tabs(app: &App, view: View) -> El<'_> {
     )
     .padding(3)
     .height(40)
-    .style(plate(alpha(l.p.paper_lift, 0.78), l.line_soft(), -10.0))
+    .style(plate(alpha(l.p.paper_lift, 0.88), l.line_soft(), -10.0))
     .into()
 }
 
@@ -435,18 +435,19 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let art = draggable(over(cover(app, art_w, h, left_round, true), on_art));
 
     let roomy = w - art_w >= 420.0;
-    let mut head = row![].spacing(14).align_y(Center);
-    if roomy {
-        let dash = container(space()).width(17).height(1).style(bg(alpha(l.p.ink_dim, 0.58)));
-        head = head.push(
-            row![dash, label("Duskytunes").size(8.0).color(l.p.ink_dim)].spacing(8).align_y(Center),
-        );
-    }
     let ends = row![].spacing(6).align_y(Center).push(film(app)).push(like(app));
     let ends =
         ends.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
-    let head =
-        head.push(space::horizontal()).push(tabs(app, m.view)).push(space::horizontal()).push(ends);
+    let head: El = if roomy {
+        let dash = container(space()).width(17).height(1).style(bg(alpha(l.p.ink_dim, 0.58)));
+        let name =
+            row![dash, label("Duskytunes").size(8.0).color(l.p.ink_dim)].spacing(8).align_y(Center);
+        let sides = row![name, space::horizontal(), ends].height(40).align_y(Center);
+        // In the middle of the window, whatever stands on the sides.
+        stack![sides, container(tabs(app, m.view)).center_x(Fill)].into()
+    } else {
+        row![tabs(app, m.view), space::horizontal(), ends].align_y(Center).into()
+    };
     let head = column![
         handle(container(head).height(53).padding(pad(0.0, 0.0, 9.0, 0.0)).align_y(Center)),
         hline(l.line_soft())
@@ -499,7 +500,8 @@ fn tall<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let ends =
         ends.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let head = |on: bool| {
-        let plate = plate_bare(if on { alpha(l.p.paper, 0.55) } else { Color::TRANSPARENT }, -10.0);
+        let plate =
+            plate_bare(if on { alpha(l.p.paper_lift, 0.88) } else { Color::TRANSPARENT }, -10.0);
         container(
             row![tabs(app, m.view), space::horizontal(), container(ends).padding(4).style(plate)]
                 .align_y(Center),
@@ -551,7 +553,7 @@ fn bar(app: &App, w: f32, h: f32) -> El<'_> {
     if w >= 470.0 {
         tail = tail.push(volume(app, w >= 620.0));
     }
-    let tail = tail.push(film(app).filter(|_| w >= 400.0));
+    let tail = tail.push(film(app).filter(|_| w >= 440.0));
     let tail =
         tail.push(ib("rail-expand").size(16.0).dia(32.0).on(l, Some(Message::Mini(M::Toggle))));
     let name = handle(container(name).width(Fill).center_y(if two { iced::Shrink } else { Fill }));

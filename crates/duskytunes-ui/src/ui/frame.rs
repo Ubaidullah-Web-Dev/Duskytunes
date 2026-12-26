@@ -118,7 +118,7 @@ fn toast<'a>(app: &App, msg: &str, kind: ToastKind) -> El<'a> {
 }
 
 fn page_area(app: &App) -> El<'_> {
-    let strip = app.lab_on() && app.page() != Page::Home;
+    let strip = app.lab_on();
     let area_h = super::stage::area_height(app);
     let lab_h = (area_h * 0.3).round().clamp(120.0, 200.0);
 
@@ -143,7 +143,10 @@ fn page_area(app: &App) -> El<'_> {
         }
         c.push(super::stage::now_playing(app, w, area_h - taken))
     } else if strip {
-        let page = container(page).padding(pad(12.0, 32.0, 32.0, 32.0)).width(Fill).height(Fill);
+        // Home brings its own edges, because its picture runs to the side of the window.
+        let edges = if app.page() == Page::Home { [0.0; 4] } else { [12.0, 32.0, 32.0, 32.0] };
+        let [top, right, bottom, left] = edges;
+        let page = container(page).padding(pad(top, right, bottom, left)).width(Fill).height(Fill);
         column![container(lab::view(app, lab_h)).padding(pad(8.0, 32.0, 0.0, 32.0)), page]
     } else if app.page() == Page::Home {
         column![page]

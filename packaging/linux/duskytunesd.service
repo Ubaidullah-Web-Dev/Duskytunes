@@ -2,9 +2,13 @@
 Description=Duskytunes playback daemon
 After=graphical-session.target
 Requires=duskytunesd.socket
+# Never give up on it: wait longer after each crash instead, up to a minute.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/duskytunesd
 Environment=RUST_LOG=warn
 Restart=on-failure
 RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
