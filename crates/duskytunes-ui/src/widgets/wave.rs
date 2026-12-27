@@ -137,6 +137,12 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let down = Transformation::translate(0.0, -16.0 * (1.0 - k));
             (room.expand(40.0), down * scaled(b, large))
         }
+        // The camera moves back while the screen gets higher.
+        Face::Cinema => {
+            let h = room.height * (0.24 + 0.76 * k);
+            let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
+            (open, scaled(b, 1.16 - 0.16 * k))
+        }
         // Runs in from the right and stops in its place.
         Face::Metro => (room, Transformation::translate(room.width * (1.0 - k), 0.0)),
     }

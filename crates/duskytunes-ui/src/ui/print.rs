@@ -266,6 +266,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Scrapbook => scrapbook(p, s),
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
+        Face::Cinema => cinema(p, s),
         _ => ink(p, s),
     })
 }
@@ -857,6 +858,69 @@ fn deco(p: &mut Print<'_>, s: &Spec) {
     let line = format!("{}, on Duskytunes", s.artists);
     let t = p.one(&line, face::DECO, 29.0, wide, Side::Middle);
     p.put(&t, 116.0, under + if tall { 104.0 } else { 86.0 }, mix(s.ink, s.paper, 0.28));
+}
+
+/// White as on a screen, the dark of the hall, and the accent on it.
+pub fn hall(s: &Spec) -> (Color, Color, Color) {
+    if s.light {
+        let white = mix(s.paper, Color::WHITE, 0.4);
+        (white, mix(s.ink, Color::BLACK, 0.45), mix(s.accent, white, 0.45))
+    } else {
+        (s.ink, mix(s.paper, Color::BLACK, 0.35), s.accent)
+    }
+}
+/// The cover over everything with the dark coming up from below, between the edges of a film `rim`
+/// high. `k`: how dark it is at the top.
+pub fn picture_house(
+    p: &mut Print<'_>,
+    s: &Spec,
+    pic: Option<&(u32, u32, Vec<u8>)>,
+    rim: f32,
+    k: f32,
+) {
+    let (w, h) = (p.w, p.h);
+    let (white, dark, _) = hall(s);
+    p.all(|_, _| (dark, 1.0));
+    let at = (0.0, rim, w, h - 2.0 * rim);
+    p.picture(pic, mix(dark, white, 0.1), at, boxed(at, 0.0), 0);
+    p.all(|x, y| {
+        let t = ((y / h - 0.18) / 0.6).clamp(0.0, 1.0);
+        let side = (x / w - 0.5).hypot((y / h - 0.45) * 0.8);
+        let grain = 0.07 * (chance(x as i32 / 2, y as i32 / 2) - 0.5);
+        let a = k + (0.93 - k) * t * t * (3.0 - 2.0 * t) + 0.35 * (side - 0.35).max(0.0) + grain;
+        let inside = y > rim && y < h - rim;
+        (dark, if inside { a.clamp(0.0, 1.0) } else { 0.0 })
+    });
+    let n = (w / (rim * 0.92)).round();
+    let step = w / n;
+    for i in 0..n as i32 {
+        for y in [rim * 0.26, h - rim * 0.74] {
+            let hole = ((i as f32 + 0.24) * step, y, step * 0.52, rim * 0.48);
+            p.plate(hole, rim * 0.11, alpha(white, 0.86));
+        }
+    }
+}
+fn cinema(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let rim = if tall { 74.0 } else { 60.0 };
+    picture_house(p, s, s.cover.as_ref(), rim, 0.12);
+    let (white, dark, lamp) = hall(s);
+    let across = w - 2.0 * M;
+    let foot = h - rim - if tall { 150.0 } else { 52.0 };
+    let by =
+        p.one(&format!("{}, on Duskytunes", s.artists), face::ORBIT, 29.0, across, Side::Middle);
+    p.put(&by, M, foot - by.tall, mix(white, dark, 0.28));
+    let title = p.one(&s.title.to_uppercase(), face::TITLE, 58.0, across, Side::Middle);
+    let y = foot - by.tall - title.tall - 2.0;
+    p.put(&title, M, y, lamp);
+    let line = 120.0;
+    let under = y - 26.0;
+    p.rect(((w - line) / 2.0, under, line, 3.0), alpha(white, 0.5));
+    let room = (across, (h - 2.0 * rim) * if tall { 0.44 } else { 0.5 });
+    let most = if tall { 250.0 } else { 196.0 };
+    let (b, _) = p.fit(&words(s).to_uppercase(), face::TITLE, room, most, 1.02, Side::Middle);
+    p.put(&b, M, under - 30.0 - b.tall, white);
 }
 
 /// The grey of the windows, the wall behind them and the bar on top.

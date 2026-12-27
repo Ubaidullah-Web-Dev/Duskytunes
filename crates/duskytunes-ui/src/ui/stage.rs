@@ -331,7 +331,13 @@ pub fn focus(app: &App) -> El<'_> {
     // Some have a place of their own, in the others the room takes the colours of the cover.
     let own = matches!(
         f,
-        Face::Arcade | Face::Comic | Face::Ink | Face::Cosmos | Face::Scrapbook | Face::Deco
+        Face::Arcade
+            | Face::Comic
+            | Face::Ink
+            | Face::Cosmos
+            | Face::Scrapbook
+            | Face::Deco
+            | Face::Cinema
     );
     let behind: El = match &app.room {
         _ if own => {

@@ -54,6 +54,10 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Cosmos => (edge(alpha(l.accent, 0.75), 1.0), soft(0.34, 10.0, 34.0)),
         Face::Scrapbook => (edge(alpha(l.p.ink, 0.12), 1.0), soft(0.3, 9.0, 24.0)),
         Face::Deco => (edge(l.accent, 1.6), soft(0.36, 10.0, 34.0)),
+        Face::Cinema => {
+            let dark = if l.paper_dark() { 0.55 } else { 0.24 };
+            (edge(alpha(l.p.ink, 0.2), 1.0), soft(dark, 14.0, 40.0))
+        }
         Face::Desktop => (edge(l.p.ink, 2.0), none),
     };
     container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
@@ -91,6 +95,11 @@ pub fn frame<'a>(
         Face::Arcade => container(content).padding(4).into(),
         Face::Comic | Face::Metro => container(content).padding(3).into(),
         Face::Desktop => container(content).padding(4).into(),
+        // Cut out of a film: the holes run along above and below.
+        Face::Cinema => {
+            let edge = || super::faces::cinema::holes(l, 9.0);
+            column![edge(), content, edge()].into()
+        }
         // A second thin line inside the first, like a plate in an atlas.
         Face::Cosmos => {
             let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.32), 0.0);
@@ -121,7 +130,7 @@ pub fn opening<'a>(
         Face::Magazine => l.accent,
         Face::Ink => mix(l.p.ink, l.p.paper, 0.25),
         Face::Arcade => face::chord(&l.t, l.accent)[2],
-        Face::Metro | Face::Cosmos | Face::Deco => l.accent,
+        Face::Metro | Face::Cosmos | Face::Deco | Face::Cinema => l.accent,
         _ => l.p.ink,
     };
     pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
@@ -169,6 +178,7 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
             row![gem, set(face::MARQUEE, 28.0)].spacing(11).align_y(Center).into()
         }
         Face::Desktop => bar(l, words, None),
+        Face::Cinema => loud(face::TITLE, 36.0, l.p.ink).fill().into(),
         // The round sign of a line, with the first letter.
         Face::Metro => {
             let sign = super::faces::line_sign(
@@ -247,6 +257,7 @@ pub fn menu_pad() -> f32 {
         Face::Metro => 22.0,
         Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
+        Face::Cinema => 34.0,
         _ => 16.0,
     }
 }
@@ -267,6 +278,8 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
         Face::Metro => icon("check", fs::LG).color(l.accent).into(),
         Face::Desktop => icon("check", fs::LG).color(on).into(),
+        // The dot in the corner of a film that calls for the next reel.
+        Face::Cinema => dot(9.0, 9.0, l.accent, 4.5),
         Face::Cosmos => super::faces::cosmos::star(8.0, on),
         Face::Scrapbook => super::faces::scrapbook::tick(18.0, l.accent),
         Face::Deco => super::faces::deco::gem(8.0, l.accent),
@@ -363,6 +376,7 @@ pub fn extra() -> f32 {
         Face::Comic | Face::Metro => 6.0,
         Face::Desktop => 8.0,
         Face::Cosmos | Face::Deco => 12.0,
+        Face::Cinema => 18.0,
         Face::Scrapbook => 10.0,
         _ => 0.0,
     }
@@ -391,6 +405,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Arcade => Border { color: l.p.ink, width: 3.0, radius: 0.0.into() },
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
         Face::Desktop => Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
+        Face::Cinema => Border { radius: 2.0.into(), ..Border::default() },
         Face::Ink => Border { color: l.accent, width: 1.0, radius: 2.0.into() },
         Face::Cosmos => Border { color: l.accent, width: 1.0, radius: 14.0.into() },
         Face::Scrapbook => Border { radius: 2.0.into(), ..Border::default() },
@@ -489,6 +504,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     Shadow::default(),
                 ),
                 Face::Desktop => (t.p.paper, edge(t.p.ink, 2.0, face::FIELD), Shadow::default()),
+                Face::Cinema => (
+                    if hot { mix(t.p.paper_lift, accent, 0.16) } else { t.p.paper_lift },
+                    edge(if hot { accent } else { alpha(t.p.ink, 0.3) }, 1.0, 2.0),
+                    Shadow::default(),
+                ),
                 // Drawn like a station where lines meet.
                 Face::Metro => (
                     t.p.paper_lift,
@@ -530,6 +550,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
             (super::faces::scrapbook::marker(l), edge(Color::TRANSPARENT, 0.0, 2.0), None)
         }
         Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
+        Face::Cinema => (l.accent, edge(Color::TRANSPARENT, 0.0, 2.0), None),
         Face::Desktop => {
             let c = mix(super::faces::desktop::grey(l), Color::WHITE, 0.12);
             (c, edge(l.p.ink, 1.0, face::RAISED), None)
@@ -580,6 +601,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Material => r.padding(2).style(plate_bare(alpha(l.accent, 0.14), 18.0)),
         Face::Glass => r.padding(2).style(plate(alpha(l.p.ink, 0.1), alpha(l.p.ink, 0.2), 18.0)),
         Face::Cosmos => r.padding(2).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.34), 18.0)),
+        Face::Cinema => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.24), 3.0)),
         Face::Deco => {
             r.padding(3).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.6), face::steps(5.0)))
         }

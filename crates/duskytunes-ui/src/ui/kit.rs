@@ -754,6 +754,7 @@ pub fn further_in<'a>(
         Face::Scrapbook => (f::PEN, 36.0),
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
+        Face::Cinema => (f::TITLE, 23.0),
     };
     crate::widgets::further::further(about, letters, inks, msg)
 }

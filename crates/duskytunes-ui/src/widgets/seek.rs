@@ -9,6 +9,7 @@ use crate::theme::{alpha, mix};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
+use iced::widget::image::Handle;
 use iced::{window, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
 use std::time::Duration;
 
@@ -29,6 +30,8 @@ pub enum Rail {
     Squiggle,
     /// A groove with marks below it, and a key that is pushed along.
     Groove,
+    /// A strip of film with pictures of the cover, in colour as far as the song is.
+    Strip,
     /// A bar of gold with a diamond at every eighth. `ground`: what is behind it.
     Gems {
         ground: Color,
@@ -66,6 +69,8 @@ pub struct Seek<'a> {
     pub run: f64,
     pub height: f32,
     pub inks: [Color; 3],
+    /// What is on the film.
+    pub reel: Option<Handle>,
     pub moved: Box<dyn Fn(f64) -> Message + 'a>,
     pub done: Message,
 }
@@ -151,6 +156,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || self.rail == Rail::Ruler && waits(Kind::Ruler)
                     || self.rail == Rail::Squiggle && waits(Kind::Squiggle)
                     || matches!(self.rail, Rail::Gems { .. }) && waits(Kind::Gems)
+                    || self.rail == Rail::Strip && waits(Kind::Holes)
                 {
                     shell.request_redraw();
                 }
@@ -276,6 +282,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let inks = [light, on, dark, off, third, ground];
                 scene(Kind::Gems, &p, &inks).live(live).paint(r, b);
             }
+            Rail::Strip => strip(r, b, self.reel.as_ref(), (at, k, s.held), self.inks),
             Rail::Groove => {
                 use crate::face::{RAISED, SUNK};
                 let tall = b.height >= 30.0;
@@ -358,6 +365,95 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             mouse::Interaction::default()
         }
     }
+}
+
+/// `inks`: what is lit, the film, its holes and the line that shows where the song is.
+fn strip(
+    r: &mut Renderer,
+    b: Rectangle,
+    reel: Option<&Handle>,
+    (at, k, held): (f32, f32, bool),
+    [lit, film, bright]: [Color; 3],
+) {
+    use iced::advanced::image::{Image, Renderer as _};
+    use iced::{Point, Vector};
+    // Room for the line that stands out above and below.
+    let out = (b.height * 0.1).clamp(1.0, 9.0).round();
+    let b = Rectangle { y: b.y + out, height: b.height - 2.0 * out, ..b };
+    let rim = (b.height * 0.17).clamp(3.0, 14.0).round();
+    let tall = b.height - 2.0 * rim;
+    let n = (b.width / (tall * 1.36).max(12.0)).round().max(2.0);
+    let wide = b.width / n;
+    let gap = (rim * 0.2).clamp(1.0, 3.0);
+    let front = b.width * at;
+    let p = [rim, wide, 0.0, gap * 0.8];
+    scene(Kind::Holes, &p, &[film, alpha(bright, 0.86)]).paint(r, b);
+    let big = reel.and_then(|h| r.measure_image(h)).is_some();
+    let side = wide.max(tall) * 1.9;
+    let grey = iced_wgpu::toning::toned(
+        mix(film, Color::BLACK, 0.4),
+        mix(film, bright, 0.8),
+        1.0,
+        gap * 0.8,
+    );
+    for i in 0..n as usize {
+        let x = i as f32 * wide;
+        let area =
+            Rectangle { x: b.x + x + gap, y: b.y + rim, width: wide - 2.0 * gap, height: tall };
+        let heard = Rectangle { width: (front - x - gap).clamp(0.0, area.width), ..area };
+        if let (Some(h), true) = (reel, big) {
+            // Each picture is another part of the cover, as if the camera moved over it.
+            let turn = i as f32 * 0.37;
+            let free = Vector::new(side - area.width, side - area.height);
+            let to = Vector::new(
+                free.x * (0.5 + 0.5 * (turn * 2.1).sin()),
+                free.y * (0.42 + 0.36 * (turn * 1.3 + 0.6).cos()),
+            );
+            let all = Rectangle::new(Point::new(area.x, area.y) - to, Size::new(side, side));
+            let mut put = |cut: Rectangle, border_radius| {
+                if cut.width >= 1.0 {
+                    r.draw_image(Image { border_radius, ..Image::new(h.clone()) }, all, cut);
+                }
+            };
+            if heard.width < area.width {
+                put(area, grey);
+            }
+            put(heard, (gap * 0.8).into());
+        } else {
+            let round = Border { radius: (gap * 0.8).into(), ..Border::default() };
+            let mut put = |bounds: Rectangle, c: Color| {
+                r.fill_quad(renderer::Quad { bounds, border: round, ..Default::default() }, c);
+            };
+            put(area, mix(film, bright, 0.13));
+            if heard.width >= 1.0 {
+                put(heard, lit);
+            }
+        }
+    }
+    let line = if held { 3.0 } else { 2.0 + 0.6 * k };
+    let x = b.x + front.clamp(line / 2.0, b.width - line / 2.0);
+    let room = Rectangle {
+        x: x - 12.0,
+        y: b.y - out - 4.0,
+        width: 24.0,
+        height: b.height + 2.0 * out + 8.0,
+    };
+    r.with_layer(room, |r| {
+        let mut put = |bounds: Rectangle, c: Color, radius: f32| {
+            let border = Border { radius: radius.into(), ..Border::default() };
+            r.fill_quad(renderer::Quad { bounds, border, snap: false, ..Default::default() }, c);
+        };
+        let tall = b.height + 2.0 * out;
+        // Its head, with a corner downwards. A dark line around both keeps them apart from bright
+        // pictures and a light page.
+        let w = (b.height * 0.16).clamp(5.0, 13.0) + 2.0 * k;
+        let parts = [
+            Rectangle { x: x - line / 2.0, y: b.y - out, width: line, height: tall },
+            Rectangle { x: x - w / 2.0, y: b.y - out, width: w, height: w * 0.5 },
+        ];
+        parts.iter().for_each(|p| put(p.expand(1.0), alpha(film, 0.85), 1.0));
+        parts.into_iter().for_each(|p| put(p, bright, 0.5));
+    });
 }
 
 impl<'a> From<Seek<'a>> for Element<'a, Message> {

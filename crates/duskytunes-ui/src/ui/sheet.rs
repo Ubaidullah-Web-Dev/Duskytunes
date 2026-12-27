@@ -258,6 +258,22 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Cinema => {
+                let pic = s.sum.as_ref().and_then(|s| s.songs.iter().find_map(|l| l.pic.as_ref()));
+                let rim = 52.0;
+                super::print::picture_house(p, s, pic, rim, 0.8);
+                let (white, dark, lamp) = super::print::hall(s);
+                let m = rim + 42.0;
+                Dress {
+                    area: (M, m, w - 2.0 * M, h - 2.0 * m),
+                    ink: white,
+                    quiet: mix(white, dark, 0.34),
+                    accent: lamp,
+                    tall: 1.3,
+                    num: face::ORBIT,
+                    ..plain(face::TITLE, face::ORBIT)
+                }
+            }
             Face::Desktop => {
                 let foot = super::print::wall(p, s);
                 let (m, top) = (54.0, 48.0);
@@ -294,7 +310,8 @@ impl Dress {
     /// One line, cut off where it has no room.
     fn one(&self, p: &mut Print<'_>, s: &str, f: Font, size: f32, w: f32, side: Side) -> Block {
         let k = if f == self.head && f != self.body { self.tall } else { 1.0 };
-        p.one(&self.say(s), f, size * self.k * k, w, side)
+        let said = if f == face::TITLE { s.to_uppercase() } else { self.say(s) };
+        p.one(&said, f, size * self.k * k, w, side)
     }
     /// Lettering in the manner of the interface.
     fn put(&self, p: &mut Print<'_>, b: &Block, x: f32, y: f32, c: Color, thick: f32) {
@@ -475,7 +492,9 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
         p.put(
             &t,
             x,
-            from + 14.0 - (d.tall - 1.0) * 26.0 - if s.face == Face::Deco { 6.0 } else { 0.0 },
+            from + 14.0
+                - (d.tall - 1.0) * 26.0
+                - if matches!(s.face, Face::Deco | Face::Cinema) { 6.0 } else { 0.0 },
             if d.plate.is_some() { d.ink } else { d.accent },
         );
         for (i, l) in lines.iter().enumerate() {

@@ -8,8 +8,38 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 10: { return scrapbook(at, size); }
         case 11: { return deco(at, size); }
         case 12: { return desktop(at, size); }
+        case 13: { return cinema(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// A picture as wide as a screen between two black bars, and film below it. ink: the bars, the light
+/// of the picture, its far end, a sun, the holes.
+fn cinema(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = at / u;
+    let w = size.x / u;
+    var c = over(vec4(0.0), s.ink[0], 1.0);
+    let q = vec2(v.x - w * 0.5, v.y - 38.0);
+    let pic = max(abs(q.x) - w, abs(q.y) - 24.0) * u;
+    let sky = mix(s.ink[2], s.ink[1], smoothstep(-24.0, 12.0, q.y));
+    c = over(c, sky, edge(pic));
+    c = over(c, s.ink[3], edge(max(pic, (length(q - vec2(w * 0.14, 2.0)) - 11.0) * u)));
+    // Dunes in front of the evening.
+    let a = q.y - 9.0 - 5.0 * sin(q.x * 0.045 + 1.0) - 2.0 * sin(q.x * 0.11);
+    let b = q.y - 14.0 - 5.0 * sin(q.x * 0.038 + 4.0);
+    c = over(c, mix(s.ink[0], s.ink[2], 0.55), edge(max(pic, -a * u * 0.9)));
+    c = over(c, mix(s.ink[0], s.ink[2], 0.2), edge(max(pic, -b * u * 0.9)));
+    let g = 9.0;
+    let hole = vec2((fract(v.x / g) - 0.5) * g, v.y - 73.0);
+    c = over(c, s.ink[4], edge(box(hole, vec2(2.5, 1.7), 0.5) * u));
+    let hole2 = vec2(hole.x, v.y - 94.0);
+    c = over(c, s.ink[4], edge(box(hole2, vec2(2.5, 1.7), 0.5) * u));
+    let n = 22.0;
+    let j = floor(v.x / n);
+    let f = box(vec2((fract(v.x / n) - 0.5) * n, v.y - 83.5), vec2(n * 0.5 - 1.2, 6.6), 0.8);
+    let lit = select(0.0, 1.0, (j + 0.5) * n < w * 0.55);
+    return over(c, mix(mix(s.ink[0], s.ink[4], 0.2), mix(s.ink[1], s.ink[2], fract(j * 0.37)), lit), edge(f * u));
 }
 
 /// Two windows on a wall. ink: the wall, the grey of a window, its field, the bar on top, dark, light.

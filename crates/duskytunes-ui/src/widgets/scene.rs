@@ -79,6 +79,10 @@ pub enum Kind {
     Thing,
     Meter,
     Ants,
+    Lens,
+    Holes,
+    Clap,
+    Ray,
     Floor,
     Mark,
 }
@@ -101,6 +105,7 @@ fn book(i: usize) -> &'static str {
         3 => bound!("scrapbook.wgsl"),
         4 => bound!("deco.wgsl"),
         5 => bound!("desktop.wgsl"),
+        6 => bound!("cinema.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -153,6 +158,10 @@ impl Kind {
             Kind::Thing => (5, 5),
             Kind::Meter => (5, 6),
             Kind::Ants => (5, 7),
+            Kind::Lens => (6, 4),
+            Kind::Holes => (6, 5),
+            Kind::Clap => (6, 6),
+            Kind::Ray => (6, 7),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -163,6 +172,8 @@ impl Kind {
 /// in what is slow, but working it out is most of what the graphics card has to do.
 fn stays(kind: Kind) -> f32 {
     match kind {
+        // Its grain changes twelve times in a second.
+        Kind::Lens => 0.08,
         Kind::Sky => 0.066,
         // Clouds and washes.
         Kind::Floor if matches!(face::now(), Face::Ink | Face::Cosmos) => 0.066,

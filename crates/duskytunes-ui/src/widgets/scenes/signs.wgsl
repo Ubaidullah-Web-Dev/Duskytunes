@@ -76,6 +76,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 9: { return rays(v, k); }
         case 11: { return marquee(v, k); }
         case 12: { return plain(v, k); }
+        case 13: { return film(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -265,6 +266,23 @@ fn plain(v: vec2<f32>, k: f32) -> f32 {
     return select(0.0, 1.0, d < 0.0);
 }
 
+/// Two strips of film. Cut slanting and pushed together they are the arrow.
+fn film(v: vec2<f32>, k: f32) -> f32 {
+    let go = ease(0.0, 1.0, k);
+    let a = four(v, mix(vec2(6.0, 3.4), vec2(5.2, 3.6), go), mix(vec2(12.2, 7.4), vec2(10.4, 3.6), go),
+                    mix(vec2(12.2, 16.6), vec2(10.4, 20.4), go), mix(vec2(6.0, 20.6), vec2(5.2, 20.4), go));
+    let b = four(v, mix(vec2(12.0, 7.3), vec2(13.6, 3.6), go), mix(vec2(20.0, 12.0), vec2(18.8, 3.6), go),
+                    mix(vec2(20.0, 12.0), vec2(18.8, 20.4), go), mix(vec2(12.0, 16.7), vec2(13.6, 20.4), go));
+    let d = min(a, b) - 0.25;
+    if (u < 0.95) { return e(d); }
+    // The holes run along the left edge, and along both strips once they are apart.
+    let y = abs(fract((v.y - 12.0) / 4.0 + 0.5) - 0.5) * 4.0;
+    let tall = 0.95;
+    var hole = max(abs(v.x - 7.8) - 0.75, y - tall);
+    hole = min(hole, max(abs(v.x - 16.2) - 0.75, y - tall) + (1.0 - go) * 9.0);
+    return e(max(d, -hole - (1.0 - ease(0.95, 1.4, u)) * 0.6));
+}
+
 // ---- next and previous ----
 
 fn skip(face: i32, v: vec2<f32>) -> f32 {
@@ -436,6 +454,19 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let ring = abs(box(q, vec2(9.4 - 3.4 * g), 0.0)) < 0.5 * g;
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
+        }
+        case 13: {
+            // A reel of film. It turns while music plays, and winds up a little when it starts.
+            let r = length(q);
+            let w = turn(q, t * 0.9 + k * 1.05 + h * 0.25);
+            let big = 9.5 + 0.35 * h - 0.4 * down;
+            var c = over(none, lit(ground, 0.1 * h), e(r - big));
+            // Six windows, through which one sees the film.
+            let a = (fract(atan2(w.y, w.x) / (2.0 * PI) * 6.0) - 0.5) * PI / 3.0;
+            let p = vec2(cos(a), sin(a)) * r;
+            let gap = length(p - vec2(big - 1.55, 0.0)) - 0.95;
+            c = over(c, s.ink[2], e(gap) * 0.88 * ease(1.1, 1.7, u));
+            return over(c, s.ink[1], e(abs(r - big - 1.25 - 0.4 * h) - thin(0.24)));
         }
         default: {
             // A postage stamp. It comes loose under the pointer, and is cancelled when music plays.
@@ -626,6 +657,24 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 13: {
+            // The light of a projector from the left, as far as the song has come. Dust floats in it.
+            let v = at - vec2(-h * 0.35, h * 0.5);
+            let spread = abs(v.y) / (h * 0.16 + v.x * 0.085);
+            let beam = (1.0 - smoothstep(0.55, 1.05, spread)) * (0.72 + 0.28 * noise(t * 11.0, 2.0));
+            let to = x * w;
+            let far = 1.0 - smoothstep(to - h * 0.7, to + 6.0, at.x);
+            let rays = 0.72 + 0.28 * fog(vec2(v.y / (h * 0.16 + v.x * 0.085) * 7.0, t * 0.7));
+            c = over(c, a, beam * far * rays * (0.15 + 0.17 * low) * k);
+            c = over(c, b, (1.0 - far) * 0.045 * k * (1.0 - abs(at.y / h * 2.0 - 1.0)));
+            let g = 38.0;
+            let p = at + vec2(-t * 5.0, sin(at.x * 0.01 + t * 0.4) * 5.0);
+            let i = floor(p / g);
+            let seed = hash(i + 11.0);
+            let mote = length(p - (i + 0.2 + 0.6 * vec2(hash(i), hash(i + 5.0))) * g) - 0.5 - 0.9 * seed;
+            let blink = 0.5 + 0.5 * sin(t * (0.6 + seed) + seed * 30.0);
+            return over(c, a, edge(mote) * beam * far * blink * step(0.45, seed) * 0.62 * k);
+        }
         default: {
             // Coloured in with two pencils, higher where it is louder.
             let g = 6.4;
@@ -794,6 +843,18 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 13: {
+            // The clock before a film begins: a hand goes round, and leaves the field darker.
+            let head = fract(t * 0.8);
+            let r = length(q);
+            let on = step(fract(turned), head);
+            let field = e(r - 7.4) * mix(0.16, 0.5, on);
+            let far = abs(fract(turned - head + 0.5) - 0.5) * 2.0 * PI * r;
+            let hand = e(max(far - thin(0.6), r - 10.6));
+            let ring = e(min(abs(r - 7.4), abs(r - 10.4)) - thin(0.45));
+            let cross = e(max(min(abs(q.x), abs(q.y)) - thin(0.25), max(r - 11.6, 10.4 - r)));
+            return max(max(field, hand), max(ring, cross * 0.7));
+        }
         default: {
             // The pen goes round and round, as one does to make it write.
             let head = fract(t * 0.36) * 4.4;
@@ -825,6 +886,17 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 13: {
+            // A lamp and its light, which flickers with the sound.
+            let lamp = box(v - vec2(4.6, 12.0), vec2(3.0, 3.5), 0.9);
+            let lens = box(v - vec2(8.6, 12.0), vec2(1.1, 2.1), 0.0);
+            var a = max(e(lamp), e(lens));
+            let y = q.y / max(v.x - 6.6, 0.1) * 2.0;
+            let j = clamp(floor(y * 2.5 + 2.5), 0.0, 4.0);
+            let ray = max(abs(fract(y * 2.5) - 0.5) - 0.34, abs(y) - 1.0) * (v.x - 6.6) * 0.2;
+            let to = 12.4 + 11.0 * heard(0.05 + 0.13 * j);
+            return max(a, e(max(ray, max(11.2 - v.x, v.x - to))));
         }
         case 0: {
             // Three columns on a step.

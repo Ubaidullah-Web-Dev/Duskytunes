@@ -198,6 +198,9 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Cinema => {
+            Way { capitals: true, leading: 0.98, gap: 0.2, most: 0.48, lead: 240.0, ..base }
+        }
         Face::Desktop => {
             Way { side: Side::Left, leading: 1.42, gap: 0.42, most: 0.25, lead: 200.0, ..base }
         }
@@ -235,6 +238,7 @@ fn lens() -> Lens {
         Face::Scrapbook => l(5.8, 1.45, 5.0, 0.0, 0.0),
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
         Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
+        Face::Cinema => l(4.4, 1.4, 0.0, 0.05, 0.0),
     }
 }
 
@@ -257,6 +261,8 @@ fn onward(i: usize) -> Vector {
         Face::Deco => v(0.0, -1.1),
         // Like windows that were opened one after the other.
         Face::Desktop => v(0.72, 0.86),
+        // On rails to the side, then the crane goes down.
+        Face::Cinema => [v(1.15, 0.0), v(0.0, 1.1), v(-1.15, 0.0), v(0.0, 1.1)][i % 4],
     }
 }
 
@@ -354,6 +360,7 @@ fn font(i: usize, strong: bool) -> Font {
         }
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
+        Face::Cinema => face::TITLE,
     }
 }
 
@@ -791,6 +798,14 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // The strong word opens like a screen, the others fade in while the camera moves back.
+        Face::Cinema if strong => {
+            let half = lands(t(560.0)) / 2.0;
+            Pose { part: [0.0, 0.5 - half, 1.0, 0.5 + half], see: seen(120.0), ..REST }
+        }
+        Face::Cinema => {
+            Pose { grow: 1.0 + 0.12 * (1.0 - lands(t(1100.0))), see: seen(300.0), ..REST }
+        }
         // The doors of the lift open.
         Face::Deco => {
             let half = lands(t(620.0)) / 2.0;
@@ -844,6 +859,7 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        Face::Cinema => Pose { grow: 1.0 + 0.06 * u, see: 1.0 - soft(u), ..REST },
         // Deleted again from its end.
         Face::Desktop => {
             let left = ((1.0 - u) * 6.0).ceil() / 6.0;

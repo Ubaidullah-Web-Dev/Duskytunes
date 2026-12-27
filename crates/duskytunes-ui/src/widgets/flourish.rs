@@ -42,6 +42,12 @@ enum Act {
     Signed,
     /// Two searchlights cross over the page.
     Crossed,
+    /// A clapperboard comes up from below, claps and goes. `up`: where the lower edge is.
+    Claps {
+        title: String,
+        by: String,
+        up: f32,
+    },
     /// A train runs through, this far above the lower edge.
     Passes {
         up: f32,
@@ -103,6 +109,16 @@ pub fn lands(
     Flourish { key: key_of(key), act: Act::Lands { word: word.into(), font, to }, inks }
 }
 
+pub fn claps(
+    key: impl Hash,
+    title: impl Into<String>,
+    by: impl Into<String>,
+    up: f32,
+    inks: [Color; 3],
+) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Claps { title: title.into(), by: by.into(), up }, inks }
+}
+
 pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Passes { up }, inks }
 }
@@ -124,6 +140,7 @@ impl Flourish {
                 Face::Scrapbook => 720,
                 Face::Deco => 860,
                 Face::Desktop => 520,
+                Face::Cinema => 780,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
                 _ => 460,
@@ -135,6 +152,7 @@ impl Flourish {
             Act::Falls => 1400,
             Act::Signed => 1500,
             Act::Crossed => 1900,
+            Act::Claps { .. } => 1900,
             Act::Lands { .. } => 560,
         })
     }
@@ -306,6 +324,62 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         r.fill_text(words(word, 16.0, *font), at, Color::WHITE, bounds);
                     });
                 }
+            }
+            Act::Claps { title, by, up } => {
+                let w = (b.width * 0.2).clamp(210.0, 300.0);
+                let (u, h) = (w / 300.0, w * 0.76);
+                let t = s.t;
+                let come = 1.0 - (1.0 - (t / 0.2).min(1.0)).powi(3);
+                let go = ((t - 0.8) / 0.2).clamp(0.0, 1.0).powi(2);
+                // It opens, waits a moment, and falls shut faster than it opened.
+                let lift = {
+                    let open = ((t - 0.1) / 0.18).clamp(0.0, 1.0);
+                    let shut = ((t - 0.36) / 0.045).clamp(0.0, 1.0);
+                    0.44 * open * open * (3.0 - 2.0 * open) * (1.0 - shut * shut)
+                };
+                let hit = ((t - 0.4) / 0.26).clamp(0.0, 1.0);
+                // The blow goes through the hand that holds it.
+                let knock = if hit > 0.0 { 5.0 * u * (1.0 - hit).powi(4) } else { 0.0 };
+                let foot = b.y + b.height - up;
+                let area = Rectangle {
+                    x: (b.x + b.width * 0.72 - w / 2.0).min(b.x + b.width - w - 20.0),
+                    y: foot - (h + 18.0) * come + (h + 18.0) * go + knock,
+                    width: w,
+                    height: h,
+                };
+                let Some(room) = clip.intersection(&Rectangle { height: b.height - up, ..b })
+                else {
+                    return;
+                };
+                r.with_layer(room, |r| {
+                    let area = Rectangle { y: area.y - w * 0.3, height: h + w * 0.3, ..area };
+                    scene(Kind::Clap, &[lift, hit, w * 0.3 / u], &self.inks).paint(r, area);
+                });
+                r.with_layer(room, |r| {
+                    let inside = Rectangle {
+                        x: area.x + 34.0 * u,
+                        y: area.y + 96.0 * u,
+                        width: 232.0 * u,
+                        height: 110.0 * u,
+                    };
+                    let Some(cut) = inside.intersection(&room) else { return };
+                    let n = title.chars().count().max(1) as f32;
+                    let size = (inside.width / (n * 0.37)).clamp(26.0 * u, 50.0 * u);
+                    let long = n * 0.37 * size > inside.width;
+                    let mut put = |s: &str, size: f32, font, y: f32, c, left: bool| {
+                        let mut t = words(s, size, font);
+                        let mut at = Point::new(inside.center_x(), area.y + y * u);
+                        if left {
+                            t.align_x = text::Alignment::Left;
+                            at.x = inside.x;
+                        }
+                        r.fill_text(t, at, c, cut);
+                    };
+                    put(title, size, face::TITLE, 132.0, self.inks[2], long);
+                    let dim = fade(self.inks[2], 0.72);
+                    let long = by.chars().count() as f32 * 9.0 * u > inside.width;
+                    put(by, 18.0 * u, face::ORBIT, 178.0, dim, long);
+                });
             }
             Act::Falls => {
                 let p = [s.t, 0.82 + 0.16 * (seed / 97.0), seed];

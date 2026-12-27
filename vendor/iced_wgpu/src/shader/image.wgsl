@@ -32,6 +32,23 @@ struct VertexOutput {
     // Duskytunes: 1 if the box is turned with its picture, and the place in the box before that.
     @location(6) @interpolate(flat) tilted: f32,
     @location(7) local: vec2<f32>,
+    // Duskytunes: two colours for the picture (`toning.rs`), and how much of them.
+    @location(8) @interpolate(flat) dark: vec4<f32>,
+    @location(9) @interpolate(flat) light: vec4<f32>,
+}
+
+fn unpacked(c: f32) -> vec3<f32> {
+    return vec3(floor(c / 65536.0), floor(c / 256.0) % 256.0, c % 256.0) / 255.0;
+}
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+/// The picture in its two colours. How bright it is counts as the eye sees it.
+fn printed(c: vec4<f32>, input: VertexOutput) -> vec4<f32> {
+    if (input.dark.a <= 0.0) { return c; }
+    let grey = pow(clamp(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0), 1.0 / 2.2);
+    let both = to_linear(mix(input.dark.rgb, input.light.rgb, smoothstep(0.02, 0.94, grey)));
+    return vec4(mix(c.rgb, both, input.dark.a), c.a);
 }
 
 @vertex
@@ -43,6 +60,13 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
     let tile = input.tile;
     let center = input.center;
+
+    var corners4 = input.border_radius;
+    if (corners4.x > 1.9e7) {
+        out.dark = vec4(unpacked(corners4.y), (corners4.w % 100.0) / 99.0);
+        out.light = vec4(unpacked(corners4.z), 1.0);
+        corners4 = vec4(floor(corners4.w / 100.0) / 4.0);
+    }
 
     // Duskytunes: the box is turned around its own middle, by the same angle as the picture.
     if (input.rotation > 500.0) {
@@ -56,7 +80,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         out.position = globals.transform * vec4(globals.scale_factor * place, 0.0, 1.0);
         out.uv = input.atlas_pos + (flat_place - tile.xy) / tile.zw * input.atlas_scale;
         out.clip_bounds = globals.scale_factor * input.clip_bounds;
-        out.border_radius = globals.scale_factor * min(input.border_radius, vec4(min(half.x, half.y)));
+        out.border_radius = globals.scale_factor * min(corners4, vec4(min(half.x, half.y)));
         out.atlas = vec4(input.atlas_pos, input.atlas_pos + input.atlas_scale);
         out.layer = input.layer;
         out.opacity = input.opacity;
@@ -120,8 +144,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     }
 
     out.position = globals.transform * out.position;
-    out.border_radius = globals.scale_factor * min(input.border_radius, vec4(min(input.clip_bounds.z, input.clip_bounds.w) / 2.0));
-    if (input.border_radius.x > 1.0e5) {
+    out.border_radius = globals.scale_factor * min(corners4, vec4(min(input.clip_bounds.z, input.clip_bounds.w) / 2.0));
+    if (corners4.x > 1.0e5) {
         out.border_radius = input.border_radius;
         if (input.border_radius.x == input.border_radius.y) {
             out.border_radius = vec4(1.0e6 + (input.border_radius.x - 1.0e6) * globals.scale_factor);
@@ -140,7 +164,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let off = rounded_box_sdf(-2.0 * input.local, input.clip_bounds.zw, input.border_radius * 2.0) / 2.0;
         let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));
         let uv = clamp(input.uv, input.atlas.xy + texel, input.atlas.zw - texel);
-        let c = textureSample(u_texture, u_sampler, uv, input.layer);
+        let c = printed(textureSample(u_texture, u_sampler, uv, input.layer), input);
         let own = input.tilted < 1.5 || (all(input.uv >= input.atlas.xy) && all(input.uv < input.atlas.zw));
         return c * vec4<f32>(1.0, 1.0, 1.0, clamp(0.5 - off, 0.0, 1.0) * input.opacity * f32(own));
     }
@@ -158,7 +182,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let antialias: f32 = clamp(1.0 - d, 0.0, 1.0);
     let inside = all(input.uv >= input.atlas.xy) && all(input.uv <= input.atlas.zw);
 
-    return textureSample(u_texture, u_sampler, input.uv, input.layer) * vec4<f32>(1.0, 1.0, 1.0, antialias * input.opacity * f32(inside));
+    return printed(textureSample(u_texture, u_sampler, input.uv, input.layer), input) * vec4<f32>(1.0, 1.0, 1.0, antialias * input.opacity * f32(inside));
 }
 
 // Duskytunes: a negative corner is cut off straight instead of rounded, the way stone is dressed.

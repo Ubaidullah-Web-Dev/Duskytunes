@@ -102,6 +102,7 @@ impl Glide {
             Face::Cosmos => (240.0, 2.0),
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
+            Face::Cinema => (380.0, 2.0),
             _ => (620.0, 1.8),
         };
         if worn() == Face::Desktop {
@@ -140,6 +141,8 @@ impl Glide {
         if self.clear.at <= 0.02 || !near {
             let mid = b.y + b.height / 2.0;
             let start = match worn() {
+                // The light comes from the left.
+                Face::Cinema => [goal[0], goal[1], goal[0] + 60.0, goal[3]],
                 Face::Arcade | Face::Desktop => goal,
                 Face::Material | Face::Comic => {
                     [x - 40.0, mid - b.height * 0.3, x + 40.0, mid + b.height * 0.3]
@@ -323,6 +326,25 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Cinema => {
+                // The projector stands at the left end of the row.
+                use super::scene::{scene, Kind};
+                let far = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
+                    .add_stop(0.0, clear(self.accent, 0.13 * k))
+                    .add_stop(1.0, clear(self.accent, 0.03 * k));
+                quad(r, b, plain(round(2.0)), Background::from(far));
+                let mid = all.y + all.height / 2.0 - b.y;
+                let p = [2.0, mid, all.height * 0.0016, (all.width * 0.8).min(760.0), 0.62, 5.0];
+                r.with_layer(b, |r| {
+                    let light = [clear(crate::theme::mix(self.accent, self.ink, 0.35), k)];
+                    scene(Kind::Ray, &p, &light).live(!still()).paint(r, b);
+                });
+                let tall = 14.0f32.min(b.height);
+                let lens = Rectangle { y: b.y + mid - tall / 2.0, height: tall, ..bar(4.0) };
+                if let Some(lens) = lens.intersection(&b) {
+                    quad(r, lens, plain(1.5), clear(self.accent, k));
+                }
             }
             Face::Deco => {
                 // A spotlight on the row. A line of gold runs from it to both ends, and a diamond

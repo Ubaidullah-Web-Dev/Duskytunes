@@ -23,6 +23,7 @@ pub enum Face {
     Scrapbook,
     Deco,
     Desktop,
+    Cinema,
 }
 use Face::*;
 
@@ -76,6 +77,8 @@ pub const TYPED: Font = Font::with_name("Dt Typed");
 pub const MARQUEE: Font = Font::with_name("Dt Marquee");
 pub const DECO: Font = Font::with_name("Dt Deco");
 pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
+/// Tall and narrow, as on film posters.
+pub const TITLE: Font = Font::with_name("Dt Title");
 /// The plain letters every old computer had. The clock of the player has those of the arcade.
 pub const SYSTEM: Font = Font::with_name("Dt System");
 pub const SYSTEM_BOLD: Font = face("Dt System", Weight::Bold);
@@ -88,9 +91,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 13] = [
+    pub const ALL: [Face; 14] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop,
+        Deco, Desktop, Cinema,
     ];
 
     pub fn key(self) -> &'static str {
@@ -108,6 +111,7 @@ impl Face {
             Scrapbook => "scrapbook",
             Deco => "deco",
             Desktop => "desktop",
+            Cinema => "cinema",
         }
     }
     pub fn name(self) -> &'static str {
@@ -125,6 +129,7 @@ impl Face {
             Scrapbook => "Scrapbook",
             Deco => "Deco",
             Desktop => "Desktop",
+            Cinema => "Cinema",
         }
     }
     /// What it draws to the sound on its home page.
@@ -143,6 +148,7 @@ impl Face {
             Scrapbook => "the coloured pencils",
             Deco => "the rays of the stage",
             Desktop => "the lamps of the player",
+            Cinema => "the light of the projector",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -164,6 +170,7 @@ impl Face {
             Scrapbook => "Polaroids, tape and handwritten lyrics",
             Deco => "A theatre in gold and emerald",
             Desktop => "Windows, folders and a taskbar, as in 1995",
+            Cinema => "Your song as a film on the wide screen",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -190,6 +197,7 @@ impl Face {
             Scrapbook => cut!("DtPen-Regular", "DtTyped-Regular"),
             Deco => cut!("DtMarquee-Regular", "DtDeco-Regular", "DtDeco-SemiBold"),
             Desktop => cut!("DtSystem-Regular", "DtSystem-Bold", "DtPress-Regular"),
+            Cinema => cut!("DtTitle-Regular", "DtOrbit-Regular", "DtOrbit-SemiBold"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -207,6 +215,7 @@ impl Face {
             Scrapbook => TYPED,
             Deco => DECO,
             Desktop => SYSTEM,
+            Cinema => ORBIT,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -224,6 +233,7 @@ impl Face {
             Scrapbook => TYPED,
             Deco => DECO_BOLD,
             Desktop => SYSTEM_BOLD,
+            Cinema => ORBIT_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -241,6 +251,7 @@ impl Face {
             Scrapbook => PEN,
             Deco => MARQUEE,
             Desktop => SYSTEM_BOLD,
+            Cinema => TITLE,
         })
     }
 
@@ -258,6 +269,7 @@ impl Face {
             Scrapbook => (2.0, 2.0),
             Deco => (steps(5.0), steps(12.0)),
             Desktop => (RAISED, RAISED),
+            Cinema => (2.0, 4.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -269,7 +281,7 @@ impl Face {
     }
 
     pub fn drawn_dark(self) -> bool {
-        matches!(self, Lithic | Glass | Arcade | Cosmos | Deco)
+        matches!(self, Lithic | Glass | Arcade | Cosmos | Deco | Cinema)
     }
     pub fn colours(self, dark: bool) -> Option<Palette> {
         // In order: background, raised background, text, quiet text, buttons, text on buttons,
@@ -331,6 +343,11 @@ impl Face {
             Desktop => (
                 ["#ffffff", "#c6c4be", "#111111", "#4b4945", "#122a7c", "#ffffff", "#122a7c"],
                 ["#1a1b1e", "#3b3d42", "#efede7", "#b3b1ab", "#8fb0ff", "#10131c", "#8fb0ff"],
+            ),
+            // The foyer by day, and the hall when the lights are out.
+            Cinema => (
+                ["#ece6da", "#f8f4eb", "#17130f", "#655b4f", "#17130f", "#f8f4eb", "#ab4517"],
+                ["#0a0908", "#191613", "#f3ead8", "#a89d8b", "#f3ead8", "#0a0908", "#f0935a"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -442,6 +459,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#8fb0ff", "#1f7a78", "#f2c44f", "#e0664c", "#5fe08a", "#9cc7ea"]
             }
             Desktop => ["#122a7c", "#1f7a78", "#f7ce57", "#c8553d", "#46e07a", "#9fc9ea"],
+            // Orange and teal as films are graded, then the inks of posters.
+            Cinema if t.paper_dark() => {
+                ["#f0935a", "#4fa6a4", "#dcae4b", "#7288c4", "#cf5a4a", "#8f9aa3"]
+            }
+            Cinema => ["#ab4517", "#1f6e6d", "#a8761a", "#2c3f74", "#93261c", "#4c565e"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }

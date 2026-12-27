@@ -1203,7 +1203,8 @@ impl App {
     }
 
     fn refresh_room(&mut self) -> Task<Message> {
-        if !self.focus && (!self.stage || face::now() != Face::Lithic) {
+        let hall = self.theatre && face::now() == Face::Cinema;
+        if !self.focus && !hall && (!self.stage || face::now() != Face::Lithic) {
             (self.room, self.room_spec) = (None, None);
             return Task::none();
         }
@@ -1212,7 +1213,9 @@ impl App {
         }
         let t = &self.look.t;
         let dark = t.paper_dark();
-        let (strength, focus, veil, glow_strength) = if self.focus {
+        let (strength, focus, veil, glow_strength) = if face::now() == Face::Cinema {
+            (0.62, (0.5, 0.42), 0.0, 0.0)
+        } else if self.focus {
             (0.3, (0.28, 0.36), if dark { 0.28 } else { 0.5 }, 0.0)
         } else {
             (0.24, (0.72, 0.18), 0.0, 0.0)
@@ -1298,6 +1301,7 @@ impl App {
                             | Face::Scrapbook
                             | Face::Deco
                             | Face::Desktop
+                            | Face::Cinema
                     );
                 self.lyrics.held = false;
             }

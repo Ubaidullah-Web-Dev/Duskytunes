@@ -96,6 +96,11 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![head, sheet].into()
         }
+        Face::Cinema => {
+            let edge = || cinema::holes(l, 10.0);
+            let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
+            column![edge(), sheet, edge()].into()
+        }
         Face::Cosmos => {
             let back = alpha(l.p.paper_lift, 0.86);
             container(cosmos::framed(l, container(all).height(Fill)))
@@ -132,6 +137,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Comic | Face::Magazine | Face::Metro => (20.0, l.p.ink),
         Face::Cosmos => (21.0, l.accent),
         Face::Scrapbook => (33.0, l.p.ink),
+        Face::Cinema => (25.0, l.p.ink),
         Face::Deco => (22.0, l.accent),
         Face::Minimal => (14.0, l.ink_muted()),
         Face::Desktop => (15.0, l.p.ink_dim),
@@ -158,6 +164,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Scrapbook => (l.p.ink, 33.0),
         Face::Deco => (l.p.ink, 23.0),
         Face::Desktop => (Color::WHITE, 17.0),
+        Face::Cinema => (l.p.ink, 26.0),
         _ => (l.p.ink, 17.0),
     };
     let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
@@ -204,6 +211,9 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         Face::Scrapbook => card(art(66.0, 0.0)).into(),
         Face::Deco => card(deco::framed(l, art(56.0, 0.0), 56.0).into()).into(),
+        Face::Cinema => {
+            card(cinema::still(app, &t.thumbnail(), (100.0, 56.0), 2.0, "music")).into()
+        }
         Face::Desktop => container(card(art(50.0, 0.0)))
             .padding(8)
             .style(plate_bare(desktop::select(l), 0.0))
@@ -237,6 +247,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Lithic => art(48.0, l.radius()),
         Face::Scrapbook | Face::Deco => art(46.0, 0.0),
         Face::Desktop => art(40.0, 0.0),
+        Face::Cinema => cinema::still(app, &t.thumbnail(), (76.0, 43.0), 2.0, "music"),
     };
     let mut title = label(t.title()).size(fs::MD).color(l.p.ink).fill();
     if !matches!(f, Face::Lithic | Face::Minimal) {

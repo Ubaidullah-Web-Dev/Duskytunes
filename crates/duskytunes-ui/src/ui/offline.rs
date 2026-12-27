@@ -31,6 +31,10 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        Face::Cinema => {
+            use super::faces::cinema::{celluloid, lamp};
+            (celluloid(l), lamp(l))
+        }
         Face::Desktop => {
             (mix(face::chord(&l.t, l.accent)[2], iced::Color::WHITE, 0.7), iced::Color::BLACK)
         }

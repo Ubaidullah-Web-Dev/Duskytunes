@@ -200,6 +200,22 @@ impl Look {
                     }
                 }
             }
+            Face::Cinema => {
+                // A piece of film, with its holes down both sides.
+                let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.4) };
+                let w = of(0.66, 38.0);
+                quad(r, up(w), 1.5, c);
+                if w >= 13.0 {
+                    let (hole, pitch) = ((w * 0.12).clamp(2.0, 3.6), (w * 0.24).clamp(5.0, 8.0));
+                    let mut y = foot - h + pitch * 0.4;
+                    while y + pitch * 0.5 < foot {
+                        for x in [mid - w / 2.0 + hole * 0.6, mid + w / 2.0 - hole * 1.6] {
+                            quad(r, rect(x, y, hole, pitch * 0.5), 0.8, self.paper);
+                        }
+                        y += pitch;
+                    }
+                }
+            }
             Face::Deco => {
                 // Towers of a skyline.
                 let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.42) };

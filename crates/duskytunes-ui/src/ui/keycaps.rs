@@ -52,6 +52,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Glass => (theme::bold(), 13.0, l.p.ink),
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
+        Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
     };
     let word = label(key.to_string()).font(font).size(size).color(ink);
     if key == "\u{2013}" {
@@ -81,6 +82,11 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // White on black, like the slate.
+        Face::Cinema => {
+            let film = super::faces::cinema::celluloid(l);
+            (film, edge(alpha(l.p.ink, 0.36), 1.0, 2.0), 0.0, Color::TRANSPARENT)
+        }
         Face::Desktop => {
             let grey = crate::theme::mix(super::faces::desktop::grey(l), Color::WHITE, 0.14);
             (grey, edge(l.p.ink, 1.0, face::RAISED), 0.0, Color::TRANSPARENT)
@@ -162,9 +168,14 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Cinema => {
+            label(name.to_uppercase()).font(theme::display()).size(28.0).color(l.p.ink).into()
+        }
     };
-    let ruled =
-        matches!(f, Face::Magazine | Face::Ink | Face::Cosmos | Face::Scrapbook | Face::Deco);
+    let ruled = matches!(
+        f,
+        Face::Magazine | Face::Ink | Face::Cosmos | Face::Scrapbook | Face::Deco | Face::Cinema
+    );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {
         let what = para(r.what).font(theme::ui()).size(fs::MD).line_height(1.2).color(l.p.ink_dim);

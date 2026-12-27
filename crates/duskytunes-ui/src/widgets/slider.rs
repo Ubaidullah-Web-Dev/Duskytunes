@@ -46,12 +46,13 @@ pub fn inset() -> f32 {
         Face::Scrapbook => 5.0,
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
+        Face::Cinema => 9.0,
     }
 }
 pub fn height() -> f32 {
     match face::now() {
         Face::Material | Face::Comic => 28.0,
-        Face::Glass | Face::Deco | Face::Cosmos | Face::Metro => 24.0,
+        Face::Glass | Face::Deco | Face::Cosmos | Face::Metro | Face::Cinema => 24.0,
         Face::Scrapbook | Face::Desktop => 26.0,
         _ => 20.0,
     }
@@ -401,6 +402,23 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Cinema => {
+            // A strip of film with a row of holes, and the gate that one picture is in.
+            h.bar(0.0, long, 9.0, 1.5, alpha(c.ink, 0.2));
+            h.bar(lo, hi, 9.0, 1.5, c.accent);
+            let n = (long / 8.0).floor().max(1.0);
+            let pitch = long / n;
+            for i in 0..n as usize {
+                let a = (i as f32 + 0.5) * pitch;
+                h.knob(a, (3.6, 3.6), c.paper, edge(none, 0.0, 1.0));
+            }
+            if let Some(z) = rest {
+                h.knob(z, (2.0, 16.0 * u), alpha(c.ink, 0.6), edge(none, 0.0, 0.0));
+            }
+            let (l, t) = (17.0 + 2.0 * k, (20.0 + 2.0 * k) * u.max(0.8));
+            h.knob(x, (l, t), c.paper, edge(if held { c.accent } else { c.ink }, 2.4, 2.5));
+            h.knob(x, (2.0, t - 9.0), c.accent, edge(none, 0.0, 0.0));
         }
         Face::Deco => {
             // The lever of a lift, on a double line with a diamond at both ends.

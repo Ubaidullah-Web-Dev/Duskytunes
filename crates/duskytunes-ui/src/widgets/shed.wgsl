@@ -139,6 +139,19 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             }
             fade = 0.6;
         }
+        // Cinema: the new picture opens between two black bars, and they leave last.
+        case 13: {
+            let open = 1.0 - pow(1.0 - clamp(t / 0.8, 0.0, 1.0), 2.6);
+            let y = abs(at.y - size.y * 0.5);
+            let bar = size.y * 0.5 * open;
+            d = y - bar;
+            let left = size.y * 0.17 * (1.0 - smoothstep(0.55, 1.0, t));
+            wide = max(left, 1.0 - t * 2.0);
+            // Perforated, like the film it is on.
+            let hole = abs(fract(at.x / 34.0) - 0.5) * 34.0;
+            if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
+            fade = 0.8;
+        }
         // Lithic: a cut stone.
         default: {
             let q = abs(v);

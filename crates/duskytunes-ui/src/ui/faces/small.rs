@@ -47,6 +47,11 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Cinema => {
+            use cinema::{celluloid, lamp, screen};
+            let l = &app.look;
+            (Rail::Strip, [lamp(l), celluloid(l), screen(l).0])
+        }
         Face::Desktop => {
             (Rail::Groove, [desktop::select(&app.look), ink, desktop::grey(&app.look)])
         }
@@ -150,11 +155,16 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
     let [ink, _, quiet] = inks(app);
     let t = small(app);
     let f = face::now();
-    let title =
-        if matches!(f, Face::Arcade | Face::Comic) { t.title.to_uppercase() } else { t.title };
+    let title = if matches!(f, Face::Arcade | Face::Comic | Face::Cinema) {
+        t.title.to_uppercase()
+    } else {
+        t.title
+    };
     let k = match f {
         Face::Arcade => 0.72,
         Face::Comic => 1.1,
+        Face::Cinema if size < 19.0 => 1.14,
+        Face::Cinema => 1.4,
         Face::Scrapbook => 1.55,
         Face::Deco if size < 19.0 => 0.94,
         Face::Deco => 1.08,
@@ -254,6 +264,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Scrapbook => scrapbook::mini(app, s, tools),
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
+        Face::Cinema => cinema::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }
@@ -325,7 +336,7 @@ fn singing(app: &App, h: f32) -> Option<El<'_>> {
     let font = title_font();
     let mut words =
         sung(app, 0, size, font, (ink, alpha(ink, 0.45))).centred().within(h).least(11.0);
-    if matches!(f, Face::Arcade | Face::Comic) {
+    if matches!(f, Face::Arcade | Face::Comic | Face::Cinema) {
         words = words.capitals();
     }
     Some(container(words).height(h).center_x(Fill).align_y(Center).into())
@@ -425,7 +436,8 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
         c.spacing(4).into()
     } else if h >= 108.0 && space_w < 330.0 {
         // The buttons go down to the timeline, or next to them nothing is left for the title.
-        let foot = row![keys(app, 38.0), line(app, 16.0)].spacing(8).align_y(Center);
+        let big = if face::now() == Face::Cinema { 32.0 } else { 38.0 };
+        let foot = row![keys(app, big), line(app, 16.0)].spacing(8).align_y(Center);
         column![row![name, enlarge(ink, hot)].align_y(Center), space::vertical(), foot]
             .height(h - 2.0 * edge)
             .into()

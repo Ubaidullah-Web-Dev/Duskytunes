@@ -49,6 +49,7 @@ pub mod orbit;
 pub mod pane;
 pub mod pill;
 pub mod pop;
+pub mod roam;
 pub mod swarm;
 pub mod switch;
 pub mod tally;

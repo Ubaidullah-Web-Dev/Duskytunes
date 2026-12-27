@@ -1163,6 +1163,14 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // With the holes of a film along it.
+        Face::Cinema => {
+            let line_dash = LineDash { segments: &[4.0, 5.0], offset: 0 };
+            let holes =
+                Stroke { line_cap: LineCap::Butt, line_dash, ..pen(alpha(c, 0.5 * c.a), 3.0) };
+            moved(0.0, 7.0, holes);
+            moved(0.0, 0.0, pen(c, 2.6));
+        }
         Face::Cosmos => {
             let line_dash = LineDash { segments: &[1.0, 6.0], offset: 0 };
             moved(0.0, 0.0, Stroke { line_dash, ..pen(c, 2.4) });
@@ -1254,6 +1262,12 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // A picture on the film.
+        Face::Cinema => {
+            f.fill(&square(2.0 * r + 9.0, 2.0 * r + 4.0), back);
+            f.fill(&square(2.0 * r + 6.0, 2.0 * r + 1.0), c);
+            f.fill(&square(2.0 * r, 2.0 * r - 4.0), if chosen { pic.accent } else { back });
         }
         Face::Desktop => {
             // A small key.

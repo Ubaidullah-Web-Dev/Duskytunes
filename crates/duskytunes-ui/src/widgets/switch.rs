@@ -26,6 +26,7 @@ fn measure(f: Face) -> Size {
         Face::Scrapbook => (56.0, 30.0),
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
+        Face::Cinema => (60.0, 30.0),
     };
     Size::new(w, h)
 }
@@ -221,6 +222,33 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // One picture on a strip of film is pushed along.
+        Face::Cinema => {
+            let line = mix(alpha(c.ink, 0.3 + 0.3 * hot), c.accent, k);
+            quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 1.0, 3.0));
+            let hole = mix(alpha(c.ink, 0.34), alpha(c.on_accent, 0.6), k);
+            for i in 0..7 {
+                let x = 5.0 + i as f32 * 7.6;
+                quad(x, 3.0, 4.4, 2.8, hole, bare(1.0));
+                quad(x, h - 5.8, 4.4, 2.8, hole, bare(1.0));
+            }
+            let kw = 24.0 + if held { 3.0 } else { 0.0 };
+            let x = at(3.0, w - 3.0 - kw);
+            let knob = mix(c.ink, c.on_accent, k);
+            quad(x, 7.5, kw, h - 15.0, knob, bare(1.5));
+            // The horizon of a landscape, with its sun up when it is on.
+            let sun = 5.0;
+            let y = h / 2.0 + 3.0 - 5.0 * k;
+            quad(
+                x + kw / 2.0 - sun / 2.0,
+                y - 1.0,
+                sun,
+                sun.min(h - 10.5 - y),
+                mix(c.paper, c.accent, k),
+                bare(sun / 2.0),
+            );
+            quad(x + 3.0, h - 11.0, kw - 6.0, 1.4, mix(c.paper, c.accent, k), bare(0.0));
         }
         Face::Desktop => {
             // A block that is pushed along a well. The part behind it lights up.

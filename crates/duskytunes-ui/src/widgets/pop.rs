@@ -35,6 +35,8 @@ enum Manner {
     Corner,
     /// The outlines of a window grow one after the other, then it is there.
     Frames,
+    /// The masks above and below a screen move apart.
+    Masks { bar: f32 },
 }
 
 fn manner(f: Face) -> (Manner, u64) {
@@ -51,6 +53,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Cosmos => (Manner::Chart, 340),
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
+        Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
         // Laid down like a note.
         Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
     }
@@ -164,6 +167,12 @@ fn uncovered(
             c.x = b.x + (b.width - c.width) / 2.0;
             bars[0] = Some(Rectangle { width: bar.min(c.width), ..c });
             bars[1] = Some(Rectangle { x: c.x + (c.width - bar).max(0.0), width: bar, ..c });
+        }
+        Manner::Masks { bar } => {
+            c.height = b.height * k;
+            c.y = b.y + (b.height - c.height) / 2.0;
+            bars[0] = Some(Rectangle { height: bar.min(c.height), ..c });
+            bars[1] = Some(Rectangle { y: c.y + (c.height - bar).max(0.0), height: bar, ..c });
         }
         Manner::Chart => {
             (c.width, c.height) = (b.width * k, b.height * k);

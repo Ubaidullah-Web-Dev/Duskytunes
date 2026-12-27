@@ -51,6 +51,9 @@ fn words(about: About) -> &'static str {
         (Face::Deco, _) => "Full programme",
         (Face::Desktop, People) => "Address book",
         (Face::Desktop, _) => "Open folder",
+        (Face::Cinema, People) => "MEET THE CAST",
+        (Face::Cinema, Lists) => "ALL SHOWINGS",
+        (Face::Cinema, _) => "KEEP ROLLING",
     }
 }
 
@@ -90,6 +93,7 @@ fn room() -> Padding {
         Face::Scrapbook => (3.0, 10.0, 10.0),
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
+        Face::Cinema => (8.0, 2.0, 2.0),
     };
     Padding { top: y, bottom: y, left, right }
 }
@@ -274,6 +278,19 @@ impl<M: Clone> Further<'_, M> {
                 let lit = mix(c.paper, Color::WHITE, 0.16 * k);
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
+            }
+            // The edge of a film. It runs on, and light goes through its holes.
+            Face::Cinema => {
+                let pitch = 9.0;
+                let n = (b.width / pitch).floor().max(1.0);
+                let pitch = b.width / n;
+                for i in 0..n as usize {
+                    let at = (i as f32 + 0.5 + k) % n;
+                    let on = ((k * (n + 2.0) - i as f32) * 0.8).clamp(0.0, 1.0);
+                    let c = mix(alpha(c.ink, 0.34), c.accent, on);
+                    quad(r, foot(at * pitch - 2.6, 5.2, 4.0, 3.6), c, edge(none, 0.0, 1.1));
+                }
+                [mix(c.ink, c.accent, k); 2]
             }
             // A small plaque between two diamonds, polished under the pointer.
             Face::Deco => {

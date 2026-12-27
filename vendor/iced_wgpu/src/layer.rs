@@ -168,8 +168,11 @@ impl Layer {
     ) {
         let image = Image::Raster {
             image: core::Image {
-                border_radius: image.border_radius
-                    * transformation.scale_factor(),
+                border_radius: if crate::toning::is_toned(&image.border_radius) {
+                    image.border_radius
+                } else {
+                    image.border_radius * transformation.scale_factor()
+                },
                 ..image
             },
             bounds: bounds * transformation,

@@ -24,6 +24,7 @@
 #![allow(missing_docs)]
 pub mod fading;
 pub mod tilting;
+pub mod toning;
 pub mod layer;
 pub mod primitive;
 pub mod settings;
