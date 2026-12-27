@@ -20,6 +20,8 @@ pub struct Lyrics {
     pub offset_ms: i64,
     /// When `position` was last known to be right.
     pub heard: Option<Instant>,
+    /// The last position the daemon told us, in seconds.
+    pub told: f64,
     /// The source chosen by hand.
     pub asked: &'static str,
     /// After scrolling by hand, wait a bit before following the song again.

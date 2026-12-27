@@ -1669,7 +1669,8 @@ impl App {
             Message::SeekDone => {
                 if let Some(p) = self.pb.seek_drag.take() {
                     self.pb.position = p;
-                    self.lyrics.heard = Some(std::time::Instant::now());
+                    // The sound needs a moment to come back, and the words wait for it.
+                    (self.lyrics.heard, self.lyrics.told) = (None, p);
                     self.request("seek", json!({ "position": p }), Pending::Report);
                 }
             }
@@ -2485,6 +2486,7 @@ impl App {
                 offset_ms: self.prefs.offset(&id),
                 id,
                 heard: self.lyrics.heard,
+                told: self.lyrics.told,
                 ..Lyrics::default()
             };
             self.request_lyrics();
@@ -3070,12 +3072,14 @@ impl App {
                 self.link = None;
                 self.pending.clear();
             }
-            daemon::Event::Push(name, data) => {
+            daemon::Event::Push(name, mut data) => {
                 match name.as_str() {
                     "show" => {
                         return self.present();
                     }
                     "position" | "playback-state" => {
+                        let playing = self.lyrics.heard.is_some() && self.playing();
+                        let own = playing.then(|| self.pb.position + self.since_heard());
                         // Pausing and resuming say nothing about the position, so keep our own.
                         if name == "playback-state" {
                             self.pb.position += self.since_heard();
@@ -3083,6 +3087,14 @@ impl App {
                         self.lyrics.heard = Some(std::time::Instant::now());
                         if name == "position" {
                             let at = data.get("position").and_then(Value::as_f64).unwrap_or(0.0);
+                            // After a jump the same place is told until there is sound again.
+                            if !(0.001..3.0).contains(&(at - self.lyrics.told)) {
+                                self.lyrics.heard = None;
+                            }
+                            self.lyrics.told = at;
+                            if own.is_some() {
+                                data = json!({ "position": steady(own.unwrap_or(at), at) });
+                            }
                             self.strand.hear(at, self.pb.duration, ui::viz::loudness());
                         }
                     }
@@ -4013,6 +4025,17 @@ fn tracks(v: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// Where the song is, from our own clock and what the daemon says. A message can be held up on its
+/// way, so it may be a little too low, but never too high. Without this the words would tremble.
+fn steady(own: f64, told: f64) -> f64 {
+    let late = own - told;
+    if (0.0..0.08).contains(&late) {
+        told + late * 0.9
+    } else {
+        told
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4093,6 +4116,18 @@ mod tests {
         assert!(a.stage && a.focus && a.theatre);
         let _ = a.apply(Message::Nav(Page::Radio, json!({})));
         assert!(!a.stage && !a.focus && !a.theatre, "the page would open behind them");
+    }
+
+    #[test]
+    fn a_late_message_does_not_pull_the_words_back() {
+        assert!((steady(10.0, 9.97) - 9.997).abs() < 1e-9, "held up on its way");
+        assert_eq!(steady(10.0, 10.02), 10.02, "ours was late");
+        assert_eq!(steady(10.0, 4.0), 4.0, "somebody jumped");
+        let mut own = 10.0;
+        for _ in 0..40 {
+            own = steady(own, 9.95);
+        }
+        assert!(own < 9.952, "and a clock that runs ahead is caught: {own}");
     }
 
     #[test]

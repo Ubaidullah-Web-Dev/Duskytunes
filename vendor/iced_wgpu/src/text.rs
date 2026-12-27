@@ -635,14 +635,22 @@ fn prepare(
         },
     );
 
-    renderer.prepare(
-        device,
-        queue,
-        encoder,
-        font_system,
-        atlas,
-        viewport,
-        text_areas,
-        &mut cryoglyph::SwashCache::new(),
-    )
+    // Duskytunes: a new one for every layer of every frame was a good part of the work.
+    thread_local! {
+        static CACHE: std::cell::RefCell<cryoglyph::SwashCache> =
+            std::cell::RefCell::new(cryoglyph::SwashCache::new());
+    }
+
+    CACHE.with_borrow_mut(|cache| {
+        renderer.prepare(
+            device,
+            queue,
+            encoder,
+            font_system,
+            atlas,
+            viewport,
+            text_areas,
+            cache,
+        )
+    })
 }

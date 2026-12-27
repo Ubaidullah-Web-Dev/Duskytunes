@@ -60,8 +60,10 @@ fn moving(app: &App, film: bool) -> super::kinetic::Kinetic {
     super::kinetic::Kinetic::new(&app.look, v.pace(app.pb.speed()), film, app.density())
 }
 
-/// How high the name of the song and its line are, below the moving words.
-const FOOT: f32 = 184.0;
+/// The cover next to the name of the song, below the moving words.
+const SMALL: f32 = 76.0;
+/// The keys of the player next to each other, with what stands between them and the name.
+const KEYS: f32 = 600.0;
 
 /// The corners of the large cover.
 pub fn round(px: f32) -> iced::border::Radius {
@@ -97,6 +99,38 @@ pub fn statue_height(app: &App) -> f32 {
     (app.size.height * 0.9).round()
 }
 
+/// Between the name of the song and its line: the keys, with room for the word that the line shows
+/// where the pointer is.
+const GAP: f32 = 68.0;
+
+/// Where the large cover is, and what is left for the name of the song next to it or below it.
+struct Spots {
+    /// The middle of the cover and its size. `None`: there is no room for it.
+    cover: Option<(Point, f32)>,
+    /// How wide the name may be, and the words above it.
+    name: f32,
+    largest: f32,
+}
+/// `edge`: around everything.
+fn spots(w: f32, h: f32, edge: f32, sing: bool) -> Spots {
+    let at = w * if sing { 0.74 } else { 0.64 };
+    let px = (h * 0.448).min(w * 0.5).round();
+    // Some frames are wider than the cover in them.
+    let left = at - px * 0.53 - 32.0;
+    let largest = if h < 700.0 { 64.0 } else { 104.0 };
+    if left - edge >= 320.0 {
+        let cover = Some((Point::new(at, h * 0.43), px));
+        return Spots { cover, name: (left - edge).min(w * 0.5), largest };
+    }
+    let (across, largest) = (w - 2.0 * edge, (w * 0.11).clamp(34.0, 64.0));
+    // The cover stands above the name, which has two lines at most.
+    let foot = 32.0 + 64.0 + GAP + 36.0 + 2.0 * largest + 40.0;
+    let room = h - foot - 40.0 - 28.0;
+    let px = room.min(across * 0.86).min(460.0).round();
+    let cover = (!sing && px >= 120.0).then(|| (Point::new(w / 2.0, 40.0 + room / 2.0), px));
+    Spots { cover, name: across, largest }
+}
+
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
     let Some(now) = &app.pb.now else { return space().into() };
@@ -116,18 +150,30 @@ pub fn view(app: &App) -> El<'_> {
         0.64
     };
 
+    let edge = if w < 760.0 { 24.0 } else { 56.0 };
+    let spots = spots(w, h, edge, sing);
     let mut pic = app.viz.picture(app.playing(), l.accent, l.p.sun, None);
     pic.shape = app.hero_shape();
     let r = if pic.shape == Shape::Radial { h * 0.3 } else { h * 0.4 };
-    pic.ring = Some((Point::new(at, h * 0.43), r));
+    let mid = match spots.cover {
+        Some((mid, _)) if !stone && !moves => mid,
+        _ => Point::new(at, h * 0.43),
+    };
+    pic.ring = Some((mid, r));
     if !pic.shape.stands() {
         pic.strength = 0.85;
+    }
+    if stone && shown == Words::List && w < 760.0 {
+        pic.strength = 0.3;
     }
     let own = face::now() != Face::Lithic && app.viz.hero.is_none();
     let pic: El = if own { ground(app, h, moves) } else { pic.view(h) };
 
     let framed = face::now() == Face::Lithic && app.statue_choice() == "cover";
+    // In a narrow window the list needs all of the width.
+    let alone = stone && shown == Words::List && w < 760.0;
     let statue: El = match &app.statue {
+        _ if alone => space().into(),
         _ if framed => {
             let px = (h * 0.52).min(w * 0.34).round();
             let pic = playing_cover(app, cover::FRONT, &t.thumbnail(), px, l.slab());
@@ -159,9 +205,9 @@ pub fn view(app: &App) -> El<'_> {
                 .clip(true)
                 .into()
         }
-        None if !stone && !moves => {
-            let px = (r * 1.12).min(w * 0.5).round();
-            let (x, y) = ((at - px / 2.0).max(0.0), (h * 0.43 - px / 2.0).max(0.0));
+        None if !stone && !moves && spots.cover.is_some() => {
+            let (mid, px) = spots.cover.unwrap_or_default();
+            let (x, y) = ((mid.x - px / 2.0).max(0.0), (mid.y - px / 2.0).max(0.0));
             let pic = if face::now() == Face::Deco {
                 super::faces::deco::framed_now(app, cover::FRONT, &t.thumbnail(), px)
             } else if face::now() == Face::Scrapbook {
@@ -183,8 +229,7 @@ pub fn view(app: &App) -> El<'_> {
         })
     };
 
-    let small = h < 700.0;
-    let title = super::stage::two_lines(&t.title(), if small { 64.0 } else { 104.0 }, w * 0.5);
+    let title = super::stage::two_lines(&t.title(), spots.largest, spots.name);
     let tight = if l.paper_dark() { 0.9 } else { 0.96 };
     let name = column![
         para(title.0)
@@ -192,16 +237,20 @@ pub fn view(app: &App) -> El<'_> {
             .size(title.1)
             .line_height(tight)
             .color(l.p.ink)
-            .width(w * 0.5),
-        label(t.artists()).size(fs::XL).color(l.p.ink).width(w * 0.5)
+            .width(spots.name),
+        label(t.artists()).size(fs::XL).color(l.p.ink).width(spots.name)
     ]
     .spacing(10);
-    // The words need the room, so the song is only named in a corner.
+    // The words need the room, so the song is only named in a corner. The keys come up to the right
+    // of it, or below it where the window is narrow.
+    let across = w - 2.0 * edge;
+    let beside = across - KEYS >= 260.0;
+    let named = if beside { across - KEYS } else { across } - SMALL - 18.0;
     let small = row![
-        playing_cover(app, cover::FRONT, &t.thumbnail(), 76.0, round(76.0)),
+        playing_cover(app, cover::FRONT, &t.thumbnail(), SMALL, round(SMALL)),
         column![
-            label(t.title()).font(theme::bold()).size(24.0).color(l.p.ink).width(w * 0.5),
-            label(t.artists()).size(fs::LG).color(l.ink_muted()).width(w * 0.5)
+            label(t.title()).font(theme::bold()).size(24.0).color(l.p.ink).width(named),
+            label(t.artists()).size(fs::LG).color(l.ink_muted()).width(named)
         ]
         .spacing(4)
     ]
@@ -211,15 +260,15 @@ pub fn view(app: &App) -> El<'_> {
     let name = arrive(t.id(), (-24.0, 0.0), None, name);
     let name = mouse_area(name).on_right_press(Message::NowMenu);
     let words: El = if moves {
-        let edge = if stone { 0.0 } else { (w * 0.05).min(90.0) };
+        let side = if stone { 0.0 } else { (w * 0.05).min(90.0) };
         container(moving(app, false))
-            .padding(pad(0.0, edge, if face::now() == Face::Comic { 88.0 } else { 52.0 }, edge))
-            .width(if stone { w * 0.56 } else { w - 112.0 })
+            .padding(pad(0.0, side, if face::now() == Face::Comic { 88.0 } else { 52.0 }, side))
+            .width(if stone { w * 0.56 } else { across })
             .height(Fill)
             .into()
     } else if sing {
         container(super::lyrics::view(app, super::verse::Sing::Focus))
-            .width(w * 0.46)
+            .width(spots.name)
             .height(Fill)
             .into()
     } else {
@@ -227,7 +276,9 @@ pub fn view(app: &App) -> El<'_> {
     };
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
-    let figure: El = if face::now() == Face::Lithic {
+    // A narrow window keeps what is needed most.
+    let (slim, few) = (across < 620.0, across < 480.0);
+    let figure: El = if face::now() == Face::Lithic && !few {
         ib("statue")
             .dia(42.0)
             .tip(crate::keys::hint("Next statue", crate::keys::Act::Statue(false)))
@@ -235,27 +286,38 @@ pub fn view(app: &App) -> El<'_> {
     } else {
         space().into()
     };
+    let shape: El = if few {
+        space().into()
+    } else {
+        ib("dashboard")
+            .dia(42.0)
+            .tip(crate::keys::hint("Next visualizer", crate::keys::Act::Style(false)))
+            .on(l, Some(Message::HeroStyle(app.hero_step(false))))
+    };
+    let right = moves && beside;
+    let front: El = if right { space::horizontal().into() } else { space().into() };
+    let between: El = if right { space().width(14).into() } else { space::horizontal().into() };
     let tools = row![
+        front,
         ib(if pb.paused { "play" } else { "pause" })
             .size(24.0)
             .dia(48.0)
-            .wide(96.0)
+            .wide(if few { 64.0 } else { 96.0 })
             .primary()
             .on(l, call("toggle_pause")),
         ib("previous").dia(48.0).plated().on(l, call("prev_track")),
         ib("next").dia(48.0).plated().on(l, call("next_track")),
-        space::horizontal(),
-        super::film::switch(app, 400.0).unwrap_or_else(|| space().into()),
+        between,
+        super::film::switch(app, if slim { 200.0 } else { 400.0 })
+            .filter(|_| !few || moves)
+            .unwrap_or_else(|| space().into()),
         ib("mic")
             .dia(42.0)
             .active(sing)
             .tip(crate::keys::hint("Lyrics", crate::keys::Act::Lyrics))
             .on(l, Some(Message::TheatreWords)),
         figure,
-        ib("dashboard")
-            .dia(42.0)
-            .tip(crate::keys::hint("Next visualizer", crate::keys::Act::Style(false)))
-            .on(l, Some(Message::HeroStyle(app.hero_step(false)))),
+        shape,
         ib("close")
             .dia(42.0)
             .tip(crate::keys::hint("Leave", crate::keys::Act::Close))
@@ -267,9 +329,19 @@ pub fn view(app: &App) -> El<'_> {
     let line = row![time(pb.shown_position()), timeline(app, 64.0), time(pb.duration)]
         .spacing(16)
         .align_y(Center);
-    let rest = column![name, space().height(if moves { 8 } else { 48 }), line].spacing(18);
-    let found = column![space().height(Fill), container(tools).height(48), space().height(64)];
+    let gap = if right { 8.0 } else { GAP };
+    // Every interface has its own line, and not all are as high.
+    let line = container(line).center_y(64);
+    let rest = column![name, space().height(gap), line].spacing(18);
+    let found = if right {
+        let tools = container(tools).center_y(SMALL);
+        column![tools, space().height(Fill)]
+    } else {
+        let below = space().height(64.0 + GAP - 48.0);
+        column![space().height(Fill), container(tools).height(48), below]
+    };
     let foot = reveal(rest, found.spacing(18)).from(0.0, 10.0);
+    let foot_h = SMALL + gap + 64.0 + 2.0 * 18.0;
     let side: El = if moves && !stone {
         container(space()).width(Fill).height(h).style(bg(alpha(paper, 0.3))).into()
     } else {
@@ -277,17 +349,18 @@ pub fn view(app: &App) -> El<'_> {
     };
     // The words fly below the name of the song, never over it.
     let (words, front): (El, El) = if moves {
-        let room = container(column![words, space().height(FOOT)].spacing(24));
-        (room.padding(pad(48.0, 56.0, 32.0, 56.0)).into(), space().height(Fill).into())
+        let room = container(column![words, space().height(foot_h)].spacing(24));
+        (room.padding(pad(48.0, edge, 32.0, edge)).into(), space().height(Fill).into())
     } else {
         (space().into(), words)
     };
     let front = container(column![front, foot].spacing(24))
-        .padding(pad(48.0, 56.0, 32.0, 56.0))
+        .padding(pad(48.0, edge, 32.0, edge))
         .width(Fill)
         .height(Fill);
+    let low = if w < 760.0 { 0.62 } else { 0.42 };
     container(
-        stack![pic, side, statue, shade(0.0, 0.96, 0.42), words, front].width(Fill).height(Fill),
+        stack![pic, side, statue, shade(0.0, 0.96, low), words, front].width(Fill).height(Fill),
     )
     .width(Fill)
     .height(Fill)

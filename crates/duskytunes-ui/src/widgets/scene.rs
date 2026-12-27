@@ -11,7 +11,7 @@ use iced::{window, Color, Element, Event, Length, Rectangle, Renderer, Size, The
 use iced_wgpu::graphics::Viewport;
 use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -150,6 +150,18 @@ impl Kind {
     }
 }
 
+/// How long a large picture that moves can stay as it is, in seconds. Nobody sees the difference
+/// in what is slow, but working it out is most of what the graphics card has to do.
+fn stays(kind: Kind) -> f32 {
+    match kind {
+        Kind::Sky => 0.066,
+        // Clouds and washes.
+        Kind::Floor if matches!(face::now(), Face::Ink | Face::Cosmos) => 0.066,
+        Kind::Hills | Kind::Land | Kind::Light | Kind::Floor => 0.032,
+        _ => 0.0,
+    }
+}
+
 /// True while the picture still waits for its shader.
 pub fn waits(kind: Kind) -> bool {
     arrived(kind.place().0) < 1.0
@@ -245,7 +257,9 @@ impl Scene {
                 }
             }
         }
-        r.draw_primitive(bounds, Sheet { book, floats: Box::new(f), slot: AtomicU32::new(0) });
+        let stays = if self.live { stays(self.kind) } else { f32::INFINITY };
+        let (slot, kept) = (AtomicU32::new(0), AtomicU64::new(0));
+        r.draw_primitive(bounds, Sheet { book, floats: Box::new(f), stays, slot, kept });
     }
 }
 
@@ -309,7 +323,59 @@ const BYTES: u64 = (FLOATS * 4) as u64;
 struct Sheet {
     book: usize,
     floats: Box<[f32; FLOATS]>,
+    /// How old a kept copy of it may be.
+    stays: f32,
     slot: AtomicU32,
+    /// Which copy to show instead, 0 for none.
+    kept: AtomicU64,
+}
+
+impl Sheet {
+    /// The same number for the same picture. Time and music are not part of it.
+    fn name(&self, f: &[f32; FLOATS]) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.book, f[4] as u32).hash(&mut h);
+        let place = [f[0].fract(), f[1].fract()];
+        // The ground of a bar also gets how far the song is, which is another kind of time.
+        let past = if self.book == BOOKS - 2 { 9 } else { usize::MAX };
+        for v in place.iter().chain(&f[2..4]).chain(&f[5..6]) {
+            v.to_bits().hash(&mut h);
+        }
+        for (_, v) in (7..48).zip(&f[7..48]).filter(|(i, _)| *i != past) {
+            v.to_bits().hash(&mut h);
+        }
+        h.finish() | 1
+    }
+}
+
+/// From this size on (in real pixels) a picture is kept.
+const LARGE: f32 = 300_000.0;
+/// How many frames a copy waits for somebody to need it again.
+const FORGOTTEN: u32 = 20;
+
+/// A finished large picture, so that it is not worked out again for every frame.
+struct Copy {
+    name: u64,
+    made: Instant,
+    unused: u32,
+    size: (u32, u32),
+    view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
+const COPY: &str = "
+@group(1) @binding(0) var kept: texture_2d<f32>;
+@fragment
+fn copied(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(pos.xy - floor(s.rect.xy));
+    return textureLoad(kept, at, 0) * fract(s.a.x) * 2.0;
+}
+";
+/// The part of `common.wgsl` that a copy needs.
+fn copying() -> String {
+    let all = include_str!("scenes/common.wgsl");
+    let end = all.find("fn hash").unwrap_or(all.len());
+    format!("{}{COPY}", &all[..end])
 }
 
 /// When each book was asked for and when it was ready, for the whole program.
@@ -337,6 +403,10 @@ struct Press {
     room: u32,
     used: u32,
     written: Vec<u8>,
+    copier: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
+    copies: Vec<Copy>,
+    /// The large pictures of this frame and of the one before.
+    names: [Vec<u64>; 2],
 }
 
 fn hold(
@@ -365,6 +435,40 @@ fn hold(
     (buffer, group)
 }
 
+fn printing(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    fragment: &str,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("duskytunes scenes"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}
+
 impl Press {
     fn open(&mut self, i: usize, device: &wgpu::Device) {
         if self.books[i].is_some() {
@@ -388,34 +492,164 @@ impl Press {
                 label: Some("duskytunes scenes"),
                 source: wgpu::ShaderSource::Wgsl(book(i).into()),
             });
-            let made = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("duskytunes scenes"),
-                layout: Some(&all),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            });
+            let made = printing(&device, &all, &shader, "fs", format);
             let _ = slot.set(made);
             READY[i].get_or_init(Instant::now);
         });
+    }
+}
+
+impl Press {
+    /// Writes the numbers of one picture and says where they are.
+    fn note(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, f: &[f32; FLOATS]) -> u32 {
+        if self.used == self.room {
+            self.room *= 2;
+            let size = self.step * self.room as u64;
+            (self.buffer, self.group) = hold(device, &self.layout, size);
+            queue.write_buffer(&self.buffer, 0, &self.written);
+        }
+        let from = self.written.len();
+        self.written.extend(f.iter().flat_map(|v| v.to_ne_bytes()));
+        self.written.resize(from + self.step as usize, 0);
+        queue.write_buffer(&self.buffer, from as u64, &self.written[from..]);
+        self.used += 1;
+        self.used - 1
+    }
+
+    fn copier(&mut self, device: &wgpu::Device) -> &(wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+        let (format, first) = (self.format, &self.layout);
+        self.copier.get_or_insert_with(|| {
+            let second = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("duskytunes copies"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                }],
+            });
+            let all = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("duskytunes copies"),
+                bind_group_layouts: &[first, &second],
+                push_constant_ranges: &[],
+            });
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("duskytunes copies"),
+                source: wgpu::ShaderSource::Wgsl(copying().into()),
+            });
+            (printing(device, &all, &shader, "copied", format), second)
+        })
+    }
+
+    /// Makes a copy of a large picture that looks the same as in the last frame, or takes the one
+    /// there is. 0 if it has to be drawn itself.
+    fn keep(
+        &mut self,
+        sheet: &Sheet,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        f: &[f32; FLOATS],
+    ) -> u64 {
+        if sheet.stays <= 0.0 || f[2] * f[3] < LARGE {
+            return 0;
+        }
+        let size = ((f[0].fract() + f[2]).ceil() as u32, (f[1].fract() + f[3]).ceil() as u32);
+        if f[0] < 0.0 || f[1] < 0.0 || size.0.max(size.1) > device.limits().max_texture_dimension_2d
+        {
+            return 0;
+        }
+        let name = sheet.name(f);
+        self.names[0].push(name);
+        let found = self.copies.iter().position(|c| c.name == name);
+        if let Some(c) = found.map(|i| &mut self.copies[i]) {
+            c.unused = 0;
+            if c.made.elapsed().as_secs_f32() < sheet.stays {
+                return name;
+            }
+        } else if !self.names[1].contains(&name) {
+            return 0;
+        }
+        let ready = self.books[sheet.book].as_ref().and_then(|b| b.get()).is_some();
+        if !ready {
+            return 0;
+        }
+        let i = match found {
+            Some(i) => i,
+            None => {
+                let old = self.copies.iter().position(|c| c.unused > 1 && c.size == size);
+                let (view, group) = match old.map(|i| self.copies.swap_remove(i)) {
+                    Some(c) => (c.view, c.group),
+                    None => self.paper(device, size),
+                };
+                let made = Instant::now();
+                self.copies.push(Copy { name, made, unused: 0, size, view, group });
+                self.copies.len() - 1
+            }
+        };
+        let mut own = *f;
+        (own[0], own[1]) = (f[0].fract(), f[1].fract());
+        own[4] = f[4].floor() + 0.5;
+        let at = self.note(device, queue, &own) as u64 * self.step;
+        let Some(pipeline) = self.books[sheet.book].as_ref().and_then(|b| b.get()) else {
+            return 0;
+        };
+        let mut all = device.create_command_encoder(&Default::default());
+        let mut pass = all.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("duskytunes copies"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.copies[i].view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.group, &[at as u32]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        queue.submit([all.finish()]);
+        self.copies[i].made = Instant::now();
+        name
+    }
+
+    fn paper(
+        &mut self,
+        device: &wgpu::Device,
+        (width, height): (u32, u32),
+    ) -> (wgpu::TextureView, wgpu::BindGroup) {
+        let format = self.format;
+        let view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("duskytunes copies"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("duskytunes copies"),
+            layout: &self.copier(device).1,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        });
+        (view, group)
     }
 }
 
@@ -447,11 +681,20 @@ impl Pipeline for Press {
             room,
             used: 0,
             written: Vec::new(),
+            copier: None,
+            copies: Vec::new(),
+            names: Default::default(),
         }
     }
     fn trim(&mut self) {
         self.used = 0;
         self.written.clear();
+        self.names.swap(0, 1);
+        self.names[0].clear();
+        self.copies.retain_mut(|c| {
+            c.unused += 1;
+            c.unused < FORGOTTEN
+        });
     }
 }
 
@@ -467,26 +710,25 @@ impl Primitive for Sheet {
         viewport: &Viewport,
     ) {
         press.open(self.book, device);
-        if press.used == press.room {
-            press.room *= 2;
-            let size = press.step * press.room as u64;
-            (press.buffer, press.group) = hold(device, &press.layout, size);
-            queue.write_buffer(&press.buffer, 0, &press.written);
-        }
-        let k = viewport.scale_factor() as f32;
+        let k = viewport.scale_factor();
         let mut f = *self.floats;
         f[..4].copy_from_slice(&[bounds.x * k, bounds.y * k, bounds.width * k, bounds.height * k]);
         f[5] = k;
-        let from = press.written.len();
-        press.written.extend(f.iter().flat_map(|v| v.to_ne_bytes()));
-        press.written.resize(from + press.step as usize, 0);
-        queue.write_buffer(&press.buffer, from as u64, &press.written[from..]);
-        self.slot.store(press.used, Ordering::Relaxed);
-        press.used += 1;
+        self.kept.store(press.keep(self, device, queue, &f), Ordering::Relaxed);
+        self.slot.store(press.note(device, queue, &f), Ordering::Relaxed);
     }
 
     fn draw(&self, press: &Press, pass: &mut wgpu::RenderPass<'_>) -> bool {
         let at = self.slot.load(Ordering::Relaxed) as u64 * press.step;
+        let kept = self.kept.load(Ordering::Relaxed);
+        let copy = press.copies.iter().find(|c| kept != 0 && c.name == kept);
+        if let (Some(c), Some((copier, _))) = (copy, &press.copier) {
+            pass.set_pipeline(copier);
+            pass.set_bind_group(0, &press.group, &[at as u32]);
+            pass.set_bind_group(1, &c.group, &[]);
+            pass.draw(0..3, 0..1);
+            return true;
+        }
         let Some(pipeline) = press.books[self.book].as_ref().and_then(|b| b.get()) else {
             return true;
         };
@@ -513,13 +755,35 @@ mod tests {
     /// A shader mistake would otherwise only show by crashing the window.
     #[test]
     fn the_shaders_are_sound() {
-        for i in 0..BOOKS {
-            let module = naga::front::wgsl::parse_str(book(i));
-            let module = module.unwrap_or_else(|e| panic!("{i}: {}", e.emit_to_string(book(i))));
+        for i in 0..=BOOKS {
+            let text = if i < BOOKS { book(i).to_string() } else { copying() };
+            let module = naga::front::wgsl::parse_str(&text);
+            let module = module.unwrap_or_else(|e| panic!("{i}: {}", e.emit_to_string(&text)));
             let (flags, can) =
                 (naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
             let mut check = naga::valid::Validator::new(flags, can);
             check.validate(&module).unwrap_or_else(|e| panic!("{i}: {e:?}"));
+        }
+    }
+    #[test]
+    fn a_copy_is_only_used_for_the_same_picture() {
+        let sheet = |f: &[f32; FLOATS]| Sheet {
+            book: 0,
+            floats: Box::new(*f),
+            stays: 1.0,
+            slot: AtomicU32::new(0),
+            kept: AtomicU64::new(0),
+        };
+        let mut f = [0.25f32; FLOATS];
+        f[4] = 6.5;
+        let one = sheet(&f).name(&f);
+        // Later, with other music, half faded and somewhere else on the screen.
+        (f[6], f[50], f[4], f[0]) = (9.0, 1.0, 6.2, 40.25);
+        assert_eq!(sheet(&f).name(&f), one);
+        for i in [2, 3, 5, 7, 8, 16, 47] {
+            let was = std::mem::replace(&mut f[i], 0.75);
+            assert_ne!(sheet(&f).name(&f), one, "{i}");
+            f[i] = was;
         }
     }
     #[test]

@@ -398,6 +398,9 @@ pub struct Verse {
     ground: Color,
 }
 
+/// What is drawn now is seen a good frame later (ms).
+const SHOWN: f64 = 20.0;
+
 impl Verse {
     pub fn new(l: &Look, song: Arc<Song>, pos: f64, live: bool, held: bool, sing: Sing) -> Verse {
         let accent = mix(l.accent, l.p.ink, 0.12);
@@ -432,7 +435,7 @@ impl Verse {
     }
     pub(super) fn clock(&self, now: Instant) -> f64 {
         let on = now.saturating_duration_since(self.at).as_secs_f64().min(3.0);
-        self.pos + if self.live { on * 1000.0 * self.pace } else { 0.0 }
+        self.pos + if self.live { (on * 1000.0 + SHOWN) * self.pace } else { 0.0 }
     }
 }
 
