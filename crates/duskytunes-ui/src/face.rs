@@ -21,6 +21,7 @@ pub enum Face {
     Metro,
     Cosmos,
     Scrapbook,
+    Deco,
 }
 use Face::*;
 
@@ -70,6 +71,10 @@ pub const STARS: Font = Font::with_name("Forum");
 /// Handwriting and an old typewriter. Neither has a bold weight.
 pub const PEN: Font = Font::with_name("Dt Pen");
 pub const TYPED: Font = Font::with_name("Dt Typed");
+/// The letters over a theatre, and the ones on its programme.
+pub const MARQUEE: Font = Font::with_name("Dt Marquee");
+pub const DECO: Font = Font::with_name("Dt Deco");
+pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
 pub const ORBIT: Font = Font::with_name("Dt Orbit");
 pub const ORBIT_BOLD: Font = face("Dt Orbit", Weight::Semibold);
 pub const SIGNS_BOLD: Font = face("Dt Signs", Weight::ExtraBold);
@@ -79,8 +84,10 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 11] =
-        [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook];
+    pub const ALL: [Face; 12] = [
+        Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
+        Deco,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -95,6 +102,7 @@ impl Face {
             Metro => "metro",
             Cosmos => "cosmos",
             Scrapbook => "scrapbook",
+            Deco => "deco",
         }
     }
     pub fn name(self) -> &'static str {
@@ -110,6 +118,7 @@ impl Face {
             Metro => "Metro",
             Cosmos => "Cosmos",
             Scrapbook => "Scrapbook",
+            Deco => "Deco",
         }
     }
     /// What it draws to the sound on its home page.
@@ -126,6 +135,7 @@ impl Face {
             Metro => "the network",
             Cosmos => "the dial",
             Scrapbook => "the coloured pencils",
+            Deco => "the rays of the stage",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -145,6 +155,7 @@ impl Face {
             Metro => "A subway map, and your song is the train",
             Cosmos => "A star atlas, and your songs are planets",
             Scrapbook => "Polaroids, tape and handwritten lyrics",
+            Deco => "A theatre in gold and emerald",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -169,6 +180,7 @@ impl Face {
             Metro => cut!("DtSigns-Medium", "DtSigns-ExtraBold"),
             Cosmos => cut!("DtOrbit-Regular", "DtOrbit-SemiBold"),
             Scrapbook => cut!("DtPen-Regular", "DtTyped-Regular"),
+            Deco => cut!("DtMarquee-Regular", "DtDeco-Regular", "DtDeco-SemiBold"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -184,6 +196,7 @@ impl Face {
             Metro => SIGNS,
             Cosmos => ORBIT,
             Scrapbook => TYPED,
+            Deco => DECO,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -199,6 +212,7 @@ impl Face {
             Metro => SIGNS_BOLD,
             Cosmos => ORBIT_BOLD,
             Scrapbook => TYPED,
+            Deco => DECO_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -214,6 +228,7 @@ impl Face {
             Metro => SIGNS_BOLD,
             Cosmos => STARS,
             Scrapbook => PEN,
+            Deco => MARQUEE,
         })
     }
 
@@ -229,6 +244,7 @@ impl Face {
             Metro => (4.0, 6.0),
             Cosmos => (3.0, 4.0),
             Scrapbook => (2.0, 2.0),
+            Deco => (steps(5.0), steps(12.0)),
         })
     }
     pub fn line(self) -> f32 {
@@ -240,7 +256,7 @@ impl Face {
     }
 
     pub fn drawn_dark(self) -> bool {
-        matches!(self, Lithic | Glass | Arcade | Cosmos)
+        matches!(self, Lithic | Glass | Arcade | Cosmos | Deco)
     }
     pub fn colours(self, dark: bool) -> Option<Palette> {
         // In order: background, raised background, text, quiet text, buttons, text on buttons,
@@ -292,6 +308,11 @@ impl Face {
             Scrapbook => (
                 ["#f3ecdc", "#fffdf7", "#2b2724", "#6f665b", "#d8402f", "#ffffff", "#d8402f"],
                 ["#1e1b19", "#2b2724", "#f4ecdb", "#b0a698", "#ee6a55", "#1e1b19", "#ee6a55"],
+            ),
+            // The house by day, and with the lights out.
+            Deco => (
+                ["#f3ead4", "#fcf6e8", "#14241e", "#5f5f4c", "#8a6116", "#ffffff", "#8a6116"],
+                ["#0c1210", "#15211c", "#f5ecd6", "#a5a38d", "#d9b562", "#0c1210", "#d9b562"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -393,6 +414,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ee6a55", "#86a2ff", "#f6cf4a", "#8fd3b6", "#f3a0b2", "#9cc2ee"]
             }
             Scrapbook => ["#d8402f", "#2747c8", "#f6cf4a", "#8fcfb4", "#f3a0b2", "#9cc2ee"],
+            // Gold, emerald, burgundy, sapphire, copper and ivory.
+            Deco if t.paper_dark() => {
+                ["#d9b562", "#2f9a7c", "#c25466", "#4f86c6", "#d98a55", "#f0e3bd"]
+            }
+            Deco => ["#8a6116", "#1d6b55", "#8c2f3f", "#2a5488", "#a5552c", "#6d6a3a"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }
@@ -435,6 +461,11 @@ pub fn on(c: Color) -> Color {
     }
 }
 
+/// A radius our box shader draws as a corner with a step, a square of `cut` pixels. See
+/// `rounded_box_sdf` in vendor/iced_wgpu.
+pub const fn steps(cut: f32) -> f32 {
+    1.0e6 + cut
+}
 /// A radius our box shader draws as a scalloped circle with `n` waves, `deep` percent deep. See
 /// `rounded_box_sdf` in vendor/iced_wgpu.
 pub fn lobes(n: f32, deep: f32) -> iced::border::Radius {

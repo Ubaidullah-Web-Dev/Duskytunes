@@ -177,6 +177,16 @@ impl Look {
                 let p = [d * 0.42, 0.0, if loud || hot { 0.45 } else { 0.0 }];
                 scene(Kind::Star, &p, &[star, c]).paint(r, at);
             }
+            Face::Deco => {
+                // Towers of a skyline.
+                let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.42) };
+                let w = of(0.72, 40.0);
+                let up = (h * 0.16).min(16.0);
+                let at = rect(mid - w / 2.0, foot - h - up * 0.4, w, h + up * 0.4);
+                let [light, plain, dark] = crate::theme::metal(c);
+                let inks = [light, plain, dark, self.paper];
+                scene(Kind::Tower, &[f32::from(loud || hot)], &inks).paint(r, at);
+            }
             Face::Scrapbook => {
                 // Coloured in with a pencil, a little over its edges.
                 let c = if loud || hot { c } else { mix(self.chord[i % 6], self.ink, 0.12) };

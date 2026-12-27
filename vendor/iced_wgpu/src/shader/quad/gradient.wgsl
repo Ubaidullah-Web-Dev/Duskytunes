@@ -70,6 +70,9 @@ fn gradient_vs_main(input: GradientVertexInput) -> GradientVertexOutput {
     out.position_and_scale = vec4<f32>(pos + pos_snap, scale + scale_snap);
     out.border_color = premultiply(input.border_color);
     out.border_radius = border_radius * globals.scale;
+    if (input.border_radius.x > 1.0e5 && input.border_radius.x == input.border_radius.y) {
+        out.border_radius = vec4(1.0e6 + (input.border_radius.x - 1.0e6) * globals.scale);
+    }
     out.border_width = input.border_width * globals.scale;
 
     return out;

@@ -1,11 +1,11 @@
-//! The seek and volume bar of Lithic. The filled part ends in a slant.
+//! What is dragged from side to side to set something. How it looks is in `slider`.
 
 use super::fade::{Fade, QUICK};
+use super::slider::{self, At, Inks};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
-use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
-use iced::border::Radius;
-use iced::{window, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
+use iced::advanced::{mouse, renderer, Clipboard, Shell};
+use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme};
 
 pub struct Blade<'a, M> {
     max: f64,
@@ -13,11 +13,7 @@ pub struct Blade<'a, M> {
     moved: Box<dyn Fn(f64) -> M + 'a>,
     done: M,
     rest: f64,
-    thick: f32,
-    height: f32,
-    fill: Color,
-    rail: Color,
-    grip: Color,
+    inks: Inks,
 }
 
 pub fn blade<'a, M>(
@@ -25,11 +21,11 @@ pub fn blade<'a, M>(
     value: f64,
     moved: impl Fn(f64) -> M + 'a,
     done: M,
-    (fill, rail, grip): (Color, Color, Color),
+    inks: Inks,
 ) -> Blade<'a, M> {
     let max = max.max(0.001);
     let (value, moved) = (value.clamp(0.0, max), Box::new(moved));
-    Blade { max, value, moved, done, rest: 0.0, thick: 4.0, height: 20.0, fill, rail, grip }
+    Blade { max, value, moved, done, rest: 0.0, inks }
 }
 
 impl<M> Blade<'_, M> {
@@ -47,7 +43,8 @@ struct State {
 }
 
 fn value_at(x: f32, b: Rectangle, max: f64) -> f64 {
-    ((x - b.x) / b.width.max(1.0)).clamp(0.0, 1.0) as f64 * max
+    let ends = slider::inset();
+    ((x - b.x - ends) / (b.width - 2.0 * ends).max(1.0)).clamp(0.0, 1.0) as f64 * max
 }
 
 impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
@@ -58,10 +55,10 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
         tree::State::new(State::default())
     }
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fixed(self.height))
+        Size::new(Length::Fill, Length::Fixed(slider::height()))
     }
     fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
-        layout::atomic(limits, Length::Fill, self.height)
+        layout::atomic(limits, Length::Fill, slider::height())
     }
     fn update(
         &mut self,
@@ -97,7 +94,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
                 s.over = over || s.held;
-                if s.hot.step(s.over, *now, QUICK) {
+                if s.hot.step(s.over, *now, QUICK) || slider::waits() {
                     shell.request_redraw();
                 }
             }
@@ -117,39 +114,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Blade<'_, M> {
         _: mouse::Cursor,
         _: &Rectangle,
     ) {
-        let (b, k) = (layout.bounds(), tree.state.downcast_ref::<State>().hot.at);
-        let h = self.thick + 3.0 * k;
-        let y = b.y + (b.height - h) / 2.0;
-        let mut strip = |x: f32, y: f32, w: f32, h: f32, radius: Radius, c: Color| {
-            let bounds = Rectangle { x, y, width: w, height: h };
-            let border = Border { radius, ..Border::default() };
-            r.fill_quad(renderer::Quad { bounds, border, ..renderer::Quad::default() }, c);
-        };
-        strip(b.x, y, b.width, h, 0.0.into(), self.rail);
-        let w = b.width * (self.value / self.max) as f32;
-        let from = b.width * (self.rest / self.max) as f32;
-        if from > 0.0 {
-            strip(b.x + from - 1.0, y - 2.0, 2.0, h + 4.0, 0.0.into(), self.fill);
-            let (x, wide) = (from.min(w), (w - from).abs());
-            if wide >= 1.0 {
-                let tip = -h.min(wide);
-                let slant = if w > from {
-                    Radius { bottom_right: tip, ..Radius::default() }
-                } else {
-                    Radius { bottom_left: tip, ..Radius::default() }
-                };
-                strip(b.x + x, y, wide, h, slant, self.fill);
-            }
-        } else if w >= 1.0 {
-            let slant = Radius { bottom_right: -h.min(w), ..Radius::default() };
-            strip(b.x, y, w, h, slant, self.fill);
-        }
-        if k > 0.0 {
-            let tall = h + 9.0 * k;
-            let x = (b.x + w - 1.5).min(b.x + b.width - 3.0).max(b.x);
-            let c = Color { a: self.grip.a * k, ..self.grip };
-            strip(x, b.y + (b.height - tall) / 2.0, 3.0, tall, 0.0.into(), c);
-        }
+        let s = tree.state.downcast_ref::<State>();
+        let of = |v: f64| (v / self.max) as f32;
+        let rest = (self.rest > 0.0).then(|| of(self.rest));
+        let at = At { at: of(self.value), rest, hot: s.hot.at, held: s.held };
+        slider::paint(r, layout.bounds(), self.inks, at, false);
     }
     fn mouse_interaction(
         &self,

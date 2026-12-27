@@ -74,6 +74,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 7: { return brush(v, k); }
         case 8: { return line(v, k); }
         case 9: { return rays(v, k); }
+        case 11: { return marquee(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -225,6 +226,31 @@ fn scrap(v: vec2<f32>, k: f32) -> f32 {
     return min(a, b) - 0.3;
 }
 
+fn eight(p: vec2<f32>, r: f32) -> f32 {
+    let a = abs(p);
+    return max(max(a.x, a.y) - r, (a.x + a.y - r * 1.41421) * 0.70711);
+}
+/// A solid shape and a thin line beside it, as in the letters over a theatre.
+fn marquee(v: vec2<f32>, k: f32) -> f32 {
+    let play = four(v, vec2(8.6, 3.4), vec2(20.8, 12.0), vec2(20.8, 12.0), vec2(8.6, 20.6));
+    let q = vec2(abs(v.x - 12.0), abs(v.y - 12.0));
+    // Bars with a step at both ends.
+    var bar = box(vec2(q.x - 4.9, q.y), vec2(2.2, 6.9), 0.0);
+    bar = min(bar, box(vec2(q.x - 4.9, q.y), vec2(1.15, 8.7), 0.0));
+    if (bare) { return mix(e(play), e(bar), k); }
+    // The triangle closes to a line, and out of it the bars open.
+    let a = 1.0 - ease(0.0, 0.5, k);
+    let b = ease(0.5, 1.0, k);
+    let w = vec2((v.x - 12.0) / max(a, 0.02) + 12.0, v.y);
+    let z = vec2((v.x - 12.0) / max(b, 0.02) + 12.0, v.y);
+    let q2 = vec2(abs(z.x - 12.0), q.y);
+    var bars = box(vec2(q2.x - 4.9, q2.y), vec2(2.2, 6.9), 0.0);
+    bars = min(bars, box(vec2(q2.x - 4.9, q2.y), vec2(1.15, 8.7), 0.0));
+    let tri = min(four(w, vec2(8.6, 3.4), vec2(20.8, 12.0), vec2(20.8, 12.0), vec2(8.6, 20.6)),
+                  box(vec2(w.x - 5.6, w.y - 12.0), vec2(thin(0.55), 8.6), 0.0));
+    return max(e(tri * max(a, 0.1)) * step(0.02, a), e(bars * max(b, 0.1)) * step(0.02, b));
+}
+
 // ---- next and previous ----
 
 fn skip(face: i32, v: vec2<f32>) -> f32 {
@@ -360,6 +386,19 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let ray = max((o.x - 1.25 * (long - o.y) / (long - 8.6)) * 0.85, 8.6 - length(q));
             let c = over(none, ground, e(ray));
             return over(c, lit(ground, 0.12 * h), e(length(q) - 7.9));
+        }
+        case 11: {
+            // A key of gold with eight sides. It turns by one side when music starts.
+            let g = turn(q, k * PI / 4.0) / (1.0 + 0.03 * h - 0.05 * down);
+            let d = eight(g, 8.3);
+            let way = clamp((q.x + q.y) / 26.0 + 0.5, 0.0, 1.0);
+            let gleam = exp(-pow((way - fract(t * 0.13) * 3.0 + 1.0) * 7.0, 2.0)) * step(0.001, t);
+            let band = smoothstep(0.0, 0.34, way) * (1.0 - smoothstep(0.42, 1.0, way));
+            var c = over(none, lit(ground, -0.24), e(d));
+            c = over(c, lit(ground, 0.42 + 0.12 * h), e(d) * band);
+            c = over(c, vec4(1.0), e(d) * gleam * 0.5);
+            c = over(c, s.ink[1], e(abs(eight(g, 9.9 + 0.6 * h)) - thin(0.24)));
+            return over(c, s.ink[2], e(abs(d + 1.15) - thin(0.14)) * ease(1.4, 2.4, u) * 0.5);
         }
         default: {
             // A postage stamp. It comes loose under the pointer, and is cancelled when music plays.
@@ -521,6 +560,20 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, b, smoothstep(0.42, 0.86, m) * 0.36 * k);
             return over(c, a, smoothstep(0.34, 0.85, n) * (0.1 + 0.3 * near) * k);
         }
+        case 11: {
+            // The rays of the stage, from where the song is, each as bright as its note is loud.
+            let v = at - vec2(x * w, h * 1.35);
+            let r = length(v);
+            let n = 54.0;
+            let p = (atan2(v.x, -v.y) / PI + 1.0) * 0.5 * n;
+            let i = floor(p);
+            let part = abs((i + 0.5) / n * 2.0 - 1.0) * 2.0;
+            let loud = heard(clamp(part, 0.0, 1.0));
+            let ray = edge((abs(fract(p) - 0.5) - 0.25) * 2.0 * PI / n * r);
+            let far = exp(-r / (w * (0.16 + 0.34 * loud)));
+            c = over(c, b, 0.16 * (1.0 - abs(at.x / w * 2.0 - 1.0)) * k);
+            return over(c, a, ray * (0.05 + 0.42 * far * (0.45 + 0.8 * loud)) * k);
+        }
         default: {
             // Coloured in with two pencils, higher where it is louder.
             let g = 6.4;
@@ -658,6 +711,20 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let star = e(spark(q, vec2(5.4 + 0.7 * sin(t * 3.0)), 0.62));
             return max(max(trail, star), e(length(q - at) - 2.2));
         }
+        case 11: {
+            // A fan opens and folds up again, one ray after the other.
+            let p = v - vec2(12.0, 17.8);
+            let a = atan2(-p.y, p.x) / PI * 7.0;
+            let i = floor(a);
+            let x = fract(t * 0.55) * 2.0;
+            let head = x * 8.5;
+            let on = clamp(head - (6.0 - i), 0.0, 1.0) * (1.0 - clamp(head - 8.5 - (6.0 - i), 0.0, 1.0));
+            let r = length(p);
+            let long = select(9.8, 11.4, (i32(i) & 1) == 0);
+            let ray = max((abs(fract(a) - 0.5) - 0.3) * PI / 7.0 * r, max(4.4 - r, r - long));
+            let foot = max(r - 2.7, p.y);
+            return max(e(max(ray, p.y)) * (0.16 + 0.84 * on), e(foot));
+        }
         default: {
             // The pen goes round and round, as one does to make it write.
             let head = fract(t * 0.36) * 4.4;
@@ -735,6 +802,16 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let at = vec2(sin(t * 1.7), -cos(t * 1.7)) * 9.4;
             let star = spark(q, vec2(5.6 + 5.0 * bass()), 0.62);
             return max(e(star), e(length(q - at) - 1.6) * 0.85);
+        }
+        case 11: {
+            // Five rays of the sun, as long as they are loud.
+            let p = v - vec2(12.0, 17.6);
+            let a = atan2(-p.y, p.x) / PI * 5.0;
+            let j = clamp(floor(a), 0.0, 4.0);
+            let r = length(p);
+            let long = 5.6 + 5.8 * heard(0.05 + 0.13 * j);
+            let ray = max((abs(fract(a) - 0.5) - 0.3) * PI / 5.0 * r, max(4.2 - r, r - long));
+            return max(e(max(ray, p.y)), e(max(r - 2.6, p.y)));
         }
         default: {
             // One line of the pen, up and down as loud as it is.

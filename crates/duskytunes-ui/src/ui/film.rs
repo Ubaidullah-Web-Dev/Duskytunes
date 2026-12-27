@@ -376,6 +376,7 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
         Face::Material | Face::Glass | Face::Metro | Face::Cosmos => 17.0,
         Face::Ink => 5.0,
         Face::Scrapbook => 2.0,
+        Face::Deco => -9.0,
         _ => 0.0,
     };
     let half = |name: &'static str, word: &'static str, mine: bool| -> El<'a> {

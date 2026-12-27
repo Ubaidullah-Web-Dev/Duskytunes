@@ -64,6 +64,11 @@ fn box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
     let q = abs(p) - half + r;
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
 }
+/// A box with a small square taken out of every corner.
+fn stepped(p: vec2<f32>, half: vec2<f32>, cut: f32) -> f32 {
+    let q = abs(p) - half;
+    return max(max(q.x, q.y), min(q.x, q.y) + cut);
+}
 fn turn(p: vec2<f32>, a: f32) -> vec2<f32> {
     return vec2(p.x * cos(a) + p.y * sin(a), p.y * cos(a) - p.x * sin(a));
 }
@@ -138,6 +143,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (s.a.w > 0.0 && kind != ROUNDS_ITSELF) {
         c.a *= edge(box(at - size * 0.5, size * 0.5, min(s.a.w, min(size.x, size.y) * 0.5)));
     }
+    if (s.a.w < 0.0) { c.a *= edge(stepped(at - size * 0.5, size * 0.5, -s.a.w)); }
     // The part behind the point is how visible the whole picture is.
     let a = c.a * fract(s.a.x) * 2.0;
     return vec4(c.rgb * a, a);

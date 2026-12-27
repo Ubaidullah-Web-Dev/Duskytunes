@@ -27,6 +27,10 @@ pub enum Rail {
     Planet,
     /// Scribbled up and down as far as the song is, with a star at its end.
     Squiggle,
+    /// A bar of gold with a diamond at every eighth. `ground`: what is behind it.
+    Gems {
+        ground: Color,
+    },
     /// A train on its line. How thick the line is, how far its first and last stations are from the
     /// edges, whether the line runs on after the last one, and what is behind it.
     Train {
@@ -46,6 +50,7 @@ impl Rail {
             Rail::Train { first, last, .. } => (first, last),
             Rail::Ruler => (14.0, 14.0),
             Rail::Squiggle => (8.0, 8.0),
+            Rail::Gems { .. } => (14.0, 14.0),
             _ => (0.0, 0.0),
         }
     }
@@ -142,6 +147,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 if train && waits(Kind::Track)
                     || self.rail == Rail::Ruler && waits(Kind::Ruler)
                     || self.rail == Rail::Squiggle && waits(Kind::Squiggle)
+                    || matches!(self.rail, Rail::Gems { .. }) && waits(Kind::Gems)
                 {
                     shell.request_redraw();
                 }
@@ -257,6 +263,15 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let inks = [on, alpha(off, 0.34), off, third];
                 let live = s.glide.alive > 0.0 && !super::fade::still();
                 scene(Kind::Squiggle, &p, &inks).live(live).paint(r, b);
+            }
+            Rail::Gems { ground } => {
+                let x = 14.0 + (b.width - 28.0) * at;
+                let parts = if b.width < 150.0 { 2.0 } else { 8.0 };
+                let [light, _, dark] = crate::theme::metal(on);
+                let p = [x, k, s.glide.alive, parts];
+                let live = s.glide.alive > 0.0 && self.run > 0.0 && !super::fade::still();
+                let inks = [light, on, dark, off, third, ground];
+                scene(Kind::Gems, &p, &inks).live(live).paint(r, b);
             }
             Rail::Planet => {
                 bar(r, 0.0, b.width, 1.0, 0.0, off, None);

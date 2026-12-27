@@ -612,6 +612,13 @@ pub fn artwork<'a>(
         let round = radius.top_left >= px / 2.0 - 1.0;
         return super::faces::scrapbook::print(app, url, px, round, placeholder);
     }
+    let deco = crate::face::now() == crate::face::Face::Deco;
+    let (radius, line) = match deco && px >= 30.0 && radius.top_left.abs() < 1.0e5 {
+        // Eight sides for artists, a step in every corner for all others.
+        true if radius.top_left >= px / 2.0 - 1.0 => ((-(px * 0.293).round()).into(), l.accent),
+        true => (crate::face::steps((px * 0.07).round().max(3.0)).into(), alpha(l.accent, 0.6)),
+        false => (radius, l.line_soft()),
+    };
     let src = cover_key(app, url, px);
     match app.art.get(&src) {
         Some(a) => over(
@@ -624,16 +631,12 @@ pub fn artwork<'a>(
                     .content_fit(iced::ContentFit::Cover)
                     .border_radius(radius),
             ),
-            container(space()).width(px).height(px).style(plate(
-                Color::TRANSPARENT,
-                l.line_soft(),
-                radius,
-            )),
+            container(space()).width(px).height(px).style(plate(Color::TRANSPARENT, line, radius)),
         ),
         None => {
             let plate = container(icon(placeholder, (px * 0.42).round()).color(l.ink_faint()))
                 .center(px)
-                .style(plate(l.p.paper_lift, l.line_soft(), radius));
+                .style(plate(l.p.paper_lift, line, radius));
             if src.is_empty() {
                 return plate.into();
             }
@@ -666,8 +669,17 @@ pub fn track_from<'a>(
     moved: impl Fn(f64) -> Message + 'a,
     done: Message,
 ) -> El<'a> {
-    let rail = alpha(l.p.ink, if l.paper_dark() { 0.18 } else { 0.24 });
-    crate::widgets::blade(max, value, moved, done, (l.accent, rail, l.p.ink)).rest(rest).into()
+    crate::widgets::blade(max, value, moved, done, slider_inks(l)).rest(rest).into()
+}
+pub fn slider_inks(l: &Look) -> crate::widgets::slider::Inks {
+    let lithic = crate::face::now() == crate::face::Face::Lithic;
+    crate::widgets::slider::Inks {
+        accent: l.accent,
+        on_accent: l.on_accent(l.accent),
+        ink: l.p.ink,
+        paper: if lithic { l.p.paper } else { l.p.paper_lift },
+        loud: crate::face::chord(&l.t, l.accent)[2],
+    }
 }
 
 pub fn timeline(app: &App, height: f32) -> El<'_> {
@@ -727,22 +739,17 @@ pub fn field_in<'a>(
 ) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
-    let field = text_input(hint, value)
-        .id(id)
-        .on_input(on)
-        .on_submit(submit)
-        .padding(0)
-        .size(size)
-        .font(font)
-        .style(move |_, _| text_input::Style {
+    let field = text_input(hint, value).id(id).on_input(on).on_submit(submit).padding(0).style(
+        move |_, _| text_input::Style {
             background: Color::TRANSPARENT.into(),
             border: Border::default(),
             icon: t.ink_muted(),
             placeholder: t.ink_faint(),
             value: t.p.ink,
             selection: alpha(accent, 0.35),
-        });
-    crate::widgets::keep(field)
+        },
+    );
+    crate::widgets::keep(field, if value.is_empty() { hint } else { value }, font, size)
 }
 
 pub fn sentence(s: &str) -> String {

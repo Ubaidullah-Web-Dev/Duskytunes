@@ -29,6 +29,7 @@ fn pen(face: Face) -> Pen {
         Face::Ink => Pen { nib: Some((1.5, -1.3)), ..of(0.75, "round", "round") },
         Face::Metro => of(2.0, "square", "miter"),
         Face::Cosmos => of(1.2, "round", "round"),
+        Face::Deco => Pen { nib: Some((0.0, 0.7)), ..of(1.05, "square", "miter") },
         Face::Scrapbook => Pen { nib: Some((0.7, -0.5)), ..of(1.3, "round", "round") },
     }
 }
@@ -95,7 +96,17 @@ mod tests {
             for face in Face::ALL {
                 let svg = drawn(face, name, plain);
                 let tree = usvg::Tree::from_data(&svg, &usvg::Options::default());
-                assert!(tree.is_ok_and(|t| t.root().has_children()), "{name} in {face:?}");
+                let tree = tree.ok().filter(|t| t.root().has_children());
+                let tree = tree.unwrap_or_else(|| panic!("{name} in {face:?}"));
+                // The dots of "more" are lines without a length, which some pens leave out.
+                let mut map = tiny_skia::Pixmap::new(48, 48).unwrap();
+                let k = tiny_skia::Transform::from_scale(
+                    48.0 / tree.size().width(),
+                    48.0 / tree.size().width(),
+                );
+                resvg::render(&tree, k, &mut map.as_mut());
+                let seen = map.pixels().iter().filter(|p| p.alpha() > 90).count();
+                assert!(seen >= 24, "{name} in {face:?} has {seen} pixels");
             }
         }
     }

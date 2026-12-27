@@ -217,6 +217,9 @@ pub fn focus(app: &App) -> El<'_> {
     let cover = match f {
         Face::Lithic => playing_cover(app, FRONT, &t.thumbnail(), art, l.slab()),
         Face::Scrapbook => super::faces::scrapbook::large(app, &t.thumbnail(), (art * 0.8).round()),
+        Face::Deco if !app.film.showing() => {
+            super::faces::deco::framed_now(app, FRONT, &t.thumbnail(), (art * 0.92).round())
+        }
         _ => playing_cover(app, FRONT, &t.thumbnail(), art, super::theatre::round(art)),
     };
     // A dark square would stand over covers of another shape.
@@ -300,7 +303,10 @@ pub fn focus(app: &App) -> El<'_> {
     .spacing(20);
     let front = container(body).padding(pad(24.0, 40.0, 28.0, 40.0)).width(Fill).height(Fill);
     // Some have a place of their own, in the others the room takes the colours of the cover.
-    let own = matches!(f, Face::Arcade | Face::Comic | Face::Ink | Face::Cosmos | Face::Scrapbook);
+    let own = matches!(
+        f,
+        Face::Arcade | Face::Comic | Face::Ink | Face::Cosmos | Face::Scrapbook | Face::Deco
+    );
     let behind: El = match &app.room {
         _ if own => {
             // Small words stand right on it, so the strong ones are toned down.

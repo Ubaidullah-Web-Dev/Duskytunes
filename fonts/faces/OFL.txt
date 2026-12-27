@@ -11,6 +11,8 @@ Copyright 2021 The Yuji Project Authors (https://github.com/Kinutafontfactory/Yu
 Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
 Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)
 Copyright (c) 2010, James Grieshaber (www.typeco.com), with Reserved Font Name "Reenie Beanie"
+Copyright (c) 2010 by Sorkin Type Co, with Reserved Font Name "Limelight"
+Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name "Josefin Sans"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

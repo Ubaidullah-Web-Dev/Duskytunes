@@ -112,6 +112,13 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             d = length(v) - far * 1.1 * t + jag * min(t * 6.0, 1.0);
             wide = 7.0 + 11.0 * noise(turn * 40.0 + 260.0, 3.0);
         }
+        // Deco: a fan that unfolds from below, with a golden rim.
+        case 11: {
+            let w = at - vec2(size.x * 0.5, size.y * 1.12);
+            let r = length(w);
+            d = (abs(atan2(w.x, -w.y)) - 1.6 * t) * r;
+            wide = select(4.0, 0.0, d > 7.0 && d < 12.0) + select(0.0, 12.0, d >= 12.0 && d < 13.5);
+        }
         // Lithic: a cut stone.
         default: {
             let q = abs(v);

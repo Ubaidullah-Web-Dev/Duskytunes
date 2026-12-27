@@ -336,6 +336,7 @@ impl Sing {
                 Face::Comic | Face::Magazine => 25.0,
                 Face::Minimal => 21.0,
                 Face::Scrapbook => 33.0,
+                Face::Deco => 22.0,
                 _ => 23.0,
             },
             Sing::Stage if face::now() != Face::Lithic => (w * 0.042).clamp(22.0, 42.0),
@@ -866,6 +867,12 @@ impl Verse {
             Face::Scrapbook => {
                 return self.draw_marker(s, r, (b.x + side, top, wide), clear);
             }
+            Face::Deco => {
+                let foot = top + s.slab.1.at + pad * 1.15;
+                // Not while it crosses the words on its way to the next line.
+                let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
+                return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
+            }
             Face::Minimal => {
                 let bounds = Rectangle {
                     x: b.x + side,
@@ -893,6 +900,23 @@ impl Verse {
             renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() },
             light,
         );
+    }
+
+    /// Below the line runs a bar of gold with a diamond at its end, as far as it is sung.
+    fn draw_gilt(&self, r: &mut Renderer, (x, y, wide): (f32, f32, f32), done: f32, a: f32) {
+        let k = if self.sing.large() { 1.5 } else { 1.0 };
+        let mut quad = |x: f32, y: f32, w: f32, h: f32, round: f32, c: Color| {
+            let bounds = Rectangle { x, y, width: w, height: h };
+            let border = Border { radius: round.into(), ..Border::default() };
+            let q = renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() };
+            r.fill_quad(q, c);
+        };
+        for up in [-2.0, 1.0] {
+            quad(x, y + up * k, wide, 1.0, 0.0, alpha(self.accent, 0.4 * a));
+        }
+        quad(x, y - 2.0 * k, wide * done, 3.0 * k + 1.0, 0.0, alpha(self.accent, a));
+        let d = 11.0 * k;
+        quad(x + wide * done - d / 2.0, y - d / 2.0, d, d, -d / 2.0, alpha(self.ink, a));
     }
 
     /// The line of Metro down the side: every line of the song is a station, and it is travelled as
@@ -1153,6 +1177,7 @@ impl Verse {
                     | Face::Metro
                     | Face::Cosmos
                     | Face::Scrapbook
+                    | Face::Deco
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1215,6 +1240,8 @@ pub enum Voice {
     Line(Color),
     /// Every word is a star below the line, and they are joined as it is sung.
     Stars(Color),
+    /// Turns to gold, with a gleam where the voice is.
+    Gild(Color),
     /// Written by hand on a stroke of a text marker: its colour, and that of the pencil.
     Write(Color, Color),
 }
@@ -1522,7 +1549,11 @@ impl Sung {
         self.step == 0
             && matches!(
                 self.voice,
-                Voice::Brush(_) | Voice::Print(_) | Voice::Stars(_) | Voice::Write(..)
+                Voice::Brush(_)
+                    | Voice::Print(_)
+                    | Voice::Stars(_)
+                    | Voice::Write(..)
+                    | Voice::Gild(_)
             )
     }
     fn draw_old(&self, s: &Shown, r: &mut Renderer, b: Rectangle, t: f32, view: Rectangle) {
@@ -1557,6 +1588,13 @@ impl Sung {
                 self.draw_marks(r, b, &full, (s.size, i), alpha(mark, mark.a * (1.0 - t)));
                 line(r, (0.0, 0.0), 1.0 - 0.6 * t, part);
             });
+        }
+        if let Voice::Gild(_) = self.voice {
+            // The doors of a lift close over it.
+            let wide = area.width * (1.0 - soft(t * 1.5));
+            let part = Rectangle { x: area.center_x() - wide / 2.0, width: wide, ..area };
+            let Some(part) = part.intersection(&view) else { return };
+            return r.with_layer(part, |r| line(r, (0.0, 0.0), 1.0 - 0.7 * t, part));
         }
         let Voice::Brush(hot) = self.voice else {
             let up = -self.size * 0.5 * soft(t * 1.6);
@@ -1820,6 +1858,20 @@ impl Sung {
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
                 put(r, wait, 1.0, clip);
                 put(r, mix(ink, hot, glow * 0.75), 1.0, part);
+            }
+            Voice::Gild(hot) => {
+                put(r, wait, 1.0, clip);
+                let x = at.x - size * 0.1 + (p.size.width + size * 0.2) * done;
+                let upto = |x: f32| Rectangle { width: (x - clip.x).max(0.0), ..clip };
+                put(r, ink, 1.0, if done >= 1.0 { clip } else { upto(x) });
+                // The gleam is brightest at the edge, and goes out after the word.
+                for (back, k) in [(0.9, 0.4), (0.5, 0.6), (0.2, 1.0)] {
+                    let from = (x - size * back).max(clip.x);
+                    let part = Rectangle { x: from, width: (x - from).max(0.0), ..clip };
+                    if part.width > 0.5 {
+                        put(r, hot, k * glow, part);
+                    }
+                }
             }
             Voice::Write(..) => {
                 // Faint like a first draft, then in ink up to where the pencil is.

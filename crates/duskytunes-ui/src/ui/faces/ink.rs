@@ -47,8 +47,9 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(MINCHO_BOLD).size(40.0).color(app.look.p.ink).fill().into()
 }
 
-/// The character shown for a list, picked by its name, or else one of the seasons.
-fn kanji(name: &str, i: usize) -> &'static str {
+/// The characters shown for lists, picked by their names, or else words about music. `taken`: what
+/// the ones before it have.
+fn kanji(name: &str, taken: &[&str]) -> &'static str {
     const SAID: [(&[&str], &str); 24] = [
         (&["night", "late", "midnight", "sleep"], "\u{591c}"),
         (&["morning", "wake", "sunrise", "coffee"], "\u{671d}"),
@@ -78,11 +79,23 @@ fn kanji(name: &str, i: usize) -> &'static str {
         (&["road", "drive", "commute", "travel"], "\u{9053}"),
         (&["heart", "love", "liked", "romance"], "\u{5fc3}"),
     ];
-    const ELSE: [&str; 7] =
-        ["\u{97f3}", "\u{8074}", "\u{58f0}", "\u{98a8}", "\u{6708}", "\u{5c71}", "\u{82b1}"];
-    let name = name.to_lowercase();
-    let said = SAID.iter().find(|(words, _)| words.iter().any(|w| name.contains(w)));
-    said.map_or(ELSE[i % 7], |s| s.1)
+    const ELSE: [&str; 13] = [
+        "\u{97f3}", "\u{8074}", "\u{58f0}", "\u{97ff}", "\u{594f}", "\u{97fb}", "\u{697d}",
+        "\u{66f2}", "\u{8a69}", "\u{8abf}", "\u{9234}", "\u{7434}", "\u{821e}",
+    ];
+    let low = name.to_lowercase();
+    let mut said = SAID.iter().filter(|(words, _)| words.iter().any(|w| low.contains(w)));
+    let n = number(name) as usize;
+    let free = |c: &&str| !taken.contains(c);
+    said.find(|s| free(&s.1))
+        .map(|s| s.1)
+        .or_else(|| (0..ELSE.len()).map(|k| ELSE[(n + k) % ELSE.len()]).find(free))
+        .unwrap_or(ELSE[n % ELSE.len()])
+}
+thread_local! {
+    /// The characters on the home page. A list opened from there has the same one.
+    static SCROLLS: std::cell::RefCell<Vec<(String, &'static str)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn nav(app: &App) -> El<'_> {
@@ -210,12 +223,18 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         if !d.mixes.1.is_empty() {
             let (n, cell) = columns(w, 190.0, 32.0, 6);
             let sheet = cell - 18.0;
+            let mut signs: Vec<&'static str> = Vec::new();
+            for m in d.mixes.1.iter().take(n) {
+                signs.push(kanji(text(m, "title"), &signs));
+            }
+            let names = d.mixes.1.iter().map(|m| text(m, "title").to_string());
+            SCROLLS.set(names.zip(signs.iter().copied()).collect());
             let cards = d.mixes.1.iter().take(n).enumerate().map(|(i, m)| {
                 let words = column![
                     label(text(m, "title")).size(21.0).color(l.p.ink).fill().center(),
                     label(text(m, "subtitle")).size(18.0).color(quiet(app)).fill().center()
                 ];
-                let sign = kanji(text(m, "title"), i);
+                let sign = signs[i];
                 let s = scroll(app, sign, sheet, sheet * 1.9, i as f32 * 5.0 + 2.0, i == 0, None);
                 tap(app, m, column![s, words.spacing(2)].spacing(18).width(cell).align_x(Center))
             });
@@ -354,7 +373,9 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     .spacing(10)
     .align_x(Center);
     let words = container(words).padding([0, 20]).height(Fill);
-    let left = scroll(app, kanji(list.title, 0), left_w - 20.0, h, 2.0, true, Some(words.into()));
+    let sign = SCROLLS.with_borrow(|all| all.iter().find(|a| a.0 == list.title).map(|a| a.1));
+    let sign = sign.unwrap_or_else(|| kanji(list.title, &[]));
+    let left = scroll(app, sign, left_w - 20.0, h, 2.0, true, Some(words.into()));
     let left = column![left, super::super::media::filter(app, "Find in it")].spacing(14);
     let w = full - 2.0 * edge - left_w - 80.0;
     let right = list.rows(app, 54.0, |i| {

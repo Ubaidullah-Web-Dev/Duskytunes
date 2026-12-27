@@ -66,6 +66,15 @@ pub enum Kind {
     Flick,
     Film,
     Hatch,
+    Fan,
+    Gilt,
+    Door,
+    Gems,
+    Gem,
+    Gauge,
+    Beams,
+    Tower,
+    Ornament,
     Floor,
     Mark,
 }
@@ -86,6 +95,7 @@ fn book(i: usize) -> &'static str {
         1 => bound!("metro.wgsl"),
         2 => bound!("cosmos.wgsl"),
         3 => bound!("scrapbook.wgsl"),
+        4 => bound!("deco.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -125,6 +135,15 @@ impl Kind {
             Kind::Flick => (3, 13),
             Kind::Film => (3, 14),
             Kind::Hatch => (3, 15),
+            Kind::Fan => (4, 4),
+            Kind::Gilt => (4, 5),
+            Kind::Door => (4, 6),
+            Kind::Gems => (4, 7),
+            Kind::Gem => (4, 8),
+            Kind::Gauge => (4, 9),
+            Kind::Beams => (4, 10),
+            Kind::Tower => (4, 11),
+            Kind::Ornament => (4, 12),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -176,6 +195,7 @@ pub fn figure(at: &[iced::Point], p: [f32; 7], [line, stars]: [Color; 2]) -> Sce
 }
 
 impl Scene {
+    /// Below 0 the corners have a step.
     pub fn round(mut self, r: f32) -> Self {
         self.round = r;
         self

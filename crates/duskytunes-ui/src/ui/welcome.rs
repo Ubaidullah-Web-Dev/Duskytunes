@@ -273,6 +273,7 @@ fn places<'a>(l: &Look, w: &Welcome) -> El<'a> {
     let round = match face::now() {
         Face::Lithic => -2.0,
         Face::Material | Face::Glass | Face::Ink | Face::Metro | Face::Cosmos => 3.0,
+        Face::Deco => -3.0,
         _ => 0.0,
     };
     let all = (0..STEPS).map(|i| {

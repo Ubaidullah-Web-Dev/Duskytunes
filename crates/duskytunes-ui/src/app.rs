@@ -1289,7 +1289,12 @@ impl App {
                 self.poster = self.stage
                     && matches!(
                         face::now(),
-                        Face::Comic | Face::Ink | Face::Metro | Face::Cosmos | Face::Scrapbook
+                        Face::Comic
+                            | Face::Ink
+                            | Face::Metro
+                            | Face::Cosmos
+                            | Face::Scrapbook
+                            | Face::Deco
                     );
                 self.lyrics.held = false;
             }
@@ -3750,6 +3755,9 @@ impl App {
                 return match arg {
                     "off" => self.apply(Message::Sound(Snd::Close)),
                     "eq" => self.apply(Message::Sound(Snd::Effects(false))),
+                    "effects" => self.apply(Message::Sound(Snd::Effects(true))),
+                    "full" => self.apply(Message::Sound(Snd::Full(true))),
+                    "simple" => self.apply(Message::Sound(Snd::Full(false))),
                     _ => self.apply(Message::Sound(Snd::Open)),
                 }
             }

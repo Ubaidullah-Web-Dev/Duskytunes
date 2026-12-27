@@ -168,12 +168,13 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
         return None;
     }
     let open = app.route().media.expanded;
-    let lh = theme::natural_line(theme::ui());
+    // Tall letters reach out of a tight line, and would show below the last one.
+    let lh = theme::natural_line(theme::ui()).max(1.28);
     let body = para(s).size(fs::SM).line_height(lh).color(l.p.ink_dim).width(Fill);
     let body = container(body).clip(true).max_height(if open {
         f32::INFINITY
     } else {
-        (fs::SM * lh * 2.0).ceil()
+        (fs::SM * lh * 2.0).floor()
     });
     let more = mouse_area(eyebrow(if open { "Less" } else { "More" }, l.ink_muted()))
         .on_press(Message::MediaExpand)

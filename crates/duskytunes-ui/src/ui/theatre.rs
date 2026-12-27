@@ -17,6 +17,7 @@ pub fn round(px: f32) -> iced::border::Radius {
         Face::Material => face::lobes(12.0, 2.2),
         Face::Glass => 44.0.into(),
         Face::Ink | Face::Cosmos => (px / 2.0).into(),
+        Face::Deco => face::steps((px * 0.055).round()).into(),
         _ => 0.0.into(),
     }
 }
@@ -85,7 +86,9 @@ pub fn view(app: &App) -> El<'_> {
         None if face::now() != Face::Lithic => {
             let px = (r * 1.12).min(w * 0.5).round();
             let (x, y) = ((at - px / 2.0).max(0.0), (h * 0.43 - px / 2.0).max(0.0));
-            let pic = if face::now() == Face::Scrapbook {
+            let pic = if face::now() == Face::Deco {
+                super::faces::deco::framed_now(app, cover::FRONT, &t.thumbnail(), px)
+            } else if face::now() == Face::Scrapbook {
                 super::faces::scrapbook::large(app, &t.thumbnail(), (px * 0.9).round())
             } else {
                 playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px))
@@ -194,7 +197,7 @@ pub fn view(app: &App) -> El<'_> {
 }
 
 fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {
-    use super::faces::{seek, sung, volume};
+    use super::faces::{sung, volume};
     use iced::Color;
     let (l, pb) = (&app.look, &app.pb);
     let white = Color::WHITE;
@@ -250,10 +253,9 @@ fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {
         .push(mic)
         .push(key("close", 22.0, Message::Theatre(false)));
     let time = |s: f64| label(fmt_time(s)).size(fs::MD).color(white);
-    let rail = crate::widgets::seek::Rail::Round(5.0);
     let line = row![
         time(pb.shown_position()),
-        seek(app, rail, 22.0, [l.accent, alpha(white, 0.3), white]),
+        super::faces::small::line_on(app, 24.0, white, theme::metal(l.accent)[0], Color::BLACK),
         time(pb.duration)
     ]
     .spacing(14)

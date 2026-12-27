@@ -40,6 +40,8 @@ enum Act {
     Falls,
     /// The pen draws one line with loops through the window.
     Signed,
+    /// Two searchlights cross over the page.
+    Crossed,
     /// A train runs through, this far above the lower edge.
     Passes {
         up: f32,
@@ -79,6 +81,10 @@ pub fn signed(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Signed, inks }
 }
 
+pub fn crossed(key: impl Hash, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Crossed, inks }
+}
+
 pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Passes { up }, inks }
 }
@@ -98,6 +104,7 @@ impl Flourish {
                 Face::Metro => 640,
                 Face::Cosmos => 900,
                 Face::Scrapbook => 720,
+                Face::Deco => 860,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
                 _ => 460,
@@ -108,6 +115,7 @@ impl Flourish {
             Act::Passes { .. } => 1500,
             Act::Falls => 1400,
             Act::Signed => 1500,
+            Act::Crossed => 1900,
         })
     }
 }
@@ -252,6 +260,9 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
             Act::Signed => {
                 let p = [s.t, 0.5 + 0.24 * (seed / 97.0), seed];
                 scene(Kind::Flick, &p, &self.inks[..1]).paint(r, b);
+            }
+            Act::Crossed => {
+                scene(Kind::Beams, &[s.t, seed], &self.inks[..2]).paint(r, b);
             }
             Act::Cuts => {
                 for (from, tilt) in [(0.0, 0.62), (0.3, -0.5)] {

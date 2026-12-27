@@ -257,23 +257,32 @@ fn figure(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// One of six constellations. `i`: which, `k`: which of its stars.
-fn known(i: i32, k: i32) -> vec2<f32> {
-    var all = array<vec2<f32>, 45>(
-        vec2(0.2, 0.2), vec2(0.42, 0.32), vec2(0.6, 0.26), vec2(0.8, 0.42), vec2(0.66, 0.62), vec2(0.4, 0.66), vec2(0.42, 0.32),
-        vec2(0.14, 0.6), vec2(0.32, 0.4), vec2(0.5, 0.52), vec2(0.68, 0.32), vec2(0.88, 0.44),
-        vec2(0.5, 0.14), vec2(0.5, 0.38), vec2(0.28, 0.56), vec2(0.5, 0.38), vec2(0.74, 0.52), vec2(0.5, 0.38), vec2(0.5, 0.8),
-        vec2(0.2, 0.3), vec2(0.34, 0.5), vec2(0.26, 0.74), vec2(0.52, 0.62), vec2(0.8, 0.76), vec2(0.7, 0.48), vec2(0.84, 0.24), vec2(0.5, 0.36), vec2(0.2, 0.3),
-        vec2(0.3, 0.16), vec2(0.62, 0.24), vec2(0.7, 0.5), vec2(0.44, 0.56), vec2(0.36, 0.82), vec2(0.72, 0.8),
-        vec2(0.5, 0.16), vec2(0.6, 0.4), vec2(0.84, 0.42), vec2(0.64, 0.56), vec2(0.72, 0.82), vec2(0.5, 0.66), vec2(0.28, 0.82), vec2(0.36, 0.56), vec2(0.16, 0.42), vec2(0.4, 0.4), vec2(0.5, 0.16)
-    );
-    var first = array<i32, 6>(0, 7, 12, 19, 28, 34);
-    return all[first[i] + k];
+/// Sixteen constellations, each drawn in one line that may go back over itself.
+fn known(i: i32) -> array<vec2<f32>, 12> {
+    let o = vec2(0.0, 0.0);
+    switch i {
+        case 0 { return array<vec2<f32>, 12>(vec2(0.2, 0.2), vec2(0.42, 0.32), vec2(0.6, 0.26), vec2(0.8, 0.42), vec2(0.66, 0.62), vec2(0.4, 0.66), vec2(0.42, 0.32), o, o, o, o, o); }
+        case 1 { return array<vec2<f32>, 12>(vec2(0.14, 0.6), vec2(0.32, 0.4), vec2(0.5, 0.52), vec2(0.68, 0.32), vec2(0.88, 0.44), o, o, o, o, o, o, o); }
+        case 2 { return array<vec2<f32>, 12>(vec2(0.5, 0.14), vec2(0.5, 0.38), vec2(0.28, 0.56), vec2(0.5, 0.38), vec2(0.74, 0.52), vec2(0.5, 0.38), vec2(0.5, 0.8), o, o, o, o, o); }
+        case 3 { return array<vec2<f32>, 12>(vec2(0.2, 0.3), vec2(0.34, 0.5), vec2(0.26, 0.74), vec2(0.52, 0.62), vec2(0.8, 0.76), vec2(0.7, 0.48), vec2(0.84, 0.24), vec2(0.5, 0.36), vec2(0.2, 0.3), o, o, o); }
+        case 4 { return array<vec2<f32>, 12>(vec2(0.3, 0.16), vec2(0.62, 0.24), vec2(0.7, 0.5), vec2(0.44, 0.56), vec2(0.36, 0.82), vec2(0.72, 0.8), o, o, o, o, o, o); }
+        case 5 { return array<vec2<f32>, 12>(vec2(0.5, 0.16), vec2(0.6, 0.4), vec2(0.84, 0.42), vec2(0.64, 0.56), vec2(0.72, 0.82), vec2(0.5, 0.66), vec2(0.28, 0.82), vec2(0.36, 0.56), vec2(0.16, 0.42), vec2(0.4, 0.4), vec2(0.5, 0.16), o); }
+        case 6 { return array<vec2<f32>, 12>(vec2(0.39, 0.53), vec2(0.5, 0.5), vec2(0.61, 0.47), vec2(0.76, 0.2), vec2(0.26, 0.24), vec2(0.39, 0.53), vec2(0.26, 0.8), vec2(0.76, 0.84), vec2(0.61, 0.47), o, o, o); }
+        case 7 { return array<vec2<f32>, 12>(vec2(0.38, 0.16), vec2(0.22, 0.23), vec2(0.24, 0.37), vec2(0.37, 0.46), vec2(0.3, 0.64), vec2(0.66, 0.66), vec2(0.86, 0.74), vec2(0.7, 0.5), vec2(0.37, 0.46), o, o, o); }
+        case 8 { return array<vec2<f32>, 12>(vec2(0.56, 0.14), vec2(0.33, 0.22), vec2(0.52, 0.34), vec2(0.56, 0.14), vec2(0.52, 0.34), vec2(0.36, 0.44), vec2(0.46, 0.84), vec2(0.66, 0.74), vec2(0.52, 0.34), o, o, o); }
+        case 9 { return array<vec2<f32>, 12>(vec2(0.82, 0.18), vec2(0.65, 0.24), vec2(0.55, 0.36), vec2(0.49, 0.5), vec2(0.47, 0.66), vec2(0.36, 0.8), vec2(0.21, 0.78), vec2(0.16, 0.64), vec2(0.27, 0.57), o, o, o); }
+        case 10 { return array<vec2<f32>, 12>(vec2(0.52, 0.15), vec2(0.75, 0.29), vec2(0.58, 0.47), vec2(0.34, 0.36), vec2(0.52, 0.15), vec2(0.34, 0.36), vec2(0.27, 0.62), vec2(0.42, 0.85), o, o, o, o); }
+        case 11 { return array<vec2<f32>, 12>(vec2(0.4, 0.29), vec2(0.34, 0.14), vec2(0.17, 0.2), vec2(0.23, 0.35), vec2(0.4, 0.29), vec2(0.61, 0.35), vec2(0.73, 0.21), vec2(0.86, 0.38), vec2(0.7, 0.53), vec2(0.45, 0.54), vec2(0.33, 0.7), vec2(0.57, 0.85)); }
+        case 12 { return array<vec2<f32>, 12>(vec2(0.18, 0.82), vec2(0.31, 0.54), vec2(0.42, 0.8), vec2(0.31, 0.54), vec2(0.36, 0.2), vec2(0.64, 0.16), vec2(0.67, 0.52), vec2(0.58, 0.78), vec2(0.67, 0.52), vec2(0.83, 0.76), o, o); }
+        case 13 { return array<vec2<f32>, 12>(vec2(0.22, 0.24), vec2(0.82, 0.38), vec2(0.42, 0.82), vec2(0.22, 0.24), o, o, o, o, o, o, o, o); }
+        case 14 { return array<vec2<f32>, 12>(vec2(0.16, 0.32), vec2(0.19, 0.53), vec2(0.32, 0.69), vec2(0.5, 0.75), vec2(0.68, 0.69), vec2(0.81, 0.53), vec2(0.84, 0.32), o, o, o, o, o); }
+        default { return array<vec2<f32>, 12>(vec2(0.15, 0.16), vec2(0.3, 0.36), vec2(0.63, 0.31), vec2(0.67, 0.62), vec2(0.35, 0.67), vec2(0.3, 0.36), vec2(0.63, 0.31), vec2(0.85, 0.15), o, o, o, o); }
+    }
 }
-/// A plate from a star atlas. p: which constellation, 1 to mirror it (2: upside down, 3: both), a
+/// A plate from a star atlas. p: which constellation, 1 to mirror it, a
 /// number to vary the sky, how far the line is drawn. ink: gold, stars, the band, the ground.
 fn plate(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
-    var count = array<i32, 6>(7, 5, 7, 9, 6, 11);
+    var count = array<i32, 16>(7, 5, 7, 9, 6, 11, 9, 9, 9, 9, 8, 12, 10, 4, 7, 8);
     let gold = s.ink[0];
     let v = at - size * 0.5;
     let d = length(v);
@@ -291,15 +300,15 @@ fn plate(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, gold, ring(d, r * 0.45, 1.0) * 0.24);
     let n = round(2.0 * PI * r * 0.32 / 8.0);
     c = over(c, gold, dotted(clock(v) / (2.0 * PI) * n * 8.0, d - r * 0.32, 8.0, 0.8) * 0.26);
-    let kind = i32(s.p.x) % 6;
+    let kind = i32(s.p.x) % 16;
+    var figure = known(kind);
     let all = count[kind];
     let flip = i32(s.p.y);
     let gone = s.p.w * f32(all - 1);
     var last = vec2(0.0);
     for (var j = 0; j < all; j++) {
-        var p = known(kind, j);
+        var p = figure[j];
         if (flip % 2 == 1) { p.x = 1.0 - p.x; }
-        if (flip > 1) { p.y = 0.98 - p.y; }
         p = (p - 0.5) * vec2(min(size.x, size.y * 1.1), min(size.y, size.x * 1.24)) + size * 0.5;
         if (j > 0) {
             let k = clamp(gone - f32(j - 1), 0.0, 1.0);
@@ -308,9 +317,8 @@ fn plate(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         last = p;
     }
     for (var j = 0; j < all; j++) {
-        var p = known(kind, j);
+        var p = figure[j];
         if (flip % 2 == 1) { p.x = 1.0 - p.x; }
-        if (flip > 1) { p.y = 0.98 - p.y; }
         p = (p - 0.5) * vec2(min(size.x, size.y * 1.1), min(size.y, size.x * 1.24)) + size * 0.5;
         var big = select(9.0, 15.0, j % 3 == 0) * clamp(r / 210.0, 0.35, 1.5);
         if (s.a.z > 0.0) { big *= 1.0 + 0.4 * heard(0.06 + f32(j) * 0.09); }

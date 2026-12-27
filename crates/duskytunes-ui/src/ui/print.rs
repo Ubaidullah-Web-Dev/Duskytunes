@@ -264,6 +264,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Metro => metro(p, s),
         Face::Cosmos => cosmos(p, s),
         Face::Scrapbook => scrapbook(p, s),
+        Face::Deco => deco(p, s),
         _ => ink(p, s),
     })
 }
@@ -751,6 +752,110 @@ fn cosmos(p: &mut Print<'_>, s: &Spec) {
     p.put(&t, M + 32.0, M - 8.0 - t.tall / 2.0, s.ink);
     let t = p.one(&s.artists, face::ORBIT, 28.0, w - 2.0 * M, Side::Middle);
     p.put(&t, M, foot - 28.0, mix(s.ink, s.paper, 0.32));
+}
+
+/// A box with a square taken out of every corner.
+pub fn notched((x, y, w, h): Rect, cut: f32) -> impl Fn(f32, f32) -> f32 {
+    move |px, py| {
+        let qx = (px - x - w / 2.0).abs() - w / 2.0;
+        let qy = (py - y - h / 2.0).abs() - h / 2.0;
+        qx.max(qy).max(qx.min(qy) + cut)
+    }
+}
+/// The double frame of Deco. Its gold is lighter where the light falls.
+pub fn gilt(p: &mut Print<'_>, s: &Spec, at: Rect, cut: f32, thick: f32, gap: f32) {
+    let (x, y, w, h) = at;
+    let inner = (x + gap, y + gap, w - 2.0 * gap, h - 2.0 * gap);
+    let (one, two) = (notched(at, cut), notched(inner, cut));
+    let [light, _, dark] = crate::theme::metal(s.accent);
+    for py in (y - 2.0) as i32..(y + h + 3.0) as i32 {
+        for px in (x - 2.0) as i32..(x + w + 3.0) as i32 {
+            let (fx, fy) = (px as f32 + 0.5, py as f32 + 0.5);
+            let line =
+                |d: f32, wide: f32| (0.5 - (d + wide / 2.0).abs() + wide / 2.0).clamp(0.0, 1.0);
+            let a = line(one(fx, fy), thick).max(line(two(fx, fy), (thick * 0.3).max(1.4)));
+            if a > 0.0 {
+                let t = ((fx - x) / w + (fy - y) / h) / 2.0;
+                let c = if t < 0.34 {
+                    mix(dark, light, t / 0.34)
+                } else {
+                    mix(light, dark, (t - 0.34) / 0.66)
+                };
+                blend(&mut p.img, px, py, c, a);
+            }
+        }
+    }
+}
+/// The ground of the house, with rays that rise from `foot`.
+pub fn stage(p: &mut Print<'_>, s: &Spec, foot: f32) {
+    let ground = mix(s.paper, s.chord[1], if s.light { 0.16 } else { 0.34 });
+    let (w, ray) = (p.w, alpha(s.accent, if s.light { 0.3 } else { 0.4 }));
+    p.all(|_, _| (ground, 1.0));
+    p.all(|x, y| {
+        let (dx, dy) = (x - w / 2.0, foot - y);
+        if dy <= 0.0 {
+            return (ray, 0.0);
+        }
+        let (r, turn) = (dx.hypot(dy), dy.atan2(dx) / PI * 40.0);
+        let d = ((turn.rem_euclid(1.0) - 0.3).abs() - 0.2) * PI / 40.0 * r;
+        let far = 1.0 - 0.8 * (r / (w * 1.1)).min(1.0);
+        (ray, (0.5 - d).clamp(0.0, 1.0) * ray.a * far * (r / 60.0).min(1.0))
+    });
+}
+fn gems(p: &mut Print<'_>, c: Color, y: f32, half: f32, u: f32) {
+    let mid = p.w / 2.0;
+    for (x, r) in [(-25.0, 8.0), (0.0, 13.0), (25.0, 8.0)] {
+        let (x, r) = (mid + x * u, r * u);
+        let gem = move |px: f32, py: f32| ((px - x).abs() * 1.39 + (py - y).abs() - r) * 0.584;
+        p.fill(around(x, y, r + 1.0), gem, c);
+    }
+    for x in [mid - half, mid + 40.0 * u] {
+        p.rect((x, y - 1.0, half - 40.0 * u, 2.0), c);
+    }
+}
+
+fn deco(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let px = if tall { 440.0 } else { 236.0 };
+    let top = if tall { 210.0 } else { 104.0 };
+    let foot = top + px * 0.98;
+    stage(p, s, foot);
+    let (cx, e) = (w / 2.0, 40.0);
+    for (r, wide) in [(px * 0.98, 5.0), (px * 0.98 + 18.0, 2.0), (px * 0.98 + 34.0, 2.0)] {
+        let ring = hoop(cx, foot, r, wide);
+        let at = (cx - r - 4.0, foot - r - 4.0, 2.0 * r + 8.0, r + 4.0);
+        p.fill(at, move |x, y| ring(x, y).max(y - foot), alpha(s.accent, 0.8));
+    }
+    // Paler where the words stand.
+    let ground = mix(s.paper, s.chord[1], if s.light { 0.16 } else { 0.34 });
+    p.all(|_, y| (mix(ground, s.paper, 0.6), ((y - foot) / (h - foot) * 1.6).clamp(0.0, 1.0)));
+    gilt(p, s, (e, e, w - 2.0 * e, h - 2.0 * e), 34.0, 6.0, 15.0);
+    let pad = px * 0.05;
+    let at = (cx - px / 2.0, top, px, px);
+    let inside = (at.0 + pad, at.1 + pad, px - 2.0 * pad, px - 2.0 * pad);
+    p.fill(at, notched(at, px * 0.065), ground);
+    p.cover(s, inside, notched(inside, px * 0.065), 0);
+    gilt(p, s, at, px * 0.065, (px * 0.014).max(3.5), pad - 3.0);
+    let foot = h - 96.0 - if tall { 50.0 } else { 0.0 };
+    let under = foot - if tall { 200.0 } else { 152.0 };
+    let from = top + px + if tall { 90.0 } else { 40.0 };
+    let half = w / 2.0 - 120.0;
+    let u = if tall { 1.5 } else { 1.1 };
+    gems(p, s.accent, from, half, u);
+    gems(p, s.accent, under, half, u);
+    let gap = if tall { 60.0 } else { 30.0 };
+    let room = (w - 2.0 * 116.0, under - from - 2.0 * gap);
+    let most = if tall { 132.0 } else { 104.0 };
+    let (b, _) = p.fit(&words(s), face::MARQUEE, room, most, 1.12, Side::Middle);
+    let c = if s.light { s.ink } else { mix(s.accent, Color::WHITE, 0.22) };
+    p.put(&b, 116.0, from + gap + (room.1 - b.tall).max(0.0) / 2.0, c);
+    let wide = w - 2.0 * 116.0;
+    let t = p.one(&s.title, face::MARQUEE, 44.0, wide, Side::Middle);
+    p.put(&t, 116.0, under + if tall { 40.0 } else { 26.0 }, s.ink);
+    let line = format!("{}, on Duskytunes", s.artists);
+    let t = p.one(&line, face::DECO, 29.0, wide, Side::Middle);
+    p.put(&t, 116.0, under + if tall { 104.0 } else { 86.0 }, mix(s.ink, s.paper, 0.28));
 }
 
 /// The same shaky line for the same seed, between -1 and 1.

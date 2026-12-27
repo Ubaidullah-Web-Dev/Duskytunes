@@ -176,10 +176,11 @@ impl State {
 }
 
 impl<M> Button<'_, M> {
-    /// Only the sun goes on moving by itself.
+    /// The sun turns by itself, and light runs over the gold.
     fn turns(&self) -> bool {
-        let sun = crate::face::now() == crate::face::Face::Cosmos;
-        sun && self.seal.is_some_and(|s| s.playing) && !still()
+        use crate::face::Face;
+        let alive = matches!(crate::face::now(), Face::Cosmos | Face::Deco);
+        alive && self.seal.is_some_and(|s| s.playing) && !still()
     }
 }
 

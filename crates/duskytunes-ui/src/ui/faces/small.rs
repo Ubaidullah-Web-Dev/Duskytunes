@@ -21,6 +21,10 @@ fn inks(app: &App) -> [Color; 3] {
 
 fn line(app: &App, h: f32) -> El<'_> {
     let [ink, hot, _] = inks(app);
+    line_on(app, h, ink, hot, app.look.p.paper)
+}
+/// The timeline of the interface on some other ground.
+pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'_> {
     let c = face::chord(&app.look.t, app.look.accent);
     let (rail, inks) = match face::now() {
         Face::Material => (Rail::Wave, [hot, alpha(hot, 0.28), ink]),
@@ -30,7 +34,6 @@ fn line(app: &App, h: f32) -> El<'_> {
         Face::Comic => (Rail::Stripes, [c[2], c[1], ink]),
         Face::Ink => (Rail::Brush, [hot, ink, hot]),
         Face::Metro => {
-            let ground = app.look.p.paper;
             let rail = Rail::Train {
                 thick: h * 0.22,
                 first: h * 1.5,
@@ -43,6 +46,7 @@ fn line(app: &App, h: f32) -> El<'_> {
         }
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
+        Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
         _ => (Rail::Line(3.0), [hot, alpha(ink, 0.18), ink]),
     };
     seek(app, rail, h, inks)
@@ -101,7 +105,9 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
             toggle_play(),
         )
     } else {
-        sealed(&app.look, name, big, Some((hot, app.look.on_accent(hot))), toggle_play())
+        // The gold of Deco brings its own shades.
+        let own = (face::now() != Face::Deco).then(|| (hot, app.look.on_accent(hot)));
+        sealed(&app.look, name, big, own, toggle_play())
     };
     row![
         sign("previous", 22.0, ink, hot, call("prev_track")),
@@ -118,12 +124,16 @@ fn cut(px: f32) -> iced::border::Radius {
         Face::Material => face::lobes(12.0, 2.2),
         Face::Glass => (px * 0.24).into(),
         Face::Ink | Face::Cosmos => (px / 2.0).into(),
+        Face::Deco => face::steps((px * 0.07).round().max(3.0)).into(),
         _ => 0.0.into(),
     }
 }
 
 /// The cover of a small player. On the white of its photo in Scrapbook.
 fn held<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
+    if face::now() == Face::Deco && !app.film.showing() {
+        return deco::framed_now(app, name, art, px);
+    }
     if face::now() != Face::Scrapbook {
         return playing_cover(app, name, art, px, cut(px));
     }
@@ -140,6 +150,8 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
         Face::Arcade => 0.72,
         Face::Comic => 1.1,
         Face::Scrapbook => 1.55,
+        Face::Deco if size < 19.0 => 0.94,
+        Face::Deco => 1.08,
         _ => 1.0,
     };
     let title = label(title).font(title_font()).size(size * k).color(ink).fill();
@@ -157,6 +169,7 @@ fn queue(app: &App, h: f32) -> El<'_> {
         Face::Glass => 16.0,
         Face::Ink => 5.0,
         Face::Cosmos => 3.0,
+        Face::Deco => face::steps(5.0),
         _ => 0.0,
     };
     let shown = crate::ui::tracks::window(pb.queue_items.len(), H, app.queue_scroll, h);
@@ -216,6 +229,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Ink => ink::mini_ground(app, s),
         Face::Cosmos => cosmos::sky(app, app.playing()),
         Face::Scrapbook => scrapbook::page(app),
+        Face::Deco => deco::house(app, s, app.playing()).into(),
         _ => space().width(Fill).height(Fill).into(),
     }
 }
@@ -230,6 +244,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Metro => metro::mini(app, s, tools),
         Face::Cosmos => cosmos::mini(app, s, tools),
         Face::Scrapbook => scrapbook::mini(app, s, tools),
+        Face::Deco => deco::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }

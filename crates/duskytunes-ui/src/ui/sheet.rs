@@ -242,6 +242,22 @@ impl Dress {
                     ..plain(face::PEN, face::TYPED)
                 }
             }
+            Face::Deco => {
+                super::print::stage(p, s, h);
+                let e = 40.0;
+                let at = (e, e, w - 2.0 * e, h - 2.0 * e);
+                // Inside the frame the light is low, so that small words can be read.
+                let calm = alpha(mix(s.paper, s.chord[1], if s.light { 0.06 } else { 0.14 }), 0.86);
+                p.fill(at, super::print::notched(at, 34.0), calm);
+                super::print::gilt(p, s, at, 34.0, 6.0, 15.0);
+                let m = 98.0;
+                Dress {
+                    area: (m, m - 6.0, w - 2.0 * m, h - 2.0 * m + 12.0),
+                    num: face::DECO_BOLD,
+                    k: 1.0,
+                    ..plain(face::MARQUEE, face::DECO)
+                }
+            }
             Face::Metro => {
                 let x = super::print::lines(p, s, &[M + 28.0, h - M - 20.0]);
                 Dress {
@@ -301,6 +317,12 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
             p.rect((x + e, y + e, n - 2.0 * e, n - 2.0 * e), s.wood.0);
             let at = (x + 2.0 * e, y + 2.0 * e, n - 4.0 * e, n - 4.0 * e);
             p.picture(pic, empty, at, boxed(at, 0.0), (n / 34.0).max(3.0) as u32);
+        }
+        Face::Deco => {
+            let (e, cut) = ((n * 0.05).max(5.0), (n * 0.065).max(5.0));
+            super::print::gilt(p, s, at, cut, (n * 0.014).max(2.0), e - 2.0);
+            let at = (x + e, y + e, n - 2.0 * e, n - 2.0 * e);
+            p.picture(pic, empty, at, super::print::notched(at, cut), 0);
         }
         Face::Scrapbook => {
             let (px, turn) = (n * 0.84, if n > 260.0 { -3.0 } else { ((y * 0.37) % 5.0) - 2.5 });
@@ -432,7 +454,7 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
         p.put(
             &t,
             x,
-            from + 14.0 - (d.tall - 1.0) * 26.0,
+            from + 14.0 - (d.tall - 1.0) * 26.0 - if s.face == Face::Deco { 6.0 } else { 0.0 },
             if d.plate.is_some() { d.ink } else { d.accent },
         );
         for (i, l) in lines.iter().enumerate() {

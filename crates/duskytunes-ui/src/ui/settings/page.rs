@@ -209,7 +209,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
     let size = match face::now() {
         Face::Arcade => 26.0,
         Face::Comic => 48.0,
-        Face::Metro | Face::Cosmos => 46.0,
+        Face::Metro | Face::Cosmos | Face::Deco => 46.0,
         Face::Scrapbook => 72.0,
         _ => 38.0,
     };
@@ -245,6 +245,9 @@ fn place<'a>(
         Face::Cosmos => (alpha(accent, 0.13), accent, border(alpha(accent, 0.7), 1.0, 20.0), false),
         Face::Scrapbook => {
             (crate::ui::faces::scrapbook::marker(l), ink, border(accent, 0.0, 2.0), false)
+        }
+        Face::Deco => {
+            (alpha(accent, 0.14), accent, border(alpha(accent, 0.8), 1.0, face::steps(5.0)), false)
         }
         Face::Minimal | Face::Magazine => (accent, ink, Border::default(), true),
     };
@@ -328,6 +331,11 @@ pub fn surface<'a>(
             let back = plate_bare(alpha(lift, 0.8), 0.0);
             container(crate::ui::faces::cosmos::framed(l, body)).style(back).into()
         }
+        Face::Deco => {
+            let line = plate(lift, alpha(l.accent, 0.4), face::steps(12.0));
+            let rim = plate(Color::TRANSPARENT, alpha(l.accent, 0.85), face::steps(12.0));
+            container(body.padding([4, 6]).style(line)).padding(5).style(rim).into()
+        }
         Face::Scrapbook => {
             let body = body.padding(pad(16.0, 0.0, 14.0, 0.0));
             crate::ui::faces::scrapbook::card(l, n, body)
@@ -369,14 +377,15 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     });
     let body = container(column(rows).spacing(if tiles { 4 } else { 0 })).width(Fill);
     let body = surface(l, title.len(), tiles, body);
-    let name = if f == Face::Cosmos {
+    let name = if matches!(f, Face::Cosmos | Face::Deco) {
         label(title).font(theme::display()).size(27.0)
     } else if f == Face::Scrapbook {
         label(title).font(theme::display()).size(48.0)
     } else {
         label(title).font(theme::bold()).size(fs::LG)
     };
-    let name = name.color(if f == Face::Material { l.accent } else { l.p.ink });
+    let name =
+        name.color(if matches!(f, Face::Material | Face::Deco) { l.accent } else { l.p.ink });
     if f == Face::Metro {
         // Every group is a line of its own, with its letter.
         let first = title.chars().next().map_or(0, char::len_utf8);

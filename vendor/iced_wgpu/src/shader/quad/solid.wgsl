@@ -58,6 +58,9 @@ fn solid_vs_main(input: SolidVertexInput) -> SolidVertexOutput {
     out.pos = input.pos * globals.scale + pos_snap;
     out.scale = input.scale * globals.scale + scale_snap;
     out.border_radius = border_radius * globals.scale;
+    if (input.border_radius.x > 1.0e5 && input.border_radius.x == input.border_radius.y) {
+        out.border_radius = vec4(1.0e6 + (input.border_radius.x - 1.0e6) * globals.scale);
+    }
     out.border_width = input.border_width * globals.scale;
     out.shadow_color = premultiply(input.shadow_color);
     out.shadow_offset = input.shadow_offset * globals.scale;

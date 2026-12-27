@@ -24,6 +24,8 @@ pub fn corner(l: &Look, large: bool) -> f32 {
         Face::Material => 22.0,
         Face::Glass if large => 34.0,
         Face::Glass => 22.0,
+        Face::Deco if large => l.slab(),
+        Face::Deco => face::steps(9.0),
         _ => l.radius(),
     }
 }
@@ -50,6 +52,7 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Metro => (edge(l.p.ink, 3.0), soft(0.26, 8.0, 26.0)),
         Face::Cosmos => (edge(alpha(l.accent, 0.75), 1.0), soft(0.34, 10.0, 34.0)),
         Face::Scrapbook => (edge(alpha(l.p.ink, 0.12), 1.0), soft(0.3, 9.0, 24.0)),
+        Face::Deco => (edge(l.accent, 1.6), soft(0.36, 10.0, 34.0)),
     };
     container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
 }
@@ -90,6 +93,11 @@ pub fn frame<'a>(
             let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.32), 0.0);
             container(container(content).padding(1).style(line)).padding(5).into()
         }
+        // The double line of gold.
+        Face::Deco => {
+            let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.5), corner(l, large));
+            container(container(content).padding(1).style(line)).padding(5).into()
+        }
         // Nothing stands below the tape.
         Face::Scrapbook => {
             let all = container(content).padding(pad(extra(), 0.0, 0.0, 0.0));
@@ -110,7 +118,7 @@ pub fn opening<'a>(
         Face::Magazine => l.accent,
         Face::Ink => mix(l.p.ink, l.p.paper, 0.25),
         Face::Arcade => face::chord(&l.t, l.accent)[2],
-        Face::Metro | Face::Cosmos => l.accent,
+        Face::Metro | Face::Cosmos | Face::Deco => l.accent,
         _ => l.p.ink,
     };
     pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
@@ -153,6 +161,10 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
             row![star, set(face::STARS, 30.0)].spacing(9).align_y(Center).into()
         }
         Face::Scrapbook => set(face::PEN, 48.0).line_height(0.94).into(),
+        Face::Deco => {
+            let gem = super::faces::deco::gem(11.0, l.accent);
+            row![gem, set(face::MARQUEE, 28.0)].spacing(11).align_y(Center).into()
+        }
         // The round sign of a line, with the first letter.
         Face::Metro => {
             let sign = super::faces::line_sign(
@@ -205,7 +217,7 @@ pub fn menu_pad() -> f32 {
         Face::Arcade => 20.0,
         Face::Comic => 18.0,
         Face::Metro => 22.0,
-        Face::Cosmos => 24.0,
+        Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
         _ => 16.0,
     }
@@ -227,6 +239,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Metro => icon("check", fs::LG).color(l.accent).into(),
         Face::Cosmos => super::faces::cosmos::star(8.0, l.accent),
         Face::Scrapbook => super::faces::scrapbook::tick(18.0, l.accent),
+        Face::Deco => super::faces::deco::gem(8.0, l.accent),
     }
 }
 
@@ -289,7 +302,7 @@ pub fn extra() -> f32 {
         Face::Magazine => 5.0,
         Face::Arcade => 8.0,
         Face::Comic | Face::Metro => 6.0,
-        Face::Cosmos => 12.0,
+        Face::Cosmos | Face::Deco => 12.0,
         Face::Scrapbook => 10.0,
         _ => 0.0,
     }
@@ -298,7 +311,9 @@ pub fn extra() -> f32 {
 pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, Message> {
     let f = face::now();
     let (back, ink) = match f {
-        Face::Lithic | Face::Arcade | Face::Ink | Face::Cosmos => (l.p.paper_lift, l.p.ink),
+        Face::Lithic | Face::Arcade | Face::Ink | Face::Cosmos | Face::Deco => {
+            (l.p.paper_lift, l.p.ink)
+        }
         Face::Glass => (l.p.paper_lift, l.p.ink),
         Face::Comic => (face::chord(&l.t, l.accent)[2], Color::BLACK),
         // Turned around, so it stands out without a frame.
@@ -314,6 +329,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Ink => Border { color: l.accent, width: 1.0, radius: 2.0.into() },
         Face::Cosmos => Border { color: l.accent, width: 1.0, radius: 14.0.into() },
         Face::Scrapbook => Border { radius: 2.0.into(), ..Border::default() },
+        Face::Deco => Border { color: l.accent, width: 1.0, radius: face::steps(4.0).into() },
         _ => Border::default(),
     };
     let shadow = if f == Face::Comic { hard(Color::BLACK, 3.0) } else { Shadow::default() };
@@ -391,6 +407,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(alpha(t.p.ink, if hot { 0.8 } else { 0.4 }), 1.5, 3.0),
                     Shadow::default(),
                 ),
+                Face::Deco => (
+                    alpha(accent, if hot { 0.2 } else { 0.07 }),
+                    edge(alpha(accent, if hot { 1.0 } else { 0.7 }), 1.2, face::steps(5.0)),
+                    Shadow::default(),
+                ),
                 // Drawn like a station where lines meet.
                 Face::Metro => (
                     t.p.paper_lift,
@@ -431,6 +452,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Scrapbook => {
             (super::faces::scrapbook::marker(l), edge(Color::TRANSPARENT, 0.0, 2.0), None)
         }
+        Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
     };
     let on_mark = match f {
         _ if under.is_some() => l.p.ink,
@@ -477,6 +499,9 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Material => r.padding(2).style(plate_bare(alpha(l.accent, 0.14), 18.0)),
         Face::Glass => r.padding(2).style(plate(alpha(l.p.ink, 0.1), alpha(l.p.ink, 0.2), 18.0)),
         Face::Cosmos => r.padding(2).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.34), 18.0)),
+        Face::Deco => {
+            r.padding(3).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.6), face::steps(5.0)))
+        }
         Face::Arcade => r.padding(3).style(|_| Default::default()).style({
             let (paper, ink) = (l.p.paper, l.p.ink);
             move |_| fill_style(paper, Border { color: ink, width: 3.0, radius: 0.0.into() })

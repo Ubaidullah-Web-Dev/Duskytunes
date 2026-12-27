@@ -27,6 +27,8 @@ enum Manner {
     Doors { bar: f32 },
     /// Four stars fly from the point it belongs to into its corners, with lines between them.
     Chart,
+    /// Rises in five parts like a tower, the middle first, each with a bar on its edge.
+    Tower,
     /// A line across, which then opens up like an old television.
     Tube,
 }
@@ -43,6 +45,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Ink => (Manner::Unroll { sideways: false, steps: 0.0, bar: 11.0 }, 380),
         Face::Metro => (Manner::Doors { bar: 7.0 }, 300),
         Face::Cosmos => (Manner::Chart, 340),
+        Face::Deco => (Manner::Tower, 340),
         // Laid down like a note.
         Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
     }
@@ -173,12 +176,38 @@ fn uncovered(
                 bars[0] = Some(c);
             }
         }
-        Manner::Grow { .. } => {}
+        Manner::Grow { .. } | Manner::Tower => {}
     }
     if c.width >= b.width {
         c.width += SHADOW;
     }
     (c, bars)
+}
+
+/// The five parts of a tower at `k`, each with the bar on its moving edge.
+fn floors(b: Rectangle, down: bool, k: f32) -> [(Rectangle, Rectangle); 5] {
+    const BAR: f32 = 2.0;
+    // Frames throw a shadow.
+    let out = 14.0;
+    let wide = b.width / 5.0;
+    std::array::from_fn(|i| {
+        let late = (i as f32 - 2.0).abs() * 0.17;
+        let t = ((k - late) / (1.0 - 0.34)).clamp(0.0, 1.0);
+        let h = b.height * t;
+        let y = if down { b.y } else { b.y + b.height - h };
+        let x = b.x + i as f32 * wide;
+        let edge = if down { y + h - BAR } else { y };
+        let bar =
+            Rectangle { x, y: edge, width: wide, height: if t < 1.0 { BAR.min(h) } else { 0.0 } };
+        let mut part = Rectangle { x, y, width: wide, height: h };
+        if i == 0 {
+            (part.x, part.width) = (x - out, wide + out);
+        }
+        if i == 4 {
+            part.width += out;
+        }
+        (part, bar)
+    })
 }
 
 impl<M> Pop<'_, M> {
@@ -284,6 +313,21 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
         let b = layout.bounds();
         let (small, past, rise) = match self.manner {
             Manner::Grow { small, past, rise } => (small, past, rise),
+            Manner::Tower => {
+                let floors = floors(b, self.from.1 < 0.6, k);
+                for clip in floors.iter().filter_map(|f| f.0.intersection(viewport)) {
+                    r.with_layer(clip, |r| {
+                        c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, &clip);
+                    });
+                }
+                r.with_layer(*viewport, |r| {
+                    for (_, bounds) in floors.into_iter().filter(|f| f.1.height > 0.0) {
+                        let q = renderer::Quad { bounds, ..renderer::Quad::default() };
+                        r.fill_quad(q, self.edge);
+                    }
+                });
+                return;
+            }
             m => {
                 let (clip, bars) = uncovered(b, self.from, k, m);
                 if let Some(clip) = clip.intersection(viewport) {

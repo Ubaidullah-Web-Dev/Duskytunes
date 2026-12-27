@@ -81,15 +81,20 @@ pub fn framed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
         container(content).padding(1).style(plate(Color::TRANSPARENT, alpha(c, 0.28), 0.0));
     container(inside).padding(7).style(plate(alpha(l.p.paper, 0.4), alpha(c, 0.55), 0.0)).into()
 }
-/// The same name always has the same constellation.
+const FIGURES: usize = 16;
+thread_local! {
+    /// The constellations on the home page. A list opened from there has the same one.
+    static SKY: std::cell::RefCell<Vec<(String, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 fn chart(app: &App, name: &str, w: f32, h: f32) -> Scene {
     let l = &app.look;
-    let n = name.bytes().fold(7u32, |n, b| n.wrapping_mul(131).wrapping_add(b as u32));
-    let n = n ^ (n >> 11);
+    let n = number(name);
+    let own = SKY.with_borrow(|all| all.iter().find(|a| a.0 == name).map(|a| a.1));
+    let own = own.unwrap_or(n as usize % FIGURES);
     let ground = mix(l.p.paper_lift, l.p.paper, 0.2);
     let [stars, band] = lights(app);
     let band = alpha(band, if l.paper_dark() { 0.42 } else { 0.8 });
-    let p = [(n % 6) as f32, (n / 6 % 4) as f32, (n % 61) as f32, 1.0];
+    let p = [own as f32, (n / 6 % 2) as f32, (n % 61) as f32, 1.0];
     scene(Pic::Plate, &p, &[l.accent, stars, band, ground]).size(w, h)
 }
 fn title<'a>(app: &App, s: &str) -> El<'a> {
@@ -313,8 +318,11 @@ fn mixes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 22.0;
     let (n, cell) = columns(w, 190.0, gap, 6);
-    let some = if n >= 4 { n } else { (n * 2).max(2) };
-    let cards = all.iter().take(some.min(12)).map(|m| {
+    let some = if n >= 4 { n } else { (n * 2).max(2) }.min(12);
+    let names = || all.iter().take(some).map(|m| text(m, "title"));
+    let own = apart(names().map(|n| number(n) as usize), FIGURES);
+    SKY.set(names().map(String::from).zip(own).collect());
+    let cards = all.iter().take(some).map(|m| {
         let name = text(m, "title");
         let pic = framed(l, chart(app, name, cell - 16.0, (cell * 1.24).round()));
         let card = column![

@@ -14,6 +14,12 @@ fn cut_box_sdf(q: vec2<f32>, cut: f32) -> f32 {
 // parts of it, so the whole may be scaled (`lobes` in crates/duskytunes-ui/src/face.rs).
 fn lobed_sdf(p: vec2<f32>, size: vec2<f32>, corners: vec4<f32>) -> f32 {
     let n = round(corners.y / corners.x * 100.0);
+    if (n > 99.0) {
+        // The same in every corner: a square of that size is taken out of it (`steps`).
+        let c = corners.x - round(corners.x / 1.0e6) * 1.0e6;
+        let q = abs(p) - size;
+        return max(max(q.x, q.y), min(q.x, q.y) + max(c, 0.0));
+    }
     let a = corners.z / corners.x;
     let half = min(size.x, size.y);
     let r = half * (1.0 - 2.0 * a + 2.0 * a * cos(n * atan2(p.y, p.x)));

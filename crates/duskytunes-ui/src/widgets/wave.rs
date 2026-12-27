@@ -120,6 +120,12 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let by = Transformation::translate(far * turn.sin(), far * (1.0 - turn.cos()));
             (room.expand(110.0), by * scaled(b, 0.86 + 0.14 * k))
         }
+        // The curtain goes up.
+        Face::Deco => {
+            let h = room.height * k;
+            let open = Rectangle { y: room.y + room.height - h, height: h, ..room };
+            (open, Transformation::translate(0.0, 14.0 * (1.0 - k)))
+        }
         // Laid down on the page.
         Face::Scrapbook => {
             let large = 1.0 + 0.16f32.min(40.0 / b.width.max(1.0)) * (1.0 - past);

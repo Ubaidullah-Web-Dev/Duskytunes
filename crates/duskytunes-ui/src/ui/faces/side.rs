@@ -89,6 +89,11 @@ pub fn view(app: &App) -> El<'_> {
                 .height(Fill)
                 .into()
         }
+        Face::Deco => {
+            let back = plate_bare(l.p.paper_lift, face::steps(14.0));
+            let all = container(all).padding(9).height(Fill).width(Fill);
+            deco::gilt(l, container(all).style(back), (14.0, 2.4, 6.0)).into()
+        }
         // A page of a spiral pad.
         Face::Scrapbook => {
             let all = container(all).padding(pad(16.0, 0.0, 0.0, 0.0)).height(Fill);
@@ -113,6 +118,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Comic | Face::Magazine | Face::Metro => (20.0, l.p.ink),
         Face::Cosmos => (21.0, l.accent),
         Face::Scrapbook => (33.0, l.p.ink),
+        Face::Deco => (22.0, l.accent),
         Face::Minimal => (14.0, l.ink_muted()),
         _ => (16.0, l.p.ink),
     };
@@ -135,6 +141,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Metro => (l.p.paper, 18.0),
         Face::Cosmos => (l.p.ink, 23.0),
         Face::Scrapbook => (l.p.ink, 33.0),
+        Face::Deco => (l.p.ink, 23.0),
         _ => (l.p.ink, 17.0),
     };
     let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
@@ -180,6 +187,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         }
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         Face::Scrapbook => card(art(66.0, 0.0)).into(),
+        Face::Deco => card(deco::framed(l, art(56.0, 0.0), 56.0).into()).into(),
         _ => {
             let ring = ink::enso(app, 74.0, 5.0, 0.93, 3.0);
             let pic = stack![ring, iced::widget::center(art(50.0, 25.0)).width(74).height(74)];
@@ -207,7 +215,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Ink | Face::Cosmos => art(44.0, 22.0),
         Face::Metro => row![stop(l, n), art(44.0, 0.0)].spacing(10).align_y(Center).into(),
         Face::Lithic => art(48.0, l.radius()),
-        Face::Scrapbook => art(46.0, 0.0),
+        Face::Scrapbook | Face::Deco => art(46.0, 0.0),
     };
     let mut title = label(t.title()).size(fs::MD).color(l.p.ink).fill();
     if !matches!(f, Face::Lithic | Face::Minimal) {

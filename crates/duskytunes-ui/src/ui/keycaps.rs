@@ -47,6 +47,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Metro => (theme::bold(), 14.0, face::on(loud)),
         Face::Cosmos => (theme::bold(), 14.0, l.accent),
         Face::Scrapbook => (theme::ui(), 14.0, l.p.ink),
+        Face::Deco => (theme::bold(), 15.0, l.accent),
         Face::Material => (theme::bold(), 13.0, l.p.ink),
         Face::Glass => (theme::bold(), 13.0, l.p.ink),
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
@@ -78,6 +79,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Cosmos => {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
+        Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
         // The round keys of a typewriter.
         Face::Scrapbook => (l.p.paper_lift, edge(l.p.ink, 2.0, 12.0), 2.5, alpha(l.p.ink, 0.55)),
         _ => (alpha(l.accent, 0.08), edge(alpha(l.accent, 0.7), 1.5, 3.0), 0.0, Color::TRANSPARENT),
@@ -147,7 +149,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
                 .into()
         }
         Face::Ink => title(theme::display(), 21.0, l.p.ink).into(),
-        Face::Cosmos => title(theme::display(), 25.0, l.accent).into(),
+        Face::Cosmos | Face::Deco => title(theme::display(), 25.0, l.accent).into(),
         Face::Scrapbook => title(theme::display(), 40.0, l.p.ink).into(),
         Face::Metro => {
             let line = container(space()).width(Fill).height(6).style(plate_bare(loud, 3.0));
@@ -155,7 +157,8 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
     };
-    let ruled = matches!(f, Face::Magazine | Face::Ink | Face::Cosmos | Face::Scrapbook);
+    let ruled =
+        matches!(f, Face::Magazine | Face::Ink | Face::Cosmos | Face::Scrapbook | Face::Deco);
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {
         let what = para(r.what).font(theme::ui()).size(fs::MD).line_height(1.2).color(l.p.ink_dim);

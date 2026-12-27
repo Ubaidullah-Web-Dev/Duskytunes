@@ -1024,6 +1024,7 @@ fn scroller() -> (f32, f32) {
         Face::Metro => (7.0, 3.5),
         Face::Cosmos => (2.0, 1.0),
         Face::Scrapbook => (4.0, 2.0),
+        Face::Deco => (3.0, 0.0),
     }
 }
 
@@ -1043,7 +1044,7 @@ fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollabl
         let shown = !matches!(st, scrollable::Status::Active { .. });
         let face = face::now();
         let color = match face {
-            Face::Metro | Face::Cosmos | Face::Arcade => hot,
+            Face::Metro | Face::Cosmos | Face::Arcade | Face::Deco => hot,
             Face::Comic | Face::Minimal | Face::Magazine => ink,
             _ if held(&st) => hot,
             _ => quiet,

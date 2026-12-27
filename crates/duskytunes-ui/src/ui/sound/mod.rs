@@ -4,12 +4,14 @@ mod curve;
 
 use super::kit::*;
 use crate::app::{App, Menu, MenuItem, Message, Modal, Pending};
+use crate::face::{self, Face};
 use crate::playback::ToastKind;
-use crate::theme::{self, alpha, fs, Palette};
+use crate::theme::{self, alpha, fs, mix, Palette};
 use crate::widgets::label;
+use crate::widgets::slider::Columns;
 pub use curve::Profile;
 use iced::widget::canvas::{self, Action, Frame, Geometry, Path, Stroke, Text};
-use iced::widget::{column, container, row, space, Canvas};
+use iced::widget::{column, container, row, space, stack, Canvas};
 use iced::{alignment, mouse, Center, Color, Fill, Font, Point, Rectangle, Renderer, Size, Task};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -617,8 +619,7 @@ fn equaliser<'a>(app: &'a App, s: &'a Sound, slim: bool) -> El<'a> {
         accent: l.accent,
         muted: l.ink_muted(),
         faint: l.ink_faint(),
-        line: l.line_strong(),
-        radius: l.radius(),
+        loud: slider_inks(l).loud,
     };
     let tall = (app.size.height * 0.27).clamp(140.0, 250.0);
     // The windows of the other interfaces already have the lighter colour.
@@ -737,8 +738,19 @@ fn tones<'a>(l: &Look, eq: &Eq) -> El<'a> {
 fn bands<'a>(app: &App, s: &Sound, pic: Pic, slim: bool) -> El<'a> {
     let l = &app.look;
     let b = s.fx.eq.bands[s.band];
-    let faders =
-        Canvas::new(Faders(pic)).width(Fill).height((app.size.height * 0.19).clamp(136.0, 188.0));
+    let tall = (app.size.height * 0.2).clamp(156.0, 206.0);
+    let mut inks = slider_inks(l);
+    if !s.fx.eq.enabled {
+        inks.accent = mix(inks.paper, inks.accent, 0.42);
+    }
+    let columns = Columns {
+        at: s.fx.eq.bands.iter().map(|b| (b.gain as f32 + 12.0) / 24.0).collect(),
+        picked: s.band,
+        inks,
+        room: (TOP, FOOT),
+        ground: (if lithic() { l.p.paper_lift } else { alpha(l.accent, 0.1) }, l.radius().into()),
+    };
+    let faders = stack![columns, Canvas::new(Faders(pic)).width(Fill).height(Fill)].height(tall);
     let words = row![
         label(short_hz(b.frequency)).font(theme::bold()).size(fs::SM).color(l.p.ink),
         label(format!("{} dB", signed(b.gain, format!("{:.1}", b.gain))))
@@ -847,11 +859,13 @@ struct Pic {
     accent: Color,
     muted: Color,
     faint: Color,
-    line: Color,
-    radius: f32,
+    loud: Color,
 }
 
 struct Graph(Pic);
+fn lithic() -> bool {
+    face::now() == Face::Lithic
+}
 
 #[derive(Default)]
 struct Hand {
@@ -1017,14 +1031,16 @@ impl canvas::Program<Message> for Graph {
                 Bottom,
             );
         }
-        let steps = (w / 3.0).max(2.0) as usize;
-        let points: Vec<Point> = (0..=steps)
+        // Arcade goes in steps of one big pixel.
+        let steps = (w / if face::now() == Face::Arcade { 6.0 } else { 3.0 }).max(2.0) as usize;
+        let mut points: Vec<Point> = (0..=steps)
             .map(|i| {
                 let t = i as f64 / steps as f64;
                 let db = curve::whole(&pic.fx, hz_at(t));
                 Point::new(w * t as f32, y(db.clamp(-REACH as f64, REACH as f64)))
             })
             .collect();
+        curve_hand(&mut points);
         let zero = y(0.0);
         let ground = Path::new(|p| {
             p.move_to(Point::new(0.0, zero));
@@ -1038,7 +1054,7 @@ impl canvas::Program<Message> for Graph {
         });
         f.fill(&ground, alpha(pic.accent, if on { 0.2 } else { 0.06 }));
         let c = alpha(pic.accent, if on { 1.0 } else { 0.35 });
-        f.stroke(&line, Stroke::default().with_color(c).with_width(2.4));
+        draw_curve(&mut f, &line, c, pic);
 
         let hot = hand.held.or(hand.over);
         for (i, (at, gain)) in self.handles(b.size()).into_iter().enumerate() {
@@ -1049,17 +1065,7 @@ impl canvas::Program<Message> for Graph {
                 (.., false) => 6.0,
                 _ => 3.2,
             };
-            let gem = |r: f32| {
-                Path::new(|p| {
-                    p.move_to(Point::new(at.x, at.y - r));
-                    p.line_to(Point::new(at.x + r, at.y));
-                    p.line_to(Point::new(at.x, at.y + r));
-                    p.line_to(Point::new(at.x - r, at.y));
-                    p.close();
-                })
-            };
-            f.fill(&gem(r + 2.0), pic.p.paper_lift);
-            f.fill(&gem(r), if chosen { pic.p.ink } else { c });
+            draw_handle(&mut f, at, r, (if chosen { pic.p.ink } else { c }, chosen), pic);
             if hot == Some(i) {
                 let name = if pic.full {
                     short_hz(pic.eq.bands[i].frequency)
@@ -1078,9 +1084,162 @@ impl canvas::Program<Message> for Graph {
     }
 }
 
+/// What the hand of the interface does to a curve.
+fn curve_hand(points: &mut Vec<Point>) {
+    match face::now() {
+        Face::Arcade => {
+            let flat = |y: f32| (y / 4.0).round() * 4.0;
+            let all = std::mem::take(points);
+            for two in all.windows(2) {
+                points.push(Point::new(two[0].x, flat(two[0].y)));
+                points.push(Point::new(two[1].x, flat(two[0].y)));
+            }
+        }
+        Face::Scrapbook => {
+            for p in points {
+                p.y += (p.x * 0.09).sin() * 0.9 + (p.x * 0.037 + 1.0).sin() * 1.1;
+            }
+        }
+        _ => {}
+    }
+}
+fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
+    use canvas::{LineCap, LineDash, LineJoin};
+    let pen = |c: Color, w: f32| Stroke {
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Stroke::default().with_color(c).with_width(w)
+    };
+    let mut moved = |x: f32, y: f32, pen: Stroke<'_>| {
+        f.with_save(|f| {
+            f.translate(iced::Vector::new(x, y));
+            f.stroke(line, pen);
+        });
+    };
+    match face::now() {
+        Face::Lithic => moved(0.0, 0.0, Stroke::default().with_color(c).with_width(2.4)),
+        Face::Minimal => moved(0.0, 0.0, pen(c, 1.4)),
+        Face::Material => moved(0.0, 0.0, pen(c, 4.5)),
+        Face::Glass => {
+            moved(0.0, 0.0, pen(alpha(c, 0.3 * c.a), 8.0));
+            moved(0.0, 0.0, pen(c, 2.4));
+        }
+        Face::Magazine => {
+            moved(0.0, 0.0, Stroke::default().with_color(c).with_width(3.4));
+            moved(0.0, 5.0, Stroke::default().with_color(alpha(pic.p.ink, c.a)).with_width(0.8));
+        }
+        Face::Arcade => moved(0.0, 0.0, Stroke::default().with_color(c).with_width(4.0)),
+        Face::Comic => {
+            moved(0.0, 0.0, pen(pic.p.ink, 7.0));
+            moved(0.0, 0.0, pen(Color { a: 1.0, ..mix(pic.p.paper, c, c.a) }, 3.0));
+        }
+        // The nib is broad and held at an angle.
+        Face::Ink => {
+            for k in [-1.2, -0.4, 0.4, 1.2] {
+                moved(k * 1.1, -k, pen(alpha(pic.p.ink, c.a), 1.6));
+            }
+        }
+        Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        Face::Cosmos => {
+            let line_dash = LineDash { segments: &[1.0, 6.0], offset: 0 };
+            moved(0.0, 0.0, Stroke { line_dash, ..pen(c, 2.4) });
+        }
+        Face::Scrapbook => {
+            moved(0.0, 0.0, pen(alpha(c, 0.4 * c.a), 7.0));
+            moved(0.0, 0.0, pen(alpha(pic.p.ink, c.a), 1.8));
+        }
+        Face::Deco => {
+            moved(0.0, -2.4, pen(c, 1.2));
+            moved(0.0, 2.4, pen(c, 1.2));
+        }
+    }
+}
+/// A place on the curve to take hold of. `r`: half its size.
+fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic: &Pic) {
+    use std::f32::consts::PI;
+    let back = pic.p.paper_lift;
+    // Corners around the middle, each `far(i)` away.
+    let around = |n: usize, turn: f32, far: &dyn Fn(usize) -> f32| {
+        Path::new(|p| {
+            for i in 0..n {
+                let a = turn + i as f32 / n as f32 * 2.0 * PI;
+                let to = Point::new(at.x + a.cos() * far(i), at.y + a.sin() * far(i));
+                if i == 0 {
+                    p.move_to(to);
+                } else {
+                    p.line_to(to);
+                }
+            }
+            p.close();
+        })
+    };
+    let round = |r: f32| Path::circle(at, r);
+    let square = |w: f32, h: f32| {
+        Path::rectangle(Point::new(at.x - w / 2.0, at.y - h / 2.0), Size::new(w, h))
+    };
+    let line = |c: Color, w: f32| Stroke::default().with_color(c).with_width(w);
+    match face::now() {
+        Face::Lithic => {
+            f.fill(&around(4, 0.0, &|_| r + 2.0), back);
+            f.fill(&around(4, 0.0, &|_| r), c);
+        }
+        Face::Minimal => {
+            f.fill(&round(r), if chosen { c } else { back });
+            f.stroke(&round(r), line(c, 1.5));
+        }
+        Face::Material => {
+            f.fill(&round(r + 3.0), back);
+            f.fill(&round(r + 1.0), c);
+        }
+        Face::Glass => {
+            f.fill(&round(r + 2.5), alpha(pic.accent, 0.4));
+            f.fill(&round(r + 1.0), Color::WHITE);
+            f.fill(&round(r * 0.4), pic.accent);
+        }
+        Face::Magazine => {
+            f.fill(&square(2.0 * r + 3.0, 2.0 * r + 3.0), back);
+            f.fill(&square(2.0 * r, 2.0 * r), c);
+        }
+        Face::Arcade => {
+            let r = (r / 2.0).round() * 2.0;
+            f.fill(&square(2.0 * r + 4.0, 2.0 * r - 4.0), pic.p.ink);
+            f.fill(&square(2.0 * r - 4.0, 2.0 * r + 4.0), pic.p.ink);
+            f.fill(&square(2.0 * r - 2.0, 2.0 * r - 2.0), if chosen { back } else { c });
+        }
+        Face::Comic => {
+            let star = around(18, 0.2, &|i| (r + 3.5) * if i % 2 == 0 { 1.15 } else { 0.76 });
+            f.fill(&star, if chosen { Color::WHITE } else { pic.loud });
+            f.stroke(&star, line(pic.p.ink, 2.0));
+        }
+        Face::Ink => {
+            f.fill(&round(r + 4.0), alpha(pic.accent, 0.2));
+            f.fill(&round(r), pic.accent);
+        }
+        Face::Metro => {
+            f.fill(&round(r + 1.0), back);
+            f.stroke(&round(r + 1.0), line(pic.p.ink, 2.6));
+        }
+        Face::Cosmos => {
+            f.fill(&round(r + 2.0), alpha(back, 0.8));
+            f.fill(&around(8, 0.0, &|i| if i % 2 == 0 { r + 3.5 } else { r * 0.42 }), c);
+        }
+        Face::Scrapbook => {
+            let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
+            f.fill(&ring, if chosen { pic.loud } else { back });
+            f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        Face::Deco => {
+            let eight = around(8, PI / 8.0, &|_| r + 2.5);
+            f.fill(&eight, back);
+            f.stroke(&eight, line(pic.accent, 1.4));
+            f.fill(&around(4, 0.0, &|_| r - 0.5), if chosen { c } else { pic.accent });
+        }
+    }
+}
+
 struct Faders(Pic);
-const TOP: f32 = 28.0;
-const FOOT: f32 = 30.0;
+const TOP: f32 = 38.0;
+const FOOT: f32 = 40.0;
 
 impl Faders {
     fn gain(at: Point, size: Size, held: Option<usize>) -> (usize, f64) {
@@ -1140,7 +1299,6 @@ impl canvas::Program<Message> for Faders {
         let mut f = Frame::new(renderer, b.size());
         let pic = &self.0;
         let slot = b.width / 20.0;
-        let th = b.height - TOP - FOOT;
         let write = |f: &mut Frame,
                      s: String,
                      x: f32,
@@ -1163,14 +1321,6 @@ impl canvas::Program<Message> for Faders {
             let on = i == pic.band;
             let x = i as f32 * slot;
             let mid = x + slot / 2.0;
-            if on {
-                let r = Path::rounded_rectangle(
-                    Point::new(x + 1.0, 1.0),
-                    Size::new(slot - 2.0, b.height - 2.0),
-                    pic.radius.into(),
-                );
-                f.fill(&r, pic.p.paper_lift);
-            }
             if on || band.gain.abs() > 0.05 {
                 let c = if on { pic.p.ink } else { pic.faint };
                 write(
@@ -1183,23 +1333,6 @@ impl canvas::Program<Message> for Faders {
                     alignment::Vertical::Top,
                 );
             }
-            f.fill_rectangle(Point::new(mid - 1.0, TOP), Size::new(2.0, th), pic.line);
-            let y = TOP + (12.0 - band.gain as f32) / 24.0 * th;
-            let zero = TOP + th / 2.0;
-            let c = alpha(pic.accent, if pic.eq.enabled { 1.0 } else { 0.35 });
-            f.fill_rectangle(
-                Point::new(mid - 1.5, y.min(zero)),
-                Size::new(3.0, (y - zero).abs().max(0.5)),
-                c,
-            );
-            let (kw, kh) = ((slot - 8.0).max(12.0), 5.2);
-            let ky = (y - kh / 2.0).clamp(TOP, TOP + th - kh);
-            let knob = Path::rounded_rectangle(
-                Point::new(mid - kw / 2.0, ky),
-                Size::new(kw, kh),
-                (kh / 2.0).into(),
-            );
-            f.fill(&knob, if on { pic.accent } else { pic.muted });
             let (c, font) =
                 if on { (pic.p.ink, theme::bold()) } else { (pic.muted, theme::mono()) };
             write(
@@ -1260,8 +1393,7 @@ mod tests {
             accent: Color::WHITE,
             muted: Color::WHITE,
             faint: Color::WHITE,
-            line: Color::WHITE,
-            radius: 0.0,
+            loud: Color::WHITE,
         };
         let size = Size::new(900.0, 200.0);
         let at = |hz| Point::new(900.0 * place(hz) as f32, 20.0);
@@ -1275,6 +1407,6 @@ mod tests {
         let size = Size::new(400.0, 158.0);
         assert_eq!(Faders::gain(Point::new(45.0, TOP), size, None), (2, 12.0));
         assert_eq!(Faders::gain(Point::new(390.0, 900.0), size, Some(2)), (2, -12.0));
-        assert_eq!(Faders::gain(Point::new(-5.0, TOP + 50.0), size, None), (0, 0.0));
+        assert_eq!(Faders::gain(Point::new(-5.0, TOP + 40.0), size, None), (0, 0.0));
     }
 }

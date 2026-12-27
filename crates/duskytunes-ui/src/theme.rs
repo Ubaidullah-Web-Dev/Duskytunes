@@ -61,6 +61,10 @@ pub fn natural_line(f: Font) -> f32 {
         1.445
     } else if f.family == face::PEN.family {
         1.0
+    } else if f.family == face::DECO.family {
+        1.1
+    } else if f.family == face::MARQUEE.family {
+        1.217
     } else if f.family == face::TYPED.family {
         1.08
     } else if f.family == face::ROUND.family || f.family == face::MINCHO.family {
@@ -82,6 +86,8 @@ pub fn letter(f: Font) -> f32 {
         0.33
     } else if f.family == face::TYPED.family {
         0.57
+    } else if f.family == face::MARQUEE.family {
+        0.59
     } else {
         0.5
     }
@@ -544,6 +550,18 @@ fn with_live(mut skins: Vec<SkinFile>, live: Option<Palette>) -> Vec<SkinFile> {
     skins
 }
 
+/// Light, plain and dark metal of this colour. A dark colour gets brighter first, as white alone
+/// would turn it grey.
+pub fn metal(c: Color) -> [Color; 3] {
+    let dark = mix(c, Color::BLACK, 0.3);
+    let most = c.r.max(c.g).max(c.b);
+    if luma(c) >= 0.5 || most <= 0.05 {
+        return [mix(c, Color::WHITE, 0.45), c, dark];
+    }
+    let k = 0.86 / most;
+    let bright = Color { r: c.r * k, g: c.g * k, b: c.b * k, a: c.a };
+    [mix(bright, Color::WHITE, 0.3), c, dark]
+}
 pub fn luma(c: Color) -> f32 {
     0.299 * c.r + 0.587 * c.g + 0.114 * c.b
 }

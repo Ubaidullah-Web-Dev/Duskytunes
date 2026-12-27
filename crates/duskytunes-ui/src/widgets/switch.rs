@@ -24,6 +24,7 @@ fn measure(f: Face) -> Size {
         Face::Metro => (62.0, 28.0),
         Face::Cosmos => (56.0, 28.0),
         Face::Scrapbook => (56.0, 30.0),
+        Face::Deco => (58.0, 26.0),
     };
     Size::new(w, h)
 }
@@ -202,6 +203,23 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                     scene(Kind::Pen, &p, &[c.on_accent]).paint(r, at.shrink(1.0));
                 });
             }
+        }
+        Face::Deco => {
+            // A diamond that slides through a frame and is gilded on its way.
+            use super::scene::{scene, Kind};
+            let gold = mix(alpha(c.ink, 0.6), c.accent, k);
+            let cut = crate::face::steps(5.0);
+            quad(0.0, 0.0, w, h, alpha(c.accent, 0.12 * k + 0.05 * hot), edge(gold, 1.4, cut));
+            let from = 12.0;
+            quad(from, h / 2.0 - 0.5, w - 2.0 * from, 1.0, alpha(gold, 0.55), bare(0.0));
+            quad(from, h / 2.0 - 1.5, (w - 2.0 * from) * k, 3.0, c.accent, bare(0.0));
+            let (d, x) = (26.0, at(1.0, w - 27.0));
+            let area = Rectangle { x: b.x + x, y: b.y + (h - d) / 2.0, width: d, height: d };
+            r.with_layer(area.expand(2.0), |r| {
+                let p = [13.0 + hot, 0.0, 0.0];
+                scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
+                scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
+            });
         }
         Face::Metro => {
             // A short line with two stations, and one carriage that goes between them.

@@ -90,6 +90,7 @@ impl Glide {
             Face::Metro => (330.0, 2.0),
             Face::Cosmos => (240.0, 2.0),
             Face::Scrapbook => (170.0, 2.0),
+            Face::Deco => (300.0, 2.0),
             _ => (620.0, 1.8),
         };
         self.moving = fading;
@@ -301,6 +302,30 @@ impl Look {
                     });
                 }
             }
+            Face::Deco => {
+                // A spotlight on the row. A line of gold runs from it to both ends, and a diamond
+                // with each.
+                let none = clear(self.accent, 0.0);
+                quad(r, b, plain(0.0), beam(b, g.x.at, clear(self.accent, 0.2 * k), none));
+                if g.goal[3] == row.y + row.height {
+                    let u = under(1.0);
+                    let x = g.x.at.clamp(u.x, u.x + u.width);
+                    let far = k * k * (3.0 - 2.0 * k);
+                    let (from, to) = (x - (x - u.x) * far, x + (u.x + u.width - x) * far);
+                    let line = Rectangle { x: from, width: to - from, ..u };
+                    quad(r, line, plain(0.0), clear(self.accent, k));
+                    let all = Rectangle { y: u.y - 8.0, height: 16.0, ..u };
+                    r.with_layer(all.expand(8.0), |r| {
+                        for x in [from, to] {
+                            let at =
+                                Rectangle { x: x - 8.0, y: u.y - 7.5, width: 16.0, height: 16.0 };
+                            let gem = [clear(self.accent, k)];
+                            super::scene::scene(super::scene::Kind::Gem, &[7.0, 0.0, 0.2], &gem)
+                                .paint(r, at);
+                        }
+                    });
+                }
+            }
             // Every row has its own stroke of the marker, see `Hover::draw`.
             Face::Scrapbook => {}
             Face::Metro => {
@@ -390,7 +415,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             }
         } else if here.is_some() != s.over
             || here.is_some_and(|p| {
-                matches!(worn(), Face::Glass | Face::Ink | Face::Metro | Face::Cosmos)
+                matches!(worn(), Face::Glass | Face::Ink | Face::Metro | Face::Cosmos | Face::Deco)
                     && (p.x - s.x).abs() > 3.0
             })
         {

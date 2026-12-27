@@ -6,6 +6,7 @@ mod arcade;
 pub use arcade::{sky, wood};
 mod comic;
 pub mod cosmos;
+pub mod deco;
 mod glass;
 mod ink;
 mod magazine;
@@ -14,7 +15,7 @@ mod metro;
 mod minimal;
 pub mod scrapbook;
 pub mod side;
-mod small;
+pub mod small;
 
 pub(crate) use super::film;
 pub(crate) use super::kit::*;
@@ -55,6 +56,7 @@ pub fn top() -> f32 {
         Face::Metro => 85.0,
         Face::Cosmos => 96.0,
         Face::Scrapbook => 92.0,
+        Face::Deco => 100.0,
     }
 }
 pub fn foot() -> f32 {
@@ -68,6 +70,7 @@ pub fn foot() -> f32 {
         Face::Ink => 110.0,
         Face::Metro | Face::Cosmos => 112.0,
         Face::Scrapbook => 106.0,
+        Face::Deco => 112.0,
     }
 }
 pub fn rail() -> f32 {
@@ -86,7 +89,7 @@ pub fn side(w: f32) -> f32 {
         Face::Glass => 70.0,
         Face::Magazine | Face::Comic => 44.0,
         Face::Arcade => 56.0,
-        Face::Ink | Face::Metro | Face::Cosmos | Face::Scrapbook => 80.0,
+        Face::Ink | Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -139,6 +142,7 @@ pub fn backdrop(app: &App) -> El<'_> {
         }
         Face::Cosmos => cosmos::sky(app, false),
         Face::Scrapbook => scrapbook::page(app),
+        Face::Deco => deco::house(app, app.size, false).into(),
         _ => space().into(),
     }
 }
@@ -218,6 +222,11 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 if theme::luma(p.paper) < 0.3 { mix(p.ink, p.paper, 0.07) } else { p.paper_lift };
             scene(Pic::Mark, &[f as u8 as f32], &[p.ink, white, tape, blue, pic, sun]).into()
         }
+        Face::Deco => {
+            let green =
+                mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
+            scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
+        }
     }
 }
 
@@ -232,6 +241,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Metro => metro::player(app),
             Face::Cosmos => cosmos::player(app),
             Face::Scrapbook => scrapbook::player(app),
+            Face::Deco => deco::player(app),
             _ => ink::player(app),
         }
     } else if staged {
@@ -245,6 +255,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Metro => metro::lyrics(app),
             Face::Cosmos => cosmos::lyrics(app),
             Face::Scrapbook => scrapbook::lyrics(app),
+            Face::Deco => deco::lyrics(app),
             _ => ink::lyrics(app),
         }
     } else {
@@ -273,6 +284,8 @@ pub fn view(app: &App) -> El<'_> {
         face::containers(&l.t, l.accent)[0]
     } else if f == Face::Scrapbook {
         l.p.paper
+    } else if f == Face::Deco {
+        deco::velvet(l)
     } else {
         veil.unwrap_or(Color::TRANSPARENT)
     };
@@ -341,6 +354,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         }
         Face::Cosmos => flourish::falls(&song, [l.accent, l.p.ink, l.p.paper]),
         Face::Scrapbook => flourish::signed(&song, [c[1], l.p.ink, l.p.paper]),
+        Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         _ => return None,
     })
 }
@@ -356,6 +370,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Metro => metro::nav(app),
         Face::Cosmos => cosmos::nav(app),
         Face::Scrapbook => scrapbook::nav(app),
+        Face::Deco => deco::nav(app),
         _ => space().into(),
     }
 }
@@ -370,6 +385,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Metro => metro::bar(app),
         Face::Cosmos => cosmos::bar(app),
         Face::Scrapbook => scrapbook::bar(app),
+        Face::Deco => deco::bar(app),
         _ => ink::bar(app),
     }
 }
@@ -385,6 +401,7 @@ fn home(app: &App) -> El<'_> {
         Face::Metro => metro::home(app, &day),
         Face::Cosmos => cosmos::home(app, &day),
         Face::Scrapbook => scrapbook::home(app, &day),
+        Face::Deco => deco::home(app, &day),
         _ => ink::home(app, &day),
     };
     scrolled(app, column![page, space().height(under(app))].width(Fill))
@@ -405,6 +422,7 @@ fn list(app: &App) -> El<'_> {
         Face::Metro => metro::list(app, list),
         Face::Cosmos => cosmos::list(app, list),
         Face::Scrapbook => scrapbook::list(app, list),
+        Face::Deco => deco::list(app, list),
         _ => ink::list(app, list),
     }
 }
@@ -419,6 +437,7 @@ fn search(app: &App) -> El<'_> {
         Face::Metro => metro::search(app),
         Face::Cosmos => cosmos::search(app),
         Face::Scrapbook => scrapbook::search(app),
+        Face::Deco => deco::search(app),
         _ => ink::search(app),
     }
 }
@@ -441,7 +460,7 @@ fn shared(app: &App) -> El<'_> {
         _ => 16.0,
     };
     // Some have pages that all begin at the same edge, however wide the window is.
-    let whole = matches!(face::now(), Face::Metro | Face::Cosmos | Face::Scrapbook)
+    let whole = matches!(face::now(), Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco)
         && app.page() != Page::Settings;
     let most = if whole { f32::INFINITY } else { super::home::WIDEST };
     let page = container(page).max_width(most).height(Fill);
@@ -459,6 +478,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Metro => Some(metro::plain_line(app, height)),
         Face::Cosmos => Some(cosmos::scale(app, height)),
         Face::Scrapbook => Some(scrapbook::line(app, height)),
+        Face::Deco => Some(deco::line(app, height)),
         _ => None,
     }
 }
@@ -485,6 +505,25 @@ pub struct Day {
     pub moods: Vec<(String, String)>,
     pub mood: String,
     pub rest: Vec<Value>,
+}
+
+/// A number that is always the same for the same name.
+fn number(name: &str) -> u32 {
+    let n = name.bytes().fold(7u32, |n, b| n.wrapping_mul(131).wrapping_add(b as u32));
+    n ^ (n >> 11)
+}
+/// Which of `of` pictures each one gets: the one it asks for, or the next that is still free. Two
+/// are only alike when there are more of them than pictures.
+fn apart(asked: impl Iterator<Item = usize>, of: usize) -> Vec<usize> {
+    let mut used = vec![0; of];
+    asked
+        .map(|n| {
+            let least = used.iter().min().copied().unwrap_or(0);
+            let at = (0..of).map(|k| (n + k) % of).find(|k| used[*k] == least).unwrap_or(0);
+            used[at] += 1;
+            at
+        })
+        .collect()
 }
 
 /// Drops "(feat. ...)" from a headline. The artist line below already names the guests.
@@ -1061,12 +1100,14 @@ pub fn sealed<'a>(
     let (hot, on) = (l.accent, l.on_accent(l.accent));
     let (ground, ink) = look.unwrap_or(match f {
         Face::Metro if !playing => (l.p.ink, l.p.paper),
+        // By day the gold is lighter than the one for words, with dark signs on it.
+        Face::Deco if !l.paper_dark() => (mix(theme::metal(hot)[0], hot, 0.2), l.p.ink),
         _ => (hot, on),
     });
     let plays = if f == Face::Metro { hot } else { ground };
     // How much of it the sign takes. What has rays or spikes has less room inside.
     let k = match f {
-        Face::Cosmos => 0.5,
+        Face::Cosmos | Face::Deco => 0.5,
         Face::Comic => 0.52,
         Face::Lithic | Face::Arcade | Face::Magazine => 0.54,
         _ => 0.58,
@@ -1233,24 +1274,25 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
 
 pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
     let (l, pb) = (&app.look, &app.pb);
-    {
-        let v = pb.volume;
-        let mute = if v <= 0.0 { "volume-mute" } else { "volume" };
-        let bar = Seek {
-            rail: match face::now() {
-                Face::Arcade => Rail::Pixels,
-                Face::Minimal | Face::Magazine | Face::Ink => Rail::Line(2.0),
-                Face::Comic => Rail::Stripes,
-                Face::Cosmos => Rail::Planet,
-                Face::Scrapbook => Rail::Squiggle,
-                _ => Rail::Round(5.0),
-            },
+    let v = pb.volume;
+    let own = match face::now() {
+        Face::Arcade => Some(Rail::Pixels),
+        Face::Comic => Some(Rail::Stripes),
+        Face::Cosmos => Some(Rail::Planet),
+        Face::Scrapbook => Some(Rail::Squiggle),
+        Face::Deco => Some(Rail::Gems { ground: l.p.paper }),
+        _ => None,
+    };
+    let bar: El = match own {
+        Some(rail) => Seek {
+            rail,
             max: 100.0,
             value: v,
             run: 0.0,
             height: 20.0,
             inks: match face::now() {
                 Face::Comic => [face::chord(&l.t, l.accent)[2], hot, ink],
+                Face::Deco => [hot, alpha(hot, 0.5), ink],
                 Face::Scrapbook => {
                     let c = face::chord(&l.t, l.accent);
                     [c[1], ink, c[2]]
@@ -1259,13 +1301,18 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
             },
             moved: Box::new(Message::Volume),
             done: Message::VolumeDone,
-        };
-        let bar = container(El::from(bar)).width(84);
-        let mute = sign(mute, 18.0, ink, hot, Message::ToggleMute);
-        row![tipped_above(l, mute, crate::keys::hint("Mute", crate::keys::Act::Mute)), bar]
-            .align_y(Center)
-            .into()
-    }
+        }
+        .into(),
+        // The same as in the settings, in the colours of where it is.
+        None => {
+            let inks = crate::widgets::slider::Inks { accent: hot, ink, ..slider_inks(l) };
+            crate::widgets::blade(100.0, v, Message::Volume, Message::VolumeDone, inks).into()
+        }
+    };
+    let mute = if v <= 0.0 { "volume-mute" } else { "volume" };
+    let mute = sign(mute, 18.0, ink, hot, Message::ToggleMute);
+    let mute = tipped_above(l, mute, crate::keys::hint("Mute", crate::keys::Act::Mute));
+    row![mute, container(bar).width(84)].spacing(2).align_y(Center).into()
 }
 
 pub fn coming(app: &App, n: usize) -> Vec<(usize, &Value)> {
@@ -1375,7 +1422,14 @@ pub fn enlarge<'a>(ink: Color, hot: Color) -> El<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::plain;
+    use super::{apart, plain};
+
+    #[test]
+    fn neighbours_get_different_pictures() {
+        assert_eq!(apart([3, 3, 9, 3].into_iter(), 4), [3, 0, 1, 2]);
+        let more = apart([5; 9].into_iter(), 4);
+        assert!((0..4).all(|k| more.iter().filter(|m| **m == k).count() >= 2));
+    }
 
     #[test]
     fn a_headline_leaves_the_guests_out() {

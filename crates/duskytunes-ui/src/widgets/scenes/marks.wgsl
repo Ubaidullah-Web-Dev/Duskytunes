@@ -6,6 +6,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     switch i32(s.p.x) {
         case 9: { return cosmos(at, size); }
         case 10: { return scrapbook(at, size); }
+        case 11: { return deco(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -38,6 +39,26 @@ fn scrapbook(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = over(c, select(s.ink[0], s.ink[3], i == 1), edge(max(line, max(-w.x - 13.0 * u, w.x + 13.0 * u - 26.0 * u * long))));
     }
     return c;
+}
+
+/// Rays behind a frame with stepped corners. ink: the rays, gold, the ground, inside the frame.
+fn deco(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = at - vec2(size.x * 0.5, size.y * 0.86);
+    let r = length(v);
+    let w = atan2(-v.y, v.x) / PI * 26.0;
+    var c = over(vec4(0.0), s.ink[2], 1.0);
+    let ray = edge((abs(fract(w) - 0.5) - 0.25) * PI / 26.0 * r) * edge(v.y);
+    c = over(c, s.ink[0], ray * (1.0 - 0.75 * smoothstep(0.0, 110.0 * u, r)) * 0.6);
+    c = over(c, s.ink[1], edge(max(abs(r - 66.0 * u) - 1.1, v.y)));
+    c = over(c, s.ink[1], edge(max(abs(r - 72.0 * u) - 0.5, v.y)));
+    let q = abs(at - vec2(size.x * 0.5, size.y * 0.55)) - vec2(25.0, 25.0) * u;
+    let d = max(max(q.x, q.y), min(q.x, q.y) + 5.0 * u);
+    c = over(c, s.ink[3], edge(d));
+    c = over(c, s.ink[1], edge(abs(d) - 1.0));
+    c = over(c, s.ink[1], edge(abs(d + 5.0 * u) - 0.45));
+    let g = abs(at - vec2(size.x * 0.5, size.y * 0.55));
+    return over(c, s.ink[1], edge((g.x * 1.39 + g.y - 11.0 * u) * 0.584));
 }
 
 /// ink: gold, stars.
