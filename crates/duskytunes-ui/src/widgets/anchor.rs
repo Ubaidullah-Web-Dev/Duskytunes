@@ -1,9 +1,9 @@
-//! Remembers where a button was pressed, so a list can drop down from its edge.
+//! Remembers which button was pressed, so a menu can hang from its edge.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 use std::cell::Cell;
 
 thread_local! {
@@ -16,6 +16,18 @@ pub fn last() -> Option<(Vector, Size)> {
     LAST.get()
 }
 
+/// Called for every press before a button gets it, so a press beside all buttons counts as none.
+pub fn forget() {
+    LAST.set(None);
+}
+/// Called by a pressed button.
+pub fn note(at: Option<Point>, b: Rectangle) {
+    if let Some(p) = at {
+        LAST.set(Some((p - b.position(), b.size())));
+    }
+}
+
+/// For things that can be pressed but are no `button`.
 pub struct Anchor<'a, M>(Element<'a, M>);
 pub fn anchor<'a, M>(content: impl Into<Element<'a, M>>) -> Anchor<'a, M> {
     Anchor(content.into())
@@ -58,10 +70,7 @@ impl<M> Widget<M, Theme, Renderer> for Anchor<'_, M> {
         viewport: &Rectangle,
     ) {
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
-            let b = layout.bounds();
-            if let Some(p) = cursor.position_over(b) {
-                LAST.set(Some((p - b.position(), b.size())));
-            }
+            note(cursor.position_over(layout.bounds()), layout.bounds());
         }
         self.0.as_widget_mut().update(tree, event, layout, cursor, r, clipboard, shell, viewport);
     }

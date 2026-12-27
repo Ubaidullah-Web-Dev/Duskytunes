@@ -163,6 +163,8 @@ pub struct Art {
     pub handle: Handle,
     pub seen: Seen,
     pub accent: Option<Color>,
+    /// Another colour of the cover, clearly different from the main one.
+    pub second: Option<Color>,
     pub small: Arc<(u32, u32, Vec<u8>)>,
 }
 
@@ -381,17 +383,19 @@ fn decode(key: &str, bytes: &[u8], cap: u32) -> Result<Art, String> {
     use image::imageops::{resize, FilterType::Triangle};
     let img = pixels(bytes, cap)?;
     let small = resize(&img, 64, 64, Triangle);
-    let accent = dominant(&small);
+    let (accent, second) = main_colours(&small).map_or((None, None), |(a, b)| (Some(a), b));
     let small = resize(&small, 40, 40, Triangle);
     Ok(Art {
         handle: hand_over(key, raw(img)),
         seen: Seen::default(),
         accent,
+        second,
         small: Arc::new((40, 40, small.into_raw())),
     })
 }
 
-fn dominant(img: &image::RgbaImage) -> Option<Color> {
+/// The colour there is most of, and the next one that looks different.
+fn main_colours(img: &image::RgbaImage) -> Option<(Color, Option<Color>)> {
     let mut bins = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 24];
     for p in img.pixels() {
         let c = Color::from_rgb8(p[0], p[1], p[2]);
@@ -406,8 +410,22 @@ fn dominant(img: &image::RgbaImage) -> Option<Color> {
         b.2 += c.b * w;
         b.3 += w;
     }
-    let best = bins.iter().max_by(|a, b| a.3.total_cmp(&b.3))?;
-    (best.3 > 0.5).then(|| Color::from_rgb(best.0 / best.3, best.1 / best.3, best.2 / best.3))
+    let most = |far_from: Option<usize>| {
+        let apart = |i: &usize| {
+            far_from.is_none_or(|j| {
+                let d = i.abs_diff(j);
+                d.min(24 - d) >= 2
+            })
+        };
+        (0..24).filter(apart).max_by(|a, b| bins[*a].3.total_cmp(&bins[*b].3))
+    };
+    let colour = |i: usize| {
+        let (r, g, b, w) = bins[i];
+        Color::from_rgb(r / w, g / w, b / w)
+    };
+    let first = most(None).filter(|i| bins[*i].3 > 0.5)?;
+    let second = most(Some(first)).filter(|i| bins[*i].3 > (bins[first].3 * 0.14).max(0.5));
+    Some((colour(first), second.map(colour)))
 }
 
 #[cfg(test)]
@@ -480,6 +498,7 @@ mod tests {
             handle: Handle::from_rgba(1, 1, vec![0; 4]),
             seen: Seen::default(),
             accent: None,
+            second: None,
             small: Arc::new((0, 0, Vec::new())),
         }
     }

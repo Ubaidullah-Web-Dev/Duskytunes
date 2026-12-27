@@ -99,7 +99,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
             let other = maybe_btn(l, Some("search"), "Another source", Some(sources(ly)));
             c = c.push(space().height(6)).push(
                 row![
-                    btn(l, Some("loading"), "Look again", false, Message::LyricsFrom("auto")),
+                    btn(l, Some("search"), "Look again", false, Message::LyricsFrom("auto")),
                     crate::widgets::anchor(other)
                 ]
                 .spacing(8),
@@ -119,7 +119,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     .pace(app.pb.speed());
     let hint: El = if ly.held && ly.synced() {
         let back = row![
-            icon("loading", fs::SM).color(l.on_accent(l.accent)),
+            icon("mic", fs::SM).color(l.on_accent(l.accent)),
             label("Back to the song").size(fs::SM).color(l.on_accent(l.accent))
         ]
         .spacing(8)
@@ -151,7 +151,7 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     let from = if long { from.fill() } else { from };
     let more = icon("chevron-down", fs::XS).color(l.ink_faint());
     let from = container(row![from, more].spacing(6).align_y(Center)).padding([0, 6]);
-    let from = crate::widgets::anchor(row_btn(l, from, 24.0, None, None, sources(ly)));
+    let from = row_btn(l, from, 24.0, None, None, sources(ly));
     let card = ib("card")
         .dia(26.0)
         .size(fs::MD)

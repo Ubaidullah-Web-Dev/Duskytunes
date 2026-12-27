@@ -43,10 +43,6 @@ fn seal<'a>(app: &App, d: f32, sign: &str) -> El<'a> {
         .style(plate_bare(seal_ink(app), d * 0.2))
         .into()
 }
-fn disc<'a>(app: &App, name: &'static str, d: f32, msg: Message) -> El<'a> {
-    let l = &app.look;
-    solid(name, d * 0.43, (d, d), d / 2.0, (l.accent, l.on_accent(l.accent)), None, msg)
-}
 fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(MINCHO_BOLD).size(40.0).color(app.look.p.ink).fill().into()
 }
@@ -138,7 +134,7 @@ pub fn bar(app: &App) -> El<'_> {
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(3)),
         sign("previous", 24.0, l.p.ink, l.accent, call("prev_track")),
-        sign(t.icon, 34.0, l.p.ink, l.accent, toggle_play()),
+        play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 24.0, l.p.ink, l.accent, call("next_track")),
     ]
     .spacing(14)
@@ -152,7 +148,8 @@ pub fn bar(app: &App) -> El<'_> {
             .push(clock(app.pb.duration));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
-    container(column![hline(alpha(l.p.ink, 0.2)), r]).height(foot()).style(bg(l.p.paper)).into()
+    let r = column![hline(alpha(l.p.ink, 0.2)), r].height(foot());
+    floor(app, l.p.paper, 0.0, r)
 }
 
 pub(super) fn paper(app: &App) -> impl Fn(&iced::Theme) -> container::Style {
@@ -324,7 +321,7 @@ fn hero(app: &App, w: f32, edge: f32) -> El<'_> {
         label(t.by).size(28.0).color(l.p.ink).fill(),
         space().height(6),
         row![
-            disc(app, t.icon, 84.0, t.play),
+            play_key(app, t.icon, 84.0, t.play),
             sign("next", 30.0, l.p.ink, l.accent, call("next_track")),
             like(app, 28.0, (l.p.ink, l.accent, l.accent))
         ]
@@ -350,7 +347,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         big_middle(list.title, 50.0, MINCHO_BOLD, 1.05, l.p.ink, 2.0),
         label(list.meta.clone()).size(18.0).color(l.p.ink).fill().center(),
         space::vertical(),
-        disc(app, "play", 80.0, Message::PlayFrom(None, Some(false))),
+        play_key(app, "play", 80.0, Message::PlayFrom(None, Some(false))),
         list.tools(app),
         space().height(10)
     ]
@@ -365,12 +362,14 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let on = list.plays(app, i);
         let c = if on { l.accent } else { l.p.ink };
         let q = if on { l.accent } else { quiet(app) };
-        let mut r = row![
-            label((i + 1).to_string()).font(BRUSH).size(24.0).color(c).width(44),
-            label(t.title()).size(21.0).color(c).fill()
-        ]
-        .align_y(Center)
-        .spacing(12);
+        let number: El = if on {
+            sounding(app, 28.0, c)
+        } else {
+            label((i + 1).to_string()).font(BRUSH).size(24.0).color(c).into()
+        };
+        let mut r = row![container(number).width(44), label(t.title()).size(21.0).color(c).fill()]
+            .align_y(Center)
+            .spacing(12);
         if w >= 520.0 {
             r = r.push(label(t.artists()).size(20.0).color(q).fill());
         }
@@ -530,7 +529,7 @@ pub fn player(app: &App) -> El<'_> {
         space().height(14),
         row![
             sign("previous", 34.0, l.p.ink, l.accent, call("prev_track")),
-            disc(app, t.icon, 104.0, toggle_play()),
+            play_key(app, t.icon, 104.0, toggle_play()),
             sign("next", 34.0, l.p.ink, l.accent, call("next_track")),
             label(clock).size(23.0).color(l.p.ink)
         ]
@@ -571,7 +570,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     .spacing(2);
     let keys = row![
         sign("previous", 26.0, l.p.ink, l.accent, call("prev_track")),
-        disc(app, t.icon, 60.0, toggle_play()),
+        play_key(app, t.icon, 60.0, toggle_play()),
         sign("next", 26.0, l.p.ink, l.accent, call("next_track"))
     ]
     .spacing(18)

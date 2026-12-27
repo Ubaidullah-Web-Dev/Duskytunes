@@ -3,7 +3,34 @@
 const ROUNDS_ITSELF = -1;
 
 fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
-    return metro(at, size);
+    switch i32(s.p.x) {
+        case 9: { return cosmos(at, size); }
+        default: { return metro(at, size); }
+    }
+}
+
+/// ink: gold, stars.
+fn cosmos(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = at - size * 0.5;
+    let d = length(v);
+    let r = size.y * 0.42;
+    var c = vec4(0.0);
+    let i = floor(at / 19.0);
+    let h = hash(i + 5.0);
+    let w = vec2(hash(i + 11.0), hash(i + 23.0));
+    c = over(c, s.ink[1], edge(length((fract(at / 19.0) - 0.1 - w * 0.8) * 19.0) - 0.4 - h * 0.6) * (0.25 + 0.5 * h));
+    c = over(c, s.ink[0], edge(abs(d - r) - 0.5) * 0.5);
+    c = over(c, s.ink[0], edge(abs(d - r * 0.68) - 0.5) * 0.45);
+    let a = atan2(v.x, -v.y);
+    if (a > 0.0 && a < 2.4) { c = over(c, s.ink[0], edge(abs(d - r) - 1.4)); }
+    c = over(c, s.ink[1], edge(length(v - vec2(sin(2.4), -cos(2.4)) * r) - 3.6));
+    c = over(c, s.ink[0], edge(length(v - vec2(-0.86, 0.5) * r * 0.68) - 4.2));
+    c = over(c, s.ink[0], edge(d - r * 0.36));
+    let q = abs(v);
+    let p = vec2(max(q.x, q.y), min(q.x, q.y));
+    let m = r * 0.045;
+    let n = normalize(vec2(m, r * 0.27 - m));
+    return over(c, s.ink[2], edge(dot(p - vec2(r * 0.27, 0.0), n)));
 }
 
 /// ink: paper, ink, then the lines.

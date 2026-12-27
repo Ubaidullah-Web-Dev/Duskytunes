@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     #[test]
     fn every_statue_is_inked_in_the_colours_asked_for() {
-        for (who, f) in FIGURES.iter().enumerate() {
+        let check = |who: usize, f: &Figure| {
             for light in [false, true] {
                 let (ink, body) = (Color::from_rgb8(255, 0, 0), Color::from_rgb8(0, 0, 255));
                 let s = render(Spec { who, light, ink, body, height: 200 }).unwrap();
@@ -129,7 +129,13 @@ mod tests {
                 assert!(pixels.chunks_exact(4).all(|p| p[1] == 0), "no colour of its own");
                 assert_eq!(pixels[3], 0, "clear around it");
             }
-        }
+        };
+        let all: Vec<_> = FIGURES.iter().enumerate().collect();
+        std::thread::scope(|s| {
+            for some in all.chunks(all.len().div_ceil(3)) {
+                s.spawn(|| some.iter().for_each(|(who, f)| check(*who, f)));
+            }
+        });
     }
 
     #[test]

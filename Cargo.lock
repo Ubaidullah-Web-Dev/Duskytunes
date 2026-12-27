@@ -1598,6 +1598,7 @@ dependencies = [
  "libm",
  "naga",
  "reqwest",
+ "resvg",
  "serde",
  "serde_json",
  "tokio",

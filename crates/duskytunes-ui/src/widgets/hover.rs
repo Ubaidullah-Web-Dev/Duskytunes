@@ -88,6 +88,7 @@ impl Glide {
             Face::Glass | Face::Ink => (260.0, 1.9),
             Face::Minimal => (420.0, 2.0),
             Face::Metro => (330.0, 2.0),
+            Face::Cosmos => (240.0, 2.0),
             _ => (620.0, 1.8),
         };
         self.moving = fading;
@@ -269,6 +270,35 @@ impl Look {
                     quad(r, u, plain(1.5), beam(u, g.x.at, clear(self.accent, k), none));
                 }
             }
+            Face::Cosmos => {
+                // A star on the line below that follows the pointer and draws a tail behind it.
+                let (c, none) = (clear(self.accent, 0.13 * k), clear(self.accent, 0.0));
+                quad(r, b, plain(0.0), beam(b, g.x.at, c, none));
+                if g.goal[3] == row.y + row.height {
+                    let u = under(1.5);
+                    let x = g.x.at.clamp(u.x + 8.0, (u.x + u.width - 8.0).max(u.x + 8.0));
+                    quad(r, u, plain(0.0), beam(u, x, clear(self.accent, k), none));
+                    let tail = (g.x.speed * 0.16).clamp(-220.0, 220.0);
+                    if tail.abs() > 6.0 {
+                        let (from, to) = if tail > 0.0 { (x - tail, x) } else { (x, x - tail) };
+                        let (from, to) = (from.max(u.x), to.min(u.x + u.width));
+                        let t = Rectangle { x: from, y: u.y - 1.0, width: to - from, height: 3.0 };
+                        let light = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
+                            .add_stop(0.0, if tail > 0.0 { none } else { clear(self.ink, k) })
+                            .add_stop(1.0, if tail > 0.0 { clear(self.ink, k) } else { none });
+                        quad(r, t, plain(1.5), Background::from(light));
+                    }
+                    let d = 24.0;
+                    let at =
+                        Rectangle { x: x - d / 2.0, y: u.y + 0.75 - d / 2.0, width: d, height: d };
+                    let p = [9.0, (x - row.x) * 0.012, 0.3];
+                    let inks = [clear(self.ink, k), clear(self.accent, k)];
+                    // The star stands half in the next row.
+                    r.with_layer(at.expand(2.0), |r| {
+                        super::scene::scene(super::scene::Kind::Star, &p, &inks).paint(r, at);
+                    });
+                }
+            }
             Face::Metro => {
                 // A line below, and a station on it that follows the pointer.
                 quad(r, b, plain(0.0), clear(self.ink, 0.06 * k));
@@ -356,7 +386,8 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             }
         } else if here.is_some() != s.over
             || here.is_some_and(|p| {
-                matches!(worn(), Face::Glass | Face::Ink | Face::Metro) && (p.x - s.x).abs() > 3.0
+                matches!(worn(), Face::Glass | Face::Ink | Face::Metro | Face::Cosmos)
+                    && (p.x - s.x).abs() > 3.0
             })
         {
             shell.request_redraw();

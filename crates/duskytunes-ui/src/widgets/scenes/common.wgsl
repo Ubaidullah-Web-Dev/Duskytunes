@@ -68,18 +68,6 @@ fn turn(p: vec2<f32>, a: f32) -> vec2<f32> {
     return vec2(p.x * cos(a) + p.y * sin(a), p.y * cos(a) - p.x * sin(a));
 }
 
-/// Play (p.x = 0) and pause (1) as one shape: two halves of a triangle that part into two bars.
-fn toggle(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
-    let v = at / size * 24.0;
-    let k = s.p.x;
-    let r = 1.3;
-    let a = four(v, mix(vec2(7.3, 5.2), vec2(6.8, 5.6), k), mix(vec2(13.4, 8.75), vec2(8.7, 5.6), k),
-                    mix(vec2(13.4, 15.25), vec2(8.7, 18.4), k), mix(vec2(7.3, 18.8), vec2(6.8, 18.4), k));
-    let b = four(v, mix(vec2(12.0, 7.93), vec2(15.3, 5.6), k), mix(vec2(18.8, 11.95), vec2(17.2, 5.6), k),
-                    mix(vec2(18.8, 12.05), vec2(17.2, 18.4), k), mix(vec2(12.0, 16.07), vec2(15.3, 18.4), k));
-    return over(vec4(0.0), s.ink[0], edge((min(a, b) - r) * size.x / 24.0));
-}
-
 /// The distance to a shape of four corners that bulges nowhere inwards.
 fn four(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>) -> f32 {
     let near = min(min(reach(p, a, b), reach(p, b, c)), min(reach(p, c, d), reach(p, d, a)));

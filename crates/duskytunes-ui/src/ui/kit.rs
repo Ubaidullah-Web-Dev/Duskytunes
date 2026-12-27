@@ -149,6 +149,14 @@ impl IconBtn {
             Some(id) => crate::widgets::heart(id, active, self.size, accent).into(),
             None => icon(self.icon, self.size).into(),
         };
+        let plays = matches!(self.icon, "play" | "pause") && primary && self.width.is_none();
+        if let (true, Some(msg)) =
+            (plays && crate::face::now() != crate::face::Face::Minimal, msg.clone())
+        {
+            let look = Some((bone, on_bone));
+            let b = super::faces::sealed(l, self.icon, self.diameter, look, msg);
+            return if tip.is_empty() { b } else { tipped(l, b, tip) };
+        }
         let b = button(center(face))
             .quiet(self.likes.is_some())
             .padding(0)
@@ -702,6 +710,12 @@ pub fn sentence(s: &str) -> String {
     }
     let mut c = s.chars();
     c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
+}
+
+/// Words about something that is still on its way, with the sign the interface has for that.
+pub fn busy<'a>(words: &str, c: Color) -> El<'a> {
+    let words = label(words).size(fs::MD).color(c);
+    row![icon("loading", 20.0).color(c), words].spacing(12).align_y(iced::Center).into()
 }
 
 pub fn eyebrow<'a>(s: &str, c: Color) -> El<'a> {

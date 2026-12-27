@@ -222,6 +222,10 @@ impl Dress {
                 p.all(|_, y| (s.paper, ((y - from) / (h * 0.12)).clamp(0.0, 1.0) * 0.66));
                 plain(face::MINCHO_BOLD, face::MINCHO)
             }
+            Face::Cosmos => {
+                super::print::night(p, s);
+                plain(face::STARS, face::ORBIT)
+            }
             Face::Metro => {
                 let x = super::print::lines(p, s, &[M + 28.0, h - M - 20.0]);
                 Dress {
@@ -261,6 +265,19 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
         Face::Ink => p.picture(pic, empty, at, disc(cx, cy, r), 0),
         Face::Glass => p.picture(pic, empty, at, boxed(at, n * 0.2), 0),
+        // Something large gets the whole dial, a small one a ring.
+        Face::Cosmos if n > 260.0 => {
+            let r = r * 0.6;
+            super::print::dial(p, s, (cx, cy + 10.0, r), 1.38);
+            let at = (cx - r, cy + 10.0 - r, 2.0 * r, 2.0 * r);
+            p.picture(pic, empty, at, disc(cx, cy + 10.0, r), 0);
+        }
+        Face::Cosmos => {
+            let e = (n * 0.045).max(4.0);
+            p.fill(at, super::print::hoop(cx, cy, r - 1.5, 2.2), s.accent);
+            let at = (x + e, y + e, n - 2.0 * e, n - 2.0 * e);
+            p.picture(pic, empty, at, disc(cx, cy, r - e), 0);
+        }
         Face::Arcade => {
             let e = (n * 0.045).max(4.0).round();
             p.rect(at, s.wood.1);

@@ -550,7 +550,7 @@ pub fn view(app: &App) -> El<'_> {
             .height(wide / aspect)
             .content_fit(ContentFit::Contain)
             .into(),
-        None => container(icon("loading", fs::XL).color(l.ink_faint()))
+        None => container(icon("loading", 44.0).color(l.accent))
             .center_x(wide)
             .center_y(wide / aspect)
             .into(),

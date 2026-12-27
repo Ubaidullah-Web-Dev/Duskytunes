@@ -48,6 +48,8 @@ pub fn natural_line(f: Font) -> f32 {
         1.08
     } else if f.family == face::SIGNS.family {
         1.27
+    } else if f.family == face::ORBIT.family {
+        1.445
     } else if f.family == face::ROUND.family || f.family == face::MINCHO.family {
         1.3
     } else {
@@ -127,7 +129,7 @@ impl Palette {
             ink_dim: tone(self.ink_dim, 0.18),
             bone: tone(self.bone, 0.3),
             ink_on_bone: tone(self.ink_on_bone, 0.3),
-            sun: from_hsl(h, (s * 1.1).clamp(0.5, 0.86), if dark { 0.73 } else { 0.38 }),
+            sun: from_hsl(h, (s * 1.35).clamp(0.6, 0.9), if dark { 0.7 } else { 0.38 }),
             alert: self.alert,
         }
     }
@@ -215,6 +217,8 @@ pub struct Theme {
     pub wash: f32,
     pub wallpaper_theme: bool,
     pub ui_scale: f32,
+    /// The other colours while the window follows a cover, and how far it has got.
+    pub tones: Option<(crate::face::Tones, f32)>,
 }
 
 impl Default for Theme {
@@ -227,6 +231,7 @@ impl Default for Theme {
             wash: 1.0,
             wallpaper_theme: true,
             ui_scale: 1.0,
+            tones: None,
         }
     }
 }
@@ -273,6 +278,10 @@ impl Theme {
     }
 
     pub fn accent(&self, provider: &str, art: Option<Color>, playing: bool) -> Color {
+        let own = self.usual_accent(provider, art, playing);
+        self.tones.map_or(own, |(_, k)| mix(own, self.p.sun, k))
+    }
+    fn usual_accent(&self, provider: &str, art: Option<Color>, playing: bool) -> Color {
         if self.wallpaper_theme {
             return self.p.sun;
         }
@@ -673,6 +682,7 @@ pub fn resolve(skin: &str, mode: &str) -> Theme {
     };
 
     Theme {
+        tones: None,
         skin_id: skin.clone(),
         p,
         shape,

@@ -70,7 +70,7 @@ pub fn bar(app: &App) -> El<'_> {
             .align_y(Center);
     let line = seek(app, Rail::Line(3.0), 15.0, [l.accent, faint(app), l.p.ink]);
     let body = container(body).padding([0.0, edge]).height(foot()).align_y(Center);
-    stack![body, container(line).padding(pad(0.0, 0.0, 0.0, 0.0))].into()
+    floor(app, Color::TRANSPARENT, 0.0, stack![body, container(line)])
 }
 
 fn part<'a>(app: &App, w: f32, name: &str, content: impl Into<El<'a>>) -> El<'a> {
@@ -249,7 +249,7 @@ fn song<'a>(app: &'a App, list: &List<'a>, i: usize, w: f32) -> El<'a> {
     let q = if on { alpha(l.accent, 0.8) } else { quiet(app) };
     let cell = |s: String, c: Color| label(s).size(19.0).color(c).fill();
     let first: El = if on {
-        icon("music", 17.0).color(l.accent).into()
+        sounding(app, 21.0, l.accent)
     } else {
         label((i + 1).to_string()).size(19.0).color(q).into()
     };

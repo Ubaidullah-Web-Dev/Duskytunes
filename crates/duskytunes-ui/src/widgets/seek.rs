@@ -21,6 +21,10 @@ pub enum Rail {
     Brush,
     Round(f32),
     Rule,
+    /// The scale of an instrument, with a star on it.
+    Ruler,
+    /// A small planet on a thin line.
+    Planet,
     /// A train on its line. How thick the line is, how far its first and last stations are from the
     /// edges, whether the line runs on after the last one, and what is behind it.
     Train {
@@ -38,6 +42,7 @@ impl Rail {
     fn ends(self) -> (f32, f32) {
         match self {
             Rail::Train { first, last, .. } => (first, last),
+            Rail::Ruler => (14.0, 14.0),
             _ => (0.0, 0.0),
         }
     }
@@ -130,7 +135,8 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 // The doors open and close.
                 let train = matches!(self.rail, Rail::Train { .. });
                 let waves = waves || train && (0.001..0.999).contains(&s.glide.alive);
-                if train && super::scene::waits(Kind::Track) {
+                let waits = super::scene::waits;
+                if train && waits(Kind::Track) || self.rail == Rail::Ruler && waits(Kind::Ruler) {
                     shell.request_redraw();
                 }
                 if waves || s.glide.off(self.run) > px * 0.3 {
@@ -232,6 +238,18 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let light = mix(Color::WHITE, Color::from_rgb8(255, 196, 70), 0.42);
                 let body = mix(Color::WHITE, on, 0.03);
                 scene(Kind::Track, &p, &[on, off, third, ground, body, light]).paint(r, b);
+            }
+            Rail::Ruler => {
+                let edges = (b.height * 0.5).min(14.0);
+                let x = edges + (b.width - 2.0 * edges) * at;
+                let p = [x, k, self.max as f32, s.glide.alive];
+                scene(Kind::Ruler, &p, &[on, off, third]).paint(r, b);
+            }
+            Rail::Planet => {
+                bar(r, 0.0, b.width, 1.0, 0.0, off, None);
+                bar(r, 0.0, w, 2.0, 0.0, on, None);
+                let d = 9.0 + 3.0 * k;
+                bar(r, (w - d / 2.0).clamp(0.0, b.width - d), d, d, d / 2.0, on, None);
             }
             Rail::Brush => {
                 bar(r, 0.0, b.width, 1.0, 0.0, alpha(off, 0.45), None);

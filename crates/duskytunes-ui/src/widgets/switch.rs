@@ -22,6 +22,7 @@ fn measure(f: Face) -> Size {
         Face::Comic => (58.0, 33.0),
         Face::Ink => (56.0, 28.0),
         Face::Metro => (62.0, 28.0),
+        Face::Cosmos => (56.0, 28.0),
     };
     Size::new(w, h)
 }
@@ -144,6 +145,32 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let line = mix(alpha(c.ink, 0.75), c.accent, k);
             quad(x, (h - d) / 2.0, d, d, mix(c.paper, c.accent, k), edge(line, 2.0, 5.0));
             quad(x + 7.0, h / 2.0 - 3.0, d - 14.0, 6.0, alpha(c.paper, k), bare(1.0));
+        }
+        Face::Cosmos => {
+            // The moon on its orbit: a thin crescent at one end, full at the other.
+            let line = alpha(mix(c.ink, c.accent, k), 0.45 + 0.25 * hot);
+            quad(0.0, 0.0, w, h, alpha(c.accent, 0.16 * k), edge(line, 1.2, h / 2.0));
+            let d = 20.0 + 2.0 * hot;
+            let x = at(4.0, w - 4.0 - d);
+            let y = (h - d) / 2.0;
+            let lit = mix(alpha(c.ink, 0.8), c.accent, k);
+            quad(x, y, d, d, lit, bare(d / 2.0));
+            // The shadow slides off it and shrinks away behind.
+            let s = d * (0.94 - 0.94 * k);
+            if s > 0.5 {
+                quad(x + d * 0.04, y + (d - s) / 2.0, s * 0.92, s, c.paper, bare(s / 2.0));
+            }
+            for (i, r) in [(0.30, 2.4), (0.52, 1.6)] {
+                let there = (k - 0.6).max(0.0) * 2.5;
+                quad(
+                    w * i - 12.0 * k,
+                    h * (0.35 + i * 0.5),
+                    r,
+                    r,
+                    alpha(c.accent, there),
+                    bare(r / 2.0),
+                );
+            }
         }
         Face::Metro => {
             // A short line with two stations, and one carriage that goes between them.

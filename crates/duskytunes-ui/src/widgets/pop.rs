@@ -25,6 +25,8 @@ enum Manner {
     Unroll { sideways: bool, steps: f32, bar: f32 },
     /// Opens from the middle to both sides like the doors of a train.
     Doors { bar: f32 },
+    /// Four stars fly from the point it belongs to into its corners, with lines between them.
+    Chart,
     /// A line across, which then opens up like an old television.
     Tube,
 }
@@ -40,6 +42,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Comic => (Manner::Grow { small: 0.35, past: 2.6, rise: 0.0 }, 340),
         Face::Ink => (Manner::Unroll { sideways: false, steps: 0.0, bar: 11.0 }, 380),
         Face::Metro => (Manner::Doors { bar: 7.0 }, 300),
+        Face::Cosmos => (Manner::Chart, 340),
     }
 }
 
@@ -151,6 +154,11 @@ fn uncovered(
             bars[0] = Some(Rectangle { width: bar.min(c.width), ..c });
             bars[1] = Some(Rectangle { x: c.x + (c.width - bar).max(0.0), width: bar, ..c });
         }
+        Manner::Chart => {
+            (c.width, c.height) = (b.width * k, b.height * k);
+            c.x = b.x + (b.width - c.width) * from.0;
+            c.y = b.y + (b.height - c.height) * from.1;
+        }
         Manner::Tube => {
             const LINE: f32 = 4.0;
             let wide = (k / 0.4).min(1.0);
@@ -169,6 +177,22 @@ fn uncovered(
         c.width += SHADOW;
     }
     (c, bars)
+}
+
+impl<M> Pop<'_, M> {
+    fn corners(&self, r: &mut Renderer, c: Rectangle, k: f32) {
+        use super::scene::{scene, Kind};
+        let border = Border { color: self.edge, width: 1.2, ..Border::default() };
+        let q = renderer::Quad { bounds: c, border, ..renderer::Quad::default() };
+        r.fill_quad(q, Color::TRANSPARENT);
+        let far = 13.0 * (1.0 - k).powf(0.4);
+        let (x, y) = ([c.x, c.x + c.width], [c.y, c.y + c.height]);
+        for i in 0..4 {
+            let at = Rectangle::new(Point::new(x[i % 2], y[i / 2]), Size::ZERO).expand(20.0);
+            let p = [far, k * 1.6, 0.5 * (1.0 - k)];
+            scene(Kind::Star, &p, &[self.edge, self.edge]).paint(r, at);
+        }
+    }
 }
 
 impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
@@ -271,6 +295,9 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                         let border = Border { radius: radius.into(), ..Border::default() };
                         let q = renderer::Quad { bounds, border, ..renderer::Quad::default() };
                         r.fill_quad(q, self.edge);
+                    }
+                    if m == Manner::Chart {
+                        self.corners(r, uncovered(b, self.from, k.min(0.999), m).0, k);
                     }
                 });
                 return;

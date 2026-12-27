@@ -274,10 +274,10 @@ fn title_bar(app: &App) -> El<'_> {
     let account: El = if avatar.is_empty() {
         ib("account").dia(36.0).outlined().on(l, Some(Message::AccountMenu))
     } else {
-        mouse_area(container(artwork(app, avatar, 30.0, 15.0, "account")).center(36))
+        let face = mouse_area(container(artwork(app, avatar, 30.0, 15.0, "account")).center(36))
             .on_press(Message::AccountMenu)
-            .interaction(iced::mouse::Interaction::Pointer)
-            .into()
+            .interaction(iced::mouse::Interaction::Pointer);
+        crate::widgets::anchor(face).into()
     };
     let slab = container(tools).padding(3).height(36).align_y(Center).style(plate(
         l.p.paper_lift,
@@ -946,6 +946,7 @@ fn player_bar(app: &App) -> El<'_> {
     let body = stack![sides, container(centre).center_x(Fill).center_y(Fill)]
         .width(Fill)
         .height(size::PLAYER_BAR_H - 1.0);
+    let body = super::faces::floor(app, Color::TRANSPARENT, 0.0, body);
     column![hline(l.line_soft()), body].into()
 }
 
@@ -991,9 +992,10 @@ pub fn vscroll<'a>(
         .id(id)
         .width(Fill)
         .height(Fill)
-        .direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
-        ))
+        .direction(scrollable::Direction::Vertical({
+            let (wide, _) = scroller();
+            scrollable::Scrollbar::new().width(wide).scroller_width(wide)
+        }))
         .style(bar_style(l))
 }
 
@@ -1007,16 +1009,52 @@ pub fn hscroll<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     .into()
 }
 
+/// How wide the scroll bar is, and how round.
+fn scroller() -> (f32, f32) {
+    match face::now() {
+        Face::Lithic => (5.0, 0.0),
+        Face::Minimal => (1.0, 0.0),
+        Face::Material => (8.0, 4.0),
+        Face::Glass => (6.0, 3.0),
+        Face::Magazine => (3.0, 0.0),
+        Face::Arcade => (10.0, 0.0),
+        Face::Comic => (9.0, 0.0),
+        Face::Ink => (4.0, 2.0),
+        Face::Metro => (7.0, 3.5),
+        Face::Cosmos => (2.0, 1.0),
+    }
+}
+
 fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollable::Style {
-    let t = l.t.clone();
+    let quiet = l.t.line_strong();
+    let (hot, ink) = (l.accent, l.p.ink);
+    let held = |st: &scrollable::Status| match st {
+        scrollable::Status::Hovered {
+            is_vertical_scrollbar_hovered: v,
+            is_horizontal_scrollbar_hovered: h,
+            ..
+        } => *v || *h,
+        scrollable::Status::Dragged { .. } => true,
+        scrollable::Status::Active { .. } => false,
+    };
     move |theme, st| {
         let shown = !matches!(st, scrollable::Status::Active { .. });
+        let face = face::now();
+        let color = match face {
+            Face::Metro | Face::Cosmos | Face::Arcade => hot,
+            Face::Comic | Face::Minimal | Face::Magazine => ink,
+            _ if held(&st) => hot,
+            _ => quiet,
+        };
+        // Only the comic has a line around everything.
+        let line = if face == Face::Comic && shown { 2.0 } else { 0.0 };
+        let color = if face == Face::Comic && held(&st) { hot } else { color };
         let rail = scrollable::Rail {
             background: None,
             border: Border::default(),
             scroller: scrollable::Scroller {
-                background: if shown { t.line_strong() } else { Color::TRANSPARENT }.into(),
-                border: border(Color::TRANSPARENT, 0.0, 2.0),
+                background: if shown { color } else { Color::TRANSPARENT }.into(),
+                border: border(ink, line, scroller().1),
             },
         };
         scrollable::Style {

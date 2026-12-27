@@ -262,6 +262,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Arcade => arcade(p, s),
         Face::Comic => comic(p, s),
         Face::Metro => metro(p, s),
+        Face::Cosmos => cosmos(p, s),
         _ => ink(p, s),
     })
 }
@@ -617,6 +618,140 @@ fn metro(p: &mut Print<'_>, s: &Spec) {
     p.put(&t, w - M - 210.0, foot + 8.0, s.ink);
 }
 
+/// A star with four points.
+pub fn star(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
+    move |x, y| {
+        let (a, b) = ((x - cx).abs(), (y - cy).abs());
+        let (a, b) = (a.max(b), a.min(b));
+        let m = r * 0.165;
+        let long = m.hypot(r - m);
+        (((a - r) * m + b * (r - m)) / long).max(a - r)
+    }
+}
+pub fn hoop(cx: f32, cy: f32, r: f32, wide: f32) -> impl Fn(f32, f32) -> f32 {
+    move |x, y| ((x - cx).hypot(y - cy) - r).abs() - wide / 2.0
+}
+fn around(cx: f32, cy: f32, r: f32) -> Rect {
+    (cx - r, cy - r, 2.0 * r, 2.0 * r)
+}
+/// The sky at night, or a pale one by day, with its stars.
+pub fn night(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let band = if s.light { Color::WHITE } else { s.chord[1] };
+    let strong = if s.light { 0.7 } else { 0.27 };
+    p.all(|x, y| {
+        let off = (x / w - y / h) * 1.7 + ridge(x / w * 3.0 + y / h, 2.0) * 0.16;
+        let grain = 0.03 * (chance(x as i32, y as i32) - 0.5);
+        (band, ((-off * off * 1.9).exp() * strong + grain).clamp(0.0, 1.0))
+    });
+    let many = (w * h / 3400.0) as i32;
+    for i in 0..many {
+        let (x, y) = (chance(i, 3) * w, chance(i, 11) * h);
+        let r = 0.6 + chance(i, 17).powi(4) * 2.6;
+        let c = alpha(s.ink, 0.2 + 0.6 * chance(i, 23));
+        p.fill(around(x, y, r + 1.0), disc(x, y, r), c);
+    }
+    for i in 0..many / 24 {
+        let (x, y, r) = (chance(i, 31) * w, chance(i, 37) * h, 6.0 + 7.0 * chance(i, 41));
+        p.fill(around(x, y, r + 1.0), star(x, y, r), alpha(s.ink, 0.6));
+    }
+}
+/// Rings and marks around something round of radius `r`. Returns how far they reach.
+pub fn dial(p: &mut Print<'_>, s: &Spec, (cx, cy, r): (f32, f32, f32), far: f32) -> f32 {
+    let c = s.accent;
+    let reach = r * far;
+    for (at, wide, a) in [(r + 11.0, 2.4, 0.9), (reach, 1.4, 0.55), (reach + 20.0, 1.4, 0.55)] {
+        p.fill(around(cx, cy, at + 3.0), hoop(cx, cy, at, wide), alpha(c, a));
+    }
+    const MANY: f32 = 120.0;
+    let marks = |x: f32, y: f32| {
+        let (dx, dy) = (x - cx, y - cy);
+        let turn = dx.atan2(-dy).rem_euclid(TAU) / TAU * MANY;
+        let i = turn.round();
+        let long = if i % 10.0 == 0.0 { 20.0 } else { 9.0 };
+        let d = dx.hypot(dy);
+        let side = (turn - i).abs() / MANY * TAU * d - 0.9;
+        side.max((d - reach - 20.0 + long / 2.0).abs() - long / 2.0)
+    };
+    p.fill(around(cx, cy, reach + 24.0), marks, alpha(c, 0.75));
+    // The way of the song, a good third of it.
+    let end = TAU * 0.38;
+    let way = move |x: f32, y: f32| {
+        let (dx, dy) = (x - cx, y - cy);
+        let turn = dx.atan2(-dy).rem_euclid(TAU);
+        if turn <= end {
+            (dx.hypot(dy) - reach).abs() - 3.6
+        } else {
+            9.0
+        }
+    };
+    p.fill(around(cx, cy, reach + 6.0), way, c);
+    let (x, y) = (cx + reach * end.sin(), cy - reach * end.cos());
+    for i in 0..5 {
+        let r = 14.0 + 6.0 * i as f32;
+        p.fill(around(x, y, r + 1.0), disc(x, y, r), alpha(c, 0.13));
+    }
+    p.fill(around(x, y, 12.0), disc(x, y, 11.0), s.ink);
+    p.fill(around(cx, cy - reach - 40.0, 16.0), star(cx, cy - reach - 40.0, 15.0), c);
+    reach + 20.0
+}
+
+fn cosmos(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    night(p, s);
+    let tall = h > 1500.0;
+    let r = if tall { 215.0 } else { h * 0.112 };
+    let far = 1.48;
+    let (cx, cy) = (w / 2.0, if tall { 470.0 } else { M + r * far + 30.0 });
+    let reach = dial(p, s, (cx, cy, r), far);
+    let at = around(cx, cy, r);
+    p.cover(s, at, disc(cx, cy, r), 0);
+    let foot = h - M - if tall { 60.0 } else { 0.0 };
+    let from = cy + reach + if tall { 90.0 } else { 34.0 };
+    // The constellation of the words lies below them.
+    let below = foot - 112.0;
+    let sky = if tall { 150.0 } else { 78.0 };
+    let room = (w - 2.0 * M, below - sky - from);
+    let most = if tall { 150.0 } else { 112.0 };
+    let (b, _) = p.fit(&words(s), face::STARS, room, most, 1.02, Side::Middle);
+    let gap = (room.1 - b.tall).max(0.0) / 2.0;
+    p.put(&b, M, from + gap, s.ink);
+    let n = words(s).split_whitespace().count().clamp(3, 10);
+    let pitch = ((w - 2.0 * M - 60.0) / (n - 1) as f32).min(136.0);
+    let x0 = cx - pitch * (n - 1) as f32 / 2.0;
+    let mid = from + gap + b.tall + sky * 0.5;
+    let places: Vec<(f32, f32)> = (0..n)
+        .map(|i| {
+            let k = i as f32;
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let y = mid + side * sky * 0.17 + (k * 2.3).sin() * sky * 0.14;
+            (x0 + (k + (k * 1.7).sin() * 0.16) * pitch, y)
+        })
+        .collect();
+    for two in places.windows(2) {
+        let ((ax, ay), (bx, by)) = (two[0], two[1]);
+        let (ex, ey) = (bx - ax, by - ay);
+        let line = move |x: f32, y: f32| {
+            let k = (((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+            (x - ax - ex * k).hypot(y - ay - ey * k) - 1.1
+        };
+        let top = ay.min(by) - 3.0;
+        p.fill((ax - 3.0, top, ex + 6.0, ey.abs() + 6.0), line, alpha(s.accent, 0.85));
+    }
+    for (i, (x, y)) in places.into_iter().enumerate() {
+        let last = i + 1 == n;
+        let (r, c) = if last { (24.0, s.accent) } else { (13.0, s.ink) };
+        p.fill(around(x, y, r + 1.0), star(x, y, r), c);
+    }
+    let t = p.one(&s.title, face::STARS, 48.0, w - 2.0 * M, Side::Middle);
+    p.put(&t, M, foot - 88.0, s.ink);
+    let t = p.one("Duskytunes", face::STARS, 32.0, 240.0, Side::Left);
+    p.fill(around(M + 11.0, M - 8.0, 14.0), star(M + 11.0, M - 8.0, 12.0), s.accent);
+    p.put(&t, M + 32.0, M - 8.0 - t.tall / 2.0, s.ink);
+    let t = p.one(&s.artists, face::ORBIT, 28.0, w - 2.0 * M, Side::Middle);
+    p.put(&t, M, foot - 28.0, mix(s.ink, s.paper, 0.32));
+}
+
 /// Washed mountains and the red sun.
 pub fn hills(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
@@ -693,12 +828,13 @@ mod tests {
         let art = art
             .map(|a| a.to_rgba8())
             .unwrap_or_else(|| RgbaImage::from_pixel(60, 40, image::Rgba([0, 255, 0, 255])));
-        for f in Face::ALL.into_iter().filter(|f| *f != Face::Lithic) {
-            if let Ok(mut fonts) = font_system().write() {
-                for b in f.fonts() {
-                    fonts.load_font(std::borrow::Cow::Borrowed(b));
-                }
+        let faces: Vec<Face> = Face::ALL.into_iter().filter(|f| *f != Face::Lithic).collect();
+        if let Ok(mut fonts) = font_system().write() {
+            for b in faces.iter().flat_map(|f| f.fonts()) {
+                fonts.load_font(std::borrow::Cow::Borrowed(b));
             }
+        }
+        let cards = |f: Face| {
             for (light, size) in [(true, (1080, 1350)), (false, (1080, 1080)), (true, (1080, 1920))]
             {
                 let (paper, ink) = match (f, light) {
@@ -772,6 +908,19 @@ mod tests {
                     img.save(format!("{dir}/card-{}-{}.png", f.key(), size.1)).unwrap();
                 }
             }
-        }
+        };
+        // Four at a time, or this would take minutes.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    while let Some(f) =
+                        faces.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        cards(*f);
+                    }
+                });
+            }
+        });
     }
 }

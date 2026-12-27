@@ -36,6 +36,8 @@ enum Act {
         font: Font,
     },
     Cuts,
+    /// A star falls.
+    Falls,
     /// A train runs through, this far above the lower edge.
     Passes {
         up: f32,
@@ -68,6 +70,10 @@ pub fn cuts(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Cuts, inks }
 }
 
+pub fn falls(key: impl Hash, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Falls, inks }
+}
+
 pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Passes { up }, inks }
 }
@@ -85,6 +91,7 @@ impl Flourish {
             Act::Page => match face::now() {
                 Face::Ink => 620,
                 Face::Metro => 640,
+                Face::Cosmos => 900,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
                 _ => 460,
@@ -93,6 +100,7 @@ impl Flourish {
             Act::Stage { .. } => 1500,
             Act::Cuts => 640,
             Act::Passes { .. } => 1500,
+            Act::Falls => 1400,
         })
     }
 }
@@ -229,6 +237,10 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let p = [front, thick, tall, 0.0, b.width, 1.0, 0.0, 2.0];
                 let inks = [fade(accent, a), fade(accent, 0.0), ink, paper, Color::WHITE, light];
                 scene(Kind::Track, &p, &inks).paint(r, area);
+            }
+            Act::Falls => {
+                let p = [s.t, 0.82 + 0.16 * (seed / 97.0), seed];
+                scene(Kind::Comet, &p, &self.inks[..2]).paint(r, b);
             }
             Act::Cuts => {
                 for (from, tilt) in [(0.0, 0.62), (0.3, -0.5)] {

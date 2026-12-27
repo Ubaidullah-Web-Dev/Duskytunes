@@ -128,7 +128,10 @@ fn key<'a>(
     (ground, ink): (Color, Color),
     msg: Message,
 ) -> El<'a> {
-    solid(name, d * 0.47, (d, d), d / 2.0, (ground, ink), Some((black(app), 5.0)), msg)
+    if matches!(name, "play" | "pause") {
+        return sealed(&app.look, name, d, Some((ground, ink)), msg);
+    }
+    solid(name, d * 0.47, (d, d), 0.0, (ground, ink), Some((black(app), 4.0)), msg)
 }
 fn loud<'a>(app: &App, s: &str, size: f32) -> crate::widgets::label::Label {
     label(caps(s)).font(BANG).size(size).color(app.look.p.ink)
@@ -195,7 +198,7 @@ pub fn bar(app: &App) -> El<'_> {
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(3)),
         sign("previous", 30.0, ink, c[2], call("prev_track")),
-        solid(t.icon, 32.0, (70.0, 70.0), 35.0, (c[2], face::on(c[2])), None, toggle_play()),
+        key(app, t.icon, 70.0, (c[2], face::on(c[2])), toggle_play()),
         sign("next", 30.0, ink, c[2], call("next_track")),
     ]
     .spacing(16)
@@ -211,7 +214,8 @@ pub fn bar(app: &App) -> El<'_> {
             .push(clock(app.pb.duration));
     }
     let r = r.push(extras_in(app, w, ink, if l.paper_dark() { l.accent } else { c[2] }));
-    container(r).padding([0.0, edge]).height(foot()).align_y(Center).style(bg(ground)).into()
+    let r = container(r).padding([0.0, edge]).height(foot()).align_y(Center);
+    floor(app, ground, 0.0, r)
 }
 
 pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
@@ -454,7 +458,11 @@ fn strip<'a>(
     let col = c[i % 6];
     let back = if on { c[2] } else { page(app) };
     let ink = if on { face::on(back) } else { app.look.p.ink };
-    let n = label((i + 1).to_string()).font(BANG).size(30.0).color(face::on(col));
+    let n: El = if on {
+        sounding(app, 32.0, face::on(col))
+    } else {
+        label((i + 1).to_string()).font(BANG).size(30.0).color(face::on(col)).into()
+    };
     let n = container(n).center_x(60).center_y(Fill).style(bg(col));
     let line = container(space()).width(4).height(Fill).style(bg(k));
     let pic = container(artwork(app, art, 38.0, 0.0, "music")).padding(3).style(plate_bare(k, 0.0));

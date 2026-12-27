@@ -17,10 +17,6 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-fn disc<'a>(app: &App, name: &'static str, d: f32, msg: Message) -> El<'a> {
-    let l = &app.look;
-    solid(name, d * 0.43, (d, d), d / 2.0, (l.accent, l.on_accent(l.accent)), None, msg)
-}
 fn rule<'a>(app: &App, h: f32) -> El<'a> {
     container(space()).width(Fill).height(h).style(bg(app.look.p.ink)).into()
 }
@@ -61,7 +57,7 @@ pub fn bar(app: &App) -> El<'_> {
         container(to_stage(rolled(app, words), Message::Stage(!app.stage)))
             .width(Length::FillPortion(3)),
         sign("previous", 24.0, l.p.ink, l.accent, call("prev_track")),
-        disc(app, t.icon, 58.0, toggle_play()),
+        play_key(app, t.icon, 58.0, toggle_play()),
         sign("next", 24.0, l.p.ink, l.accent, call("next_track")),
     ]
     .spacing(16)
@@ -73,14 +69,15 @@ pub fn bar(app: &App) -> El<'_> {
             .push(label(time(app.pb.duration)).size(19.0));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
-    column![rule(app, 2.0), r].height(foot()).into()
+    floor(app, Color::TRANSPARENT, 0.0, column![rule(app, 2.0), r].height(foot()))
 }
 
 fn figure<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
-    let size = if w > 400.0 { 44.0 } else { 26.0 };
+    // The headline letters are too thin to be read small.
+    let (size, font) = if w > 400.0 { (44.0, DIDONE_LARGE) } else { (24.0, DIDONE) };
     let words = column![
-        label(text(it, "title")).font(DIDONE_LARGE).size(size).color(l.p.ink).fill(),
+        label(text(it, "title")).font(font).size(size).color(l.p.ink).fill(),
         italic(text(it, "subtitle"), 19.0, quiet(app)).fill()
     ]
     .spacing(3);
@@ -233,7 +230,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         para(about.join(" ")).size(19).font(DIDONE).color(quiet(app)),
         space().height(20),
         row![
-            disc(app, t.icon, 84.0, t.play),
+            play_key(app, t.icon, 84.0, t.play),
             sign("next", 30.0, l.p.ink, l.accent, call("next_track")),
             like(app, 28.0, (l.p.ink, l.accent, l.accent)),
         ]
@@ -268,8 +265,13 @@ fn entry<'a>(
 ) -> El<'a> {
     let l = &app.look;
     let c = if on { l.accent } else { l.p.ink };
+    let first: El = if on {
+        sounding(app, 26.0, c)
+    } else {
+        label(long).font(DIDONE).size(23.0).color(c).into()
+    };
     let r = row![
-        label(long).font(DIDONE).size(23.0).color(c).width(84),
+        container(first).width(84),
         label(name).size(22.0).color(c).fill(),
         row_heart(app, like, (c, l.accent)),
         container(italic(by, 20.0, if on { c } else { quiet(app) }).fill().align_right())
@@ -290,7 +292,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let about = column![
         big(list.meta.clone(), 28.0, DIDONE_IT, 1.15, l.p.ink, 3.0),
         space().height(22),
-        disc(app, "play", 84.0, Message::PlayFrom(None, Some(false))),
+        play_key(app, "play", 84.0, Message::PlayFrom(None, Some(false))),
         space().height(12),
         list.tools(app)
     ];
@@ -424,7 +426,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     art *= ((s.width - 138.0) / wide).min(1.0);
     let keys = column![
         sign("previous", 22.0, l.p.ink, l.accent, call("prev_track")),
-        disc(app, t.icon, 58.0, toggle_play()),
+        play_key(app, t.icon, 58.0, toggle_play()),
         sign("next", 22.0, l.p.ink, l.accent, call("next_track")),
         enlarge(l.p.ink, l.accent)
     ]

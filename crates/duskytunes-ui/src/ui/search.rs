@@ -279,8 +279,10 @@ fn expanded(app: &App) -> El<'_> {
     .spacing(8)
     .align_y(Center);
     let body: El = if s.items.is_empty() {
-        let m = if s.expanded_loading { "Loading\u{2026}" } else { "No results." };
-        label(m).size(fs::MD).color(l.ink_muted()).into()
+        match s.expanded_loading {
+            true => busy("Loading\u{2026}", l.ink_muted()),
+            false => label("No results.").size(fs::MD).color(l.ink_muted()).into(),
+        }
     } else if s.expanded == "songs" {
         let rows: Vec<&Value> = s.items.iter().collect();
         let o = Opts { scroll: Some(app.route().media.scroll), ..Opts::default() };

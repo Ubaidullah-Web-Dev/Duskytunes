@@ -7,7 +7,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 0: { return tapped(at); }
         case 1: { return hearted(at, size); }
         case 2: { return open(at, size); }
-        case 3: { return toggle(at, size); }
         case 4: { return track(at, size); }
         case 5: { return net(at, size); }
         case 6: { return ticket(at, size); }

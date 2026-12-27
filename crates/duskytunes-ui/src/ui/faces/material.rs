@@ -111,7 +111,14 @@ pub fn bar(app: &App) -> El<'_> {
         let on = app.pb.rating == "like";
         let look = if on { (otc, tc) } else { (tc, otc) };
         let heart = heart_now(app, 23.0, look.1);
-        r = r.push(solid_with(heart, (60.0, 60.0), 30.0, look, None, Message::ToggleLike));
+        r = r.push(solid_with(
+            heart,
+            (60.0, 60.0),
+            lobes(8.0, 2.4),
+            look,
+            None,
+            Message::ToggleLike,
+        ));
     }
     if w >= 980.0 {
         let small = |n: &'static str, m: Message| sign(n, 21.0, opc, l.accent, m);
@@ -128,11 +135,10 @@ pub fn bar(app: &App) -> El<'_> {
         offset: iced::Vector::new(0.0, 8.0),
         blur_radius: 26.0,
     };
-    container(r)
-        .padding([0, 14])
+    let r = container(r).padding([0, 14]).height(88).align_y(Center);
+    container(floor(app, Color::TRANSPARENT, 44.0, r))
         .width(w)
         .height(88)
-        .align_y(Center)
         .style(move |_| container::Style {
             shadow: shade,
             ..fill_style(ground, border(Color::TRANSPARENT, 0.0, 44.0))
@@ -364,7 +370,7 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let low = row![
         cover(app, m, 190.0, 60.0),
         space::horizontal(),
-        solid("play", 34.0, (88.0, 88.0), 30.0, (otc, tc), None, Message::PlayCard(m.clone()))
+        sealed(&app.look, "play", 88.0, Some((otc, tc)), Message::PlayCard(m.clone()))
     ]
     .align_y(iced::Bottom);
     let card =
@@ -392,9 +398,11 @@ fn entry<'a>(
         label(by).size(15.0).color(alpha(ink, 0.75)).fill()
     ]
     .spacing(2);
+    let mark: El = if on { sounding(app, 24.0, ink) } else { space().into() };
     let r = row![
         artwork(app, art, 48.0, 12.0, "music"),
         words,
+        mark,
         row_heart(app, like, (ink, if on { ink } else { l.accent })),
         label(long).size(16.0).color(alpha(ink, 0.75))
     ]
@@ -446,7 +454,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
             )
         ]
         .spacing(10),
-        list.tools(app),
+        list.more(app),
         super::super::media::filter(app, "Find in it"),
     ]
     .spacing(12)

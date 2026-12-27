@@ -329,8 +329,7 @@ impl App {
                 return Task::none();
             }
             Snd::Menu => {
-                self.menu =
-                    Some(Menu { at: self.pressed.get(), items: self.sound_items(), under: None });
+                self.menu = Some(Menu { from: self.spot(), items: self.sound_items() });
                 return Task::none();
             }
             Snd::Preset(_) | Snd::Mine(_) if self.sound.is_none() => {

@@ -121,10 +121,17 @@ pub struct MenuItem {
 
 #[derive(Debug, Clone)]
 pub struct Menu {
-    pub at: Point,
+    pub from: Spot,
     pub items: Vec<MenuItem>,
-    /// The size of the button it drops from. Then `at` is that button's corner.
-    pub under: Option<Size>,
+}
+
+/// What a menu belongs to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    pub at: Point,
+    /// The size of the button that opened it. Then `at` is that button's corner, and otherwise the
+    /// pointer.
+    pub button: Option<Size>,
 }
 
 #[derive(Debug, Clone)]
@@ -496,7 +503,9 @@ pub struct App {
     pub sound: Option<Sound>,
     pub stream: Value,
     pub quick: Quick,
-    pub account: Option<f32>,
+    pub account: Option<Spot>,
+    /// Where the menu was that has just been picked from. What it opens goes there too.
+    picked: Option<Spot>,
     pub scope: Result<live::Scope, String>,
     pub backdrop: Option<Handle>,
     pub waves: HashMap<String, Vec<f32>>,
@@ -567,11 +576,31 @@ struct Wear {
     goal: theme::Palette,
     since: Option<std::time::Instant>,
     tint: Option<iced::Color>,
+    second: Option<iced::Color>,
+    /// The same for the colours that are not part of a skin.
+    tones: Option<[(face::Tones, f32); 2]>,
 }
 
 impl Wear {
     fn dressed(&self) -> theme::Palette {
         self.tint.map_or(self.base, |c| self.base.worn(c))
+    }
+    /// Where the other colours go, as `t` would have them.
+    fn toned(&self, t: &theme::Theme) -> (face::Tones, f32) {
+        let t = theme::Theme { p: self.goal, tones: None, ..t.clone() };
+        match self.tint {
+            Some(_) => (face::Tones::of_cover(&t, self.goal.sun, self.second), 1.0),
+            None => (face::Tones::usual(&t, t.accent("youtube", None, false)), 0.0),
+        }
+    }
+    /// The colours at `k` of the way.
+    fn dye(&self, t: &mut theme::Theme, k: f32) {
+        t.p = if k >= 1.0 { self.goal } else { self.from.toward(&self.goal, k) };
+        t.tones = match self.tones {
+            Some([_, (_, 0.0)]) if k >= 1.0 => None,
+            Some([(a, i), (b, j)]) => Some((a.toward(&b, k), i + (j - i) * k)),
+            None => None,
+        };
     }
 }
 
@@ -728,7 +757,15 @@ impl App {
             shed: None,
             card: Card::default(),
             strand: strand::Strand::default(),
-            wear: Wear { base: t.p, goal: t.p, from: t.p, since: None, tint: None },
+            wear: Wear {
+                base: t.p,
+                goal: t.p,
+                from: t.p,
+                since: None,
+                tint: None,
+                second: None,
+                tones: None,
+            },
             library_tries: 0,
             flash: "",
             flash_id: 0,
@@ -736,6 +773,7 @@ impl App {
             stream: Value::Null,
             quick: Quick::default(),
             account: None,
+            picked: None,
             scope: Ok(live::Scope::default()),
             backdrop: None,
             waves: HashMap::new(),
@@ -989,7 +1027,7 @@ impl App {
 
     fn see_out(
         &mut self,
-        was: (Option<Menu>, Option<f32>, Option<Dialog>),
+        was: (Option<Menu>, Option<Spot>, Option<Dialog>),
     ) -> Option<Task<Message>> {
         use ui::overlay::Gone;
         if self.menu.is_some() || self.account.is_some() || self.dialog.is_some() {
@@ -1012,21 +1050,35 @@ impl App {
         Some(Task::perform(wait, move |()| Message::Out(id)))
     }
 
+    /// The button that was just pressed, or the pointer.
+    pub fn spot(&self) -> Spot {
+        self.picked.unwrap_or_else(|| {
+            let at = self.pressed.get();
+            match crate::widgets::anchor::last() {
+                Some((by, size)) => Spot { at: at - by, button: Some(size) },
+                None => Spot { at, button: None },
+            }
+        })
+    }
+
     pub fn recolouring(&self) -> bool {
         self.wear.since.is_some()
     }
 
     fn sync_wear(&mut self) {
         let on = self.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
-        self.wear.tint = match self.now_art() {
-            _ if !on || self.pb.now.is_none() => None,
-            Some(a) => a.accent,
-            None => self.wear.tint,
+        (self.wear.tint, self.wear.second) = match self.now_art() {
+            _ if !on || self.pb.now.is_none() => (None, None),
+            Some(a) => (a.accent, a.second),
+            None => (self.wear.tint, self.wear.second),
         };
         let goal = self.wear.dressed();
         if goal != self.wear.goal {
             let since = (!crate::widgets::fade::still()).then(std::time::Instant::now);
             self.wear = Wear { from: self.look.t.p, goal, since, ..self.wear };
+            let to = self.wear.toned(&self.look.t);
+            let usual = || (face::Tones::usual(&self.look.t, self.look.accent), 0.0);
+            self.wear.tones = Some([self.look.t.tones.unwrap_or_else(usual), to]);
         }
         let along = self
             .wear
@@ -1036,10 +1088,7 @@ impl App {
             self.wear.since = None;
         }
         let eased = along * along * (3.0 - 2.0 * along);
-        self.look.t.p = self.wear.from.toward(&self.wear.goal, eased);
-        if along >= 1.0 {
-            self.look.t.p = self.wear.goal;
-        }
+        self.wear.dye(&mut self.look.t, eased);
     }
 
     fn sync_strand(&mut self) {
@@ -1207,8 +1256,7 @@ impl App {
                 self.backdrop = open.then_some(h);
             }
             Message::AccountMenu => {
-                self.account =
-                    if self.account.is_some() { None } else { Some(self.pressed.get().x + 16.0) };
+                self.account = if self.account.is_some() { None } else { Some(self.spot()) };
             }
             Message::AccountPick(method) => {
                 if method != "tidal_sign_in" {
@@ -1224,8 +1272,8 @@ impl App {
             }
             Message::Poster => {
                 self.stage = self.pb.now.is_some();
-                self.poster =
-                    self.stage && matches!(face::now(), Face::Comic | Face::Ink | Face::Metro);
+                self.poster = self.stage
+                    && matches!(face::now(), Face::Comic | Face::Ink | Face::Metro | Face::Cosmos);
                 self.lyrics.held = false;
             }
             Message::Interface(f) => return self.change_face(f),
@@ -1378,7 +1426,10 @@ impl App {
                     }));
                 }
             }
-            Message::Key(ev) => return self.key(ev),
+            Message::Key(ev) => {
+                crate::widgets::anchor::forget();
+                return self.key(ev);
+            }
             Message::WantArt(url) => {
                 if self.art.begin(&url) {
                     return Task::perform(art::load(url), |(u, r)| Message::ArtLoaded(u, r));
@@ -1557,8 +1608,7 @@ impl App {
             }
             Message::Wearing => {}
             Message::SleepMenu => {
-                let at = self.pressed.get();
-                self.menu = Some(Menu { at, items: self.sleep_items(), under: None });
+                self.menu = Some(Menu { from: self.spot(), items: self.sleep_items() });
             }
             Message::Sleep(minutes) => {
                 self.request("set_sleep_timer", json!({ "minutes": minutes }), Pending::Report);
@@ -1889,16 +1939,15 @@ impl App {
             }
 
             Message::OpenMenu(about) => {
-                let picks = matches!(about, MenuFor::Pick(_));
                 let items = self.menu_items(about);
-                let from = crate::widgets::anchor::last().filter(|_| picks);
-                let at = self.pressed.get();
-                let (at, under) = from.map_or((at, None), |(by, size)| (at - by, Some(size)));
-                self.menu = (!items.is_empty()).then_some(Menu { at, items, under });
+                self.menu = (!items.is_empty()).then(|| Menu { from: self.spot(), items });
             }
             Message::MenuPick(i) => {
-                if let Some(m) = self.menu.take().and_then(|m| m.items.into_iter().nth(i)) {
-                    return self.apply(m.msg);
+                if let Some(m) = self.menu.take() {
+                    self.picked = Some(m.from);
+                    let task = m.items.into_iter().nth(i).map(|it| self.apply(it.msg));
+                    self.picked = None;
+                    return task.unwrap_or_else(Task::none);
                 }
             }
             Message::OpenDialog(d) => {
@@ -2139,6 +2188,7 @@ impl App {
         let t = theme::resolve(&self.prefs.skin(), &self.prefs.theme_mode());
         let wear = self.prefs.wear(&t);
         let seen = self.look.t.p;
+        let toned = self.look.t.tones;
         self.look.t = face::now().dress(t, wear);
         // This also runs after our own settings change, so use the final look directly to avoid a
         // flash.
@@ -2149,7 +2199,9 @@ impl App {
         if wear.goal != was && self.up && self.shed.is_none() && !crate::widgets::fade::still() {
             (wear.from, wear.since) = (seen, Some(std::time::Instant::now()));
         }
-        self.look.t.p = wear.from;
+        let to = wear.toned(&self.look.t);
+        wear.tones = Some([if wear.since.is_some() { toned.unwrap_or(to) } else { to }, to]);
+        wear.dye(&mut self.look.t, if wear.since.is_some() { 0.0 } else { 1.0 });
         self.wear = wear;
         theme::set_ground(!self.look.t.paper_dark());
         if self.page() == Page::Settings {
@@ -4567,7 +4619,7 @@ mod tests {
     #[test]
     fn a_menu_stays_in_sight_while_it_closes() {
         let (mut a, _rx) = app();
-        a.menu = Some(Menu { at: Point::ORIGIN, items: Vec::new(), under: None });
+        a.menu = Some(Menu { from: Spot { at: Point::ORIGIN, button: None }, items: Vec::new() });
         let _ = a.update(Message::CloseOverlay);
         assert!(a.menu.is_none() && matches!(a.gone, Some(ui::overlay::Gone::Menu(_))));
         let _ = a.update(Message::Out(a.gone_id));
@@ -4583,6 +4635,7 @@ mod tests {
             handle: Handle::from_rgba(1, 1, vec![0; 4]),
             seen: Default::default(),
             accent: Some(iced::Color::from_rgb(0.1, 0.2, 0.9)),
+            second: None,
             small: Arc::new((1, 1, vec![0; 4])),
         };
         a.art.insert(art::thumb("file:///x.png", 96.0), Ok(art));

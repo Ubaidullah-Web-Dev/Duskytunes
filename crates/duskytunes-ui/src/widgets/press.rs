@@ -50,6 +50,7 @@ impl<M, T, R: renderer::Renderer> Widget<M, T, R> for Press<'_, M, T, R> {
         if let (Event::Mouse(mouse::Event::ButtonPressed(_)), Some(p)) = (event, cursor.position())
         {
             self.at.set(p);
+            super::anchor::forget();
         }
         self.content.as_widget_mut().update(
             &mut tree.children[0],

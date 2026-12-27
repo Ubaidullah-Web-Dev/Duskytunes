@@ -113,6 +113,13 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { width: room.width * k, ..room };
             (open, Transformation::IDENTITY)
         }
+        // Comes round on its orbit.
+        Face::Cosmos => {
+            let turn = (1.0 - k) * 1.1;
+            let far = 96.0;
+            let by = Transformation::translate(far * turn.sin(), far * (1.0 - turn.cos()));
+            (room.expand(110.0), by * scaled(b, 0.86 + 0.14 * k))
+        }
         // Runs in from the right and stops in its place.
         Face::Metro => (room, Transformation::translate(room.width * (1.0 - k), 0.0)),
     }

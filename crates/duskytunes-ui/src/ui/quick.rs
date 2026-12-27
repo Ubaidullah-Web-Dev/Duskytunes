@@ -343,7 +343,7 @@ pub fn under_at<'a>(
     stack![rest.into(), panel].width(Fill).into()
 }
 
-pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
+pub fn account_menu(app: &App, from: crate::app::Spot, closing: bool) -> El<'_> {
     let l = &app.look;
     let pb = &app.pb;
     let is = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
@@ -446,7 +446,8 @@ pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
     col = col.push(act(td, "tidal", "Sign in to TIDAL", ("tidal_sign_in", "tidal_sign_out")));
     const W: f32 = 248.0;
     let menu = float::frame(l, false, container(col).padding(6)).width(W);
-    let x = (right - W).min(app.size.width - W - 8.0).max(8.0);
+    let tall = if code.is_empty() && !td { 292.0 } else { 340.0 };
+    let hung = super::overlay::hang(from, (W, tall), app.size, super::faces::rail());
     let t = l.t.clone();
     let away = button(space()).width(Fill).height(Fill).on_press(Message::CloseOverlay).style(
         move |_, _| looks::Style {
@@ -458,12 +459,9 @@ pub fn account_menu(app: &App, right: f32, closing: bool) -> El<'_> {
         },
     );
     let menu: El = if closing { menu.into() } else { opaque(menu) };
-    let menu = float::opening(l, false, menu).from(0.85, 0.0).closing(closing);
+    let menu = float::opening(l, false, menu).from(hung.from.0, hung.from.1).closing(closing);
     let away: El = if closing { space().into() } else { away.into() };
-    stack![away, container(menu).padding(pad(theme::size::TITLE_BAR_H, 0.0, 0.0, x))]
-        .width(Fill)
-        .height(Fill)
-        .into()
+    stack![away, hung.lay(app.size, menu)].width(Fill).height(Fill).into()
 }
 
 #[cfg(test)]

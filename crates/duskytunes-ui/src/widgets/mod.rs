@@ -1,3 +1,4 @@
+pub mod hand;
 pub mod icon;
 pub mod label;
 
@@ -37,17 +38,17 @@ pub mod film;
 pub mod flourish;
 pub mod frieze;
 pub mod glide;
+pub mod heavens;
 pub mod letters;
 pub mod morph;
+pub mod orbit;
 pub mod pill;
 pub mod pop;
 pub mod swarm;
 pub mod switch;
 pub mod tally;
-pub mod toggle;
 pub use blade::blade;
 pub use pop::{pop, shade};
-pub use toggle::toggle;
 pub mod keep;
 pub mod scene;
 pub mod seek;

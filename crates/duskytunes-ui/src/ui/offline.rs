@@ -30,7 +30,7 @@ pub fn strip(app: &App) -> El<'_> {
             let [back, front, ..] = face::containers(&l.t, l.accent);
             (back, front)
         }
-        Face::Arcade => (l.p.paper_lift, l.accent),
+        Face::Arcade | Face::Cosmos => (l.p.paper_lift, l.accent),
         Face::Comic | Face::Metro => {
             let c = face::chord(&l.t, l.accent)[2];
             (c, face::on(c))

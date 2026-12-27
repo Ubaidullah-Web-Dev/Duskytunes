@@ -6,7 +6,7 @@ use iced::font::{Style, Weight};
 use iced::{Color, Font};
 use std::sync::atomic::{AtomicU8, Ordering};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum Face {
     #[default]
@@ -19,6 +19,7 @@ pub enum Face {
     Comic,
     Ink,
     Metro,
+    Cosmos,
 }
 use Face::*;
 
@@ -63,6 +64,10 @@ pub const MINCHO: Font = Font::with_name("Dt Mincho");
 pub const MINCHO_BOLD: Font = face("Dt Mincho", Weight::ExtraBold);
 pub const BRUSH: Font = Font::with_name("Dt Brush");
 pub const SIGNS: Font = face("Dt Signs", Weight::Medium);
+/// Forum. Lithic has it too, so it is always there.
+pub const STARS: Font = Font::with_name("Forum");
+pub const ORBIT: Font = Font::with_name("Dt Orbit");
+pub const ORBIT_BOLD: Font = face("Dt Orbit", Weight::Semibold);
 pub const SIGNS_BOLD: Font = face("Dt Signs", Weight::ExtraBold);
 
 macro_rules! cut {
@@ -70,8 +75,8 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 9] =
-        [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro];
+    pub const ALL: [Face; 10] =
+        [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -84,6 +89,7 @@ impl Face {
             Comic => "comic",
             Ink => "ink",
             Metro => "metro",
+            Cosmos => "cosmos",
         }
     }
     pub fn name(self) -> &'static str {
@@ -97,6 +103,7 @@ impl Face {
             Comic => "Comic",
             Ink => "Ink",
             Metro => "Metro",
+            Cosmos => "Cosmos",
         }
     }
     /// What it draws to the sound on its home page.
@@ -111,6 +118,7 @@ impl Face {
             Comic => "the big bang",
             Ink => "the brush circle",
             Metro => "the network",
+            Cosmos => "the dial",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -128,6 +136,7 @@ impl Face {
             Comic => "Panels, bubbles and loud lettering",
             Ink => "Brush, washed mountains and a red sun",
             Metro => "A subway map, and your song is the train",
+            Cosmos => "A star atlas, and your songs are planets",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -150,6 +159,7 @@ impl Face {
             Comic => cut!("DtBang-Regular", "DtComic-Bold"),
             Ink => cut!("DtMincho-Regular", "DtMincho-ExtraBold", "DtBrush-Regular"),
             Metro => cut!("DtSigns-Medium", "DtSigns-ExtraBold"),
+            Cosmos => cut!("DtOrbit-Regular", "DtOrbit-SemiBold"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -163,6 +173,7 @@ impl Face {
             Comic => COMIC,
             Ink => MINCHO,
             Metro => SIGNS,
+            Cosmos => ORBIT,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -176,6 +187,7 @@ impl Face {
             Comic => BANG,
             Ink => MINCHO_BOLD,
             Metro => SIGNS_BOLD,
+            Cosmos => ORBIT_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -189,6 +201,7 @@ impl Face {
             Comic => BANG,
             Ink => MINCHO_BOLD,
             Metro => SIGNS_BOLD,
+            Cosmos => STARS,
         })
     }
 
@@ -202,6 +215,7 @@ impl Face {
             Glass => (17.0, 34.0),
             Ink => (5.0, 8.0),
             Metro => (4.0, 6.0),
+            Cosmos => (3.0, 4.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -213,7 +227,7 @@ impl Face {
     }
 
     pub fn drawn_dark(self) -> bool {
-        matches!(self, Lithic | Glass | Arcade)
+        matches!(self, Lithic | Glass | Arcade | Cosmos)
     }
     pub fn colours(self, dark: bool) -> Option<Palette> {
         // In order: background, raised background, text, quiet text, buttons, text on buttons,
@@ -256,6 +270,11 @@ impl Face {
                 ["#f6f5f0", "#ffffff", "#15171a", "#666a70", "#15171a", "#f6f5f0", "#e1251b"],
                 ["#0f1114", "#1b1e23", "#f4f3ee", "#a3a7ad", "#f4f3ee", "#0f1114", "#ff4a3d"],
             ),
+            // An old atlas by day.
+            Cosmos => (
+                ["#e6ebf4", "#f5f8fc", "#141c3a", "#56608a", "#8c5f16", "#ffffff", "#8c5f16"],
+                ["#0a1024", "#121a38", "#f4ead4", "#9aa2c0", "#d8b46c", "#0a1024", "#d8b46c"],
+            ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
             if dark { night } else { day }.map(hex);
@@ -286,7 +305,58 @@ pub enum Wear {
     Own { dark: bool },
 }
 
+/// All colours of an interface besides its palette.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tones {
+    pub chord: [Color; 6],
+    pub holds: [Color; 4],
+}
+
+impl Tones {
+    pub fn usual(t: &Theme, accent: Color) -> Tones {
+        Tones { chord: usual_chord(t, accent), holds: usual_containers(t, accent) }
+    }
+    /// The same colours turned until they match a cover. How bright each is stays as it was, but
+    /// they come closer together, or half of them would have nothing to do with the cover.
+    pub fn of_cover(t: &Theme, accent: Color, second: Option<Color>) -> Tones {
+        let (h, s, _) = to_hsl(accent);
+        let own = usual_chord(t, accent);
+        let first = to_hsl(own[0]).0;
+        // The lines of a map must be told apart.
+        let near = if now() == Metro { 0.75 } else { 0.2 };
+        let mut chord = own.map(|c| {
+            let (own_h, own_s, l) = to_hsl(c);
+            let off = (own_h - first + 1.5).rem_euclid(1.0) - 0.5;
+            from_hsl((h + off * near).rem_euclid(1.0), own_s.min(0.88), l)
+        });
+        let beside = second.map_or((h + 0.05).rem_euclid(1.0), |c| to_hsl(c).0);
+        let strong = to_hsl(second.unwrap_or(accent)).1.clamp(0.45, 0.85);
+        chord[1] = from_hsl(beside, strong, to_hsl(own[1]).2);
+        if now() == Comic {
+            // Its loudest colour stands on the first one, in titles too.
+            chord[1] = from_hsl(h, 0.88, to_hsl(own[1]).2);
+            chord[2] = from_hsl(beside, 0.92, 0.66);
+        }
+        let hold = |h: f32, l: f32| from_hsl(h, s.clamp(0.3, 0.8) * 0.72, l);
+        let on = |h: f32, l: f32| from_hsl(h, 0.85, l);
+        let holds = if t.paper_dark() {
+            [hold(h, 0.27), on(h, 0.93), hold(beside, 0.28), on(beside, 0.92)]
+        } else {
+            [on(h, 0.89), on(h, 0.15), on(beside, 0.9), on(beside, 0.15)]
+        };
+        Tones { chord, holds }
+    }
+    pub fn toward(&self, to: &Tones, k: f32) -> Tones {
+        let f = |i: usize| mix(self.chord[i], to.chord[i], k);
+        let g = |i: usize| mix(self.holds[i], to.holds[i], k);
+        Tones { chord: std::array::from_fn(f), holds: std::array::from_fn(g) }
+    }
+}
+
 pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
+    t.tones.map_or_else(|| usual_chord(t, accent), |(tones, _)| tones.chord)
+}
+fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
     if t.skin_id.starts_with("own:") && now() != Lithic {
         return match now() {
             Glass => ["#ff3d81", "#7b3cff", "#ff9a3d", "#2f5bff", "#e23b9c", "#7b3cff"],
@@ -296,6 +366,10 @@ pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ff4a3d", "#4a90ff", "#ffc62e", "#22b573", "#ff8a2b", "#b678dc"]
             }
             Metro => ["#e1251b", "#0a59c4", "#f7b500", "#008a4b", "#ef6c00", "#8b3fae"],
+            Cosmos if t.paper_dark() => {
+                ["#d8b46c", "#6f88dc", "#e8d3a0", "#7fc0b4", "#e09a80", "#b49ae0"]
+            }
+            Cosmos => ["#8c5f16", "#4a63b8", "#b98a3c", "#2f7f74", "#b0573c", "#6f55a8"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }
@@ -310,6 +384,9 @@ pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
 }
 
 pub fn containers(t: &Theme, accent: Color) -> [Color; 4] {
+    t.tones.map_or_else(|| usual_containers(t, accent), |(tones, _)| tones.holds)
+}
+fn usual_containers(t: &Theme, accent: Color) -> [Color; 4] {
     if t.skin_id == "own:material" {
         if t.paper_dark() {
             return ["#46316b", "#eedfff", "#61354a", "#ffd8e6"].map(hex);
@@ -354,6 +431,27 @@ mod tests {
     use std::cell::Cell;
     thread_local!(pub static WORN: Cell<Face> = const { Cell::new(Face::Lithic) });
 
+    #[test]
+    fn every_interface_takes_the_colours_of_a_cover() {
+        let apart = |a: f32, b: f32| ((a - b + 1.5).rem_euclid(1.0) - 0.5).abs();
+        for f in Face::ALL.into_iter().filter(|f| *f != Lithic) {
+            put_on(f);
+            for dark in [true, false] {
+                let t = f.dress(Theme::default(), Wear::Own { dark });
+                for h in [0.02, 0.08, 0.33, 0.6, 0.8] {
+                    let cover = from_hsl(h, 0.7, 0.5);
+                    let tones = Tones::of_cover(&t, cover, None);
+                    let hue = |c: Color| to_hsl(c).0;
+                    assert!(apart(hue(tones.chord[1]), h) < 0.07, "{f:?} {dark} {h}");
+                    assert!(apart(hue(tones.holds[0]), h) < 0.02, "{f:?} {dark} {h}");
+                    for (ground, on) in [(0, 1), (2, 3)] {
+                        let l = |i: usize| crate::theme::luma(tones.holds[i]);
+                        assert!((l(ground) - l(on)).abs() > 0.35, "{f:?} {dark} {h}: readable");
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn every_interface_is_complete() {
         for f in Face::ALL {

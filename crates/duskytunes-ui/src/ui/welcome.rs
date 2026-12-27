@@ -272,7 +272,7 @@ fn places<'a>(l: &Look, w: &Welcome) -> El<'a> {
     let now = w.to.unwrap_or(w.step);
     let round = match face::now() {
         Face::Lithic => -2.0,
-        Face::Material | Face::Glass | Face::Ink | Face::Metro => 3.0,
+        Face::Material | Face::Glass | Face::Ink | Face::Metro | Face::Cosmos => 3.0,
         _ => 0.0,
     };
     let all = (0..STEPS).map(|i| {
@@ -322,7 +322,7 @@ fn wide_plate<'a>(
     let b = button(container(face).center_y(Fill)).padding([0, 26]).height(46);
     let b = b.on_press(Message::Welcome(msg)).style(|_, _| looks::Style::default());
     let round = match face::now() {
-        Face::Material | Face::Glass | Face::Metro => 23.0,
+        Face::Material | Face::Glass | Face::Metro | Face::Cosmos => 23.0,
         _ => l.radius(),
     };
     let (back, line, hot) = if loud {

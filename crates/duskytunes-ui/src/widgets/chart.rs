@@ -1,6 +1,7 @@
 //! Bars for the recap, in the manner of each interface. The one under the pointer says what it is.
 
 use super::fade::along;
+use super::scene::{scene, Kind};
 use crate::face::{self, Face};
 use crate::theme::{alpha, fs, mix};
 use iced::advanced::layout::{self, Layout};
@@ -10,8 +11,8 @@ use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
 use iced::alignment::Vertical;
 use iced::border::Radius;
 use iced::{
-    window, Background, Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle,
-    Renderer, Shadow, Size, Theme, Vector,
+    gradient, window, Background, Border, Color, Element, Event, Font, Length, Pixels, Point,
+    Rectangle, Renderer, Shadow, Size, Theme, Vector,
 };
 use std::time::{Duration, Instant};
 
@@ -162,6 +163,19 @@ impl Look {
                 let hair = (w * 0.14).max(1.0);
                 let x = mid + w * 0.3 + lean * 0.3;
                 quad(r, rect(x, foot - h * 0.97, hair, h * 0.4), hair, alpha(c, 0.7));
+            }
+            Face::Cosmos => {
+                // A star over its thread.
+                let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.45) };
+                let thread = gradient::Linear::new(iced::Radians(0.0))
+                    .add_stop(0.0, alpha(c, 0.1))
+                    .add_stop(1.0, alpha(c, 0.9));
+                quad(r, up(if hot { 2.4 } else { 1.4 }), 0.0, thread);
+                let d = (slot.width * 0.8).clamp(7.0, if loud || hot { 26.0 } else { 18.0 });
+                let at = rect(mid - d / 2.0, foot - h - d / 2.0, d, d);
+                let star = if loud || hot { c } else { self.ink };
+                let p = [d * 0.42, 0.0, if loud || hot { 0.45 } else { 0.0 }];
+                scene(Kind::Star, &p, &[star, c]).paint(r, at);
             }
             Face::Metro => {
                 // A line with a station at its end.

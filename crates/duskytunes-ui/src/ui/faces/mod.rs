@@ -5,6 +5,7 @@
 mod arcade;
 pub use arcade::{sky, wood};
 mod comic;
+pub mod cosmos;
 mod glass;
 mod ink;
 mod magazine;
@@ -51,6 +52,7 @@ pub fn top() -> f32 {
         Face::Comic => 84.0,
         Face::Ink => 92.0,
         Face::Metro => 85.0,
+        Face::Cosmos => 96.0,
     }
 }
 pub fn foot() -> f32 {
@@ -62,7 +64,7 @@ pub fn foot() -> f32 {
         Face::Arcade => 112.0,
         Face::Comic => 104.0,
         Face::Ink => 110.0,
-        Face::Metro => 112.0,
+        Face::Metro | Face::Cosmos => 112.0,
     }
 }
 pub fn rail() -> f32 {
@@ -81,7 +83,7 @@ pub fn side(w: f32) -> f32 {
         Face::Glass => 70.0,
         Face::Magazine | Face::Comic => 44.0,
         Face::Arcade => 56.0,
-        Face::Ink | Face::Metro => 80.0,
+        Face::Ink | Face::Metro | Face::Cosmos => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -132,6 +134,7 @@ pub fn backdrop(app: &App) -> El<'_> {
             };
             ink::hills(app, r).into()
         }
+        Face::Cosmos => cosmos::sky(app, false),
         _ => space().into(),
     }
 }
@@ -204,6 +207,7 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
             let c = ["#e1251b", "#0a59c4", "#f7b500"].map(hex);
             scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, c[0], c[1], c[2]]).into()
         }
+        Face::Cosmos => scene(Pic::Mark, &[f as u8 as f32], &[a, p.ink, p.paper]).into(),
     }
 }
 
@@ -216,6 +220,7 @@ pub fn view(app: &App) -> El<'_> {
         match f {
             Face::Comic => comic::player(app),
             Face::Metro => metro::player(app),
+            Face::Cosmos => cosmos::player(app),
             _ => ink::player(app),
         }
     } else if staged {
@@ -227,6 +232,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Arcade => arcade::lyrics(app),
             Face::Comic => comic::lyrics(app),
             Face::Metro => metro::lyrics(app),
+            Face::Cosmos => cosmos::lyrics(app),
             _ => ink::lyrics(app),
         }
     } else {
@@ -240,7 +246,7 @@ pub fn view(app: &App) -> El<'_> {
         }
     };
     let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
-    let veil = (f != Face::Glass).then_some(l.p.paper);
+    let veil = (!matches!(f, Face::Glass | Face::Cosmos)).then_some(l.p.paper);
     let page = if app.lab_on() && !staged && app.size.height >= 520.0 {
         let lab = super::lab::view(app, 210.0);
         let edge = side(super::home::full_width(app));
@@ -287,6 +293,7 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
     let ground = |c: Color| container(space()).width(Fill).height(Fill).style(bg(c));
     let back: El = match face::now() {
         Face::Glass => glass::light(app).into(),
+        Face::Cosmos => stack![ground(l.p.paper), cosmos::sky(app, app.hero_live())].into(),
         Face::Material if app.stage && app.pb.now.is_some() => {
             ground(face::containers(&l.t, l.accent)[0]).into()
         }
@@ -317,6 +324,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
             let up = if app.stage && app.poster { 40.0 } else { foot() };
             flourish::passes(&song, up, [l.accent, l.p.ink, l.p.paper])
         }
+        Face::Cosmos => flourish::falls(&song, [l.accent, l.p.ink, l.p.paper]),
         _ => return None,
     })
 }
@@ -330,6 +338,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Comic => comic::nav(app),
         Face::Ink => ink::nav(app),
         Face::Metro => metro::nav(app),
+        Face::Cosmos => cosmos::nav(app),
         _ => space().into(),
     }
 }
@@ -342,6 +351,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Arcade => arcade::bar(app),
         Face::Comic => comic::bar(app),
         Face::Metro => metro::bar(app),
+        Face::Cosmos => cosmos::bar(app),
         _ => ink::bar(app),
     }
 }
@@ -355,6 +365,7 @@ fn home(app: &App) -> El<'_> {
         Face::Arcade => arcade::home(app, &day),
         Face::Comic => comic::home(app, &day),
         Face::Metro => metro::home(app, &day),
+        Face::Cosmos => cosmos::home(app, &day),
         _ => ink::home(app, &day),
     };
     scrolled(app, column![page, space().height(under(app))].width(Fill))
@@ -373,6 +384,7 @@ fn list(app: &App) -> El<'_> {
         Face::Arcade => arcade::list(app, list),
         Face::Comic => comic::list(app, list),
         Face::Metro => metro::list(app, list),
+        Face::Cosmos => cosmos::list(app, list),
         _ => ink::list(app, list),
     }
 }
@@ -385,6 +397,7 @@ fn search(app: &App) -> El<'_> {
         Face::Arcade => arcade::search(app),
         Face::Comic => comic::search(app),
         Face::Metro => metro::search(app),
+        Face::Cosmos => cosmos::search(app),
         _ => ink::search(app),
     }
 }
@@ -403,10 +416,11 @@ fn shared(app: &App) -> El<'_> {
     let up = match face::now() {
         Face::Material => 28.0,
         Face::Metro => 34.0,
+        Face::Cosmos => 20.0,
         _ => 16.0,
     };
-    // The pages of Metro all begin at the same edge, however wide the window is.
-    let whole = face::now() == Face::Metro && app.page() != Page::Settings;
+    // Some have pages that all begin at the same edge, however wide the window is.
+    let whole = matches!(face::now(), Face::Metro | Face::Cosmos) && app.page() != Page::Settings;
     let most = if whole { f32::INFINITY } else { super::home::WIDEST };
     let page = container(page).max_width(most).height(Fill);
     let float = if foot() == 0.0 && app.pb.now.is_some() { 118.0 } else { 0.0 };
@@ -421,6 +435,7 @@ pub use metro::badge as line_sign;
 pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
     match face::now() {
         Face::Metro => Some(metro::plain_line(app, height)),
+        Face::Cosmos => Some(cosmos::scale(app, height)),
         _ => None,
     }
 }
@@ -553,7 +568,7 @@ impl Day {
             all = all.push(column![head, super::home::cards(app, &some, 176.0, 18.0)].spacing(14));
         }
         if h.loading_more {
-            all = all.push(label("Loading more\u{2026}").size(fs::MD).color(l.ink_muted()));
+            all = all.push(busy("Loading more\u{2026}", l.ink_muted()));
         }
         all.into()
     }
@@ -692,17 +707,25 @@ impl<'a> List<'a> {
         };
         col = col.push(space().height((n - shown.end) as f32 * h));
         if !note.is_empty() {
-            let note = label(note).size(fs::MD).color(app.look.ink_muted());
+            let c = app.look.ink_muted();
+            let note: El = match m.loading_more {
+                true => busy(note, c),
+                false => label(note).size(fs::MD).color(c).into(),
+            };
             col = col.push(container(note).center_x(Fill).padding(20));
         }
         col.push(space().height(under(app))).width(Fill).into()
     }
     pub fn tools(&self, app: &'a App) -> El<'a> {
+        let shuffle = Message::PlayFrom(None, Some(true));
+        let shuffle = ib("shuffle").dia(44.0).size(20.0).on(&app.look, Some(shuffle));
+        row![shuffle, self.more(app)].spacing(6).align_y(Center).into()
+    }
+    /// The same for a page with a large shuffle button of its own.
+    pub fn more(&self, app: &'a App) -> El<'a> {
         let l = &app.look;
         let b = |n: &'static str| ib(n).dia(44.0).size(20.0);
-        let mut r = row![b("shuffle").on(l, Some(Message::PlayFrom(None, Some(true))))]
-            .spacing(6)
-            .align_y(Center);
+        let mut r = row![].spacing(6).align_y(Center);
         let id = text(&app.route().params, "id");
         if self.album && !crate::ids::is_local(id) {
             let d = app.route().media.data.as_ref();
@@ -742,16 +765,13 @@ fn short_head<'a>(app: &'a App, list: &List<'a>) -> El<'a> {
         Face::Ink => (art / 2.0).into(),
         _ => small.into(),
     };
-    let play_round = if matches!(f, Face::Minimal) { 0.0 } else { 26.0 };
-    let play = solid(
-        "play",
-        24.0,
-        (if f == Face::Minimal { 80.0 } else { 52.0 }, 52.0),
-        play_round,
-        (l.accent, l.on_accent(l.accent)),
-        None,
-        Message::PlayFrom(None, Some(false)),
-    );
+    let go = Message::PlayFrom(None, Some(false));
+    let play = if f == Face::Minimal {
+        let look = (l.accent, l.on_accent(l.accent));
+        solid("play", 24.0, (80.0, 52.0), 0.0, look, None, go)
+    } else {
+        sealed(l, "play", 54.0, None, go)
+    };
     let words = column![
         big(list.title, 38.0, f.title().unwrap_or(theme::bold()), 1.06, ink, 2.0),
         label(list.meta.clone()).size(17.0).color(alpha(ink, 0.8)).fill(),
@@ -821,7 +841,8 @@ pub fn found(app: &App) -> Result<Found, El<'_>> {
         container(label(m).size(fs::LG).color(c)).padding([20, 0]).into()
     };
     if s.searching {
-        return Err(say("Searching\u{2026}".into(), l.ink_muted()));
+        let wait = busy("Searching\u{2026}", l.ink_muted());
+        return Err(container(wait).padding([20, 0]).into());
     }
     if !s.error.is_empty() {
         return Err(say(s.error.clone(), l.p.alert));
@@ -919,19 +940,12 @@ pub fn here(app: &App, page: Page) -> bool {
     at == page && !(app.stage && app.pb.now.is_some())
 }
 
-fn full(name: &'static str) -> &'static str {
-    match name {
-        "next" => "next-filled",
-        "previous" => "previous-filled",
-        n => n,
-    }
-}
-
 fn glyph<'a>(name: &'static str, size: f32) -> El<'a> {
-    match name {
-        "play" | "pause" => crate::widgets::toggle(name == "pause", size).into(),
-        n => icon(full(n), size).into(),
-    }
+    icon(name, size).into()
+}
+/// Beside the song that plays, moving with it.
+fn sounding<'a>(app: &App, size: f32, c: Color) -> El<'a> {
+    icon("sounds", size).color(c).live(app.playing()).into()
 }
 pub fn rolled<'a>(app: &App, words: impl Into<El<'a>>) -> El<'a> {
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
@@ -988,6 +1002,56 @@ pub fn solid<'a>(
     msg: Message,
 ) -> El<'a> {
     solid_with(glyph(name, size).into(), wide, round, look, line, msg)
+}
+/// What the player bar lies on, in the colours of the song: every interface has its own.
+pub fn floor<'a>(app: &App, ground: Color, round: f32, bar: impl Into<El<'a>>) -> El<'a> {
+    let l = &app.look;
+    let c = face::chord(&l.t, l.accent);
+    let main = if face::now() == Face::Glass { c[0] } else { l.accent };
+    let x = if app.pb.duration > 0.0 { app.pb.shown_position() / app.pb.duration } else { 0.0 };
+    let p = [face::now() as u8 as f32, x.clamp(0.0, 1.0) as f32, 1.0];
+    let live = scene(Pic::Floor, &p, &[main, c[1]]).round(round).live(app.playing());
+    let edge = iced::Border { radius: round.into(), ..Default::default() };
+    let under =
+        container(space()).width(Fill).height(Fill).style(move |_| fill_style(ground, edge));
+    stack![bar.into()].push_under(live).push_under(under).into()
+}
+
+/// Play, on the button only this interface has.
+pub fn play_key<'a>(app: &App, name: &'static str, d: f32, msg: Message) -> El<'a> {
+    sealed(&app.look, name, d, None, msg)
+}
+/// `look`: another ground, and the sign on it.
+pub fn sealed<'a>(
+    l: &Look,
+    name: &'static str,
+    d: f32,
+    look: Option<(Color, Color)>,
+    msg: Message,
+) -> El<'a> {
+    let f = face::now();
+    let playing = name == "pause";
+    let (hot, on) = (l.accent, l.on_accent(l.accent));
+    let (ground, ink) = look.unwrap_or(match f {
+        Face::Metro if !playing => (l.p.ink, l.p.paper),
+        _ => (hot, on),
+    });
+    let plays = if f == Face::Metro { hot } else { ground };
+    // How much of it the sign takes. What has rays or spikes has less room inside.
+    let k = match f {
+        Face::Cosmos => 0.5,
+        Face::Comic => 0.52,
+        Face::Lithic | Face::Arcade | Face::Magazine => 0.54,
+        _ => 0.58,
+    };
+    button(iced::widget::center(icon(name, (d * k).round())))
+        .padding(0)
+        .width(d)
+        .height(d)
+        .on_press(msg)
+        .style(move |_, _| looks::Style { text_color: ink, ..looks::Style::default() })
+        .seal(crate::widgets::button::Seal { inks: [ground, l.p.ink, ink, plays], playing })
+        .into()
 }
 pub fn solid_with<'a>(
     pic: El<'a>,
@@ -1150,6 +1214,7 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
                 Face::Arcade => Rail::Pixels,
                 Face::Minimal | Face::Magazine | Face::Ink => Rail::Line(2.0),
                 Face::Comic => Rail::Stripes,
+                Face::Cosmos => Rail::Planet,
                 _ => Rail::Round(5.0),
             },
             max: 100.0,
@@ -1240,12 +1305,7 @@ pub fn lyric_tools<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {
     if let Some(d) = ly.doubt() {
         r = r.push(word(d.into()).color(alpha(ink, ink.a * 0.75)));
     }
-    r = r.push(crate::widgets::anchor(link(
-        word(super::lyrics::credit(ly)),
-        ink,
-        hot,
-        super::lyrics::sources(ly),
-    )));
+    r = r.push(link(word(super::lyrics::credit(ly)), ink, hot, super::lyrics::sources(ly)));
     r.push(space().width(6))
         .push(nudge("\u{2212}", -100))
         .push(link(word(super::lyrics::offset(ly.offset_ms)), ink, hot, Message::LyricsNudge(0)))

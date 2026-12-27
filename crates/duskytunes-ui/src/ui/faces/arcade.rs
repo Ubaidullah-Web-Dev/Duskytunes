@@ -54,13 +54,17 @@ pub fn sky(app: &App, i: usize) -> [Color; 8] {
         ["#3a2414", "#5c3a1e", "#855629", "#b07838", "#d49c50", "#efc27c", "#7a4c26", "#4c2e18"],
     ];
     let l = &app.look;
-    if l.t.skin_id.starts_with("own:") {
-        return PAL[world(app, i)].map(hex);
-    }
     let c = face::chord(&l.t, l.accent);
     let (from, to) = (l.p.paper, c[i % 6]);
     let at = |k: f32| mix(from, to, k);
-    [at(0.0), at(0.14), at(0.3), at(0.48), at(0.68), at(0.9), at(0.36), at(0.18)]
+    let made = [at(0.0), at(0.14), at(0.3), at(0.48), at(0.68), at(0.9), at(0.36), at(0.18)];
+    if !own(app) {
+        return made;
+    }
+    // A cover colours the sky without taking the place it shows away.
+    let k = l.t.tones.map_or(0.0, |(_, k)| k * 0.72);
+    let usual = PAL[world(app, i)].map(hex);
+    std::array::from_fn(|n| mix(usual[n], made[n], k))
 }
 pub fn wood(app: &App) -> (Color, Color) {
     let l = &app.look;
@@ -166,7 +170,7 @@ pub fn bar(app: &App) -> El<'_> {
     let mut r = row![
         container(to_stage(song, Message::Stage(!app.stage))).width(Length::FillPortion(3)),
         sign("previous", 28.0, c, gold(app), call("prev_track")),
-        sign(t.icon, 34.0, c, gold(app), toggle_play()),
+        play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 28.0, c, gold(app), call("next_track")),
     ]
     .spacing(14)
@@ -191,7 +195,7 @@ pub fn bar(app: &App) -> El<'_> {
     let r = r.push(extras(app, w.min(1379.0)));
     let r = container(r).padding([0.0, edge]).height(Fill).align_y(Center);
     let line = container(space()).width(Fill).height(LINE).style(bg(c));
-    container(column![line, r]).height(foot()).style(bg(night(app))).into()
+    floor(app, night(app), 0.0, container(column![line, r]).height(foot()))
 }
 
 pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
@@ -424,7 +428,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     if inside >= 1100.0 {
         head = head.push(container(super::super::media::filter(app, "Find")).width(220));
     }
-    let keys = row![play("Play", true, false), play("Shuffle", false, true), list.tools(app)]
+    let keys = row![play("Play", true, false), play("Shuffle", false, true), list.more(app)]
         .spacing(26)
         .align_y(Center);
     let head: El =
@@ -736,7 +740,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let c = app.look.p.ink;
     let keys = row![
         key("previous", call("prev_track")),
-        key(t.icon, toggle_play()),
+        play_key(app, t.icon, 62.0, toggle_play()),
         key("next", call("next_track"))
     ]
     .spacing(20);

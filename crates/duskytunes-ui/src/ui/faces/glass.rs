@@ -40,11 +40,6 @@ pub(super) fn pane<'a>(
 fn ink(app: &App, a: f32) -> Color {
     alpha(app.look.p.ink, a)
 }
-fn disc<'a>(app: &App, name: &'static str, d: f32, msg: Message) -> El<'a> {
-    let l = &app.look;
-    let look = (alpha(l.accent, 0.95), l.on_accent(l.accent));
-    solid(name, d * 0.45, (d, d), d / 2.0, look, None, msg)
-}
 fn width(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
@@ -106,7 +101,7 @@ pub fn bar(app: &App) -> El<'_> {
     let mut r = row![
         container(song).width(Length::FillPortion(3)),
         sign("previous", 26.0, c, ink(app, 0.6), call("prev_track")),
-        disc(app, t.icon, 62.0, toggle_play()),
+        play_key(app, t.icon, 62.0, toggle_play()),
         sign("next", 26.0, c, ink(app, 0.6), call("next_track")),
     ]
     .spacing(14)
@@ -118,7 +113,8 @@ pub fn bar(app: &App) -> El<'_> {
     // Text scrolls under this one, so it is less see-through than the others.
     let under = alpha(mix(l.p.paper, l.accent, if l.paper_dark() { 0.06 } else { 0.0 }), 0.93);
     let body = container(r).padding([0, 24]).width(w).height(96).align_y(Center);
-    container(pane(app, 48.0, [0.32, 0.16, 0.2], under, body)).width(w).height(96).into()
+    let glass = pane(app, 48.0, [0.32, 0.16, 0.2], Color::TRANSPARENT, body);
+    container(floor(app, under, 48.0, glass)).width(w).height(96).into()
 }
 
 fn title<'a>(app: &App, s: &str) -> El<'a> {
@@ -143,6 +139,9 @@ fn line<'a>(
     let mut r = row![artwork(app, art, 50.0, 15.0, "music"), words].spacing(16).align_y(Center);
     if let Some(t) = like {
         r = r.push(row_heart(app, t, (l.p.ink, l.accent)));
+    }
+    if on {
+        r = r.push(sounding(app, 26.0, l.p.ink));
     }
     let r = r.push(label(long).size(16.0).color(ink(app, 0.75)));
     let back = if on { ink(app, 0.17) } else { Color::TRANSPARENT };
@@ -211,7 +210,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             let r = row![
                 cover(app, m, 140.0, 28.0),
                 words,
-                disc(app, "play", 52.0, Message::PlayCard(m.clone()))
+                play_key(app, "play", 52.0, Message::PlayCard(m.clone()))
             ]
             .spacing(20)
             .align_y(Center);
@@ -324,7 +323,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
         label(from).size(24.0).color(ink(app, 0.75)).fill(),
         space().height(8),
         row![
-            disc(app, t.icon, 84.0, t.play),
+            play_key(app, t.icon, 84.0, t.play),
             sign("next", 32.0, l.p.ink, ink(app, 0.6), call("next_track")),
             like(app, 28.0, (l.p.ink, ink(app, 0.6), l.accent)),
         ]
@@ -358,7 +357,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         big_middle(list.title, 52.0, ROUND_BOLD, 1.04, l.p.ink, 2.0),
         label(list.meta.clone()).size(17.0).color(ink(app, 0.75)).fill().center(),
         space().height(6),
-        disc(app, "play", 84.0, Message::PlayFrom(None, Some(false))),
+        play_key(app, "play", 84.0, Message::PlayFrom(None, Some(false))),
         list.tools(app),
         super::super::media::filter(app, "Find in it"),
     ]
@@ -425,7 +424,7 @@ pub fn search(app: &App) -> El<'_> {
                     label(sentence(&text(t, "kind").to_uppercase()))
                         .size(17.0)
                         .color(ink(app, 0.75)),
-                    disc(app, "play", 64.0, Message::PlayCard(t.clone()))
+                    play_key(app, "play", 64.0, Message::PlayCard(t.clone()))
                 ];
                 r = r.push(tap(app, t, c.spacing(12).align_x(Center).width(270)));
             }
@@ -484,7 +483,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let c = l.p.ink;
     let keys = row![
         sign("previous", 26.0, c, ink(app, 0.6), call("prev_track")),
-        disc(app, t.icon, 52.0, toggle_play()),
+        play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 26.0, c, ink(app, 0.6), call("next_track")),
         container(seek(app, Rail::Round(8.0), 24.0, [l.accent, alpha(l.accent, 0.26), c]))
             .width(Fill)

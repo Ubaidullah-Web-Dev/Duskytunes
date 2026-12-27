@@ -98,6 +98,13 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             d = length(v) - far * 1.08 * t;
             wide = select(20.0, 20.0 + 130.0 * (1.0 - t), abs(v.y) < 17.0);
         }
+        // Cosmos: an orbit with the marks of an instrument.
+        case 9: {
+            d = length(v) - far * 1.08 * t;
+            let mark = abs(fract(turn / 6.2831853 * 120.0) - 0.5) * 2.0;
+            let long = select(15.0, 30.0, abs(fract(turn / 6.2831853 * 12.0) - 0.5) > 0.45);
+            wide = select(2.5, long, mark > 0.86);
+        }
         // Lithic: a cut stone.
         default: {
             let q = abs(v);

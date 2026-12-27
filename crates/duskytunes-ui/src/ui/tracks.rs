@@ -78,7 +78,7 @@ fn track_row<'a>(
     let id = t.id();
     let on = app.pb.now.as_ref().is_some_and(|n| text(n, "videoId") == id);
     let lead: El = if on {
-        icon("music", fs::MD).color(l.accent).into()
+        icon("sounds", fs::LG).color(l.accent).live(app.playing()).into()
     } else {
         label((index + 1).to_string()).font(theme::mono()).size(fs::SM).color(l.ink_muted()).into()
     };

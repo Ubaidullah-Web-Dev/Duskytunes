@@ -305,7 +305,7 @@ pub fn view(app: &App) -> El<'_> {
             Message::Reload,
         ));
     } else if !d.loaded {
-        col = col.push(note("Loading downloads\u{2026}", l.ink_muted()));
+        col = col.push(busy("Loading downloads\u{2026}", l.ink_muted()));
     }
     if d.jobs.is_empty() {
         if d.loaded && d.error.is_empty() {
@@ -425,7 +425,7 @@ fn job<'a>(app: &'a App, j: &'a Value) -> El<'a> {
     let act = match st {
         "downloading" | "queued" => tool(l, "close", Message::Call("cancel_download", id)),
         "completed" => tool(l, "folder", Message::Call("open_download", id)),
-        _ => tool(l, "loading", Message::Call("retry_download", id)),
+        _ => tool(l, "undo", Message::Call("retry_download", id)),
     };
     let r = row![artwork(app, text(j, "thumbnail"), 44.0, l.radius(), "music"), words, act]
         .spacing(12)

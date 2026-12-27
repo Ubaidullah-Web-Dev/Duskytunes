@@ -82,6 +82,13 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![head, sheet].into()
         }
+        Face::Cosmos => {
+            let back = alpha(l.p.paper_lift, 0.86);
+            container(cosmos::framed(l, container(all).height(Fill)))
+                .style(plate_bare(back, 0.0))
+                .height(Fill)
+                .into()
+        }
         // A hanging scroll with a rod at each end.
         _ => {
             let rod = || container(space()).width(Fill).height(12).style(plate_bare(line, 6.0));
@@ -99,6 +106,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Arcade => (12.0, l.accent),
         Face::Material => (15.0, l.accent),
         Face::Comic | Face::Magazine | Face::Metro => (20.0, l.p.ink),
+        Face::Cosmos => (21.0, l.accent),
         Face::Minimal => (14.0, l.ink_muted()),
         _ => (16.0, l.p.ink),
     };
@@ -119,6 +127,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Minimal => (l.p.ink, 24.0),
         Face::Magazine => (l.p.ink, 26.0),
         Face::Metro => (l.p.paper, 18.0),
+        Face::Cosmos => (l.p.ink, 23.0),
         _ => (l.p.ink, 17.0),
     };
     let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
@@ -162,6 +171,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Metro => {
             container(card(art(54.0, 0.0))).padding(10).style(plate_bare(l.p.ink, 4.0)).into()
         }
+        Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         _ => {
             let ring = ink::enso(app, 74.0, 5.0, 0.93, 3.0);
             let pic = stack![ring, iced::widget::center(art(50.0, 25.0)).width(74).height(74)];
@@ -186,7 +196,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Glass => art(46.0, 14.0),
         Face::Arcade => container(art(42.0, 0.0)).padding(2).style(bg(l.p.ink)).into(),
         Face::Comic => container(art(44.0, 0.0)).padding(2).style(bg(Color::BLACK)).into(),
-        Face::Ink => art(44.0, 22.0),
+        Face::Ink | Face::Cosmos => art(44.0, 22.0),
         Face::Metro => row![stop(l, n), art(44.0, 0.0)].spacing(10).align_y(Center).into(),
         Face::Lithic => art(48.0, l.radius()),
     };

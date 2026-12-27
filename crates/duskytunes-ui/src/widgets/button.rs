@@ -1,6 +1,7 @@
 //! iced's button, but it moves smoothly from one look to the next.
 
-use super::fade::{along, Fade, QUICK};
+use super::fade::{along, still, Fade, QUICK};
+use super::scene::{scene, waits, Kind};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell};
@@ -24,7 +25,18 @@ pub struct Button<'a, M> {
     padding: Padding,
     style: Looks<'a>,
     quiet: bool,
+    seal: Option<Seal>,
 }
+
+/// The round (or not so round) button behind play. Every interface has its own shape for it.
+#[derive(Debug, Clone, Copy)]
+pub struct Seal {
+    /// The ground, the line around it, the sign on it, and the ground while music plays.
+    pub inks: [Color; 4],
+    pub playing: bool,
+}
+/// The picture is larger than the button, for whatever stands out of it.
+const SEAL: f32 = 24.0 / 19.2;
 
 pub fn button<'a, M>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
     let content = content.into();
@@ -37,6 +49,7 @@ pub fn button<'a, M>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
         padding: Padding::ZERO,
         style: Box::new(|_, _| Style::default()),
         quiet: false,
+        seal: None,
     }
 }
 
@@ -61,6 +74,10 @@ impl<'a, M> Button<'a, M> {
         self.on_press = m;
         self
     }
+    pub fn seal(mut self, s: Seal) -> Self {
+        self.seal = Some(s);
+        self
+    }
     /// No click effect, what is inside has its own.
     pub fn quiet(mut self, on: bool) -> Self {
         self.quiet = on;
@@ -81,6 +98,8 @@ struct State {
     since: Option<Instant>,
     shown: Style,
     give: Fade,
+    near: Fade,
+    plays: Fade,
 }
 
 const GIVE: f32 = 0.07;
@@ -156,12 +175,21 @@ impl State {
     }
 }
 
+impl<M> Button<'_, M> {
+    /// Only the sun goes on moving by itself.
+    fn turns(&self) -> bool {
+        let sun = crate::face::now() == crate::face::Face::Cosmos;
+        sun && self.seal.is_some_and(|s| s.playing) && !still()
+    }
+}
+
 impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        let plays = Fade::resting(self.seal.is_some_and(|s| s.playing));
+        tree::State::new(State { plays, ..State::default() })
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
@@ -217,6 +245,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             match ev {
                 mouse::Event::ButtonPressed(mouse::Button::Left) if over => {
                     state.pressed = true;
+                    super::anchor::note(cursor.position(), layout.bounds());
                     if self.quiet {
                         super::tap::hush();
                     } else if let Some(at) = cursor.position() {
@@ -246,8 +275,21 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             // iced's own theme colours are not used, styles bring theirs from our skin.
             let goal = (self.style)(&Theme::Dark, status);
             let gives = state.give.step(status == Status::Pressed, *now, SOFT);
-            if (state.step(goal, *now) || gives) && layout.bounds().intersects(viewport) {
-                shell.request_redraw();
+            let mut moves = state.step(goal, *now) || gives;
+            if let Some(seal) = self.seal {
+                let near = matches!(status, Status::Hovered | Status::Pressed);
+                moves |= state.near.step(near, *now, SOFT);
+                moves |= state.plays.step(seal.playing, *now, SHAPE);
+                moves |= waits(Kind::Sign);
+            }
+            if layout.bounds().intersects(viewport) {
+                if moves {
+                    shell.request_redraw();
+                } else if self.turns() {
+                    if let Some(a) = crate::ui::viz::beat(true, event) {
+                        shell.request_redraw_at(a.into_inner().1);
+                    }
+                }
             }
         } else if state.status.is_some_and(|s| s != status) {
             shell.request_redraw();
@@ -269,6 +311,14 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             None => (self.style)(theme, state.status.unwrap_or(Status::Active)),
         };
         let face = |r: &mut Renderer| {
+            if let Some(seal) = &self.seal {
+                let b = layout.bounds();
+                let b = b.expand(b.width * (SEAL - 1.0) / 2.0);
+                let b = Rectangle { x: b.x.round(), y: b.y.round(), ..b };
+                let face = crate::face::now() as u8 as f32;
+                let p = [5.0, state.plays.at, face, state.near.at, state.give.at];
+                scene(Kind::Sign, &p, &seal.inks).live(self.turns()).paint(r, b);
+            }
             if s.background.is_some() || s.border.width > 0.0 || s.shadow.color.a > 0.0 {
                 r.fill_quad(
                     renderer::Quad {

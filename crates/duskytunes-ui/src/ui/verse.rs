@@ -356,6 +356,10 @@ impl Sing {
             // Room for the line with its stations.
             return if self.large() { 70.0 } else { 42.0 };
         }
+        if face::now() == Face::Cosmos {
+            // Room for the constellation.
+            return if self.large() { 92.0 } else { 54.0 };
+        }
         if self.large() {
             28.0
         } else if self == Sing::Panel && matches!(face::now(), Face::Material | Face::Glass) {
@@ -468,7 +472,7 @@ impl Row {
 
 #[derive(Default)]
 struct State {
-    key: Option<(usize, u32, u32)>,
+    key: Option<(usize, u32, u32, Font)>,
     song: Option<Arc<Song>>,
     rows: Vec<Row>,
     height: f32,
@@ -646,7 +650,7 @@ impl Widget<Message, Theme, Renderer> for Verse {
         let s = tree.state.downcast_mut::<State>();
         let w = node.size().width;
         let (size, font) = (self.sing.size(w), self.sing.font());
-        let key = (Arc::as_ptr(&self.song) as usize, w.to_bits(), theme::letter(font).to_bits());
+        let key = (Arc::as_ptr(&self.song) as usize, w.to_bits(), size.to_bits(), font);
         if s.key != Some(key) {
             let same = s.song.as_ref().is_some_and(|o| Arc::ptr_eq(o, &self.song));
             let room = (w - 2.0 * self.sing.side()).clamp(60.0, 1160.0);
@@ -788,6 +792,9 @@ impl Widget<Message, Theme, Renderer> for Verse {
             if face::now() == Face::Metro {
                 self.draw_track(s, r, b, mid);
             }
+            if face::now() == Face::Cosmos {
+                self.draw_stars(s, r, b, mid);
+            }
             self.draw_slab(s, r, b, mid);
             for (i, row) in s.rows.iter().enumerate() {
                 let turn = i.abs_diff(first).min(12) as f32 * 0.04;
@@ -924,6 +931,42 @@ impl Verse {
             let q = renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() };
             r.fill_quad(q, alpha(self.ground, clear));
         }
+    }
+
+    /// Every line of the song is a star beside it, and they are joined as they are sung.
+    fn draw_stars(&self, s: &State, r: &mut Renderer, b: Rectangle, mid: f32) {
+        const MOST: usize = 12;
+        let k = if self.sing.large() { 1.55 } else { 1.0 };
+        let now = s.active.unwrap_or(0);
+        let seen = |i: &usize| {
+            let y = mid + s.rows[*i].mid() - s.rows[*i].scroll.at - b.y;
+            (-120.0..b.height + 120.0).contains(&y)
+        };
+        let from = (0..=now).rev().take(MOST / 2).take_while(seen).last().unwrap_or(now);
+        let all: Vec<usize> = (from..s.rows.len()).take(MOST).take_while(seen).collect();
+        let places: Vec<Point> = all
+            .iter()
+            .map(|i| {
+                let row = &s.rows[*i];
+                // The same line always hangs in the same place.
+                let sway =
+                    ((*i as f32 * 2.399).sin() * 0.62 + (*i as f32 * 1.1).cos() * 0.38) * 11.0;
+                let at = (24.0 + sway) * k;
+                Point::new(at, mid + row.mid() - row.scroll.at - b.y)
+            })
+            .collect();
+        if places.is_empty() {
+            return;
+        }
+        let done = s.active.and_then(|i| self.song.lines.get(i)).map_or(0.0, |l| {
+            let from = l.at.unwrap_or_default();
+            ((s.ms - from) / (l.until - from).max(1.0)).clamp(0.0, 1.0) as f32
+        });
+        let drawn = if s.active.is_some() { (now - from) as f32 + done } else { -1.0 };
+        let area = Rectangle { width: self.sing.side(), ..b };
+        let p = [drawn, 7.0 * k, 1.2 * k.sqrt(), 1.0, 1.0, b.height * 0.16, 0.42];
+        let sky = crate::widgets::scene::figure(&places, p, [self.accent, self.ink]);
+        sky.paint(r, area);
     }
 
     fn around(&self, b: Rectangle, (top, tall, wide): (f32, f32, f32)) -> Rectangle {
@@ -1067,7 +1110,12 @@ impl Verse {
             let sung = if l.rtl { soft(lit) } else { sung.clamp(0.0, 1.0) };
             let calm = matches!(
                 face::now(),
-                Face::Minimal | Face::Glass | Face::Magazine | Face::Ink | Face::Metro
+                Face::Minimal
+                    | Face::Glass
+                    | Face::Magazine
+                    | Face::Ink
+                    | Face::Metro
+                    | Face::Cosmos
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1128,6 +1176,8 @@ pub enum Voice {
     Brush(Color),
     /// A line is laid below the words, with a station at its end.
     Line(Color),
+    /// Every word is a star below the line, and they are joined as it is sung.
+    Stars(Color),
 }
 const OUT: f32 = 0.52;
 const AFTER: f64 = 700.0;
@@ -1200,16 +1250,23 @@ impl Sung {
     }
 }
 
+/// How the words of a line are set: width, size, leading, height and least size, font, capitals
+/// and centred.
+type Cut = ([u32; 5], Font, bool, bool);
+
 #[derive(Default)]
 struct Shown {
     line: Option<usize>,
-    key: Option<(usize, Option<usize>, u32, u32)>,
+    key: Option<(usize, Option<usize>, Cut)>,
     pieces: Vec<Piece>,
     old: Vec<Piece>,
     old_size: Size,
+    /// How many stars the line before had.
+    old_stars: usize,
     size: f32,
     ms: f64,
     since: Option<Instant>,
+    stars: usize,
 }
 
 impl Widget<Message, Theme, Renderer> for Sung {
@@ -1230,7 +1287,8 @@ impl Widget<Message, Theme, Renderer> for Sung {
         if s.key.is_some_and(|k| k.0 != song) {
             s.line = self.line(self.verse.pos);
         }
-        let key = Some((song, s.line, w.to_bits(), self.size.to_bits()));
+        let sizes = [w, self.size, self.leading, self.tall, self.least].map(f32::to_bits);
+        let key = Some((song, s.line, (sizes, self.font, self.capitals, self.centred)));
         if s.key != key {
             // A new width is not a new line, so do not animate.
             let turned = s.key.is_some_and(|k| k.0 == song && k.1 != s.line);
@@ -1240,11 +1298,13 @@ impl Widget<Message, Theme, Renderer> for Sung {
                 let wide = s.pieces.iter().map(|p| p.at.x + p.size.width).fold(0.0, f32::max);
                 let tall = s.pieces.last().map_or(0.0, |p| p.at.y + s.size * self.leading);
                 s.old_size = Size::new(wide, tall);
+                s.old_stars = s.stars;
                 std::mem::swap(&mut s.old, &mut s.pieces);
             }
             s.since = None;
             s.size = self.size;
             s.pieces.clear();
+            s.stars = s.line.map_or(0, |i| self.verse.song.lines[i].words.len().min(12));
             let rest = Word { text: "\u{2026}".into(), gap: true, ..Word::default() };
             let line = s.line.map(|i| &self.verse.song.lines[i]);
             let words = match line {
@@ -1263,7 +1323,7 @@ impl Widget<Message, Theme, Renderer> for Sung {
         }
         let h =
             s.pieces.last().map_or(self.size * self.leading, |p| p.at.y + s.size * self.leading);
-        layout::Node::new(limits.resolve(Fill, Length::Shrink, Size::new(w, h)))
+        layout::Node::new(limits.resolve(Fill, Length::Shrink, Size::new(w, h + self.below())))
     }
     fn update(
         &mut self,
@@ -1298,7 +1358,7 @@ impl Widget<Message, Theme, Renderer> for Sung {
             && line.is_some_and(|i| {
                 let l = &v.song.lines[i];
                 let of = |w: &Word| (w.from..w.to + AFTER).contains(&s.ms);
-                self.voice_blinks() || l.words.iter().any(of)
+                self.voice_blinks() || self.draws_on(l, s.ms) || l.words.iter().any(of)
             });
         let entering = now.saturating_duration_since(since).as_secs_f32();
         if entering > OUT {
@@ -1342,6 +1402,12 @@ impl Widget<Message, Theme, Renderer> for Sung {
             self.draw_old(s, r, b, t.elapsed().as_secs_f32() / OUT, *viewport);
         }
         let up = (1.0 - come) * self.size * 0.18;
+        if let (Voice::Stars(hot), Some(line)) = (self.voice, s.line) {
+            let line = &self.verse.song.lines[line];
+            let area = Rectangle { height: b.height - self.below(), ..b };
+            let drawn = if fade::still() { 99.0 } else { joined(&line.words, s.ms) };
+            self.draw_line(r, area, (s.stars, s.line.unwrap_or(0)), drawn, hot, come);
+        }
         let part = |p: &Piece| Point::new(b.x + p.at.x, b.y + p.at.y + up);
         if let Some((c, px)) = self.outline {
             for p in &s.pieces {
@@ -1368,9 +1434,21 @@ impl Widget<Message, Theme, Renderer> for Sung {
     }
 }
 
+/// How many stars of a line are joined at `ms`. It travels evenly from word to word.
+fn joined(words: &[Word], ms: f64) -> f32 {
+    let n = words.len().min(12);
+    let at = |i: usize| words[(i * words.len() / n.max(1)).min(words.len() - 1)].from;
+    let Some(i) = (0..n).rev().find(|i| at(*i) <= ms) else { return -1.0 };
+    if i + 1 >= n {
+        return i as f32;
+    }
+    let part = (ms - at(i)) / (at(i + 1) - at(i)).max(1.0);
+    i as f32 + part.clamp(0.0, 1.0) as f32
+}
+
 impl Sung {
     fn leaves(&self) -> bool {
-        self.step == 0 && matches!(self.voice, Voice::Brush(_) | Voice::Print(_))
+        self.step == 0 && matches!(self.voice, Voice::Brush(_) | Voice::Print(_) | Voice::Stars(_))
     }
     fn draw_old(&self, s: &Shown, r: &mut Renderer, b: Rectangle, t: f32, view: Rectangle) {
         if t >= 1.0 {
@@ -1384,6 +1462,13 @@ impl Sung {
                 r.fill_paragraph(p.para.raw(), at, alpha(c, c.a * a), clip);
             }
         };
+        if let Voice::Stars(hot) = self.voice {
+            // The words go out, their stars stay a little longer and rise into the sky.
+            line(r, (0.0, -self.size * 0.16 * soft(t * 1.6)), 1.0 - soft(t * 2.2), view);
+            let b = Rectangle { y: b.y - self.size * 1.1 * t * t, height: s.old_size.height, ..b };
+            let line = s.line.unwrap_or(1).saturating_sub(1);
+            return self.draw_line(r, b, (s.old_stars, line), 99.0, hot, 1.0 - soft(t));
+        }
         let Voice::Brush(hot) = self.voice else {
             let up = -self.size * 0.5 * soft(t * 1.6);
             return line(r, (0.0, up), 1.0 - soft(t * 1.9), view);
@@ -1404,6 +1489,51 @@ impl Sung {
                 crate::widgets::flourish::blade(r, area, t, -0.16, [self.inks.0, hot]);
             });
         }
+    }
+
+    /// Room below the words.
+    fn below(&self) -> f32 {
+        if matches!(self.voice, Voice::Stars(_)) && self.step == 0 {
+            self.size * 1.06
+        } else {
+            0.0
+        }
+    }
+    fn draws_on(&self, l: &Line, ms: f64) -> bool {
+        let span = l.words.first().zip(l.words.last());
+        matches!(self.voice, Voice::Stars(_))
+            && span.is_some_and(|(a, z)| (a.from..z.to + AFTER).contains(&ms))
+    }
+    /// The constellation of a line, below its words. `(n, i)`: how many stars, and which line it is.
+    fn draw_line(
+        &self,
+        r: &mut Renderer,
+        b: Rectangle,
+        (n, i): (usize, usize),
+        drawn: f32,
+        hot: Color,
+        a: f32,
+    ) {
+        if n < 2 || a <= 0.01 {
+            return;
+        }
+        let tall = self.size * 1.06;
+        // The largest star may reach further than its place.
+        let area = Rectangle { y: b.y + b.height, height: tall + self.size * 0.3, ..b };
+        let pitch = (self.size * 1.9).min((b.width - self.size) / (n - 1) as f32);
+        let from = (b.width - pitch * (n - 1) as f32) / 2.0;
+        let places: Vec<Point> = (0..n)
+            .map(|k| {
+                let seed = (i * 13 + k) as f32;
+                let (x, y) = ((seed * 1.7).sin() * 0.16, (seed * 2.3).sin() * 0.2);
+                let side = if k % 2 == 0 { -0.17 } else { 0.17 };
+                Point::new(from + (k as f32 + x) * pitch, tall * (0.56 + side + y * 0.8))
+            })
+            .collect();
+        let r0 = (self.size * 0.15).clamp(6.0, 16.0);
+        let p = [drawn, r0, (self.size * 0.014).max(1.1), 1.0, 1.0, 0.0, 0.45 * a];
+        let inks = [alpha(hot, a), alpha(self.inks.0, a)];
+        crate::widgets::scene::figure(&places, p, inks).paint(r, area);
     }
 
     fn voice_blinks(&self) -> bool {
@@ -1511,6 +1641,12 @@ impl Sung {
                     let c = alpha(hot, come);
                     bar(r, x + size * 0.06, at.y + size * 0.2, size * 0.5, size * 0.94, c);
                 }
+            }
+            Voice::Stars(hot) => {
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                put(r, wait, 1.0, clip);
+                put(r, mix(ink, hot, glow * 0.75), 1.0, part);
             }
             Voice::Slam(hot) => {
                 let t = (since / 300.0).min(1.0) as f32;

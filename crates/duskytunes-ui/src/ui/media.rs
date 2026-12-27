@@ -37,7 +37,11 @@ pub fn scroll<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
 
 pub fn centred<'a>(app: &App, s: &str, retry: bool) -> El<'a> {
     let l = &app.look;
-    let mut c = column![label(s).size(fs::MD).color(l.ink_muted())].spacing(8).align_x(Center);
+    let mut c = column![].spacing(18).align_x(Center);
+    if s.ends_with('\u{2026}') {
+        c = c.push(icon("loading", 40.0).color(l.accent));
+    }
+    c = c.push(label(s).size(fs::MD).color(l.ink_muted()));
     if retry {
         c = c.push(btn(l, None, "Try again", false, Message::Reload));
     }
@@ -209,7 +213,11 @@ pub fn collection<'a>(
         String::new()
     };
     let foot = tail.unwrap_or_else(|| {
-        container(eyebrow(&note, l.ink_faint())).center_x(Fill).center_y(96).into()
+        let note = match m.loading_more {
+            true => busy(&note, l.ink_faint()),
+            false => eyebrow(&note, l.ink_faint()),
+        };
+        container(note).center_x(Fill).center_y(96).into()
     });
     scroll(app, column![container(top).padding(pad(0.0, 0.0, 12.0, 0.0)), table, foot])
 }

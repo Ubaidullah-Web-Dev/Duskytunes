@@ -167,7 +167,7 @@ pub fn view(app: &App) -> El<'_> {
         shelves = shelves.push(shelf(app, s));
     }
     if h.loading_more {
-        shelves = shelves.push(status("Loading more\u{2026}", l.ink_muted()));
+        shelves = shelves.push(busy("Loading more\u{2026}", l.ink_muted()));
     }
     let hero_h = hero_height(app);
     let words = container(hero(app)).height(hero_h - TOP - SEARCH_H).align_y(Center);

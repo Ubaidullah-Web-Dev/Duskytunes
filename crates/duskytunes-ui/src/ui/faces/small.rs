@@ -41,6 +41,7 @@ fn line(app: &App, h: f32) -> El<'_> {
             };
             (rail, [hot, mix(hot, ground, 0.56), ink])
         }
+        Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         _ => (Rail::Line(3.0), [hot, alpha(ink, 0.18), ink]),
     };
     seek(app, rail, h, inks)
@@ -87,24 +88,23 @@ pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
 
 fn keys<'a>(app: &App, big: f32) -> El<'a> {
     let [ink, hot, _] = inks(app);
-    let ground = match face::now() {
-        Face::Metro => (ink, app.look.p.paper),
-        _ => (hot, app.look.on_accent(hot)),
+    let name = if app.playing() { "pause" } else { "play" };
+    let play = if face::now() == Face::Minimal {
+        solid(
+            name,
+            big * 0.46,
+            (big, big),
+            0.0,
+            (hot, app.look.on_accent(hot)),
+            None,
+            toggle_play(),
+        )
+    } else {
+        sealed(&app.look, name, big, Some((hot, app.look.on_accent(hot))), toggle_play())
     };
-    let round = match face::now() {
-        Face::Material if app.playing() => big * 0.3,
-        Face::Material | Face::Glass | Face::Ink | Face::Magazine | Face::Metro => big / 2.0,
-        Face::Comic => big / 2.0,
-        _ => 0.0,
-    };
-    let edge = match face::now() {
-        Face::Comic | Face::Arcade => Some((ink, 3.0)),
-        _ => None,
-    };
-    let play = if app.playing() { "pause" } else { "play" };
     row![
         sign("previous", 22.0, ink, hot, call("prev_track")),
-        solid(play, big * 0.46, (big, big), round, ground, edge, toggle_play()),
+        play,
         sign("next", 22.0, ink, hot, call("next_track")),
     ]
     .spacing(6)
@@ -116,7 +116,7 @@ fn cut(px: f32) -> iced::border::Radius {
     match face::now() {
         Face::Material => face::lobes(12.0, 2.2),
         Face::Glass => (px * 0.24).into(),
-        Face::Ink => (px / 2.0).into(),
+        Face::Ink | Face::Cosmos => (px / 2.0).into(),
         _ => 0.0.into(),
     }
 }
@@ -132,11 +132,7 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
         Face::Comic => 1.1,
         _ => 1.0,
     };
-    let title = label(title)
-        .font(f.title().unwrap_or_else(theme::display))
-        .size(size * k)
-        .color(ink)
-        .fill();
+    let title = label(title).font(title_font()).size(size * k).color(ink).fill();
     let by = if f == Face::Arcade { size } else { (size * 0.8).max(13.0) };
     column![title, label(t.by).size(by).color(quiet).fill()].spacing(3).width(Fill).into()
 }
@@ -150,6 +146,7 @@ fn queue(app: &App, h: f32) -> El<'_> {
         Face::Material => 18.0,
         Face::Glass => 16.0,
         Face::Ink => 5.0,
+        Face::Cosmos => 3.0,
         _ => 0.0,
     };
     let shown = crate::ui::tracks::window(pb.queue_items.len(), H, app.queue_scroll, h);
@@ -207,6 +204,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Material => material::mini_ground(app),
         Face::Glass => glass::mini_ground(app),
         Face::Ink => ink::mini_ground(app, s),
+        Face::Cosmos => cosmos::sky(app, app.playing()),
         _ => space().width(Fill).height(Fill).into(),
     }
 }
@@ -219,6 +217,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Arcade => arcade::mini(app, s, tools),
         Face::Comic => comic::mini(app, s, tools),
         Face::Metro => metro::mini(app, s, tools),
+        Face::Cosmos => cosmos::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }
@@ -263,6 +262,14 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     stack![ground(app, s), body].width(Fill).height(Fill).into()
 }
 
+/// The hairlines of the magazine's headlines are too thin to be seen this small.
+fn title_font() -> Font {
+    match face::now() {
+        Face::Magazine => face::DIDONE,
+        f => f.title().unwrap_or_else(theme::display),
+    }
+}
+
 /// The line that is being sung, for the free place in the middle of a wide player.
 fn singing(app: &App, h: f32) -> Option<El<'_>> {
     if !app.lyrics.synced() || app.lyrics.song.lines.is_empty() {
@@ -271,7 +278,7 @@ fn singing(app: &App, h: f32) -> Option<El<'_>> {
     let [ink, _, _] = inks(app);
     let f = face::now();
     let size = if f == Face::Arcade { h * 0.42 } else { h * 0.58 };
-    let font = f.title().unwrap_or_else(theme::display);
+    let font = title_font();
     let mut words =
         sung(app, 0, size, font, (ink, alpha(ink, 0.45))).centred().within(h).least(11.0);
     if matches!(f, Face::Arcade | Face::Comic) {
@@ -291,8 +298,60 @@ fn between(app: &App) -> El<'_> {
     column![].push(singing(app, 28.0)).push(track).width(Fill).into()
 }
 
+/// Nearly square and small: cover and names above, the line being sung, then timeline and buttons
+/// over the whole width.
+fn close(app: &App, s: Size, edge: f32) -> El<'_> {
+    const LINE: f32 = 22.0;
+    const SUNG: f32 = 32.0;
+    let [ink, hot, quiet] = inks(app);
+    let t = small(app);
+    let f = face::now();
+    let big_key = if s.height >= 300.0 { 50.0 } else { 42.0 };
+    let room = s.height - 2.0 * edge - LINE - big_key - 32.0;
+    let words = (room >= 118.0).then(|| singing(app, SUNG)).flatten();
+    let art = if words.is_some() { room - SUNG } else { room };
+    let shape = film::size(app, 1.0);
+    let art = art.min((s.width - 2.0 * edge) * 0.46 / shape.0.max(1.0)).max(48.0);
+    let pic = grip(playing_cover(app, spot::MINI, &t.art, art, cut(art)));
+    let (title, k) = match f {
+        Face::Arcade => (t.title.to_uppercase(), 0.7),
+        Face::Comic => (t.title.to_uppercase(), 1.12),
+        _ => (t.title, 1.0),
+    };
+    let size = (art * 0.23).clamp(17.0, 25.0);
+    let font = title_font();
+    let names = column![
+        big(title, size * k, font, 1.12, ink, 2.0),
+        label(t.by).size((size * 0.72).max(13.0)).color(quiet).fill()
+    ]
+    .spacing(4);
+    let names = container(grip(names)).width(Fill);
+    let head = row![pic, names].spacing(14).align_y(Center);
+
+    let id = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
+    let heart: El = if crate::ids::provider_of(&id) == "youtube" {
+        like(app, 18.0, (quiet, hot, hot))
+    } else {
+        space().width(40).into()
+    };
+    let c = if app.pb.shuffle { hot } else { quiet };
+    let mix = sign("shuffle", 18.0, c, hot, call("toggle_shuffle"));
+    let keys = row![heart, container(keys(app, big_key)).center_x(Fill), mix].align_y(Center);
+    let body = column![head, space::vertical()]
+        .push(words)
+        .push(line(app, LINE))
+        .push(container(keys).padding(pad(5.0, 0.0, 0.0, 0.0)))
+        .spacing(5);
+    let body = container(body).padding(pad(edge, edge, edge * 0.7, edge)).height(Fill);
+    let open = container(enlarge(ink, hot)).width(Fill).align_x(iced::Right).padding(2);
+    stack![body, open].into()
+}
+
 fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
     let (w, h) = (m.size.width, m.size.height);
+    if h >= 190.0 && w < 430.0 {
+        return close(app, m.size, edge);
+    }
     let [ink, hot, _] = inks(app);
     let t = small(app);
     let rows = h >= 150.0;

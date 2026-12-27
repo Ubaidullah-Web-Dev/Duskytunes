@@ -59,10 +59,6 @@ fn run<'a>(app: &App, thick: f32, c: Color, seed: f32) -> El<'a> {
     let r = scene(Pic::Run, &[thick, 0.0, 1.0, seed], &[c, c, light]).live(app.hero_live());
     r.size(Fill, thick + 2.0).into()
 }
-fn disc<'a>(app: &App, name: &'static str, d: f32, msg: Message) -> El<'a> {
-    let p = &app.look.p;
-    solid(name, d * 0.44, (d, d), d / 2.0, (p.ink, p.paper), None, msg)
-}
 fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(SIGNS_BOLD).size(36.0).color(app.look.p.ink).fill().into()
 }
@@ -169,7 +165,7 @@ pub fn bar(app: &App) -> El<'_> {
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(3)),
         sign("previous", 23.0, ink, hot, call("prev_track")),
-        sign(t.icon, 34.0, ink, hot, toggle_play()),
+        play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 23.0, ink, hot, call("next_track")),
     ]
     .spacing(12)
@@ -188,7 +184,7 @@ pub fn bar(app: &App) -> El<'_> {
     }
     let r = container(r.push(extras_in(app, w, ink, hot)));
     let r = r.padding([0.0, edge]).height(Fill).align_y(Center);
-    container(r).height(foot()).style(bg(ground)).into()
+    floor(app, ground, 0.0, container(r).height(foot()))
 }
 
 /// The line from edge to edge: the song runs to the first big station, the next songs have the ones
@@ -350,7 +346,7 @@ fn hero(app: &App, full: f32, edge: f32) -> El<'_> {
             .align_y(Center),
         big(t.title, size, SIGNS_BOLD, 0.98, l.p.ink, 2.0),
         label(t.by).size(27.0).color(l.p.ink).fill(),
-        row![disc(app, t.icon, 76.0, t.play)]
+        row![play_key(app, t.icon, 76.0, t.play)]
             .push(plays.then(|| sign("next", 29.0, l.p.ink, l.accent, call("next_track"))))
             .push(plays.then(|| like(app, 28.0, (l.p.ink, l.accent, l.accent))))
             .spacing(16)
@@ -505,7 +501,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         artwork(app, list.art, left_w, 0.0, "playlist"),
         row![badge(&first, c, 58.0), name].spacing(16).align_y(Center),
         label(list.meta.clone()).size(19.0).color(quiet(app)).fill(),
-        row![disc(app, "play", 70.0, Message::PlayFrom(None, Some(false))), list.tools(app)]
+        row![play_key(app, "play", 70.0, Message::PlayFrom(None, Some(false))), list.tools(app)]
             .spacing(14)
             .align_y(Center),
         super::super::media::filter(app, "Find in it")
@@ -522,6 +518,9 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
             .align_y(Center);
         if w >= 560.0 {
             r = r.push(label(t.artists()).size(19.0).color(dim).fill());
+        }
+        if on {
+            r = r.push(sounding(app, 24.0, c));
         }
         let r = r
             .push(row_heart(app, &t, (l.p.ink, l.accent)))
@@ -677,7 +676,7 @@ pub fn player(app: &App) -> El<'_> {
         if tall { by.center() } else { by },
         row![
             sign("previous", 33.0, l.p.ink, l.accent, call("prev_track")),
-            disc(app, t.icon, 96.0, toggle_play()),
+            play_key(app, t.icon, 96.0, toggle_play()),
             sign("next", 33.0, l.p.ink, l.accent, call("next_track")),
             like(app, 30.0, (l.p.ink, l.accent, l.accent)),
             sign("mic", 24.0, l.p.ink, l.accent, Message::Stage(true)),
@@ -724,7 +723,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let line = seek(app, train(app, 11.0, 34.0, 34.0, true), high(11.0, 28.0), inks(app));
     let keys = row![
         sign("previous", 25.0, l.p.ink, l.accent, call("prev_track")),
-        disc(app, t.icon, 56.0, toggle_play()),
+        play_key(app, t.icon, 56.0, toggle_play()),
         sign("next", 25.0, l.p.ink, l.accent, call("next_track"))
     ]
     .spacing(18)

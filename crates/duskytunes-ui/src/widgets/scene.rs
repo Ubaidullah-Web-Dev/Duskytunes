@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+/// The order counts: those of the first book are found by their place in this list.
 /// What each picture's numbers mean is written next to its function in `scenes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -35,7 +36,7 @@ pub enum Kind {
     Map,
     Hills,
     Enso,
-    Toggle,
+    Sign,
     Open,
     Blade,
     Stroke,
@@ -45,13 +46,23 @@ pub enum Kind {
     Net,
     Ticket,
     Run,
+    Sky,
+    Dial,
+    Figure,
+    Plate,
+    Moon,
+    Ruler,
+    Star,
+    Comet,
+    Floor,
     Mark,
 }
 
 /// The interfaces that share the first book.
 const FIRST: usize = 8;
-/// The last one has the small pictures of the later interfaces for the settings.
-const BOOKS: usize = Face::ALL.len() - FIRST + 2;
+/// The last two have the signs of all interfaces, and small pictures of the later ones for the
+/// settings.
+const BOOKS: usize = Face::ALL.len() - FIRST + 3;
 fn book(i: usize) -> &'static str {
     macro_rules! bound {
         ($f:literal) => {
@@ -61,6 +72,8 @@ fn book(i: usize) -> &'static str {
     match i {
         0 => bound!("first.wgsl"),
         1 => bound!("metro.wgsl"),
+        2 => bound!("cosmos.wgsl"),
+        i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
 }
@@ -73,11 +86,20 @@ impl Kind {
             Kind::Tap if own > 0 => (own, 0),
             Kind::Heart if own > 0 => (own, 1),
             Kind::Open if own > 0 => (own, 2),
-            Kind::Toggle if own > 0 => (own, 3),
+            Kind::Sign => (BOOKS - 2, 0),
+            Kind::Floor => (BOOKS - 2, 1),
             Kind::Track => (1, 4),
             Kind::Net => (1, 5),
             Kind::Ticket => (1, 6),
             Kind::Run => (1, 7),
+            Kind::Sky => (2, 4),
+            Kind::Dial => (2, 5),
+            Kind::Figure => (2, 6),
+            Kind::Plate => (2, 7),
+            Kind::Moon => (2, 8),
+            Kind::Ruler => (2, 9),
+            Kind::Star => (2, 10),
+            Kind::Comet => (2, 11),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -112,6 +134,19 @@ pub fn scene(kind: Kind, p: &[f32], inks: &[Color]) -> Scene {
     };
     s.p[..p.len()].copy_from_slice(p);
     s.inks[..inks.len()].copy_from_slice(inks);
+    s
+}
+
+/// Stars joined by a line, at most twelve. The places go where the other pictures have more colours.
+pub fn figure(at: &[iced::Point], p: [f32; 7], [line, stars]: [Color; 2]) -> Scene {
+    let at = &at[..at.len().min(12)];
+    let [drawn, size, thick, dots, loud, fades, ahead] = p;
+    let all = [at.len() as f32, drawn, size, thick, dots, loud, fades, ahead];
+    let mut s = scene(Kind::Figure, &all, &[line, stars]);
+    for (two, slot) in at.chunks(2).zip(&mut s.inks[2..]) {
+        let b = two.get(1).unwrap_or(&two[0]);
+        *slot = Color { r: two[0].x, g: two[0].y, b: b.x, a: b.y };
+    }
     s
 }
 
@@ -418,7 +453,8 @@ mod tests {
     #[test]
     fn every_picture_has_its_place_in_the_shader() {
         let text = include_str!("scenes/first.wgsl");
-        for k in 0..Kind::Heart as u8 {
+        // The signs have a book of their own.
+        for k in (0..Kind::Heart as u8).filter(|k| *k != Kind::Sign as u8) {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
         assert_eq!(FLOATS, 4 * (4 + 8 + 8));
@@ -441,7 +477,7 @@ mod tests {
         for f in Face::ALL {
             face::put_on(f);
             let own = (f as usize + 1).saturating_sub(FIRST);
-            for k in [Kind::Tap, Kind::Heart, Kind::Open, Kind::Toggle] {
+            for k in [Kind::Tap, Kind::Heart, Kind::Open] {
                 assert_eq!(k.place().0, own);
             }
         }

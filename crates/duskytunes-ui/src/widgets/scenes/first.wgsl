@@ -849,7 +849,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 14: { c = map(at, size); }
         case 15: { c = hills(at, size); }
         case 16: { c = enso(at, size); }
-        case 17: { c = toggle(at, size); }
         case 18: { c = open(at, size); }
         case 19: { c = blade(at, size); }
         case 20: { c = stroke(at, size); }

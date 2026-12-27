@@ -2,32 +2,79 @@
 
 use super::float;
 use super::kit::*;
-use crate::app::{text, App, Dialog, Message};
+use crate::app::{text, App, Dialog, Message, Spot};
 use crate::theme::{alpha, fs};
 use crate::widgets::{label, shade};
 use iced::widget::{column, container, mouse_area, opaque, row, space, stack, text as para};
 use iced::{Center, Color, Fill};
 
-/// Keeps a menu inside the window by moving it left or flipping it above the pointer.
-pub fn place(x: f32, y: f32, (w, h): (f32, f32), win: iced::Size) -> (f32, f32) {
-    let left = x.min(win.width - w - 8.0).max(8.0);
-    let top = if y + h > win.height - 8.0 { (y - h).max(8.0) } else { y };
-    (left, top)
+/// Where a menu goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hung {
+    pub x: f32,
+    /// Its top edge, or its bottom edge if it opens upwards.
+    pub y: f32,
+    pub up: bool,
+    /// The point it grows out of, from 0 to 1 over its width and height.
+    pub from: (f32, f32),
+}
+
+/// Hangs a menu of this size from what opened it: below a button, above it where there is no room,
+/// beside it in a rail of this width at the left. Without a button it opens at the pointer.
+pub fn hang(s: Spot, (w, h): (f32, f32), win: iced::Size, rail: f32) -> Hung {
+    const GAP: f32 = 6.0;
+    const EDGE: f32 = 8.0;
+    let b = s.button.unwrap_or(iced::Size::ZERO);
+    let gap = if s.button.is_some() { GAP } else { 0.0 };
+    let (mid_x, mid_y) = (s.at.x + b.width / 2.0, s.at.y + b.height / 2.0);
+    let beside = s.button.is_some() && s.at.x + b.width <= rail;
+    let (x, y, up) = if beside {
+        let up = mid_y > win.height / 2.0;
+        (s.at.x + b.width + gap, if up { s.at.y + b.height } else { s.at.y }, up)
+    } else {
+        let (above, below) = (s.at.y - gap, s.at.y + b.height + gap);
+        let up = below + h > win.height - EDGE && above > win.height - below;
+        // On the right half of the window it lines up with the button's right side.
+        let right = s.button.is_some() && mid_x > win.width / 2.0;
+        let x = if right { s.at.x + b.width - w } else { s.at.x };
+        (x, if up { above } else { below }, up)
+    };
+    let x = x.min(win.width - w - EDGE).max(EDGE);
+    let y = if up {
+        y.max(h + EDGE).min(win.height - EDGE)
+    } else {
+        y.min(win.height - EDGE - h).max(EDGE)
+    };
+    let top = if up { y - h } else { y };
+    let along = |at: f32, from: f32, all: f32| ((at - from) / all.max(1.0)).clamp(0.0, 1.0);
+    let from_y = if beside { along(mid_y, top, h) } else { f32::from(up) };
+    Hung { x, y, up, from: (if beside { 0.0 } else { along(mid_x, x, w) }, from_y) }
+}
+
+impl Hung {
+    pub fn lay<'a>(self, win: iced::Size, panel: impl Into<El<'a>>) -> El<'a> {
+        let c = container(panel).width(Fill).height(Fill);
+        if self.up {
+            c.align_y(iced::Bottom).padding(pad(0.0, 0.0, win.height - self.y, self.x)).into()
+        } else {
+            c.padding(pad(self.y, 0.0, 0.0, self.x)).into()
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
 pub enum Gone {
     Menu(crate::app::Menu),
-    Account(f32),
+    Account(Spot),
     Dialog(Dialog),
 }
 
 pub fn view(app: &App) -> El<'_> {
     if let Some(m) = &app.menu {
-        return menu(app, m, app.size, false);
+        return menu(app, m, (app.size, super::faces::rail()), false);
     }
-    if let Some(right) = app.account {
-        return super::quick::account_menu(app, right, false);
+    if let Some(from) = app.account {
+        return super::quick::account_menu(app, from, false);
     }
     if app.quick.place == Some(super::quick::Place::Palette) {
         return super::quick::palette(app);
@@ -52,8 +99,8 @@ pub fn view(app: &App) -> El<'_> {
     match &app.dialog {
         Some(d) => dialog(app, d, false),
         None => match &app.gone {
-            Some(Gone::Menu(m)) => menu(app, m, app.size, true),
-            Some(Gone::Account(right)) => super::quick::account_menu(app, *right, true),
+            Some(Gone::Menu(m)) => menu(app, m, (app.size, super::faces::rail()), true),
+            Some(Gone::Account(from)) => super::quick::account_menu(app, *from, true),
             Some(Gone::Dialog(d)) => dialog(app, d, true),
             None => space().into(),
         },
@@ -100,42 +147,30 @@ pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Han
     Some(iced::widget::image::Handle::from_rgba(soft.width(), soft.height(), soft.into_raw()))
 }
 
-fn menu<'a>(app: &'a App, m: &'a crate::app::Menu, win: iced::Size, closing: bool) -> El<'a> {
+fn menu<'a>(
+    app: &'a App,
+    m: &'a crate::app::Menu,
+    (win, rail): (iced::Size, f32),
+    closing: bool,
+) -> El<'a> {
     let l = &app.look;
     let rows = float::menu_rows(l, &m.items);
     let all = m.items.len() as f32 * float::row_h() + float::menu_pad();
     let h = all.min(win.height - 24.0);
     let rows: El = if all > h { super::frame::vscroll(l, "menu", rows).into() } else { rows };
-    // A list of choices hangs below its button, or above it where there is no room.
-    let (w, x, y, up) = match m.under {
-        Some(b) => {
-            const GAP: f32 = 6.0;
-            let w = b.width.max(float::menu_w() * 0.8);
-            let below = m.at.y + b.height + GAP;
-            let up = below + h > win.height - 8.0 && m.at.y - GAP - h > 8.0;
-            let y = if up { m.at.y - GAP - h } else { below.min(win.height - 8.0 - h).max(8.0) };
-            let right = m.at.x + b.width - w;
-            // On the right half of the window it lines up with the button's right side.
-            let x = if m.at.x + b.width / 2.0 > win.width / 2.0 { right } else { m.at.x };
-            (w, x.max(8.0), y, up)
-        }
-        None => {
-            let w = float::menu_w();
-            let (x, y) = place(m.at.x, m.at.y, (w, h), win);
-            (w, x, y, y < m.at.y)
-        }
+    // A list of choices is as wide as its button.
+    let w = match m.from.button {
+        Some(b) if b.width > 110.0 => b.width.max(float::menu_w() * 0.8),
+        _ => float::menu_w(),
     };
+    let hung = hang(m.from, (w, h), win, rail);
     let panel = float::frame(l, false, rows).width(w).height(h);
     let panel: El = if closing { panel.into() } else { opaque(panel) };
-    let from = (((m.at.x - x) / w).clamp(0.0, 1.0), if up { 1.0 } else { 0.0 });
-    let panel = float::opening(l, false, panel).from(from.0, from.1).closing(closing);
-    stack![
-        catcher(Color::TRANSPARENT, Message::CloseOverlay, closing),
-        container(panel).padding(pad(y, 0.0, 0.0, x))
-    ]
-    .width(Fill)
-    .height(Fill)
-    .into()
+    let panel = float::opening(l, false, panel).from(hung.from.0, hung.from.1).closing(closing);
+    stack![catcher(Color::TRANSPARENT, Message::CloseOverlay, closing), hung.lay(win, panel)]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
 
 fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
@@ -295,8 +330,8 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
 
 pub fn menu_only(app: &App, win: iced::Size) -> El<'_> {
     match (&app.menu, &app.gone) {
-        (Some(m), _) => menu(app, m, win, false),
-        (_, Some(Gone::Menu(m))) => menu(app, m, win, true),
+        (Some(m), _) => menu(app, m, (win, 0.0), false),
+        (_, Some(Gone::Menu(m))) => menu(app, m, (win, 0.0), true),
         _ => space().into(),
     }
 }
@@ -308,13 +343,42 @@ pub fn can_add_to(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn spot(x: f32, y: f32, button: Option<(f32, f32)>) -> Spot {
+        Spot { at: iced::Point::new(x, y), button: button.map(|(w, h)| iced::Size::new(w, h)) }
+    }
+    const WIN: iced::Size = iced::Size::new(1000.0, 700.0);
+
     #[test]
     fn menus_stay_inside_the_window() {
-        let win = iced::Size::new(1000.0, 700.0);
-        let at = |x, y, h| place(x, y, (224.0, h), win);
+        let at = |x, y, h| {
+            let m = hang(spot(x, y, None), (224.0, h), WIN, 0.0);
+            (m.x, if m.up { m.y - h } else { m.y })
+        };
         assert_eq!(at(100.0, 100.0, 200.0), (100.0, 100.0));
         assert_eq!(at(990.0, 100.0, 200.0).0, 1000.0 - 224.0 - 8.0);
         assert_eq!(at(100.0, 650.0, 200.0).1, 450.0, "flips above the pointer");
-        assert_eq!(at(100.0, 690.0, 900.0).1, 8.0);
+        assert_eq!(at(100.0, 690.0, 684.0).1, 8.0);
+    }
+    #[test]
+    fn a_menu_touches_the_button_that_opened_it() {
+        let size = (248.0, 300.0);
+        for rail in [0.0, 112.0] {
+            for x in (0..24).map(|i| i as f32 * 42.0) {
+                for y in (0..17).map(|i| i as f32 * 41.0) {
+                    let m = hang(spot(x, y, Some((40.0, 40.0))), size, WIN, rail);
+                    let top = if m.up { m.y - size.1 } else { m.y };
+                    assert!(m.x >= 8.0 && m.x + size.0 <= 992.0, "{x} {y}: {m:?}");
+                    assert!(top >= 8.0 && top + size.1 <= 692.0, "{x} {y}: {m:?}");
+                    if x + 40.0 <= rail {
+                        assert_eq!(m.x, x + 46.0, "beside the rail");
+                        assert!(top <= y + 40.0 && top + size.1 >= y, "{x} {y}: {m:?}");
+                    } else if m.up {
+                        assert_eq!(m.y, y - 6.0);
+                    } else {
+                        assert_eq!(m.y, y + 46.0);
+                    }
+                }
+            }
+        }
     }
 }

@@ -71,11 +71,14 @@ impl Shout {
     }
 }
 
+/// What else decides how the words are set.
+type Look = (Font, Option<Font>, Option<u32>, bool);
+
 #[derive(Default)]
 struct State {
     para: <Renderer as text::Renderer>::Paragraph,
     size: f32,
-    key: (String, u32, u32),
+    key: (String, [u32; 3], Look),
 }
 
 fn ring(thick: f32) -> impl Iterator<Item = (f32, f32)> {
@@ -109,7 +112,10 @@ impl<M> Widget<M, Theme, Renderer> for Shout {
         let s = tree.state.downcast_mut::<State>();
         let edge = self.thick + self.shadow;
         let room = (limits.max().width - 2.0 * edge).max(20.0);
-        let key = (self.words.clone(), room.to_bits(), self.size.to_bits());
+        let centred = self.align == text::Alignment::Center;
+        let look = (self.font, self.tail, self.lines.map(f32::to_bits), centred);
+        let sizes = [room, self.size, self.leading].map(f32::to_bits);
+        let key = (self.words.clone(), sizes, look);
         if s.key != key || s.size == 0.0 {
             let mut size = self.size;
             loop {

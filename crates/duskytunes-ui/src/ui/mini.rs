@@ -509,10 +509,13 @@ fn tall<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
         .padding(10)
     };
     let top: El = if m.view == View::Now {
-        over(
-            draggable(cover(app, w, top_h, top_round, false)),
-            if top_h >= 90.0 { El::from(head(true)) } else { space().into() },
-        )
+        let pic = draggable(cover(app, w, top_h, top_round, false));
+        // On a small cover the buttons only come when the pointer does, or they would hide it.
+        match top_h {
+            h if h < 90.0 => pic,
+            h if h < 190.0 => crate::widgets::reveal(pic, head(true)).from(0.0, -14.0).into(),
+            _ => over(pic, head(true)),
+        }
     } else {
         column![
             handle(head(false).width(Fill)),
