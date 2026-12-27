@@ -311,6 +311,16 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             Some(_) => state.shown,
             None => (self.style)(theme, state.status.unwrap_or(Status::Active)),
         };
+        // Something that stands out is pushed in, and what is on it goes along.
+        let pushed = s.border.radius.top_left == crate::face::RAISED
+            && s.border.width > 0.0
+            && state.status == Some(Status::Pressed);
+        let mut s = s;
+        if pushed {
+            s.border.radius = crate::face::SUNK.into();
+        }
+        let opaque = crate::face::now() == crate::face::Face::Desktop
+            && matches!(s.background, Some(Background::Color(c)) if c.a > 0.6);
         let face = |r: &mut Renderer| {
             if let Some(seal) = &self.seal {
                 let b = layout.bounds();
@@ -334,7 +344,19 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             if let Some(inner) = layout.children().next() {
                 let style = renderer::Style { text_color: s.text_color };
                 let c = self.content.as_widget();
-                c.draw(&tree.children[0], r, theme, &style, inner, cursor, viewport);
+                let mut draw = |r: &mut Renderer| {
+                    c.draw(&tree.children[0], r, theme, &style, inner, cursor, viewport);
+                };
+                let mut moved = |r: &mut Renderer| match pushed {
+                    true => r.with_translation(Vector::new(1.0, 1.0), &mut draw),
+                    false => draw(r),
+                };
+                if opaque {
+                    // A key in a row that is selected keeps its own colours.
+                    super::hover::lit(0.0, || moved(r));
+                } else {
+                    moved(r);
+                }
             }
         };
         let k = state.give.at;

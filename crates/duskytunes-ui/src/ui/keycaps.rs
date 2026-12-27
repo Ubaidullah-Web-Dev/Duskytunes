@@ -51,6 +51,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Material => (theme::bold(), 13.0, l.p.ink),
         Face::Glass => (theme::bold(), 13.0, l.p.ink),
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
+        Face::Desktop => (theme::ui(), 14.0, l.p.ink),
     };
     let word = label(key.to_string()).font(font).size(size).color(ink);
     if key == "\u{2013}" {
@@ -80,6 +81,10 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        Face::Desktop => {
+            let grey = crate::theme::mix(super::faces::desktop::grey(l), Color::WHITE, 0.14);
+            (grey, edge(l.p.ink, 1.0, face::RAISED), 0.0, Color::TRANSPARENT)
+        }
         // The round keys of a typewriter.
         Face::Scrapbook => (l.p.paper_lift, edge(l.p.ink, 2.0, 12.0), 2.5, alpha(l.p.ink, 0.55)),
         _ => (alpha(l.accent, 0.08), edge(alpha(l.accent, 0.7), 1.5, 3.0), 0.0, Color::TRANSPARENT),
@@ -156,6 +161,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             column![title(theme::display(), 21.0, l.p.ink), line].spacing(6).into()
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
+        Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
     };
     let ruled =
         matches!(f, Face::Magazine | Face::Ink | Face::Cosmos | Face::Scrapbook | Face::Deco);
@@ -177,13 +183,17 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             .padding([16, 18])
             .style(plate(alpha(l.p.ink, 0.06), alpha(l.p.ink, 0.12), 22.0))
             .into(),
+        Face::Desktop => {
+            let line = Border { color: l.p.ink, width: 1.0, radius: face::GROOVE.into() };
+            c.padding([14, 16]).style(move |_| fill_style(Color::TRANSPARENT, line)).into()
+        }
         _ => c.into(),
     }
 }
 
 pub fn view(app: &App) -> El<'_> {
     let l = &app.look;
-    let cards = matches!(face::now(), Face::Material | Face::Glass);
+    let cards = matches!(face::now(), Face::Material | Face::Glass | Face::Desktop);
     let gap = if cards { 12.0 } else { GAP };
     let pile = |all: &[usize]| {
         column(all.iter().map(|n| group(l, *n)))

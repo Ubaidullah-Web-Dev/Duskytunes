@@ -258,6 +258,22 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Desktop => {
+                let foot = super::print::wall(p, s);
+                let (m, top) = (54.0, 48.0);
+                let name = s.sum.as_ref().map_or("Recap", |s| s.over.as_str());
+                let at = (m, top, w - 2.0 * m, foot - top - 44.0);
+                let (x, y, iw, ih) = super::print::window(p, s, at, name);
+                let (grey, _, bar) = super::print::system(s);
+                let field = if s.light { mix(s.paper, Color::WHITE, 0.6) } else { s.paper };
+                Dress {
+                    area: (x + 26.0, y + 14.0, iw - 52.0, ih - 26.0),
+                    quiet: mix(s.ink, grey, 0.34),
+                    accent: if s.light { bar } else { mix(s.accent, Color::WHITE, 0.3) },
+                    plate: Some(field),
+                    ..plain(face::SYSTEM_BOLD, face::SYSTEM)
+                }
+            }
             Face::Metro => {
                 let x = super::print::lines(p, s, &[M + 28.0, h - M - 20.0]);
                 Dress {
@@ -323,6 +339,11 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
             super::print::gilt(p, s, at, cut, (n * 0.014).max(2.0), e - 2.0);
             let at = (x + e, y + e, n - 2.0 * e, n - 2.0 * e);
             p.picture(pic, empty, at, super::print::notched(at, cut), 0);
+        }
+        Face::Desktop => {
+            super::print::bevelled(p, at, s.paper, false, 5.0);
+            let at = (x + 8.0, y + 8.0, n - 16.0, n - 16.0);
+            p.picture(pic, empty, at, boxed(at, 0.0), 0);
         }
         Face::Scrapbook => {
             let (px, turn) = (n * 0.84, if n > 260.0 { -3.0 } else { ((y * 0.37) % 5.0) - 2.5 });
@@ -489,6 +510,9 @@ fn panel(p: &mut Print<'_>, s: &Spec, at: Rect, c: Color) {
             ((x + w * 0.5, y), (104.0, 27.0), -1.5)
         };
         return super::print::tape(p, at, size, turn, strip);
+    }
+    if s.face == Face::Desktop {
+        return super::print::bevelled(p, at, c, false, 4.0);
     }
     if s.face != Face::Comic {
         let round: f32 = if s.face == Face::Material { 36.0 } else { 30.0 };

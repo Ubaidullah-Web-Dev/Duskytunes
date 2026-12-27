@@ -26,6 +26,7 @@ changed font may not carry the original's name. Only the interface in use loads 
 | `DtOrbit-*` | Cosmos | Jost |
 | `DtPen-*`, `DtTyped-*` | Scrapbook | Reenie Beanie, Special Elite |
 | `DtMarquee-*`, `DtDeco-*` | Deco | Limelight, Josefin Sans |
+| `DtSystem-*` | Desktop, with `DtPress-*` for its lamps | Arimo |
 
 All of them are under the SIL OFL 1.1, `faces/OFL.txt`, except Special Elite, which is under the
 Apache License 2.0, `faces/SpecialElite-Apache-2.0.txt`.

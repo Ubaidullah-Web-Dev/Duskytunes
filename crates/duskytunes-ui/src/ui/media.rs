@@ -1,6 +1,6 @@
 //! Playlist, album, artist, list and Library pages.
 
-use super::frame::{hscroll, vscroll};
+use super::frame::{hscroll, scroll_bare, vscroll};
 use super::home::{card, cards, page_width, section_head, shelf};
 use super::kit::*;
 use super::tracks::{self, Opts};
@@ -27,12 +27,19 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 }
 
 pub fn scroll<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
-    vscroll(&app.look, "page", content)
-        .on_scroll(|v| {
-            let y = v.absolute_offset().y;
-            Message::Scrolled(y, v.content_bounds().height - y - v.bounds().height)
-        })
-        .into()
+    // Pages that are made of windows, or fill one, begin where they want to.
+    let own = matches!(app.page(), Page::Home | Page::Playlist | Page::Album);
+    let content = content.into();
+    let page = if own {
+        scroll_bare(&app.look, "page", content)
+    } else {
+        vscroll(&app.look, "page", content)
+    };
+    page.on_scroll(|v| {
+        let y = v.absolute_offset().y;
+        Message::Scrolled(y, v.content_bounds().height - y - v.bounds().height)
+    })
+    .into()
 }
 
 pub fn centred<'a>(app: &App, s: &str, retry: bool) -> El<'a> {

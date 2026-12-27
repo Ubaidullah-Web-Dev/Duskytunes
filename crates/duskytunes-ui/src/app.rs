@@ -1297,6 +1297,7 @@ impl App {
                             | Face::Cosmos
                             | Face::Scrapbook
                             | Face::Deco
+                            | Face::Desktop
                     );
                 self.lyrics.held = false;
             }
@@ -2437,9 +2438,8 @@ impl App {
         )
     }
     fn lyrics_wanted(&self) -> bool {
-        self.lyrics_shown()
-            || self.mini.is_some()
-            || (self.window.is_some() && !crate::widgets::fade::still())
+        // Some interfaces show a few words on the home page too.
+        self.lyrics_shown() || self.mini.is_some() || self.window.is_some()
     }
     /// The position now: the last one from the daemon plus the time since, minus the lyrics offset.
     pub fn lyric_pos_ms(&self) -> f64 {
@@ -3763,6 +3763,7 @@ impl App {
                 }
             }
             "sidebar" => self.sidebar_open = arg == "on",
+            "offline" => return self.net_changed(arg == "on"),
             "panel" => self.panel_open = arg == "on",
             "np" => {
                 self.panel_open = true;

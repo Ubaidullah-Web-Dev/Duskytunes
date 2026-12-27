@@ -32,6 +32,7 @@ pub fn corner(l: &Look, large: bool) -> f32 {
 fn ground(l: &Look) -> Color {
     match face::now() {
         Face::Material => mix(l.p.paper_lift, l.accent, 0.08),
+        Face::Desktop => super::faces::desktop::grey(l),
         Face::Minimal | Face::Magazine => l.p.paper,
         _ => l.p.paper_lift,
     }
@@ -53,6 +54,7 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Cosmos => (edge(alpha(l.accent, 0.75), 1.0), soft(0.34, 10.0, 34.0)),
         Face::Scrapbook => (edge(alpha(l.p.ink, 0.12), 1.0), soft(0.3, 9.0, 24.0)),
         Face::Deco => (edge(l.accent, 1.6), soft(0.36, 10.0, 34.0)),
+        Face::Desktop => (edge(l.p.ink, 2.0), none),
     };
     container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
 }
@@ -88,6 +90,7 @@ pub fn frame<'a>(
         }
         Face::Arcade => container(content).padding(4).into(),
         Face::Comic | Face::Metro => container(content).padding(3).into(),
+        Face::Desktop => container(content).padding(4).into(),
         // A second thin line inside the first, like a plate in an atlas.
         Face::Cosmos => {
             let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.32), 0.0);
@@ -165,6 +168,7 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
             let gem = super::faces::deco::gem(11.0, l.accent);
             row![gem, set(face::MARQUEE, 28.0)].spacing(11).align_y(Center).into()
         }
+        Face::Desktop => bar(l, words, None),
         // The round sign of a line, with the first letter.
         Face::Metro => {
             let sign = super::faces::line_sign(
@@ -176,12 +180,35 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
     }
 }
+/// The bar of a window, with what stands at its right end.
+fn bar<'a>(l: &Look, words: &str, keys: Option<El<'a>>) -> El<'a> {
+    let [from, to] = super::faces::desktop::bars(l, true);
+    let words = label(words).font(face::SYSTEM_BOLD).size(17.0).color(Color::WHITE).fill();
+    let r = row![super::faces::desktop::drawn(l, 0, 22.0), words].push(keys);
+    let r = container(r.spacing(9).align_y(Center)).padding(pad(0.0, 5.0, 0.0, 8.0));
+    r.height(34)
+        .align_y(Center)
+        .width(Fill)
+        .style(move |_| {
+            let g = iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2));
+            fill_style(g.add_stop(0.0, from).add_stop(1.0, to), Border::default())
+        })
+        .into()
+}
 /// The same with a button to close it.
 pub fn head<'a>(l: &Look, words: &str, close: Message) -> El<'a> {
     head_with(l, words, None, close)
 }
 /// With something to do beside the way out.
 pub fn head_with<'a>(l: &Look, words: &str, more: Option<El<'a>>, close: Message) -> El<'a> {
+    if face::now() == Face::Desktop {
+        let cross = super::faces::desktop::cross(l, close);
+        return bar(
+            l,
+            words,
+            Some(row![].push(more).push(cross).spacing(8).align_y(Center).into()),
+        );
+    }
     let close = ib("close").size(fs::MD).on(l, Some(close));
     let r = row![container(title(l, words)).width(Fill)].push(more).push(close);
     r.spacing(8).align_y(Center).into()
@@ -189,7 +216,7 @@ pub fn head_with<'a>(l: &Look, words: &str, more: Option<El<'a>>, close: Message
 
 pub fn row_h() -> f32 {
     match face::now() {
-        Face::Lithic => 34.0,
+        Face::Lithic | Face::Desktop => 34.0,
         Face::Material => 44.0,
         Face::Minimal | Face::Arcade => 36.0,
         _ => 40.0,
@@ -216,6 +243,7 @@ pub fn menu_pad() -> f32 {
         Face::Magazine => 17.0,
         Face::Arcade => 20.0,
         Face::Comic => 18.0,
+        Face::Desktop => 12.0,
         Face::Metro => 22.0,
         Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
@@ -238,6 +266,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Comic => icon("heart-filled", fs::LG).color(l.accent).into(),
         Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
         Face::Metro => icon("check", fs::LG).color(l.accent).into(),
+        Face::Desktop => icon("check", fs::LG).color(on).into(),
         Face::Cosmos => super::faces::cosmos::star(8.0, on),
         Face::Scrapbook => super::faces::scrapbook::tick(18.0, l.accent),
         Face::Deco => super::faces::deco::gem(8.0, l.accent),
@@ -254,6 +283,7 @@ fn taken(l: &Look) -> (Color, Color) {
         // These are filled, with the words cut out.
         Face::Minimal => return (l.p.ink, l.p.paper),
         Face::Cosmos => return (c, l.on_accent(c)),
+        Face::Desktop => return (super::faces::desktop::select(l), Color::WHITE),
         Face::Comic | Face::Arcade => {
             let c = face::chord(&l.t, c)[2];
             return (c, face::on(c));
@@ -331,6 +361,7 @@ pub fn extra() -> f32 {
         Face::Magazine => 5.0,
         Face::Arcade => 8.0,
         Face::Comic | Face::Metro => 6.0,
+        Face::Desktop => 8.0,
         Face::Cosmos | Face::Deco => 12.0,
         Face::Scrapbook => 10.0,
         _ => 0.0,
@@ -345,6 +376,10 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         }
         Face::Glass => (l.p.paper_lift, l.p.ink),
         Face::Comic => (face::chord(&l.t, l.accent)[2], Color::BLACK),
+        // The yellow note of old help texts.
+        Face::Desktop => {
+            (mix(face::chord(&l.t, l.accent)[2], Color::WHITE, 0.76), Color::from_rgb8(16, 16, 20))
+        }
         // Turned around, so it stands out without a frame.
         _ => (l.p.ink, l.p.paper),
     };
@@ -355,6 +390,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Glass => Border { color: alpha(l.p.ink, 0.3), width: 1.0, radius: 13.0.into() },
         Face::Arcade => Border { color: l.p.ink, width: 3.0, radius: 0.0.into() },
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
+        Face::Desktop => Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
         Face::Ink => Border { color: l.accent, width: 1.0, radius: 2.0.into() },
         Face::Cosmos => Border { color: l.accent, width: 1.0, radius: 14.0.into() },
         Face::Scrapbook => Border { radius: 2.0.into(), ..Border::default() },
@@ -382,12 +418,23 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
         } else {
             l.p.ink
         }),
-        icon("chevron-down", fs::SM).color(l.ink_muted())
+        if f == Face::Desktop {
+            let (grey, ink) = (super::faces::desktop::grey(l), l.p.ink);
+            let edge = Border { color: ink, width: 1.0, radius: face::RAISED.into() };
+            let key = container(icon("chevron-down", fs::SM).color(ink)).center(26);
+            El::from(key.style(move |_| fill_style(grey, edge)))
+        } else {
+            icon("chevron-down", fs::SM).color(l.ink_muted()).into()
+        }
     ]
     .spacing(10)
     .align_y(Center);
     let b = button(center(r).width(iced::Shrink).height(Fill))
-        .padding([0.0, side() + 2.0])
+        .padding(if f == Face::Desktop {
+            pad(0.0, 5.0, 0.0, 12.0)
+        } else {
+            pad(0.0, side() + 2.0, 0.0, side() + 2.0)
+        })
         .height(36)
         .on_press(Message::OpenMenu(MenuFor::Pick(all)))
         .style(move |_, st| {
@@ -441,6 +488,7 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(alpha(accent, if hot { 1.0 } else { 0.7 }), 1.2, face::steps(5.0)),
                     Shadow::default(),
                 ),
+                Face::Desktop => (t.p.paper, edge(t.p.ink, 2.0, face::FIELD), Shadow::default()),
                 // Drawn like a station where lines meet.
                 Face::Metro => (
                     t.p.paper_lift,
@@ -482,11 +530,15 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
             (super::faces::scrapbook::marker(l), edge(Color::TRANSPARENT, 0.0, 2.0), None)
         }
         Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
+        Face::Desktop => {
+            let c = mix(super::faces::desktop::grey(l), Color::WHITE, 0.12);
+            (c, edge(l.p.ink, 1.0, face::RAISED), None)
+        }
     };
     let on_mark = match f {
         _ if under.is_some() => l.p.ink,
         Face::Arcade | Face::Comic => face::on(loud),
-        Face::Scrapbook => l.p.ink,
+        Face::Scrapbook | Face::Desktop => l.p.ink,
         Face::Cosmos => l.accent,
         _ => l.on_accent(l.accent),
     };
@@ -531,6 +583,11 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Deco => {
             r.padding(3).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.6), face::steps(5.0)))
         }
+        Face::Desktop => r.padding(2).style({
+            let (well, ink) = (mix(super::faces::desktop::grey(l), l.p.ink, 0.14), l.p.ink);
+            let edge = Border { color: ink, width: 1.0, radius: face::SUNK.into() };
+            move |_| fill_style(well, edge)
+        }),
         Face::Arcade => r.padding(3).style(|_| Default::default()).style({
             let (paper, ink) = (l.p.paper, l.p.ink);
             move |_| fill_style(paper, Border { color: ink, width: 3.0, radius: 0.0.into() })

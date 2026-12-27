@@ -106,6 +106,7 @@ fn ghost(app: &App) -> El<'_> {
 /// How far above the edge of the window something floats, clear of the player.
 fn above(app: &App) -> f32 {
     match super::faces::foot() {
+        bar if face::now() == Face::Desktop => bar,
         _ if app.pb.now.is_none() => 20.0,
         // These bars float over the page.
         0.0 => 120.0,
@@ -118,7 +119,7 @@ fn loading(app: &App) -> El<'_> {
         return space().into();
     }
     let lithic = face::now() == Face::Lithic;
-    let beside = if lithic { nav_width(app) } else { super::faces::rail() };
+    let beside = if lithic { nav_width(app) } else { super::faces::rail(app.size.width) };
     container(super::downloads::pill(app))
         .width(Fill)
         .height(Fill)
@@ -210,7 +211,7 @@ fn page_area(app: &App) -> El<'_> {
 
 pub fn nav_width(app: &App) -> f32 {
     if face::now() != Face::Lithic {
-        super::faces::rail()
+        super::faces::rail(app.size.width)
     } else if app.sidebar_open && app.size.width >= 820.0 {
         size::SIDEBAR_W
     } else {
@@ -989,13 +990,32 @@ pub fn vscroll<'a>(
     id: &'static str,
     content: impl Into<El<'a>>,
 ) -> scrollable::Scrollable<'a, Message> {
+    let mut content = content.into();
+    if id == "page" && face::now() == Face::Desktop {
+        // The page fills its window up to the edge, only what is on it keeps away from there.
+        content = container(content).padding(pad(16.0, 12.0, 16.0, 0.0)).into();
+        return scroll_bare(l, id, content).spacing(0);
+    }
+    scroll_bare(l, id, content)
+}
+pub fn scroll_bare<'a>(
+    l: &Look,
+    id: &'static str,
+    content: impl Into<El<'a>>,
+) -> scrollable::Scrollable<'a, Message> {
     scrollable(content)
         .id(id)
         .width(Fill)
         .height(Fill)
         .direction(scrollable::Direction::Vertical({
             let (wide, _) = scroller();
-            scrollable::Scrollbar::new().width(wide).scroller_width(wide)
+            let bar = scrollable::Scrollbar::new().width(wide).scroller_width(wide);
+            // An old one is always there, so nothing may lie under it.
+            if face::now() == Face::Desktop {
+                bar.spacing(10)
+            } else {
+                bar
+            }
         }))
         .style(bar_style(l))
 }
@@ -1025,12 +1045,19 @@ fn scroller() -> (f32, f32) {
         Face::Cosmos => (2.0, 1.0),
         Face::Scrapbook => (4.0, 2.0),
         Face::Deco => (3.0, 0.0),
+        Face::Desktop => (15.0, face::RAISED),
     }
 }
 
 fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollable::Style {
     let quiet = l.t.line_strong();
     let (hot, ink) = (l.accent, l.p.ink);
+    let grey = super::faces::desktop::grey(l);
+    let track = if theme::luma(l.p.paper) < 0.3 {
+        mix(grey, l.p.paper, 0.45)
+    } else {
+        mix(grey, Color::WHITE, 0.35)
+    };
     let held = |st: &scrollable::Status| match st {
         scrollable::Status::Hovered {
             is_vertical_scrollbar_hovered: v,
@@ -1041,19 +1068,21 @@ fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollabl
         scrollable::Status::Active { .. } => false,
     };
     move |theme, st| {
-        let shown = !matches!(st, scrollable::Status::Active { .. });
         let face = face::now();
+        let old = face == Face::Desktop;
+        let shown = old || !matches!(st, scrollable::Status::Active { .. });
         let color = match face {
             Face::Metro | Face::Cosmos | Face::Arcade | Face::Deco => hot,
             Face::Comic | Face::Minimal | Face::Magazine => ink,
+            Face::Desktop => grey,
             _ if held(&st) => hot,
             _ => quiet,
         };
         // Only the comic has a line around everything.
-        let line = if face == Face::Comic && shown { 2.0 } else { 0.0 };
+        let line = if face == Face::Comic && shown { 2.0 } else { f32::from(old) };
         let color = if face == Face::Comic && held(&st) { hot } else { color };
         let rail = scrollable::Rail {
-            background: None,
+            background: old.then(|| track.into()),
             border: Border::default(),
             scroller: scrollable::Scroller {
                 background: if shown { color } else { Color::TRANSPARENT }.into(),

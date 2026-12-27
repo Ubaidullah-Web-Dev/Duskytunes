@@ -83,7 +83,7 @@ pub fn framed_now<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> E
     let pic = super::super::kit::bare_cover(app, name, art, px, steps(cut));
     let pic = framed(&app.look, pic, px).key(key_of(&song), 0.5);
     let w = if app.film.showing() { film::size(app, px).0 } else { px };
-    match film::switch(app, w).filter(|_| name != spot::BAR) {
+    match film::switch(app, w).filter(|_| !spot::little(name)) {
         Some(s) => {
             let pic = container(pic).padding(pad(LID, 0.0, 0.0, 0.0));
             stack![pic, container(s).center_x(Fill)].into()

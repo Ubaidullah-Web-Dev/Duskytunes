@@ -239,12 +239,14 @@ pub fn view<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
     let side = |x: El<'a>| container(x).width(Fill);
     let foot = row![side(back), places(l, w), side(next).align_right(Fill)].align_y(Center);
     let edge = if size.width < 820.0 { 20.0 } else { 44.0 };
+    // Below the bar of the window, if there is one.
+    let above = if face::now() == Face::Desktop { 58.0 } else { 22.0 };
     let chrome = column![
         row![space::horizontal(), skip],
         space::vertical(),
         container(foot).height(theme::size::CTL_H)
     ];
-    let chrome = container(chrome).padding(pad(22.0, edge, size.height * 0.085, edge));
+    let chrome = container(chrome).padding(pad(above, edge, size.height * 0.085, edge));
     let chrome = drift("chrome", 9, (0.0, 14.0), chrome.width(Fill).height(Fill)).out(w.leaving);
 
     let (body, tall): (El, f32) = match w.step {
@@ -254,7 +256,7 @@ pub fn view<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
         READY => (ready(app, w), 300.0),
         _ => (hello(app, w), 300.0),
     };
-    let (above, below) = (64.0, size.height * 0.085 + theme::size::CTL_H + 14.0);
+    let (above, below) = (above + 42.0, size.height * 0.085 + theme::size::CTL_H + 14.0);
     let room = size.height - above - below;
     let body: El = if tall > room {
         let body = container(body).center_x(Fill).padding(pad(0.0, 14.0, 8.0, 0.0));

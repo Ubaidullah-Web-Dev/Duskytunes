@@ -447,7 +447,7 @@ pub fn account_menu(app: &App, from: crate::app::Spot, closing: bool) -> El<'_> 
     const W: f32 = 248.0;
     let menu = float::frame(l, false, container(col).padding(6)).width(W);
     let tall = if code.is_empty() && !td { 292.0 } else { 340.0 };
-    let hung = super::overlay::hang(from, (W, tall), app.size, super::faces::rail());
+    let hung = super::overlay::hang(from, (W, tall), app.size, super::faces::rail(app.size.width));
     let t = l.t.clone();
     let away = button(space()).width(Fill).height(Fill).on_press(Message::CloseOverlay).style(
         move |_, _| looks::Style {

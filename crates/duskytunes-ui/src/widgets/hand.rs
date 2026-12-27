@@ -28,6 +28,7 @@ fn pen(face: Face) -> Pen {
         Face::Comic => Pen { nib: Some((0.35, 0.45)), ..of(1.85, "round", "miter") },
         Face::Ink => Pen { nib: Some((1.5, -1.3)), ..of(0.75, "round", "round") },
         Face::Metro => of(2.0, "square", "miter"),
+        Face::Desktop => of(1.8, "butt", "miter"),
         Face::Cosmos => of(1.2, "round", "round"),
         Face::Deco => Pen { nib: Some((0.0, 0.7)), ..of(1.05, "square", "miter") },
         Face::Scrapbook => Pen { nib: Some((0.7, -0.5)), ..of(1.3, "round", "round") },
@@ -39,7 +40,11 @@ pub fn drawn(face: Face, name: &str, plain: &'static [u8]) -> Vec<u8> {
     if THEIRS.contains(&name) {
         return plain.to_vec();
     }
-    let p = pen(face);
+    let mut p = pen(face);
+    if p.cap == "butt" && text.contains("h.01") {
+        // Dots are lines without a length, only their ends can be seen.
+        p.cap = "square";
+    }
     let text = text
         .replace("stroke-width=\"1.5\"", &format!("stroke-width=\"{}\"", p.width))
         .replace("stroke-linecap=\"round\"", &format!("stroke-linecap=\"{}\"", p.cap))

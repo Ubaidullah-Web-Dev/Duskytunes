@@ -3,17 +3,26 @@
 use super::fade::{Fade, EASY};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
-use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
-use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell};
+use iced::{window, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
 const PALE: f32 = 0.36;
 
 pub struct Dim<'a, M> {
     content: Element<'a, M>,
     pale: bool,
+    veil: Option<Color>,
 }
 pub fn dim<'a, M>(pale: bool, content: impl Into<Element<'a, M>>) -> Dim<'a, M> {
-    Dim { content: content.into(), pale }
+    Dim { content: content.into(), pale, veil: None }
+}
+impl<M> Dim<'_, M> {
+    /// Covered with the colour of the ground. For what is drawn in several parts, which would show
+    /// through each other.
+    pub fn veil(mut self, ground: Color) -> Self {
+        self.veil = Some(ground);
+        self
+    }
 }
 
 impl<M> Widget<M, Theme, Renderer> for Dim<'_, M> {
@@ -77,6 +86,13 @@ impl<M> Widget<M, Theme, Renderer> for Dim<'_, M> {
         };
         if k >= 1.0 {
             draw();
+        } else if let Some(c) = self.veil {
+            draw();
+            let b = layout.bounds();
+            let ground = Color { a: 1.0 - k, ..c };
+            r.with_layer(b, |r| {
+                r.fill_quad(renderer::Quad { bounds: b, ..renderer::Quad::default() }, ground);
+            });
         } else {
             iced_wgpu::fading::faded(k, draw);
         }

@@ -7,6 +7,7 @@ pub use arcade::{sky, wood};
 mod comic;
 pub mod cosmos;
 pub mod deco;
+pub mod desktop;
 mod glass;
 mod ink;
 mod magazine;
@@ -48,7 +49,7 @@ pub fn top() -> f32 {
     match face::now() {
         Face::Lithic => theme::size::TITLE_BAR_H,
         Face::Minimal => 92.0,
-        Face::Material => 0.0,
+        Face::Material | Face::Desktop => 0.0,
         Face::Glass => 96.0,
         Face::Magazine => 74.0,
         Face::Arcade => 76.0,
@@ -72,13 +73,17 @@ pub fn foot() -> f32 {
         Face::Metro | Face::Cosmos => 112.0,
         Face::Scrapbook => 106.0,
         Face::Deco => 112.0,
+        Face::Desktop => 62.0,
     }
 }
-pub fn rail() -> f32 {
-    if face::now() == Face::Material {
-        112.0
-    } else {
-        0.0
+/// What stands beside the pages of a window `w` wide.
+pub fn rail(w: f32) -> f32 {
+    match face::now() {
+        Face::Material => 112.0,
+        Face::Desktop if w < 560.0 => 60.0,
+        Face::Desktop if w < 900.0 => 92.0,
+        Face::Desktop => 116.0,
+        _ => 0.0,
     }
 }
 /// Page margin for a page `w` wide. It is smaller in small windows.
@@ -87,6 +92,7 @@ pub fn side(w: f32) -> f32 {
         Face::Lithic => 40.0,
         Face::Minimal => 96.0,
         Face::Material => 32.0,
+        Face::Desktop => 24.0,
         Face::Glass => 70.0,
         Face::Magazine | Face::Comic => 44.0,
         Face::Arcade => 56.0,
@@ -144,6 +150,7 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Cosmos => cosmos::sky(app, false),
         Face::Scrapbook => scrapbook::page(app),
         Face::Deco => deco::house(app, app.size, false).into(),
+        Face::Desktop => desktop::empty(app),
         _ => space().into(),
     }
 }
@@ -228,6 +235,16 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Desktop => {
+            let dark = theme::luma(p.paper) < 0.3;
+            let (wall, grey) = if dark { ("#123f40", "#3a3d42") } else { ("#1f7a78", "#c6c6c2") };
+            let light = if dark { "#777b82" } else { "#ffffff" };
+            let inks = [wall, grey, light].map(hex);
+            let bar = theme::deep(a, 6.5);
+            let field = if dark { p.paper } else { Color::WHITE };
+            let inks = [inks[0], inks[1], field, bar, hex("#16181c"), inks[2]];
+            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
+        }
     }
 }
 
@@ -243,6 +260,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Cosmos => cosmos::player(app),
             Face::Scrapbook => scrapbook::player(app),
             Face::Deco => deco::player(app),
+            Face::Desktop => desktop::player(app),
             _ => ink::player(app),
         }
     } else if staged {
@@ -257,6 +275,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Cosmos => cosmos::lyrics(app),
             Face::Scrapbook => scrapbook::lyrics(app),
             Face::Deco => deco::lyrics(app),
+            Face::Desktop => desktop::lyrics(app),
             _ => ink::lyrics(app),
         }
     } else {
@@ -270,7 +289,8 @@ pub fn view(app: &App) -> El<'_> {
         }
     };
     let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
-    let veil = (!matches!(f, Face::Glass | Face::Cosmos | Face::Scrapbook)).then_some(l.p.paper);
+    let bare = matches!(f, Face::Glass | Face::Cosmos | Face::Scrapbook);
+    let veil = (!bare).then_some(l.p.paper);
     let page = if app.lab_on() && !staged && app.size.height >= 520.0 {
         let lab = super::lab::view(app, 210.0);
         let edge = side(super::home::full_width(app));
@@ -287,25 +307,32 @@ pub fn view(app: &App) -> El<'_> {
         l.p.paper
     } else if f == Face::Deco {
         deco::velvet(l)
+    } else if f == Face::Desktop {
+        desktop::wall(l)
     } else {
         veil.unwrap_or(Color::TRANSPARENT)
     };
     let loud = if f == Face::Comic { face::chord(&l.t, l.accent)[2] } else { l.accent };
-    let page = stack![page, flourish::opened(key, [ground, loud, l.p.ink])];
+    // The outlines of a window have to show on the wall.
+    let line = if f == Face::Desktop { Color::WHITE } else { l.p.ink };
+    let page = stack![page, flourish::opened(key, [ground, loud, line])];
     let mut middle = row![].height(Fill);
     if f == Face::Material {
         middle = middle.push(material::rail(app));
+    } else if f == Face::Desktop {
+        middle = middle.push(desktop::rail(app));
     }
     middle = middle.push(container(page).width(Fill).height(Fill));
     if app.panel_shown() {
         middle = middle.push(arrive("panel", (60.0, 0.0), None, side::view(app)));
     }
     let mut all = column![];
-    if f != Face::Material && !nav_on_page(app) {
+    if top() > 0.0 && !nav_on_page(app) {
         all = all.push(container(nav(app)).height(top()));
     }
     all = all.push(crate::widgets::wheel(app.prefs.scroll_factor(), middle));
-    if app.pb.now.is_none() || poster {
+    // The taskbar always stays.
+    if (app.pb.now.is_none() || poster) && f != Face::Desktop {
         return behind(app, all.into());
     }
     if foot() > 0.0 {
@@ -313,7 +340,10 @@ pub fn view(app: &App) -> El<'_> {
     }
     let float = container(bar(app)).center_x(Fill).height(Fill).align_y(iced::Bottom);
     let below = if f == Face::Glass { 32.0 } else { 26.0 };
-    behind(app, stack![all, float.padding(pad(0.0, 20.0, below, 20.0 + rail()))].into())
+    behind(
+        app,
+        stack![all, float.padding(pad(0.0, 20.0, below, 20.0 + rail(app.size.width)))].into(),
+    )
 }
 
 fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
@@ -323,6 +353,7 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         Face::Glass => glass::light(app).into(),
         Face::Cosmos => stack![ground(l.p.paper), cosmos::sky(app, app.hero_live())].into(),
         Face::Scrapbook => scrapbook::page(app),
+        Face::Desktop => desktop::back(app, app.hero_live()),
         Face::Material if app.stage && app.pb.now.is_some() => {
             ground(face::containers(&l.t, l.accent)[0]).into()
         }
@@ -356,6 +387,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Cosmos => flourish::falls(&song, [l.accent, l.p.ink, l.p.paper]),
         Face::Scrapbook => flourish::signed(&song, [c[1], l.p.ink, l.p.paper]),
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
+        Face::Desktop => desktop::arrives(app, &song),
         _ => return None,
     })
 }
@@ -387,6 +419,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Cosmos => cosmos::bar(app),
         Face::Scrapbook => scrapbook::bar(app),
         Face::Deco => deco::bar(app),
+        Face::Desktop => desktop::bar(app),
         _ => ink::bar(app),
     }
 }
@@ -403,6 +436,7 @@ fn home(app: &App) -> El<'_> {
         Face::Cosmos => cosmos::home(app, &day),
         Face::Scrapbook => scrapbook::home(app, &day),
         Face::Deco => deco::home(app, &day),
+        Face::Desktop => desktop::home(app, &day),
         _ => ink::home(app, &day),
     };
     scrolled(app, column![page, space().height(under(app))].width(Fill))
@@ -424,6 +458,7 @@ fn list(app: &App) -> El<'_> {
         Face::Cosmos => cosmos::list(app, list),
         Face::Scrapbook => scrapbook::list(app, list),
         Face::Deco => deco::list(app, list),
+        Face::Desktop => desktop::list(app, list),
         _ => ink::list(app, list),
     }
 }
@@ -439,13 +474,17 @@ fn search(app: &App) -> El<'_> {
         Face::Cosmos => cosmos::search(app),
         Face::Scrapbook => scrapbook::search(app),
         Face::Deco => deco::search(app),
+        Face::Desktop => desktop::search(app),
         _ => ink::search(app),
     }
 }
 
 /// Some have pages that all begin at the same edge, however wide the window is.
 fn widest(app: &App) -> f32 {
-    let whole = matches!(face::now(), Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco);
+    let whole = matches!(
+        face::now(),
+        Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco | Face::Desktop
+    );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
     } else {
@@ -455,7 +494,8 @@ fn widest(app: &App) -> f32 {
 /// The room the pages have that all interfaces share.
 pub fn shared_width(app: &App) -> f32 {
     let w = super::home::full_width(app);
-    (w - 2.0 * side(w)).clamp(200.0, widest(app))
+    let frame = if face::now() == Face::Desktop { desktop::AROUND } else { 0.0 };
+    (w - 2.0 * side(w) - frame).clamp(200.0, widest(app))
 }
 
 fn shared(app: &App) -> El<'_> {
@@ -468,6 +508,9 @@ fn shared(app: &App) -> El<'_> {
         Page::Settings => super::settings::view(app),
         _ => super::search::view(app),
     };
+    if face::now() == Face::Desktop {
+        return desktop::around(app, page);
+    }
     let edge = side(super::home::full_width(app));
     let up = match face::now() {
         Face::Material => 28.0,
@@ -492,6 +535,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Cosmos => Some(cosmos::scale(app, height)),
         Face::Scrapbook => Some(scrapbook::line(app, height)),
         Face::Deco => Some(deco::line(app, height)),
+        Face::Desktop => Some(desktop::line(app, height)),
         _ => None,
     }
 }
@@ -1134,7 +1178,11 @@ pub fn floor<'a>(app: &App, ground: Color, round: f32, bar: impl Into<El<'a>>) -
 pub fn pattern(app: &App, k: f32) -> Scene {
     let l = &app.look;
     let c = face::chord(&l.t, l.accent);
-    let main = if face::now() == Face::Glass { c[0] } else { l.accent };
+    let main = match face::now() {
+        Face::Glass => c[0],
+        Face::Desktop => mix(desktop::wall(l), Color::WHITE, 0.4),
+        _ => l.accent,
+    };
     let x = if app.pb.duration > 0.0 { app.pb.shown_position() / app.pb.duration } else { 0.0 };
     let p = [face::now() as u8 as f32, x.clamp(0.0, 1.0) as f32, k];
     scene(Pic::Floor, &p, &[main, c[1]]).live(app.playing())

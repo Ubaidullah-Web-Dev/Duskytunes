@@ -58,7 +58,7 @@ pub fn rail(app: &App) -> El<'_> {
     }
     container(col.push(space::vertical()).push(foot))
         .padding(pad(24.0, 0.0, 14.0, 0.0))
-        .width(super::rail())
+        .width(super::rail(app.size.width))
         .height(Fill)
         .into()
 }
@@ -68,7 +68,7 @@ pub fn bar(app: &App) -> El<'_> {
     let [pc, opc, tc, otc] = tones(app);
     let ground = if app.stage { l.p.paper } else { pc };
     let back = if app.stage { pc } else { l.p.paper };
-    let w = (app.size.width - super::rail() - 40.0).min(1320.0);
+    let w = (app.size.width - super::rail(app.size.width) - 40.0).min(1320.0);
     let t = small(app);
     let words = column![
         label(t.title).font(theme::bold()).size(17.0).color(opc).fill(),

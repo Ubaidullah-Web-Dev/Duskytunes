@@ -3,7 +3,7 @@
 
 use super::scene::{scene, Kind};
 use crate::face::{self, steps, Face};
-use crate::theme::{alpha, metal, mix};
+use crate::theme::{alpha, deep, metal, mix};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
@@ -45,13 +45,14 @@ pub fn inset() -> f32 {
         Face::Cosmos => 11.0,
         Face::Scrapbook => 5.0,
         Face::Deco => 8.0,
+        Face::Desktop => 7.0,
     }
 }
 pub fn height() -> f32 {
     match face::now() {
         Face::Material | Face::Comic => 28.0,
         Face::Glass | Face::Deco | Face::Cosmos | Face::Metro => 24.0,
-        Face::Scrapbook => 26.0,
+        Face::Scrapbook | Face::Desktop => 26.0,
         _ => 20.0,
     }
 }
@@ -362,6 +363,44 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.r.with_layer(area, |r| {
                 scene(Kind::Pencil, &[5.0, room, lean, size], &inks).paint(r, area);
             });
+        }
+        Face::Desktop => {
+            // A groove with marks beside it, and a key that is pushed along it.
+            use crate::face::{RAISED, SUNK};
+            let well = mix(c.paper, c.ink, 0.2);
+            let off = if up { 0.0 } else { -3.0 };
+            h.part([0.0, long, off, 6.0], well, edge(c.ink, 1.0, SUNK));
+            if hi - lo > 2.0 {
+                h.part(
+                    [lo.max(1.0), hi - lo - 1.0, off, 4.0],
+                    deep(c.accent, 6.5),
+                    edge(none, 0.0, 0.0),
+                );
+            }
+            let n = if long > 260.0 { 20 } else { 10 };
+            for i in 0..=n {
+                let a = (on(i as f32 / n as f32) - 0.5).round();
+                let tall = if i % 5 == 0 { 5.0 } else { 3.0 };
+                let mark = alpha(c.ink, if i % 5 == 0 { 0.6 } else { 0.36 });
+                if up {
+                    if wide > 24.0 {
+                        h.part([a, 1.0, 10.0 + tall / 2.0, tall], mark, edge(none, 0.0, 0.0));
+                    }
+                } else {
+                    h.part([a, 1.0, 8.0 + tall / 2.0, tall], mark, edge(none, 0.0, 0.0));
+                }
+            }
+            if let Some(z) = rest {
+                h.part([z - 1.0, 2.0, off, 12.0], c.ink, edge(none, 0.0, 0.0));
+            }
+            let thumb = mix(c.paper, Color::WHITE, 0.14 * k + if held { 0.1 } else { 0.0 });
+            let tall = if up { 20.0 * u } else { 19.0 };
+            h.part([(x - 6.0).round(), 12.0, off, tall], thumb, edge(c.ink, 1.0, RAISED));
+            h.part(
+                [(x - 0.5).round(), 1.0, off, tall - 9.0],
+                alpha(c.ink, 0.5),
+                edge(none, 0.0, 0.0),
+            );
         }
         Face::Deco => {
             // The lever of a lift, on a double line with a diamond at both ends.

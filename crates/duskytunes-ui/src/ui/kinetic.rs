@@ -198,6 +198,9 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Desktop => {
+            Way { side: Side::Left, leading: 1.42, gap: 0.42, most: 0.25, lead: 200.0, ..base }
+        }
     }
 }
 
@@ -231,6 +234,7 @@ fn lens() -> Lens {
         Face::Cosmos => l(2.9, 1.6, 3.0, 0.0, 0.0),
         Face::Scrapbook => l(5.8, 1.45, 5.0, 0.0, 0.0),
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
+        Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
     }
 }
 
@@ -251,6 +255,8 @@ fn onward(i: usize) -> Vector {
         Face::Scrapbook => [v(0.9, 0.75), v(-1.05, 0.5), v(0.85, -0.9), v(0.2, 1.1)][i % 4],
         // The lift goes up.
         Face::Deco => v(0.0, -1.1),
+        // Like windows that were opened one after the other.
+        Face::Desktop => v(0.72, 0.86),
     }
 }
 
@@ -347,6 +353,7 @@ fn font(i: usize, strong: bool) -> Font {
             [face::PEN, face::TYPED, face::DIDONE_LARGE, face::PEN, face::SIGNS_BOLD][i % 5]
         }
         Face::Deco => face::MARQUEE,
+        Face::Desktop => face::SYSTEM_BOLD,
     }
 }
 
@@ -441,6 +448,8 @@ enum Ground {
     Pill,
     /// A cut piece of paper, and which one.
     Paper(u8),
+    /// In a window of its own.
+    Window,
 }
 
 #[derive(Debug, Clone)]
@@ -514,6 +523,19 @@ fn bake(job: &Job) -> Option<Pic> {
                     (top - v).max(v - foot).max(u.abs() - side)
                 };
                 p.fill((0.0, 0.0, wide, tall), edge, GREEN);
+            }
+            Ground::Window => {
+                let (x, w) = (m * 0.35, wide - m * 0.7);
+                let line = (s * 0.02).round().max(1.0);
+                let bar = (s * 0.17).round();
+                let (top, foot) = (m - s * 0.3, m + s * 1.24);
+                p.rect((x, top, w, foot - top), BLUE);
+                p.rect((x + line, top + bar, w - 2.0 * line, foot - top - bar - line), GREEN);
+                let d = (bar * 0.56).round();
+                for i in 0..3 {
+                    let x = x + w - (i + 1) as f32 * (d + line * 2.0) - line;
+                    p.rect((x, top + ((bar - d) / 2.0).round(), d, d), GREEN);
+                }
             }
             Ground::Stepped => {
                 let by = (s * 0.0625).round().max(1.0);
@@ -763,6 +785,12 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             by: Vector::new(0.0, -0.3 * (1.0 - lands(t(300.0)))),
             ..REST
         },
+        // A window opens in a few steps, the other words are typed.
+        Face::Desktop if strong => {
+            let k = (t(180.0) * 5.0).ceil() / 5.0;
+            Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
+        }
+        Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
         // The doors of the lift open.
         Face::Deco => {
             let half = lands(t(620.0)) / 2.0;
@@ -816,6 +844,11 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        // Deleted again from its end.
+        Face::Desktop => {
+            let left = ((1.0 - u) * 6.0).ceil() / 6.0;
+            Pose { part: [0.0, 0.0, left, 1.0], see: f32::from(u < 1.0), ..REST }
+        }
         Face::Deco => {
             let half = 0.5 * soft(1.0 - u);
             Pose { part: [0.5 - half, 0.0, 0.5 + half, 1.0], see: 1.0 - soft(u * 0.8), ..REST }
@@ -871,8 +904,13 @@ impl Kinetic {
             Face::Deco => theme::metal(l.accent)[1],
             _ => l.accent,
         };
-        let plain = if film { Color::WHITE } else { l.p.ink };
-        let page = if film { Color::BLACK } else { l.p.paper };
+        let old = face::now() == Face::Desktop;
+        let plain = if film || old { Color::WHITE } else { l.p.ink };
+        let page = match film {
+            true => Color::BLACK,
+            false if old => super::faces::desktop::wall(l),
+            false => l.p.paper,
+        };
         let dark = if l.paper_dark() || film { Color::BLACK } else { l.p.ink };
         let inks = Inks { plain, hot: light(hot), page, dark, more };
         Kinetic { verse, inks, film, scale }
@@ -927,6 +965,18 @@ impl Kinetic {
                 let ink = Color::from_rgb8(38, 34, 40);
                 let shade = alpha(Color::BLACK, 0.5);
                 Job { ground: Ground::Paper(n as u8), inks: [ink, sheet, shade], ..job }
+            }
+            Face::Desktop if strong => {
+                let bar = theme::deep(c.hot, 6.5);
+                let sheet = Color::from_rgb8(250, 250, 248);
+                Job {
+                    ground: Ground::Window,
+                    inks: [Color::from_rgb8(18, 20, 28), sheet, bar],
+                    ..job
+                }
+            }
+            Face::Desktop => {
+                Job { ground: Ground::Stepped, inks: [ink, none, alpha(Color::BLACK, 0.5)], ..job }
             }
             Face::Deco => {
                 let [light, plain, dark] = theme::metal(c.hot);
@@ -1469,6 +1519,24 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Desktop, Some((at, since, size))) => {
+                // The trail a window leaves when the computer is too slow for it.
+                let k = soft(since / 420.0) * (1.0 - soft((since - 900.0) / 900.0));
+                let k = if calm { 0.0 } else { k };
+                let area = Rectangle {
+                    x: at.x - size * 0.22,
+                    y: at.y - size * 0.3,
+                    width: at.width + size * 0.44,
+                    height: size * 1.54,
+                };
+                for i in (1..5).rev().filter(|_| k > 0.02) {
+                    let far = size * 0.13 * i as f32 * k;
+                    let area = area + Vector::new(-far, -far);
+                    let a = see * eye.clears(area.y + area.height) * (0.62 - 0.12 * i as f32);
+                    let line = Some((2.0, alpha(Color::WHITE, a)));
+                    slab(r, area, 0.0, alpha(c.page, 0.7 * a), line);
+                }
             }
             (Face::Deco, _) => {
                 let (top, foot) = set.places.iter().fold((f32::MAX, 0.0f32), |a, p| {

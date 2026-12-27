@@ -173,7 +173,7 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for Icon {
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let color = self.color.unwrap_or(style.text_color);
+        let color = super::hover::chosen(self.color.unwrap_or(style.text_color));
         let b = layout.bounds();
         if !b.intersects(viewport) {
             return;

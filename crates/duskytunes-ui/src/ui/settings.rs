@@ -1,7 +1,7 @@
 //! The settings page. The daemon's settings are in `app.pb.settings`, the window's own in
 //! `app.prefs`.
 
-use super::frame::vscroll;
+use super::frame::scroll_bare;
 use super::kit::*;
 use super::sound::Snd;
 use crate::app::{text, App, Lab, Message, Page, Pending};

@@ -71,7 +71,7 @@ pub enum Gone {
 
 pub fn view(app: &App) -> El<'_> {
     if let Some(m) = &app.menu {
-        return menu(app, m, (app.size, super::faces::rail()), false);
+        return menu(app, m, (app.size, super::faces::rail(app.size.width)), false);
     }
     if let Some(from) = app.account {
         return super::quick::account_menu(app, from, false);
@@ -99,7 +99,9 @@ pub fn view(app: &App) -> El<'_> {
     match &app.dialog {
         Some(d) => dialog(app, d, false),
         None => match &app.gone {
-            Some(Gone::Menu(m)) => menu(app, m, (app.size, super::faces::rail()), true),
+            Some(Gone::Menu(m)) => {
+                menu(app, m, (app.size, super::faces::rail(app.size.width)), true)
+            }
             Some(Gone::Account(from)) => super::quick::account_menu(app, *from, true),
             Some(Gone::Dialog(d)) => dialog(app, d, true),
             None => space().into(),
@@ -318,7 +320,9 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         Dialog::EditPlaylist { .. } => 400.0,
         _ => 360.0,
     };
-    let body = float::frame(l, true, container(body).padding(24)).width(wide);
+    // The bar of a window reaches almost to its edge.
+    let around = if crate::face::now() == crate::face::Face::Desktop { 8.0 } else { 24.0 };
+    let body = float::frame(l, true, container(body).padding(around)).width(wide);
     stack![
         catcher(alpha(l.scrim(), 0.6), Message::CloseOverlay, closing),
         sheet(l, body, float::corner(l, true), closing)

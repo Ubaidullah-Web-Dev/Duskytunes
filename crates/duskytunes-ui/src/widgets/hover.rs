@@ -67,6 +67,16 @@ pub fn hot() -> f32 {
     HOT.get()
 }
 
+/// The colour of words on a row that may be selected.
+pub fn chosen(c: Color) -> Color {
+    let k = hot();
+    if k > 0.0 && worn() == Face::Desktop {
+        Color { a: c.a, ..crate::theme::mix(c, Color::WHITE, k) }
+    } else {
+        c
+    }
+}
+
 fn edges(b: Rectangle) -> [f32; 4] {
     [b.x, b.y, b.x + b.width, b.y + b.height]
 }
@@ -81,7 +91,8 @@ impl Glide {
         self.last = Some(now);
         self.was_held = std::mem::take(&mut self.held);
         let fading = self.clear.step(self.was_held, now, COME);
-        let jump = still() || dt > 0.4;
+        // Something is selected or it is not, there is nothing in between.
+        let jump = still() || dt > 0.4 || worn() == Face::Desktop;
         let (stiff, damp) = match worn() {
             Face::Comic => (700.0, 1.05),
             Face::Material => (520.0, 1.35),
@@ -93,6 +104,9 @@ impl Glide {
             Face::Deco => (300.0, 2.0),
             _ => (620.0, 1.8),
         };
+        if worn() == Face::Desktop {
+            self.clear.at = f32::from(self.was_held);
+        }
         self.moving = fading;
         for i in 0..4 {
             let to = self.goal[i];
@@ -126,7 +140,7 @@ impl Glide {
         if self.clear.at <= 0.02 || !near {
             let mid = b.y + b.height / 2.0;
             let start = match worn() {
-                Face::Arcade => goal,
+                Face::Arcade | Face::Desktop => goal,
                 Face::Material | Face::Comic => {
                     [x - 40.0, mid - b.height * 0.3, x + 40.0, mid + b.height * 0.3]
                 }
@@ -302,6 +316,14 @@ impl Look {
                     });
                 }
             }
+            Face::Desktop => {
+                use super::scene::{scene, Kind};
+                quad(r, b, plain(0.0), clear(crate::theme::deep(self.accent, 6.5), k));
+                r.with_layer(b, |r| {
+                    let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
+                    scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
+                });
+            }
             Face::Deco => {
                 // A spotlight on the row. A line of gold runs from it to both ends, and a diamond
                 // with each.
@@ -448,7 +470,8 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let k = tree.state.downcast_ref::<State>().hot.at;
+        let s = tree.state.downcast_ref::<State>();
+        let k = if worn() == Face::Desktop { f32::from(s.over) } else { s.hot.at };
         let (c, t) = (self.content.as_widget(), &tree.children[0]);
         let light = |r: &mut Renderer| {
             GLIDE.with_borrow(|g| {

@@ -75,6 +75,10 @@ pub enum Kind {
     Beams,
     Tower,
     Ornament,
+    Wall,
+    Thing,
+    Meter,
+    Ants,
     Floor,
     Mark,
 }
@@ -96,6 +100,7 @@ fn book(i: usize) -> &'static str {
         2 => bound!("cosmos.wgsl"),
         3 => bound!("scrapbook.wgsl"),
         4 => bound!("deco.wgsl"),
+        5 => bound!("desktop.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -144,6 +149,10 @@ impl Kind {
             Kind::Beams => (4, 10),
             Kind::Tower => (4, 11),
             Kind::Ornament => (4, 12),
+            Kind::Wall => (5, 4),
+            Kind::Thing => (5, 5),
+            Kind::Meter => (5, 6),
+            Kind::Ants => (5, 7),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }

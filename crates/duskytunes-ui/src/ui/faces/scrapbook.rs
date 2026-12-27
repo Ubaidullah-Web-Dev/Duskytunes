@@ -161,13 +161,13 @@ pub fn snap_now<'a>(
     angle: f32,
     tape: Option<Color>,
 ) -> El<'a> {
-    let films = app.film.showing() && name != spot::BAR;
+    let films = app.film.showing() && !spot::little(name);
     let size = if films { film::size(app, px) } else { (px, px) };
     let angle = if films { 0.0 } else { angle };
     let pic = bare_cover(app, name, art, px, 0.0);
     let all = snap(&app.look, pic, size, caption, angle, tape).key(song_key(app));
     let all: El = if films { all.firm().into() } else { all.into() };
-    if name == spot::BAR {
+    if spot::little(name) {
         return all;
     }
     // The switch to the video is not turned with the picture.

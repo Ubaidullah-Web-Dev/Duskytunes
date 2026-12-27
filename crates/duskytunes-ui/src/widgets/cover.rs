@@ -88,6 +88,17 @@ pub const FRONT: &str = "front";
 pub const BAR: &str = "bar";
 pub const FLOAT: &str = "float";
 pub const MINI: &str = "mini";
+/// Beside the name of the song in the mini player.
+pub const SMALL: &str = "small";
+
+/// The flight is drawn in the main window, so covers of the mini player must not wait for one.
+pub fn travels(name: &str) -> bool {
+    !matches!(name, MINI | SMALL)
+}
+/// Too small for a video.
+pub fn little(name: &str) -> bool {
+    matches!(name, BAR | SMALL)
+}
 
 pub struct Cover<'a, M> {
     pub name: &'static str,
@@ -464,6 +475,11 @@ mod tests {
         s.tick(ms(9032));
         s.tick(ms(9048));
         assert!(s.before(FRONT).is_none(), "a page without it was there in between");
+    }
+    #[test]
+    fn covers_of_the_mini_player_stay_where_they_are() {
+        assert!([MINI, SMALL].iter().all(|n| !travels(n)));
+        assert!([FRONT, BAR, FLOAT].iter().all(|n| travels(n)));
     }
     #[test]
     fn it_arrives() {

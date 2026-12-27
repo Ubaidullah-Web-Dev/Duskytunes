@@ -10,8 +10,8 @@ use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
 use iced::alignment::Vertical;
 use iced::{
-    window, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Theme,
-    Transformation, Vector,
+    window, Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size,
+    Theme, Transformation, Vector,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
@@ -45,6 +45,12 @@ enum Act {
     /// A train runs through, this far above the lower edge.
     Passes {
         up: f32,
+    },
+    /// The bar of a window flies into the taskbar.
+    Lands {
+        word: String,
+        font: Font,
+        to: Rectangle,
     },
 }
 
@@ -85,6 +91,18 @@ pub fn crossed(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Crossed, inks }
 }
 
+/// The bar of a window with the name of the song flies down into its key in the taskbar. `to`: where
+/// that is, from the lower left corner.
+pub fn lands(
+    key: impl Hash,
+    word: impl Into<String>,
+    font: Font,
+    to: Rectangle,
+    inks: [Color; 3],
+) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Lands { word: word.into(), font, to }, inks }
+}
+
 pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Passes { up }, inks }
 }
@@ -105,6 +123,7 @@ impl Flourish {
                 Face::Cosmos => 900,
                 Face::Scrapbook => 720,
                 Face::Deco => 860,
+                Face::Desktop => 520,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
                 _ => 460,
@@ -116,6 +135,7 @@ impl Flourish {
             Act::Falls => 1400,
             Act::Signed => 1500,
             Act::Crossed => 1900,
+            Act::Lands { .. } => 560,
         })
     }
 }
@@ -252,6 +272,40 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let p = [front, thick, tall, 0.0, b.width, 1.0, 0.0, 2.0];
                 let inks = [fade(accent, a), fade(accent, 0.0), ink, paper, Color::WHITE, light];
                 scene(Kind::Track, &p, &inks).paint(r, area);
+            }
+            Act::Lands { word, font, to } => {
+                let (w, h) = ((b.width * 0.3).clamp(220.0, 460.0), 34.0);
+                let start = [b.x + (b.width - w) / 2.0, b.y + b.height * 0.36, w, h];
+                let end = [b.x + to.x, b.y + b.height - to.y, to.width, to.height];
+                let at = |t: f32| {
+                    let t = t.clamp(0.0, 1.0);
+                    let k = t * t * (3.0 - 2.0 * t);
+                    let v = |i: usize| (start[i] + (end[i] - start[i]) * k).round();
+                    Rectangle { x: v(0), y: v(1), width: v(2), height: v(3) }
+                };
+                let t = s.t * 1.35;
+                for i in (1..7).rev() {
+                    let t = t - 0.07 * i as f32;
+                    if !(0.0..1.0).contains(&t) {
+                        continue;
+                    }
+                    let color = fade(self.inks[2], 1.0 - 0.13 * i as f32);
+                    let border = Border { color, width: 1.0, ..Border::default() };
+                    let q = renderer::Quad { bounds: at(t), border, ..renderer::Quad::default() };
+                    r.fill_quad(q, Color::TRANSPARENT);
+                }
+                if t < 1.0 {
+                    let bounds = at(t);
+                    let g = iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+                        .add_stop(0.0, self.inks[0])
+                        .add_stop(1.0, self.inks[1]);
+                    let q = renderer::Quad { bounds, ..renderer::Quad::default() };
+                    r.fill_quad(q, iced::Background::from(g));
+                    r.with_layer(bounds, |r| {
+                        let at = Point::new(bounds.center_x(), bounds.center_y());
+                        r.fill_text(words(word, 16.0, *font), at, Color::WHITE, bounds);
+                    });
+                }
             }
             Act::Falls => {
                 let p = [s.t, 0.82 + 0.16 * (seed / 97.0), seed];

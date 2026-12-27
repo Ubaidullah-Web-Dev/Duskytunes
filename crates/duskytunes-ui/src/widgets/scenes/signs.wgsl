@@ -75,6 +75,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 8: { return line(v, k); }
         case 9: { return rays(v, k); }
         case 11: { return marquee(v, k); }
+        case 12: { return plain(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -251,6 +252,19 @@ fn marquee(v: vec2<f32>, k: f32) -> f32 {
     return max(e(tri * max(a, 0.1)) * step(0.02, a), e(bars * max(b, 0.1)) * step(0.02, b));
 }
 
+/// Out of whole squares, as on the keys of an old player.
+fn plain(v: vec2<f32>, k: f32) -> f32 {
+    let g = max(round(u), 1.0) / u;
+    let w = (floor((v - 12.0) / g + 0.001) + 0.5) * g;
+    // The triangle is pushed together from the right, and parts into two bars.
+    let x = w.x + 5.0;
+    let to = 11.4 - abs(w.y) * mix(1.42, 0.0, ease(0.0, 0.6, k)) - 0.6 * k;
+    let tall = abs(w.y) - 7.9 + 0.6 * k;
+    let gap = ease(0.45, 1.0, k) * 1.75;
+    let d = max(max(-x, x - to), max(tall, gap - abs(w.x)));
+    return select(0.0, 1.0, d < 0.0);
+}
+
 // ---- next and previous ----
 
 fn skip(face: i32, v: vec2<f32>) -> f32 {
@@ -399,6 +413,29 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             c = over(c, vec4(1.0), e(d) * gleam * 0.5);
             c = over(c, s.ink[1], e(abs(eight(g, 9.9 + 0.6 * h)) - thin(0.24)));
             return over(c, s.ink[2], e(abs(d + 1.15) - thin(0.14)) * ease(1.4, 2.4, u) * 0.5);
+        }
+        case 12: {
+            // A square key. It stays down while music plays, and comes up a little under the pointer.
+            let g = max(round(u * 0.62), 1.0) / u;
+            let d = box(q, vec2(9.4), 0.0);
+            let low = max(k, down);
+            let there = e(d);
+            var c = over(none, lit(ground, 0.1 * h + 0.06 * k), there);
+            let side = max(q.x, q.y) > -min(q.x, q.y);
+            let near = 9.4 - max(abs(q.x), abs(q.y));
+            let line = floor(near / g);
+            let pressed = low > 0.5;
+            if (near > 0.0 && line < 1.0) {
+                c = over(c, select(vec4(1.0), vec4(0.0, 0.0, 0.0, 1.0), side != pressed), select(0.5, 0.72, side != pressed));
+            } else if (near > 0.0 && line < 2.0) {
+                if (side != pressed) { c = over(c, vec4(0.0, 0.0, 0.0, 1.0), 0.28); }
+                else if (!pressed) { c = over(c, vec4(1.0), 0.16); }
+            }
+            // The dotted line of what is chosen.
+            let i = floor(q / g);
+            let ring = abs(box(q, vec2(9.4 - 3.4 * g), 0.0)) < 0.5 * g;
+            if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
+            return c;
         }
         default: {
             // A postage stamp. It comes loose under the pointer, and is cancelled when music plays.
@@ -574,6 +611,21 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, b, 0.16 * (1.0 - abs(at.x / w * 2.0 - 1.0)) * k);
             return over(c, a, ray * (0.05 + 0.42 * far * (0.45 + 0.8 * loud)) * k);
         }
+        case 12: {
+            // Blocks fill the bar as far as the song is, and each is as high as its note is loud.
+            let g = vec2(12.0, 6.0);
+            let i = floor(at / g);
+            let q = at - i * g;
+            let mid = (i.x + 0.5) * g.x;
+            let near = step(mid, x * w);
+            let loud = heard(clamp(0.03 + 0.7 * abs(mid / w * 2.0 - 1.0), 0.0, 1.0));
+            let rows = floor(h / g.y);
+            let row = floor((h - at.y) / g.y);
+            let on = step(row, floor(loud * rows * 0.9));
+            let block = step(q.x, g.x - 2.0) * step(q.y, g.y - 2.0);
+            c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
+            return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
+        }
         default: {
             // Coloured in with two pencils, higher where it is louder.
             let g = 6.4;
@@ -725,6 +777,23 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let foot = max(r - 2.7, p.y);
             return max(e(max(ray, p.y)) * (0.16 + 0.84 * on), e(foot));
         }
+        case 12: {
+            // An hourglass. The sand runs, then it is turned over.
+            let x = fract(t * 0.42);
+            let run = min(x / 0.78, 1.0);
+            let over_ = ease(0.8, 1.0, x);
+            let p = turn(q, over_ * PI);
+            let y = abs(p.y);
+            let cap = box(vec2(p.x, y - 9.6), vec2(6.8, 1.0), 0.0);
+            let half = 0.9 + 4.6 * ease(0.4, 6.4, y);
+            let glass = max(abs(p.x) - half, y - 8.8);
+            let wall = max(abs(glass + 0.35) - thin(0.5), y - 8.8);
+            var sand = max(glass + 1.2, max(-7.4 + 7.0 * run - p.y, p.y));
+            let foot = 8.2 - 5.6 * run + abs(p.x) * 0.5;
+            sand = min(sand, max(glass + 1.2, foot - p.y));
+            if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
+            return max(max(e(cap), e(wall)), e(sand) * 0.8);
+        }
         default: {
             // The pen goes round and round, as one does to make it write.
             let head = fract(t * 0.36) * 4.4;
@@ -750,6 +819,13 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
     let loud = 0.22 + 0.78 * heard(0.06 + 0.26 * i);
     let x = v.x - 4.0 - i * 8.0;
     switch face {
+        case 12: {
+            // Three columns of lamps.
+            let row = floor((21.0 - v.y) / 3.6);
+            let y = 21.0 - v.y - row * 3.6;
+            let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
+            return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
         case 0: {
             // Three columns on a step.
             let top = 19.0 - 15.0 * loud;

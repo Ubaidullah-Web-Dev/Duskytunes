@@ -55,6 +55,9 @@ pub fn bg(c: Color) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| fill_style(c, Border::default())
 }
 
+pub fn nothing<'a>() -> El<'a> {
+    space().into()
+}
 pub fn hline<'a>(c: Color) -> El<'a> {
     container(space()).width(Fill).height(1).style(bg(c)).into()
 }
@@ -143,6 +146,7 @@ impl IconBtn {
         let (active, primary, outlined, plated, fixed) =
             (self.active, self.primary, self.outlined, self.plated, self.color);
         let bone = self.fill.unwrap_or(l.accent);
+        let (old, grey) = (old(), super::faces::desktop::grey(l));
         let on_bone = l.on_accent(bone);
         let tip = if self.tip.is_empty() { usual_tip(self.icon) } else { self.tip };
         let face: El = match &self.likes {
@@ -196,6 +200,19 @@ impl IconBtn {
                 } else {
                     None
                 };
+                if old {
+                    // It stands out as soon as the pointer is near, and stays pressed while it is on.
+                    let key = primary || hovered || plated || outlined || active;
+                    let ground = if primary { back } else { key.then_some(grey) };
+                    let radius = if active && !primary { crate::face::SUNK } else { t.radius() };
+                    return looks::Style {
+                        background: ground.map(Background::Color),
+                        text_color: if active && !primary { t.p.ink } else { ink },
+                        border: border(t.p.ink, f32::from(key), radius),
+                        shadow: Shadow::default(),
+                        snap: true,
+                    };
+                }
                 looks::Style {
                     background: back.map(Background::Color),
                     text_color: ink,
@@ -215,8 +232,22 @@ impl IconBtn {
     }
 }
 
+/// Whether everything has the light and dark edges of an old computer.
+fn old() -> bool {
+    crate::face::now() == crate::face::Face::Desktop
+}
+
 /// The box around a text field.
 pub fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
+    if old() {
+        let line = border(l.p.ink, 2.0, crate::face::FIELD);
+        let paper = l.p.paper;
+        return container(f)
+            .padding([0, 10])
+            .height(36)
+            .align_y(iced::Center)
+            .style(move |_| fill_style(paper, line));
+    }
     container(f).padding([0, 8]).height(36).align_y(iced::Center).style(plate(
         l.p.paper_lift,
         l.line(),
@@ -224,6 +255,10 @@ pub fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
     ))
 }
 pub fn typed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
+    if old() {
+        // The dark edge of the field says enough.
+        return content.into();
+    }
     crate::widgets::ring(l.line_strong(), l.radius(), content).into()
 }
 
@@ -311,6 +346,7 @@ fn sized_btn<'a>(
     let t = l.t.clone();
     let accent = l.accent;
     let on_it = l.on_accent(accent);
+    let (old, grey) = (old(), super::faces::desktop::grey(l));
     let mut r = row![].spacing(8).align_y(iced::Center);
     if let Some(n) = name {
         r = r.push(icon(n, fs::MD));
@@ -329,6 +365,7 @@ fn sized_btn<'a>(
                 (true, _, true) => Some(lighter(accent, 1.08)),
                 (true, _, _) if st == looks::Status::Disabled => Some(alpha(accent, 0.5)),
                 (true, _, _) => Some(accent),
+                _ if old => Some(if hovered { theme::mix(grey, Color::WHITE, 0.14) } else { grey }),
                 (_, true, _) => Some(t.tint16()),
                 (_, _, true) => Some(t.tint10()),
                 _ => None,
@@ -342,7 +379,7 @@ fn sized_btn<'a>(
                 },
                 border: border(
                     if hovered { accent } else { t.line() },
-                    if primary { 0.0 } else { 1.0 },
+                    if primary && !old { 0.0 } else { 1.0 },
                     t.radius(),
                 ),
                 shadow: Shadow::default(),
@@ -356,7 +393,7 @@ pub fn toggle<'a>(l: &Look, on: bool, msg: Message) -> El<'a> {
     use crate::widgets::switch::{Inks, Switch};
     let inks = Inks {
         ink: l.p.ink,
-        paper: l.p.paper_lift,
+        paper: if old() { super::faces::desktop::grey(l) } else { l.p.paper_lift },
         line: l.line(),
         tint: l.tint16(),
         accent: l.accent,
@@ -394,6 +431,7 @@ fn sized_pill<'a>(
 ) -> El<'a> {
     let (t, accent) = (l.t.clone(), l.accent);
     let on_it = l.on_accent(accent);
+    let (old, grey) = (old(), super::faces::desktop::grey(l));
     let mut r = row![].spacing(8).align_y(iced::Center);
     if let Some(n) = name {
         r = r.push(icon(n, fs::MD));
@@ -411,13 +449,20 @@ fn sized_pill<'a>(
                 (true, true, _) => lighter(accent, 0.87),
                 (true, _, true) => lighter(accent, 1.08),
                 (true, ..) => alpha(accent, fade),
+                _ if old => {
+                    if hovered {
+                        theme::mix(grey, Color::WHITE, 0.14)
+                    } else {
+                        grey
+                    }
+                }
                 (_, true, _) => t.tint16(),
                 (_, _, true) => t.tint5(),
                 _ => Color::TRANSPARENT,
             };
             let ink = if primary {
                 on_it
-            } else if hovered {
+            } else if hovered && !old {
                 accent
             } else {
                 t.p.ink
@@ -427,7 +472,7 @@ fn sized_pill<'a>(
                 text_color: alpha(ink, fade),
                 border: border(
                     if hovered { accent } else { t.line() },
-                    if primary { 0.0 } else { 1.0 },
+                    if primary && !old { 0.0 } else { 1.0 },
                     t.radius(),
                 ),
                 shadow: Shadow::default(),
@@ -441,12 +486,25 @@ pub fn chip<'a>(l: &Look, text: &str, active: bool, msg: Message) -> El<'a> {
     let t = l.t.clone();
     let accent = l.accent;
     let on_it = l.on_accent(accent);
+    let (old, grey) = (old(), super::faces::desktop::grey(l));
     button(center(label(text).size(fs::MD)).width(Length::Shrink).height(Fill))
         .padding([0, 16])
         .height(32)
         .on_press(msg)
         .style(move |_, st| {
             let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            if old {
+                // The one that is taken stays pressed in.
+                let radius = if active { crate::face::SUNK } else { crate::face::RAISED };
+                let lit = theme::mix(grey, Color::WHITE, if active || hovered { 0.3 } else { 0.0 });
+                return looks::Style {
+                    background: Some(lit.into()),
+                    text_color: t.p.ink,
+                    border: border(t.p.ink, 1.0, radius),
+                    shadow: Shadow::default(),
+                    snap: true,
+                };
+            }
             looks::Style {
                 background: if active { Some(accent) } else { hovered.then(|| t.tint10()) }
                     .map(Background::Color),
@@ -535,7 +593,7 @@ pub fn playing_cover<'a>(
     radius: impl Into<iced::border::Radius>,
 ) -> El<'a> {
     let pic = bare_cover(app, name, url, px, radius);
-    if name == crate::widgets::cover::BAR {
+    if crate::widgets::cover::little(name) {
         return pic;
     }
     let w = if app.film.showing() { super::film::size(app, px).0 } else { px };
@@ -549,8 +607,8 @@ pub fn bare_cover<'a>(
     px: f32,
     radius: impl Into<iced::border::Radius>,
 ) -> El<'a> {
-    use crate::widgets::cover::BAR;
-    if app.film.showing() && name != BAR {
+    use crate::widgets::cover::{little, travels};
+    if app.film.showing() && !little(name) {
         let size = super::film::size(app, px);
         let radius = match crate::face::now() {
             crate::face::Face::Deco => radius.into(),
@@ -568,8 +626,7 @@ pub fn bare_cover<'a>(
         handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
         radius,
         filter: cover_filter(),
-        flies: name != crate::widgets::cover::MINI
-            && (app.stage || app.theatre || app.route().media.scroll < 4.0),
+        flies: travels(name) && (app.stage || app.theatre || app.route().media.scroll < 4.0),
         film: false,
     };
     pic.into()
@@ -621,6 +678,7 @@ pub fn artwork<'a>(
         // Eight sides for artists, a step in every corner for all others.
         true if radius.top_left >= px / 2.0 - 1.0 => ((-(px * 0.293).round()).into(), l.accent),
         true => (crate::face::steps((px * 0.07).round().max(3.0)).into(), alpha(l.accent, 0.6)),
+        false if old() => (0.0.into(), alpha(l.p.ink, 0.55)),
         false => (radius, l.line_soft()),
     };
     let src = cover_key(app, url, px);
@@ -695,6 +753,7 @@ pub fn further_in<'a>(
         Face::Cosmos => (f::ORBIT, 18.0),
         Face::Scrapbook => (f::PEN, 36.0),
         Face::Deco => (f::DECO_BOLD, 18.0),
+        Face::Desktop => (f::SYSTEM, 16.0),
     };
     crate::widgets::further::further(about, letters, inks, msg)
 }
@@ -707,7 +766,11 @@ pub fn slider_inks(l: &Look) -> crate::widgets::slider::Inks {
         accent: l.accent,
         on_accent: l.on_accent(l.accent),
         ink: l.p.ink,
-        paper: if lithic { l.p.paper } else { l.p.paper_lift },
+        paper: match lithic {
+            _ if old() => super::faces::desktop::grey(l),
+            true => l.p.paper,
+            false => l.p.paper_lift,
+        },
         loud: crate::face::chord(&l.t, l.accent)[2],
     }
 }

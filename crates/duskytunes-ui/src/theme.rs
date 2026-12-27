@@ -643,6 +643,19 @@ pub fn wallpaper_palette(light_pref: bool) -> Option<Palette> {
     Some(Palette::from_mode(mode, Palette::paper_dark()))
 }
 
+/// The colour, only as light as white words on it can bear, and not paler for that.
+pub fn deep(c: Color, least: f32) -> Color {
+    let c = Color { a: 1.0, ..c };
+    if contrast(c, Color::WHITE) >= least {
+        return c;
+    }
+    let grey = luma(c);
+    let more = |v: f32| (grey + (v - grey) * 1.5).clamp(0.0, 1.0);
+    let c = Color::from_rgb(more(c.r), more(c.g), more(c.b));
+    let steps = (0..=20).map(|i| mix(c, Color::BLACK, i as f32 / 20.0));
+    steps.into_iter().find(|c| contrast(*c, Color::WHITE) >= least).unwrap_or(Color::BLACK)
+}
+
 pub fn contrast(a: Color, b: Color) -> f32 {
     let light = |c: Color| {
         let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };

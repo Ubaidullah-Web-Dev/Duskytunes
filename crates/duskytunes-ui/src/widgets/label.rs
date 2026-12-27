@@ -213,7 +213,7 @@ where
         } else {
             0.0
         };
-        let color = self.color.unwrap_or(style.text_color);
+        let color = super::hover::chosen(self.color.unwrap_or(style.text_color));
         for (p, x) in st.parts.iter().zip(&st.xs) {
             let at = Point::new(b.x + dx + x, b.y);
             match iced_wgpu::tilting::now() {

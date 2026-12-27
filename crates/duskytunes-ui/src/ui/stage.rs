@@ -288,6 +288,32 @@ pub fn focus(app: &App) -> El<'_> {
     ]
     .spacing(16)
     .align_y(Center);
+    if f == Face::Desktop {
+        use super::faces::desktop;
+        use crate::widgets::pane::Sign;
+        let words = super::lyrics::view(app, super::verse::Sing::Focus);
+        let bars: El = if app.viz.focus && app.playing() {
+            let mut pic = app.viz.picture(true, l.accent, l.p.sun, None);
+            pic.strength = 0.35;
+            let pic = pic.view(iced::Length::Fixed((h * 0.3).round()));
+            container(pic).height(Fill).align_y(iced::Bottom).into()
+        } else {
+            space().into()
+        };
+        let words = stack![bars, words].width(Fill).height(Fill);
+        let words = desktop::field(l, words).width(Fill).height(Fill);
+        let inside = column![
+            row![left, words].spacing(12).height(Fill),
+            seek,
+            container(buttons).center_x(Fill)
+        ];
+        let inside = container(inside.spacing(14)).padding(16);
+        let name = format!("{}, {}", t.title(), t.artists());
+        let all = desktop::window(app, (desktop::DISC, &name, true), inside, (Fill, Fill))
+            .key(Sign::Large, Some(Message::Theatre(true)))
+            .key(Sign::Cross, Some(Message::Focus(false)));
+        return stack![desktop::back(app, true), container(all).padding(26)].into();
+    }
     let body = column![
         head,
         hline(l.line()),
@@ -343,7 +369,8 @@ pub fn focus(app: &App) -> El<'_> {
 pub fn area_height(app: &App) -> f32 {
     let all = app.size.height - super::offline::height(app);
     if face::now() != Face::Lithic {
-        let bar = if app.pb.now.is_some() { super::faces::foot() } else { 0.0 };
+        let always = face::now() == Face::Desktop;
+        let bar = if app.pb.now.is_some() || always { super::faces::foot() } else { 0.0 };
         return (all - super::faces::top() - bar).max(0.0);
     }
     let bar = if app.pb.now.is_some() { size::PLAYER_BAR_H } else { 0.0 };

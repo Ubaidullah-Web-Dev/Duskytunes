@@ -31,6 +31,10 @@ enum Manner {
     Tower,
     /// A line across, which then opens up like an old television.
     Tube,
+    /// Pulled out of the corner it hangs on.
+    Corner,
+    /// The outlines of a window grow one after the other, then it is there.
+    Frames,
 }
 
 fn manner(f: Face) -> (Manner, u64) {
@@ -46,6 +50,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Metro => (Manner::Doors { bar: 7.0 }, 300),
         Face::Cosmos => (Manner::Chart, 340),
         Face::Deco => (Manner::Tower, 340),
+        Face::Desktop => (Manner::Corner, 190),
         // Laid down like a note.
         Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
     }
@@ -96,9 +101,10 @@ impl<M> Pop<'_, M> {
             Manner::Grow { small, past, rise } if large => {
                 Manner::Grow { small: 1.0 - (1.0 - small) * 0.45, past, rise: rise * 1.6 }
             }
+            Manner::Corner if large => Manner::Frames,
             m => m,
         };
-        self.over = Duration::from_millis(ms);
+        self.over = Duration::from_millis(if self.manner == Manner::Frames { 260 } else { ms });
         self.edge = edge;
         self
     }
@@ -176,6 +182,17 @@ fn uncovered(
                 bars[0] = Some(c);
             }
         }
+        Manner::Corner => {
+            (c.width, c.height) = (b.width * k, b.height * k);
+            c.x = b.x + (b.width - c.width) * from.0.round();
+            c.y = b.y + (b.height - c.height) * from.1.round();
+        }
+        Manner::Frames => {
+            // It is only the outlines until the first of them has arrived.
+            if k < 0.72 {
+                (c.width, c.height) = (0.0, 0.0);
+            }
+        }
         Manner::Grow { .. } | Manner::Tower => {}
     }
     if c.width >= b.width {
@@ -211,6 +228,27 @@ fn floors(b: Rectangle, down: bool, k: f32) -> [(Rectangle, Rectangle); 5] {
 }
 
 impl<M> Pop<'_, M> {
+    fn outlines(&self, r: &mut Renderer, b: Rectangle, k: f32) {
+        let start = Size::new(120.0f32.min(b.width), 70.0f32.min(b.height));
+        for i in 0..4 {
+            let t = (k * 1.45 - 0.12 * i as f32).clamp(0.0, 1.0);
+            let t = 1.0 - (1.0 - t) * (1.0 - t);
+            let (w, h) = (
+                start.width + (b.width - start.width) * t,
+                start.height + (b.height - start.height) * t,
+            );
+            let bounds = Rectangle {
+                x: (b.x + (b.width - w) * self.from.0).round(),
+                y: (b.y + (b.height - h) * self.from.1).round(),
+                width: w.round(),
+                height: h.round(),
+            };
+            let color = Color { a: self.edge.a * (1.0 - 0.2 * i as f32), ..self.edge };
+            let border = Border { color, width: 2.0, ..Border::default() };
+            let q = renderer::Quad { bounds, border, ..renderer::Quad::default() };
+            r.fill_quad(q, Color::TRANSPARENT);
+        }
+    }
     fn corners(&self, r: &mut Renderer, c: Rectangle, k: f32) {
         use super::scene::{scene, Kind};
         let border = Border { color: self.edge, width: 1.2, ..Border::default() };
@@ -341,6 +379,9 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                         let border = Border { radius: radius.into(), ..Border::default() };
                         let q = renderer::Quad { bounds, border, ..renderer::Quad::default() };
                         r.fill_quad(q, self.edge);
+                    }
+                    if m == Manner::Frames {
+                        self.outlines(r, b, k);
                     }
                     if m == Manner::Chart {
                         self.corners(r, uncovered(b, self.from, k.min(0.999), m).0, k);

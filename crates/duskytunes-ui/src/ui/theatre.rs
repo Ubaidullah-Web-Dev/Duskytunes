@@ -85,6 +85,15 @@ fn ground(app: &App, h: f32, moves: bool) -> El<'_> {
         // Nothing but the words.
         return backdrop(app);
     }
+    if face::now() == Face::Desktop {
+        let wall = super::faces::desktop::back(app, true);
+        if moves {
+            return wall;
+        }
+        let low = container(pattern(app, 1.7)).width(Fill).height((h * 0.6).round());
+        let low = container(low).width(Fill).height(Fill).align_y(iced::Bottom);
+        return stack![wall, low].width(Fill).height(Fill).into();
+    }
     let mut pic = pattern(app, 1.7);
     if moves {
         // Not split where the song is, that would show behind the words.
@@ -142,6 +151,7 @@ pub fn view(app: &App) -> El<'_> {
     let shown = words(app);
     let (sing, moves) = (shown != Words::Off, shown == Words::Moving);
     let stone = face::now() == Face::Lithic;
+    let old = face::now() == Face::Desktop;
     let at = w * if moves {
         0.8
     } else if sing {
@@ -151,7 +161,11 @@ pub fn view(app: &App) -> El<'_> {
     };
 
     let edge = if w < 760.0 { 24.0 } else { 56.0 };
-    let spots = spots(w, h, edge, sing);
+    let mut spots = spots(w, h, edge, sing);
+    if old {
+        // The name stands on the panel, not free on the wall.
+        spots.largest = spots.largest.min(52.0);
+    }
     let mut pic = app.viz.picture(app.playing(), l.accent, l.p.sun, None);
     pic.shape = app.hero_shape();
     let r = if pic.shape == Shape::Radial { h * 0.3 } else { h * 0.4 };
@@ -204,6 +218,20 @@ pub fn view(app: &App) -> El<'_> {
                 .align_y(iced::Bottom)
                 .clip(true)
                 .into()
+        }
+        None if old && !moves && spots.cover.is_some() => {
+            let (mid, px) = spots.cover.unwrap_or_default();
+            // In the middle of what the panel leaves free, with some wall on every side.
+            let (_, size) = super::stage::two_lines(&t.title(), spots.largest, spots.name);
+            let free = h - (2.0 * size + 300.0);
+            let px = px.min(free - 46.0 - 40.0).max(120.0).round();
+            let pic = playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px));
+            let wide = super::film::size(app, px).0 + 2.0 * crate::widgets::pane::EDGE;
+            let name = (super::faces::desktop::DISC, &*t.title(), true);
+            let pane = super::faces::desktop::window(app, name, pic, (wide, iced::Shrink));
+            let mid = if sing { mid.x } else { w / 2.0 };
+            let (x, y) = ((mid - wide / 2.0).max(0.0), ((free - px - 46.0) / 2.0).max(0.0));
+            container(pane).padding(pad(y, 0.0, 0.0, x)).width(Fill).height(h).clip(true).into()
         }
         None if !stone && !moves && spots.cover.is_some() => {
             let (mid, px) = spots.cover.unwrap_or_default();
@@ -266,6 +294,12 @@ pub fn view(app: &App) -> El<'_> {
             .width(if stone { w * 0.56 } else { across })
             .height(Fill)
             .into()
+    } else if sing && old {
+        let words = super::lyrics::view(app, super::verse::Sing::Focus);
+        let words = super::faces::desktop::field(l, words).height(Fill);
+        let name = (super::faces::desktop::NOTE, "Lyrics", true);
+        let wide = spots.name - if spots.cover.is_some() { 24.0 } else { 0.0 };
+        super::faces::desktop::window(app, name, words, (wide, Fill)).into()
     } else if sing {
         container(super::lyrics::view(app, super::verse::Sing::Focus))
             .width(spots.name)
@@ -341,8 +375,18 @@ pub fn view(app: &App) -> El<'_> {
         column![space().height(Fill), container(tools).height(48), below]
     };
     let foot = reveal(rest, found.spacing(18)).from(0.0, 10.0);
-    let foot_h = SMALL + gap + 64.0 + 2.0 * 18.0;
-    let side: El = if moves && !stone {
+    let foot_h = SMALL + gap + 64.0 + 2.0 * 18.0 + if old { 2.0 * 18.0 } else { 0.0 };
+    // The panel of an old player, so the wall can have any colour.
+    let foot: El = if old {
+        let (grey, ink) = (super::faces::desktop::grey(l), l.p.ink);
+        let edge = iced::Border { color: ink, width: 2.0, radius: face::RAISED.into() };
+        container(foot).padding([18, 24]).style(move |_| fill_style(grey, edge)).into()
+    } else {
+        foot.into()
+    };
+    let side: El = if old {
+        space().into()
+    } else if moves && !stone {
         container(space()).width(Fill).height(h).style(bg(alpha(paper, 0.3))).into()
     } else {
         shade(std::f32::consts::FRAC_PI_2, if sing { 0.9 } else { 0.7 }, 0.6).into()
@@ -355,17 +399,20 @@ pub fn view(app: &App) -> El<'_> {
         (space().into(), words)
     };
     let front = container(column![front, foot].spacing(24))
-        .padding(pad(48.0, edge, 32.0, edge))
+        .padding(if old {
+            pad(28.0, edge * 0.5, 24.0, edge * 0.5)
+        } else {
+            pad(48.0, edge, 32.0, edge)
+        })
         .width(Fill)
         .height(Fill);
     let low = if w < 760.0 { 0.62 } else { 0.42 };
-    container(
-        stack![pic, side, statue, shade(0.0, 0.96, low), words, front].width(Fill).height(Fill),
-    )
-    .width(Fill)
-    .height(Fill)
-    .style(bg(paper))
-    .into()
+    let low: El = if old { space().into() } else { shade(0.0, 0.96, low).into() };
+    container(stack![pic, side, statue, low, words, front].width(Fill).height(Fill))
+        .width(Fill)
+        .height(Fill)
+        .style(bg(paper))
+        .into()
 }
 
 fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {

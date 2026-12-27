@@ -337,6 +337,7 @@ impl Sing {
                 Face::Minimal => 21.0,
                 Face::Scrapbook => 33.0,
                 Face::Deco => 22.0,
+                Face::Desktop => 20.0,
                 _ => 23.0,
             },
             Sing::Stage if face::now() != Face::Lithic => (w * 0.042).clamp(22.0, 42.0),
@@ -411,6 +412,11 @@ impl Verse {
             if face::now() == Face::Metro { (l.accent, l.p.ink) } else { (accent, on) };
         let (accent, on) = if face::now() == Face::Scrapbook {
             (super::faces::scrapbook::marker(l), l.p.ink)
+        } else {
+            (accent, on)
+        };
+        let (accent, on) = if face::now() == Face::Desktop {
+            (super::faces::desktop::select(l), Color::WHITE)
         } else {
             (accent, on)
         };
@@ -866,6 +872,7 @@ impl Verse {
         match face::now() {
             Face::Lithic => {}
             Face::Material => return self.draw_pill(r, b, (top, s.slab.1.at, wide), done, clear),
+            Face::Desktop => return self.draw_choice(r, b, (top, s.slab.1.at, wide), done, clear),
             Face::Glass => return self.draw_glass(r, b, (top, s.slab.1.at, wide), done, clear),
             Face::Scrapbook => {
                 return self.draw_marker(s, r, (b.x + side, top, wide), clear);
@@ -1057,6 +1064,25 @@ impl Verse {
         }
     }
 
+    /// The line is selected, and what is sung of it is a little lighter.
+    fn draw_choice(&self, r: &mut Renderer, b: Rectangle, at: (f32, f32, f32), done: f32, a: f32) {
+        if a < 0.004 {
+            return;
+        }
+        let bounds = self.around(b, at);
+        let q = |bounds| renderer::Quad { bounds, ..renderer::Quad::default() };
+        r.fill_quad(q(bounds), alpha(self.accent, a));
+        if !self.song.guess {
+            let part = Rectangle {
+                width: bounds.width * done,
+                y: bounds.y + bounds.height - 4.0,
+                height: 4.0,
+                ..bounds
+            };
+            r.fill_quad(q(part), alpha(self.on, 0.75 * a));
+        }
+    }
+
     fn draw_glass(&self, r: &mut Renderer, b: Rectangle, at: (f32, f32, f32), done: f32, a: f32) {
         if a < 0.004 {
             return;
@@ -1165,7 +1191,7 @@ impl Verse {
             }
         };
         let quiet = row.tone.at + (0.42 - row.tone.at) * lit;
-        let solid = face::now() == Face::Material;
+        let solid = matches!(face::now(), Face::Material | Face::Desktop);
         let ink = if solid { mix(self.ink, self.on, lit) } else { self.ink };
         for p in &row.pieces {
             let w = &l.words[p.word];
@@ -1181,6 +1207,7 @@ impl Verse {
                     | Face::Cosmos
                     | Face::Scrapbook
                     | Face::Deco
+                    | Face::Desktop
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1247,6 +1274,8 @@ pub enum Voice {
     Gild(Color),
     /// Written by hand on a stroke of a text marker: its colour, and that of the pencil.
     Write(Color, Color),
+    /// Selected as it is sung, with the mark of a text field after it.
+    Select(Color),
 }
 const OUT: f32 = 0.52;
 const AFTER: f64 = 700.0;
@@ -1483,6 +1512,9 @@ impl Widget<Message, Theme, Renderer> for Sung {
             let rows = rows_of(&s.pieces, words, ms);
             self.draw_marks(r, b, &rows, (s.size, i), alpha(mark, mark.a * come));
         }
+        if let (Voice::Select(c), Some(i), false) = (self.voice, s.line, fade::still()) {
+            self.draw_selection(s, r, b, (&self.verse.song.lines[i], alpha(c, come), up));
+        }
         let part = |p: &Piece| Point::new(b.x + p.at.x, b.y + p.at.y + up);
         if let Some((c, px)) = self.outline {
             for p in &s.pieces {
@@ -1493,6 +1525,23 @@ impl Widget<Message, Theme, Renderer> for Sung {
                     r.fill_paragraph(p.para.raw(), at, alpha(c, come), clip);
                 }
             }
+        }
+        if let (Voice::Select(_), false) = (self.voice, fade::still()) {
+            // White as far as it is selected. Two voices can overlap, so the row decides.
+            let rows = rows_of(&s.pieces, words, s.ms);
+            for p in &s.pieces {
+                let Some(row) = rows.iter().find(|q| (q.0 - p.at.y).abs() <= 1.0) else { continue };
+                let x = (b.x + row.3 + if row.3 > row.1 { 3.0 } else { 0.0 }).round();
+                let left = Rectangle { width: (x - clip.x).clamp(0.0, clip.width), ..clip };
+                let rest =
+                    Rectangle { x: clip.x + left.width, width: clip.width - left.width, ..clip };
+                for (c, clip) in [(Color::WHITE, left), (self.inks.0, rest)] {
+                    if clip.width > 0.0 {
+                        r.fill_paragraph(p.para.raw(), part(p), alpha(c, c.a * come), clip);
+                    }
+                }
+            }
+            return;
         }
         for p in &s.pieces {
             let word = words.get(p.word).filter(|_| self.step == 0);
@@ -1558,6 +1607,32 @@ impl Sung {
                     | Voice::Write(..)
                     | Voice::Gild(_)
             )
+    }
+    fn draw_selection(
+        &self,
+        s: &Shown,
+        r: &mut Renderer,
+        b: Rectangle,
+        (line, c, up): (&Line, Color, f32),
+    ) {
+        let rows = rows_of(&s.pieces, &line.words, s.ms);
+        let tall = (s.size * self.leading).round();
+        let quad = |r: &mut Renderer, x: f32, y: f32, w: f32, h: f32, c: Color| {
+            let bounds = Rectangle { x: x.round(), y: y.round(), width: w.round(), height: h };
+            r.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, c);
+        };
+        let mut mark = rows.first().map(|q| (q.1, q.0));
+        for (y, from, _, at) in rows {
+            if at > from {
+                let (x, wide) = (b.x + from - 3.0, at - from + 6.0);
+                quad(r, x, b.y + y + up, wide, tall, c);
+                mark = Some((at + 3.0, y));
+            }
+        }
+        if let Some((x, y)) = mark.filter(|_| (s.ms / 420.0) as i64 % 2 == 0) {
+            let ink = alpha(self.inks.0, c.a);
+            quad(r, b.x + x + 1.0, b.y + y + up, (s.size * 0.05).max(2.0), tall, ink);
+        }
     }
     fn draw_old(&self, s: &Shown, r: &mut Renderer, b: Rectangle, t: f32, view: Rectangle) {
         if t >= 1.0 {
@@ -1751,7 +1826,7 @@ impl Sung {
     }
 
     fn voice_blinks(&self) -> bool {
-        matches!(self.voice, Voice::Type(_))
+        matches!(self.voice, Voice::Type(_) | Voice::Select(_))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1784,7 +1859,7 @@ impl Sung {
         };
         let foot = at.y + size * self.leading * 0.5 + size * 0.43;
         match self.voice {
-            Voice::Plain => put(r, ink, 1.0, clip),
+            Voice::Plain | Voice::Select(_) => put(r, ink, 1.0, clip),
             Voice::Print(hot) => {
                 put(r, mix(ink, hot, glow), 1.0, clip);
                 let y = foot + size * 0.05;

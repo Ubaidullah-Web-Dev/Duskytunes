@@ -525,7 +525,7 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     let said = if s.fx.shapes() { app.name_of(&s.fx) } else { "Nothing changed".into() };
     let words = column![
         label("Sound").font(theme::display()).size(theme::head(fs::XL)).color(l.p.ink),
-        label(said).size(fs::SM).color(l.ink_muted())
+        label(said.clone()).size(fs::SM).color(l.ink_muted())
     ]
     .spacing(2);
     let head = row![
@@ -537,11 +537,25 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     ]
     .spacing(8)
     .align_y(Center);
+    let old = face::now() == Face::Desktop;
+    let head: El = if old {
+        let tabs = row![
+            tab("Equalizer", false),
+            tab("Effects", true),
+            space::horizontal(),
+            label(said.clone()).size(fs::MD).color(l.ink_muted())
+        ];
+        let bar = super::float::head_with(l, "Sound", None, Message::Sound(Snd::Close));
+        column![bar, tabs.spacing(8).align_y(Center)].spacing(12).into()
+    } else {
+        head.into()
+    };
+    let around = if old { 8.0 } else { 24.0 };
     let body = if s.effects { effects(l, s, slim) } else { equaliser(app, s, slim) };
     let all = column![head, body, footer(app, s)].spacing(18);
     let width = if s.effects { 620.0 } else { 900.0f32 };
     let tall = app.size.height - 48.0;
-    let inner = super::frame::vscroll(l, "sound", container(all).padding(24).width(Fill))
+    let inner = super::frame::vscroll(l, "sound", container(all).padding(around).width(Fill))
         .height(iced::Shrink);
     let card = super::float::frame(l, true, inner).width(width.min(room)).max_height(tall);
     super::overlay::modal(
@@ -1095,6 +1109,15 @@ fn curve_hand(points: &mut Vec<Point>) {
                 points.push(Point::new(two[1].x, flat(two[0].y)));
             }
         }
+        // From square to square, as a line on a screen of large pixels.
+        Face::Desktop => {
+            let flat = |y: f32| (y / 2.0).round() * 2.0;
+            let all = std::mem::take(points);
+            for two in all.windows(2) {
+                points.push(Point::new(two[0].x.round(), flat(two[0].y)));
+                points.push(Point::new(two[1].x.round(), flat(two[0].y)));
+            }
+        }
         Face::Scrapbook => {
             for p in points {
                 p.y += (p.x * 0.09).sin() * 0.9 + (p.x * 0.037 + 1.0).sin() * 1.1;
@@ -1147,6 +1170,10 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
         Face::Scrapbook => {
             moved(0.0, 0.0, pen(alpha(c, 0.4 * c.a), 7.0));
             moved(0.0, 0.0, pen(alpha(pic.p.ink, c.a), 1.8));
+        }
+        Face::Desktop => {
+            let c = theme::deep(c, 3.0);
+            moved(0.0, 0.0, Stroke::default().with_color(c).with_width(2.0));
         }
         Face::Deco => {
             moved(0.0, -2.4, pen(c, 1.2));
@@ -1227,6 +1254,22 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        Face::Desktop => {
+            // A small key.
+            let r = r.round() + 1.0;
+            let at = Point::new(at.x.round(), at.y.round());
+            let part = |x: f32, y: f32, w: f32, h: f32| {
+                Path::rectangle(Point::new(at.x + x, at.y + y), Size::new(w, h))
+            };
+            let d = 2.0 * r;
+            f.fill(&part(-r - 1.0, -r - 1.0, d + 2.0, d + 2.0), mix(back, Color::BLACK, 0.75));
+            f.fill(&part(-r, -r, d, d), mix(back, Color::WHITE, 0.7));
+            f.fill(&part(-r + 1.0, -r + 1.0, d - 1.0, d - 1.0), mix(back, Color::BLACK, 0.35));
+            f.fill(
+                &part(-r + 1.0, -r + 1.0, d - 2.0, d - 2.0),
+                if chosen { theme::deep(pic.accent, 4.5) } else { back },
+            );
         }
         Face::Deco => {
             let eight = around(8, PI / 8.0, &|_| r + 2.5);

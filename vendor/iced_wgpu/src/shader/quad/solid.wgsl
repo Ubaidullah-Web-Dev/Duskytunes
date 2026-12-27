@@ -61,6 +61,9 @@ fn solid_vs_main(input: SolidVertexInput) -> SolidVertexOutput {
     if (input.border_radius.x > 1.0e5 && input.border_radius.x == input.border_radius.y) {
         out.border_radius = vec4(1.0e6 + (input.border_radius.x - 1.0e6) * globals.scale);
     }
+    if (input.border_radius.x > 2.5e6) {
+        out.border_radius = input.border_radius;
+    }
     out.border_width = input.border_width * globals.scale;
     out.shadow_color = premultiply(input.shadow_color);
     out.shadow_offset = input.shadow_offset * globals.scale;
@@ -81,7 +84,9 @@ fn solid_fs_main(
         input.border_radius * 2.0
     ) / 2.0;
 
-    if (input.border_width > 0.0) {
+    if (input.border_radius.x > 2.5e6) {
+        mixed_color = bevelled(input);
+    } else if (input.border_width > 0.0) {
         mixed_color = mix(
             input.color,
             input.border_color,
@@ -105,4 +110,43 @@ fn solid_fs_main(
     } else {
         return quad_color;
     }
+}
+
+fn laid(under: vec4<f32>, c: f32, a: f32) -> vec4<f32> {
+    return under * (1.0 - a) + vec4(vec3(c * a), a);
+}
+
+// Duskytunes: the edges of old windows and keys, light above and dark below, or the other way round.
+// The corner says which: 1 stands out, 2 is pressed in, 3 is a field, 4 a groove (`RAISED` and the
+// others in crates/duskytunes-ui/src/face.rs). They are mixed from the ground, so they fit any skin.
+fn bevelled(input: SolidVertexOutput) -> vec4<f32> {
+    if (input.border_width <= 0.0) {
+        return input.color;
+    }
+    let kind = i32(round((input.border_radius.x - 3.0e6) / 8.0));
+    let at = input.position.xy - input.pos;
+    let near = min(at.x, at.y);
+    let far = min(input.scale.x - at.x, input.scale.y - at.y);
+    let low = far <= near;
+    let line = i32(floor(max(min(near, far), 0.0) / max(round(input.border_width), 1.0)));
+    if (line > 1 || (line == 1 && kind == 4)) {
+        return input.color;
+    }
+    let grey = vec3(0.3, 0.59, 0.11);
+    var light = dot(input.border_color.rgb, grey) / max(input.border_color.a, 0.01);
+    light = 1.0 - light;
+    if (input.color.a > 0.25) { light = dot(input.color.rgb, grey) / input.color.a; }
+    let white = mix(0.17, 0.82, smoothstep(0.12, 0.7, light));
+    let c = input.color;
+    if (kind == 2) {
+        if (line == 0) { return select(laid(c, 0.0, 0.74), laid(c, 1.0, white), low); }
+        return select(laid(c, 0.0, 0.3), c, low);
+    }
+    if (kind == 3) {
+        if (line == 0) { return select(laid(c, 0.0, 0.42), laid(c, 1.0, white * 0.7), low); }
+        return select(laid(c, 0.0, 0.76), c, low);
+    }
+    if (kind == 4) { return select(laid(c, 0.0, 0.36), laid(c, 1.0, white), low); }
+    if (line == 0) { return select(laid(c, 1.0, white), laid(c, 0.0, 0.74), low); }
+    return select(laid(c, 1.0, white * 0.5), laid(c, 0.0, 0.3), low);
 }

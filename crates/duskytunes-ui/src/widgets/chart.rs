@@ -177,6 +177,29 @@ impl Look {
                 let p = [d * 0.42, 0.0, if loud || hot { 0.45 } else { 0.0 }];
                 scene(Kind::Star, &p, &[star, c]).paint(r, at);
             }
+            Face::Desktop => {
+                // Small blocks piled up, the way a disk was tidied.
+                let cell = 9.0;
+                let across = ((slot.width * 0.8).min(36.0) / cell).floor().max(1.0);
+                let x = (mid - across * cell / 2.0).round();
+                let n = (h / cell).round().max(1.0) as usize;
+                let strong = crate::theme::deep(c, 3.0);
+                for k in 0..n {
+                    // The last row is not full, so it reads as a pile.
+                    let last = if k + 1 == n { 1 + (i * 5 + n) % across as usize } else { 99 };
+                    for q in 0..(across as usize).min(last) {
+                        let at = rect(
+                            x + q as f32 * cell,
+                            foot - (k + 1) as f32 * cell,
+                            cell - 1.0,
+                            cell - 1.0,
+                        );
+                        let lit = (q * 7 + k * 3 + i) % 11 == 0;
+                        let c = if lit { mix(strong, Color::WHITE, 0.3) } else { strong };
+                        quad(r, at, 0.0, c);
+                    }
+                }
+            }
             Face::Deco => {
                 // Towers of a skyline.
                 let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.42) };

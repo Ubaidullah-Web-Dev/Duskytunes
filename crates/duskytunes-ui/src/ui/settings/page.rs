@@ -185,7 +185,12 @@ pub fn view(app: &App) -> El<'_> {
     let page = crate::widgets::arrive(("settings", shown), (0.0, 22.0), Some(l.p.paper), col);
     let sides = if slim { 16.0 } else { 28.0 };
     let page = container(page).max_width(900).padding(pad(18.0, sides, 72.0, sides));
-    let page = vscroll(l, "page", container(page).center_x(Fill));
+    // In a window the page begins where the list of places ends.
+    let page = match face::now() {
+        Face::Desktop => container(page).width(Fill),
+        _ => container(page).center_x(Fill),
+    };
+    let page = scroll_bare(l, "page", page);
     if slim {
         let bar = iced::widget::scrollable(row(places).spacing(4))
             .id("settings-places")
@@ -211,6 +216,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Comic => 48.0,
         Face::Metro | Face::Cosmos | Face::Deco => 46.0,
         Face::Scrapbook => 72.0,
+        Face::Desktop => 32.0,
         _ => 38.0,
     };
     column![
@@ -250,6 +256,9 @@ fn place<'a>(
             (alpha(accent, 0.14), accent, border(alpha(accent, 0.8), 1.0, face::steps(5.0)), false)
         }
         Face::Minimal | Face::Magazine => (accent, ink, Border::default(), true),
+        Face::Desktop => {
+            (crate::ui::faces::desktop::select(l), Color::WHITE, Border::default(), false)
+        }
     };
     let c = if on { on_it } else { dim };
     let mut words = label(name).size(fs::MD).color(c);
@@ -335,6 +344,10 @@ pub fn surface<'a>(
             let line = plate(lift, alpha(l.accent, 0.4), face::steps(12.0));
             let rim = plate(Color::TRANSPARENT, alpha(l.accent, 0.85), face::steps(12.0));
             container(body.padding([4, 6]).style(line)).padding(5).style(rim).into()
+        }
+        Face::Desktop => {
+            let grey = crate::ui::faces::desktop::grey(l);
+            body.padding(4).style(move |_| fill_style(grey, edge(ink, 2.0, face::RAISED))).into()
         }
         Face::Scrapbook => {
             let body = body.padding(pad(16.0, 0.0, 14.0, 0.0));

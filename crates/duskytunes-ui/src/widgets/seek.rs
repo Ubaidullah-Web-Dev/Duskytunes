@@ -27,6 +27,8 @@ pub enum Rail {
     Planet,
     /// Scribbled up and down as far as the song is, with a star at its end.
     Squiggle,
+    /// A groove with marks below it, and a key that is pushed along.
+    Groove,
     /// A bar of gold with a diamond at every eighth. `ground`: what is behind it.
     Gems {
         ground: Color,
@@ -51,6 +53,7 @@ impl Rail {
             Rail::Ruler => (14.0, 14.0),
             Rail::Squiggle => (8.0, 8.0),
             Rail::Gems { .. } => (14.0, 14.0),
+            Rail::Groove => (7.0, 7.0),
             _ => (0.0, 0.0),
         }
     }
@@ -272,6 +275,55 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = s.glide.alive > 0.0 && self.run > 0.0 && !super::fade::still();
                 let inks = [light, on, dark, off, third, ground];
                 scene(Kind::Gems, &p, &inks).live(live).paint(r, b);
+            }
+            Rail::Groove => {
+                use crate::face::{RAISED, SUNK};
+                let tall = b.height >= 30.0;
+                let y = b.y + (b.height / 2.0 - if tall { 5.0 } else { 0.0 }).round();
+                let x = 7.0 + (b.width - 14.0) * at;
+                let mut part = |x: f32, y: f32, w: f32, h: f32, c: Color, border: Border| {
+                    let bounds = Rectangle { x: b.x + x, y, width: w, height: h };
+                    r.fill_quad(renderer::Quad { bounds, border, ..renderer::Quad::default() }, c);
+                };
+                let edge = |radius: f32| Border { color: off, width: 1.0, radius: radius.into() };
+                let none = Border::default();
+                part(0.0, y - 4.0, b.width, 8.0, mix(third, off, 0.2), edge(SUNK));
+                if x > 3.0 {
+                    part(1.0, y - 3.0, x - 1.0, 6.0, on, none);
+                }
+                if tall {
+                    // A mark for every ten seconds, a longer one for every minute.
+                    let n = (self.max / 10.0).floor().clamp(0.0, 400.0) as usize;
+                    let wide = (b.width - 14.0) / (self.max as f32 / 10.0).max(1.0);
+                    for i in 0..=n {
+                        let long = i % 6 == 0;
+                        if !long && wide < 5.0 {
+                            continue;
+                        }
+                        let (h, a) = if long { (6.0, 0.7) } else { (3.0, 0.38) };
+                        let x = (7.0 + wide * i as f32).round();
+                        part(x, y + 12.0, 1.0, h, alpha(off, a), none);
+                    }
+                }
+                let down = s.held;
+                let key = mix(third, Color::WHITE, 0.16 * k);
+                let h = if tall { 22.0 } else { b.height.min(20.0) };
+                part(
+                    (x - 6.0).round(),
+                    y - h / 2.0,
+                    13.0,
+                    h,
+                    key,
+                    edge(if down { SUNK } else { RAISED }),
+                );
+                part(
+                    (x - 6.0).round() + 6.0,
+                    y - h / 2.0 + 5.0,
+                    1.0,
+                    h - 10.0,
+                    alpha(off, 0.55),
+                    none,
+                );
             }
             Rail::Planet => {
                 bar(r, 0.0, b.width, 1.0, 0.0, off, None);

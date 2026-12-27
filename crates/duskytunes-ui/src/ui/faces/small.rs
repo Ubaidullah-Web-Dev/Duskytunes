@@ -47,6 +47,9 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Desktop => {
+            (Rail::Groove, [desktop::select(&app.look), ink, desktop::grey(&app.look)])
+        }
         _ => (Rail::Line(3.0), [hot, alpha(ink, 0.18), ink]),
     };
     seek(app, rail, h, inks)
@@ -93,6 +96,9 @@ pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
 
 fn keys<'a>(app: &App, big: f32) -> El<'a> {
     let [ink, hot, _] = inks(app);
+    if face::now() == Face::Desktop {
+        return desktop::small_keys(app, big);
+    }
     let name = if app.playing() { "pause" } else { "play" };
     let play = if face::now() == Face::Minimal {
         solid(
@@ -215,11 +221,12 @@ fn queue(app: &App, h: f32) -> El<'_> {
 }
 
 fn page(app: &App, view: View, h: f32) -> El<'_> {
-    if view == View::Queue {
-        queue(app, h)
-    } else {
-        crate::ui::lyrics::view(app, Sing::Mini)
+    let page =
+        if view == View::Queue { queue(app, h) } else { crate::ui::lyrics::view(app, Sing::Mini) };
+    if face::now() == Face::Desktop {
+        return desktop::field(&app.look, page).height(Fill).into();
     }
+    page
 }
 
 fn ground(app: &App, s: Size) -> El<'_> {
@@ -230,6 +237,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Cosmos => cosmos::sky(app, app.playing()),
         Face::Scrapbook => scrapbook::page(app),
         Face::Deco => deco::house(app, s, app.playing()).into(),
+        Face::Desktop => desktop::mini_ground(app),
         _ => space().width(Fill).height(Fill).into(),
     }
 }
@@ -245,6 +253,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Cosmos => cosmos::mini(app, s, tools),
         Face::Scrapbook => scrapbook::mini(app, s, tools),
         Face::Deco => deco::mini(app, s, tools),
+        Face::Desktop => desktop::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }
@@ -263,11 +272,15 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
         let page_ = container(page_).padding(pad(20.0, edge, 18.0, 6.0)).width(Fill).height(Fill);
         row![container(song).width(left).height(Fill), page_].into()
     } else if m.view == View::Now {
-        front(app, s, tools(app, Some(m.view), s.width - 20.0))
+        let w = match face::now() {
+            Face::Desktop => desktop::mini_tools(app, s),
+            _ => s.width - 20.0,
+        };
+        front(app, s, tools(app, Some(m.view), w))
     } else {
         let art = 56.0;
         let t = small(app);
-        let pic = held(app, spot::BAR, &t.art, art);
+        let pic = held(app, spot::SMALL, &t.art, art);
         let [ink, hot, _] = inks(app);
         let head =
             row![grip(row![pic, names(app, 19.0)].spacing(12).align_y(Center)), enlarge(ink, hot)]

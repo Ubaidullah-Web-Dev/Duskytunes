@@ -7,8 +7,43 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 9: { return cosmos(at, size); }
         case 10: { return scrapbook(at, size); }
         case 11: { return deco(at, size); }
+        case 12: { return desktop(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// Two windows on a wall. ink: the wall, the grey of a window, its field, the bar on top, dark, light.
+fn desktop(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    var c = over(vec4(0.0), s.ink[0], 1.0);
+    let i = floor(at / 4.0);
+    if ((i32(i.x) & 3) == ((i32(i.y) & 2)) && (i32(i.y) & 1) == 0) { c = over(c, vec4(1.0), 0.07); }
+    var from_ = array<vec2<f32>, 2>(vec2(0.42, 0.13), vec2(0.13, 0.34));
+    var big = array<vec2<f32>, 2>(vec2(0.45, 0.5), vec2(0.5, 0.52));
+    for (var n = 0; n < 2; n++) {
+        let half = floor(big[n] * size * 0.5);
+        let p = at - floor(from_[n] * size) - half;
+        let a = abs(p) - half;
+        let d = max(a.x, a.y);
+        if (d > 0.0) { continue; }
+        let low = min(half.x - p.x, half.y - p.y) <= min(half.x + p.x, half.y + p.y);
+        c = over(c, s.ink[1], 1.0);
+        if (d > -2.0) { c = over(c, select(s.ink[5], s.ink[4], low), 1.0); }
+        let top = p.y + half.y;
+        if (d < -4.0) {
+            if (top < 4.0 + 13.0 * u) {
+                c = over(c, mix(s.ink[3], vec4(1.0), 0.3 * (p.x / half.x * 0.5 + 0.5)), 1.0);
+                if (abs(p.x - half.x + 9.0 * u) < 2.6 * u && abs(top - 4.0 - 6.5 * u) < 2.6 * u) { c = over(c, s.ink[1], 1.0); }
+            } else if (top > 7.0 + 13.0 * u) { c = over(c, s.ink[2], 1.0); }
+        }
+        if (n == 1 && d < -4.0) {
+            let b = floor((p.x + half.x - 8.0) / 7.0);
+            let tall = (0.25 + 0.75 * hash(vec2(b, 4.0))) * (big[1].y * size.y - 26.0 * u - 8.0);
+            let inside = fract((p.x + half.x - 8.0) / 7.0) < 0.72 && half.y - p.y - 8.0 < tall && half.y - p.y > 8.0;
+            if (inside && p.x < half.x - 8.0 && b >= 0.0 && fract((half.y - p.y) / 5.0) < 0.7) { c = over(c, s.ink[3], 1.0); }
+        }
+    }
+    return c;
 }
 
 /// A polaroid held by tape, and a line of the pen. ink: ink, paper, tape, pen, picture, its light.

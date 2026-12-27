@@ -28,6 +28,13 @@ fn noise(x: f32, row: f32) -> f32 {
     return mix(hash(vec2(i, row)), hash(vec2(i + 1.0, row)), f * f * (3.0 - 2.0 * f));
 }
 
+// How far outside the window lies that grows from the place pressed to all of the screen.
+fn apart(at: vec2<f32>, size: vec2<f32>, t: f32) -> f32 {
+    let low = round(mix(s.a.xy, vec2(0.0), t)) - at;
+    let high = at - round(mix(s.a.xy, size, t));
+    let q = max(low, high);
+    return max(q.x, q.y);
+}
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let k = s.b.x;
@@ -118,6 +125,19 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let r = length(w);
             d = (abs(atan2(w.x, -w.y)) - 1.6 * t) * r;
             wide = select(4.0, 0.0, d > 7.0 && d < 12.0) + select(0.0, 12.0, d >= 12.0 && d < 13.5);
+        }
+        // Desktop: a window that opens in steps, its outlines hurrying ahead.
+        case 12: {
+            let now = floor(t * 16.0 + 0.5) / 16.0;
+            d = apart(at, size, now);
+            wide = 3.0;
+            for (var i = 1; i < 5; i++) {
+                let ahead = apart(at, size, now + f32(i) * 0.085 * (1.0 - now * 0.5));
+                if (abs(ahead) < 1.5) {
+                    wide = d + 2.0;
+                }
+            }
+            fade = 0.6;
         }
         // Lithic: a cut stone.
         default: {

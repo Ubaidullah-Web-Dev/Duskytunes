@@ -265,6 +265,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Cosmos => cosmos(p, s),
         Face::Scrapbook => scrapbook(p, s),
         Face::Deco => deco(p, s),
+        Face::Desktop => desktop(p, s),
         _ => ink(p, s),
     })
 }
@@ -856,6 +857,140 @@ fn deco(p: &mut Print<'_>, s: &Spec) {
     let line = format!("{}, on Duskytunes", s.artists);
     let t = p.one(&line, face::DECO, 29.0, wide, Side::Middle);
     p.put(&t, 116.0, under + if tall { 104.0 } else { 86.0 }, mix(s.ink, s.paper, 0.28));
+}
+
+/// The grey of the windows, the wall behind them and the bar on top.
+pub fn system(s: &Spec) -> (Color, Color, Color) {
+    let grey = if s.light {
+        mix(mix(s.paper, s.ink, 0.2), Color::WHITE, 0.1)
+    } else {
+        mix(s.paper, s.ink, 0.2)
+    };
+    let wall = crate::theme::deep(s.chord[1], 4.6);
+    let wall = if s.light { wall } else { mix(wall, Color::BLACK, 0.4) };
+    (grey, wall, crate::theme::deep(s.accent, 6.5))
+}
+/// Light above and dark below, or the other way round for something that is let in.
+pub fn bevelled(p: &mut Print<'_>, (x, y, w, h): Rect, ground: Color, out: bool, u: f32) {
+    let (light, dark) = (mix(ground, Color::WHITE, 0.7), mix(ground, Color::BLACK, 0.7));
+    let (one, two) = if out { (light, dark) } else { (dark, light) };
+    p.rect((x, y, w, h), two);
+    p.rect((x, y, w - u, h - u), one);
+    p.rect((x + u, y + u, w - 2.0 * u, h - 2.0 * u), ground);
+}
+/// The wall with its small squares, and the taskbar. Returns how high the wall is.
+pub fn wall(p: &mut Print<'_>, s: &Spec) -> f32 {
+    let (grey, wall, _) = system(s);
+    p.all(|_, _| (wall, 1.0));
+    let g = 16;
+    for j in 0..(p.h as i32 / g) {
+        for i in 0..(p.w as i32 / (2 * g) + 1) {
+            let x = (i * 2 * g + if j % 2 == 0 { g } else { 0 }) as f32;
+            p.rect((x, (j * g) as f32, 7.0, 7.0), alpha(Color::WHITE, 0.09));
+        }
+    }
+    let y = p.h - 86.0;
+    bevelled(p, (-4.0, y, p.w + 8.0, 96.0), grey, true, 4.0);
+    let (key, _) = p.set("Duskytunes", face::SYSTEM_BOLD, 32.0, 1.2, f32::MAX, Side::Left);
+    bevelled(p, (16.0, y + 14.0, 268.0, 60.0), grey, true, 3.0);
+    for (i, c) in [3, 5, 4, 2].into_iter().enumerate() {
+        let (cx, cy) = (40.0 + (i % 2) as f32 * 17.0, y + 36.0 + (i / 2) as f32 * 17.0);
+        p.fill((cx - 7.0, cy - 7.0, 14.0, 14.0), disc(cx, cy, 6.5), s.chord[c]);
+    }
+    p.put(&key, 78.0, y + 25.0, s.ink);
+    y
+}
+/// A window with its name and keys. Returns the place inside.
+pub fn window(p: &mut Print<'_>, s: &Spec, at: Rect, name: &str) -> Rect {
+    let (grey, _, bar) = system(s);
+    let (x, y, w, h) = at;
+    bevelled(p, at, grey, true, 4.0);
+    let (bx, by, bw, bh) = (x + 10.0, y + 10.0, w - 20.0, 58.0);
+    let far = mix(bar, s.chord[5], 0.46);
+    for i in 0..bw as i32 {
+        let c = mix(bar, far, i as f32 / bw);
+        p.rect((bx + i as f32, by, 1.0, bh), c);
+    }
+    let t = p.one(name, face::SYSTEM_BOLD, 31.0, bw - 190.0, Side::Left);
+    p.put(&t, bx + 18.0, by + (bh - t.tall) / 2.0, Color::WHITE);
+    for i in 0..3 {
+        let kx = bx + bw - 54.0 - (2 - i) as f32 * 52.0;
+        bevelled(p, (kx, by + 9.0, 46.0, 40.0), grey, true, 3.0);
+        let mut dot = |x: f32, y: f32, w: f32, h: f32| p.rect((kx + x, by + 9.0 + y, w, h), s.ink);
+        match i {
+            0 => dot(13.0, 26.0, 16.0, 4.0),
+            1 => {
+                dot(12.0, 9.0, 22.0, 4.0);
+                dot(12.0, 28.0, 22.0, 2.0);
+                dot(12.0, 9.0, 2.0, 21.0);
+                dot(32.0, 9.0, 2.0, 21.0);
+            }
+            _ => {
+                for k in 0..10 {
+                    let k = k as f32 * 2.0;
+                    dot(12.0 + k, 10.0 + k, 5.0, 2.0);
+                    dot(30.0 - k, 10.0 + k, 5.0, 2.0);
+                }
+            }
+        }
+    }
+    (x + 14.0, by + bh + 8.0, w - 28.0, h - bh - 32.0)
+}
+
+fn desktop(p: &mut Print<'_>, s: &Spec) {
+    let foot = wall(p, s);
+    let w = p.w;
+    let tall = p.h > 1500.0;
+    let (grey, _, bar) = system(s);
+    let low = if tall { 420.0 } else { 270.0 };
+    let top = if tall { 130.0 } else { 54.0 };
+    // The words are in front, the player looks out below them.
+    let player = (150.0, foot - low - 40.0, w - 204.0, low);
+    let sheet = (54.0, top, w - 204.0, foot - top - low - 40.0 + 6.0);
+    let inside = window(p, s, player, &format!("{}, {}", s.title, s.artists));
+    let (x, y, iw, ih) = inside;
+    let px = ih - 46.0;
+    let at = (x + 14.0, y + 34.0, px, px);
+    bevelled(p, (at.0 - 4.0, at.1 - 4.0, px + 8.0, px + 8.0), s.paper, false, 4.0);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    // The display of the player.
+    let lamp = s.chord[4];
+    let lamp = if crate::theme::luma(lamp) < 0.55 { mix(lamp, Color::WHITE, 0.4) } else { lamp };
+    let show = (at.0 + px + 26.0, at.1 - 4.0, iw - px - 54.0, px + 8.0);
+    bevelled(p, show, mix(Color::BLACK, lamp, 0.09), false, 4.0);
+    let wide = show.2 - 44.0;
+    let size = if tall { 34.0 } else { 26.0 };
+    let t = p.one(&s.title, face::PRESS, size, wide, Side::Left);
+    p.put(&t, show.0 + 22.0, show.1 + show.3 * 0.2, lamp);
+    let t = p.one(&s.artists, face::PRESS, size * 0.72, wide, Side::Left);
+    p.put(&t, show.0 + 22.0, show.1 + show.3 * 0.2 + size * 1.7, alpha(lamp, 0.62));
+    let n = (wide / 24.0) as i32;
+    let rows = if tall { 5 } else { 2 };
+    for i in 0..n {
+        let on = 1 + (chance(i, 7) * rows as f32) as i32;
+        for r in 0..rows {
+            let c = if r + 1 == rows { s.chord[3] } else { lamp };
+            let y = show.1 + show.3 - 30.0 - r as f32 * 14.0;
+            p.rect(
+                (show.0 + 22.0 + i as f32 * 24.0, y, 18.0, 9.0),
+                alpha(c, if r < on { 1.0 } else { 0.14 }),
+            );
+        }
+    }
+
+    let name = format!("{}, lyrics", s.title);
+    let (x, y, iw, ih) = window(p, s, sheet, &name);
+    let field = if s.light { mix(s.paper, Color::WHITE, 0.6) } else { s.paper };
+    bevelled(p, (x, y, iw, ih - 58.0), field, false, 4.0);
+    let room = (iw - 96.0, ih - 58.0 - 88.0);
+    let most = if tall { 128.0 } else { 100.0 };
+    let (b, size) = p.fit(&words(s), face::SYSTEM_BOLD, room, most, 1.16, Side::Left);
+    let from = y + 44.0 + (room.1 - b.tall).max(0.0) / 2.0;
+    p.put(&b, x + 48.0, from, s.ink);
+    // The mark of the text field stands before the first word.
+    p.rect((x + 32.0, from + size * 0.06, 6.0, size * 1.04), bar);
+    let t = p.one("Shared from Duskytunes", face::SYSTEM, 28.0, iw - 20.0, Side::Left);
+    p.put(&t, x + 8.0, y + ih - 44.0, mix(s.ink, grey, 0.12));
 }
 
 /// The same shaky line for the same seed, between -1 and 1.

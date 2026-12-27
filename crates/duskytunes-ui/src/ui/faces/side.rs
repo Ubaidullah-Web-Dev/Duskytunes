@@ -9,7 +9,7 @@ use iced::widget::column;
 fn above_bar(app: &App) -> f32 {
     let win = app.size.width;
     let (gap, h, room) = match face::now() {
-        Face::Material => (26.0, 88.0, win - rail() - 40.0),
+        Face::Material => (26.0, 88.0, win - rail(win) - 40.0),
         Face::Glass => (32.0, 96.0, win - 60.0),
         _ => return 16.0,
     };
@@ -27,6 +27,20 @@ pub fn view(app: &App) -> El<'_> {
     let name = |s: &str| if f == Face::Arcade { s.to_uppercase() } else { s.to_string() };
     let go = |to: bool| if to == sung { Message::Noop } else { Message::Panel(to) };
     let tabs = vec![(name("Queue"), !sung, go(false)), (name("Lyrics"), sung, go(true))];
+    if f == Face::Desktop {
+        let content =
+            if sung { crate::ui::lyrics::view(app, Sing::Panel) } else { frame::queue(app) };
+        let way = if sung { 26.0 } else { -26.0 };
+        let content = arrive(("side", sung), (way, 0.0), None, content);
+        let tabs = float::segments(l, "side", tabs);
+        let pane =
+            desktop::beside_page(app, if sung { "Lyrics" } else { "Queue" }, tabs, content.into());
+        return container(pane)
+            .padding(pad(22.0, 24.0, 22.0, 0.0))
+            .width(PANEL_W)
+            .height(Fill)
+            .into();
+    }
     let hide = ib("chevron-right").on(l, Some(Message::TogglePanel));
     let head = row![float::segments(l, "side", tabs), space::horizontal(), hide].align_y(Center);
     let content = if sung { crate::ui::lyrics::view(app, Sing::Panel) } else { frame::queue(app) };
@@ -120,6 +134,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Scrapbook => (33.0, l.p.ink),
         Face::Deco => (22.0, l.accent),
         Face::Minimal => (14.0, l.ink_muted()),
+        Face::Desktop => (15.0, l.p.ink_dim),
         _ => (16.0, l.p.ink),
     };
     let font = if face::now() == Face::Minimal { theme::ui() } else { theme::display() };
@@ -142,6 +157,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Cosmos => (l.p.ink, 23.0),
         Face::Scrapbook => (l.p.ink, 33.0),
         Face::Deco => (l.p.ink, 23.0),
+        Face::Desktop => (Color::WHITE, 17.0),
         _ => (l.p.ink, 17.0),
     };
     let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
@@ -188,6 +204,10 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         Face::Scrapbook => card(art(66.0, 0.0)).into(),
         Face::Deco => card(deco::framed(l, art(56.0, 0.0), 56.0).into()).into(),
+        Face::Desktop => container(card(art(50.0, 0.0)))
+            .padding(8)
+            .style(plate_bare(desktop::select(l), 0.0))
+            .into(),
         _ => {
             let ring = ink::enso(app, 74.0, 5.0, 0.93, 3.0);
             let pic = stack![ring, iced::widget::center(art(50.0, 25.0)).width(74).height(74)];
@@ -216,6 +236,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Metro => row![stop(l, n), art(44.0, 0.0)].spacing(10).align_y(Center).into(),
         Face::Lithic => art(48.0, l.radius()),
         Face::Scrapbook | Face::Deco => art(46.0, 0.0),
+        Face::Desktop => art(40.0, 0.0),
     };
     let mut title = label(t.title()).size(fs::MD).color(l.p.ink).fill();
     if !matches!(f, Face::Lithic | Face::Minimal) {

@@ -25,6 +25,7 @@ fn measure(f: Face) -> Size {
         Face::Cosmos => (56.0, 28.0),
         Face::Scrapbook => (56.0, 30.0),
         Face::Deco => (58.0, 26.0),
+        Face::Desktop => (60.0, 28.0),
     };
     Size::new(w, h)
 }
@@ -220,6 +221,21 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        Face::Desktop => {
+            // A block that is pushed along a well. The part behind it lights up.
+            use crate::face::{RAISED, SUNK};
+            let well = mix(c.paper, c.ink, 0.16);
+            quad(0.0, 0.0, w, h, well, edge(c.ink, 1.0, SUNK));
+            let (kw, kh) = (26.0, h - 6.0);
+            let x = at(3.0, w - 3.0 - kw).round();
+            quad(3.0, 3.0, x, kh, crate::theme::deep(c.accent, 6.5), bare(0.0));
+            let block = mix(c.paper, Color::WHITE, 0.12 * hot);
+            quad(x, 3.0, kw, kh, block, edge(c.ink, 1.0, RAISED));
+            for i in 0..3 {
+                let x = x + kw / 2.0 - 5.0 + i as f32 * 4.0;
+                quad(x, 9.0, 2.0, h - 18.0, alpha(c.ink, 0.45 + 0.25 * k), bare(0.0));
+            }
         }
         Face::Metro => {
             // A short line with two stations, and one carriage that goes between them.

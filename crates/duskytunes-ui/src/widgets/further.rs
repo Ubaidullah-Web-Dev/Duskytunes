@@ -49,6 +49,8 @@ fn words(about: About) -> &'static str {
         (Face::Scrapbook, _) => "turn the page",
         (Face::Deco, People) => "Full cast",
         (Face::Deco, _) => "Full programme",
+        (Face::Desktop, People) => "Address book",
+        (Face::Desktop, _) => "Open folder",
     }
 }
 
@@ -87,6 +89,7 @@ fn room() -> Padding {
         Face::Cosmos => (9.0, 4.0, 4.0),
         Face::Scrapbook => (3.0, 10.0, 10.0),
         Face::Deco => (9.0, 20.0, 18.0),
+        Face::Desktop => (6.0, 13.0, 11.0),
     };
     Padding { top: y, bottom: y, left, right }
 }
@@ -265,6 +268,13 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [c.ink; 2]
             }
+            // A grey key.
+            Face::Desktop => {
+                use crate::face::{RAISED, SUNK};
+                let lit = mix(c.paper, Color::WHITE, 0.16 * k);
+                quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
+                [c.ink; 2]
+            }
             // A small plaque between two diamonds, polished under the pointer.
             Face::Deco => {
                 let [light, plain, dark] = metal(c.accent);
@@ -384,6 +394,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
         let all = match f {
             Face::Comic => Vector::new(-1.5, -1.5) * (k - down),
             Face::Arcade => Vector::new(0.0, (2.0 * down).round() * 2.0 - 2.0),
+            Face::Desktop if down > 0.4 => Vector::new(1.0, 1.0),
             _ => Vector::ZERO,
         };
         let on = match f {

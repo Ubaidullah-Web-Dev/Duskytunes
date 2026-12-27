@@ -120,6 +120,11 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let by = Transformation::translate(far * turn.sin(), far * (1.0 - turn.cos()));
             (room.expand(110.0), by * scaled(b, 0.86 + 0.14 * k))
         }
+        // Painted from top to bottom in a few steps, as a slow computer did.
+        Face::Desktop => {
+            let open = Rectangle { height: room.height * (t * 5.0).ceil() / 5.0, ..room };
+            (open, Transformation::IDENTITY)
+        }
         // The curtain goes up.
         Face::Deco => {
             let h = room.height * k;

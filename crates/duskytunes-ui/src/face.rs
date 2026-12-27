@@ -22,6 +22,7 @@ pub enum Face {
     Cosmos,
     Scrapbook,
     Deco,
+    Desktop,
 }
 use Face::*;
 
@@ -75,6 +76,9 @@ pub const TYPED: Font = Font::with_name("Dt Typed");
 pub const MARQUEE: Font = Font::with_name("Dt Marquee");
 pub const DECO: Font = Font::with_name("Dt Deco");
 pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
+/// The plain letters every old computer had. The clock of the player has those of the arcade.
+pub const SYSTEM: Font = Font::with_name("Dt System");
+pub const SYSTEM_BOLD: Font = face("Dt System", Weight::Bold);
 pub const ORBIT: Font = Font::with_name("Dt Orbit");
 pub const ORBIT_BOLD: Font = face("Dt Orbit", Weight::Semibold);
 pub const SIGNS_BOLD: Font = face("Dt Signs", Weight::ExtraBold);
@@ -84,9 +88,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 12] = [
+    pub const ALL: [Face; 13] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco,
+        Deco, Desktop,
     ];
 
     pub fn key(self) -> &'static str {
@@ -103,6 +107,7 @@ impl Face {
             Cosmos => "cosmos",
             Scrapbook => "scrapbook",
             Deco => "deco",
+            Desktop => "desktop",
         }
     }
     pub fn name(self) -> &'static str {
@@ -119,6 +124,7 @@ impl Face {
             Cosmos => "Cosmos",
             Scrapbook => "Scrapbook",
             Deco => "Deco",
+            Desktop => "Desktop",
         }
     }
     /// What it draws to the sound on its home page.
@@ -136,6 +142,7 @@ impl Face {
             Cosmos => "the dial",
             Scrapbook => "the coloured pencils",
             Deco => "the rays of the stage",
+            Desktop => "the lamps of the player",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -156,6 +163,7 @@ impl Face {
             Cosmos => "A star atlas, and your songs are planets",
             Scrapbook => "Polaroids, tape and handwritten lyrics",
             Deco => "A theatre in gold and emerald",
+            Desktop => "Windows, folders and a taskbar, as in 1995",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -181,6 +189,7 @@ impl Face {
             Cosmos => cut!("DtOrbit-Regular", "DtOrbit-SemiBold"),
             Scrapbook => cut!("DtPen-Regular", "DtTyped-Regular"),
             Deco => cut!("DtMarquee-Regular", "DtDeco-Regular", "DtDeco-SemiBold"),
+            Desktop => cut!("DtSystem-Regular", "DtSystem-Bold", "DtPress-Regular"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -197,6 +206,7 @@ impl Face {
             Cosmos => ORBIT,
             Scrapbook => TYPED,
             Deco => DECO,
+            Desktop => SYSTEM,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -213,6 +223,7 @@ impl Face {
             Cosmos => ORBIT_BOLD,
             Scrapbook => TYPED,
             Deco => DECO_BOLD,
+            Desktop => SYSTEM_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -229,6 +240,7 @@ impl Face {
             Cosmos => STARS,
             Scrapbook => PEN,
             Deco => MARQUEE,
+            Desktop => SYSTEM_BOLD,
         })
     }
 
@@ -245,6 +257,7 @@ impl Face {
             Cosmos => (3.0, 4.0),
             Scrapbook => (2.0, 2.0),
             Deco => (steps(5.0), steps(12.0)),
+            Desktop => (RAISED, RAISED),
         })
     }
     pub fn line(self) -> f32 {
@@ -313,6 +326,11 @@ impl Face {
             Deco => (
                 ["#f3ead4", "#fcf6e8", "#14241e", "#5f5f4c", "#8a6116", "#ffffff", "#8a6116"],
                 ["#0c1210", "#15211c", "#f5ecd6", "#a5a38d", "#d9b562", "#0c1210", "#d9b562"],
+            ),
+            // White fields in grey windows, and the same with the lamp switched off.
+            Desktop => (
+                ["#ffffff", "#c6c4be", "#111111", "#4b4945", "#122a7c", "#ffffff", "#122a7c"],
+                ["#1a1b1e", "#3b3d42", "#efede7", "#b3b1ab", "#8fb0ff", "#10131c", "#8fb0ff"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -419,6 +437,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#d9b562", "#2f9a7c", "#c25466", "#4f86c6", "#d98a55", "#f0e3bd"]
             }
             Deco => ["#8a6116", "#1d6b55", "#8c2f3f", "#2a5488", "#a5552c", "#6d6a3a"],
+            // The bars of the windows, the wall, folders, red, the lamps and glass.
+            Desktop if t.paper_dark() => {
+                ["#8fb0ff", "#1f7a78", "#f2c44f", "#e0664c", "#5fe08a", "#9cc7ea"]
+            }
+            Desktop => ["#122a7c", "#1f7a78", "#f7ce57", "#c8553d", "#46e07a", "#9fc9ea"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }
@@ -466,6 +489,14 @@ pub fn on(c: Color) -> Color {
 pub const fn steps(cut: f32) -> f32 {
     1.0e6 + cut
 }
+/// Radii that give a box the edges of an old window: standing out, pressed in, a field to write in, a
+/// groove. The border says how thick the lines are (0 for none), its colour does not matter.
+/// See `bevelled` in vendor/iced_wgpu.
+pub const RAISED: f32 = 3.0e6 + 8.0;
+pub const SUNK: f32 = 3.0e6 + 16.0;
+pub const FIELD: f32 = 3.0e6 + 24.0;
+pub const GROOVE: f32 = 3.0e6 + 32.0;
+
 /// A radius our box shader draws as a scalloped circle with `n` waves, `deep` percent deep. See
 /// `rounded_box_sdf` in vendor/iced_wgpu.
 pub fn lobes(n: f32, deep: f32) -> iced::border::Radius {
