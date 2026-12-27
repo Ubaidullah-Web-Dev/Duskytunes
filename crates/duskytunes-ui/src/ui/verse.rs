@@ -38,20 +38,20 @@ type Para = Plain<<Renderer as text::Renderer>::Paragraph>;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Word {
-    text: String,
-    from: f64,
-    to: f64,
-    gap: bool,
+    pub(super) text: String,
+    pub(super) from: f64,
+    pub(super) to: f64,
+    pub(super) gap: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {
-    at: Option<f64>,
-    until: f64,
-    words: Vec<Word>,
+    pub(super) at: Option<f64>,
+    pub(super) until: f64,
+    pub(super) words: Vec<Word>,
     under: Vec<String>,
     /// Written right to left, so the words must stay in one piece.
-    rtl: bool,
+    pub(super) rtl: bool,
 }
 
 impl Line {
@@ -384,12 +384,12 @@ impl Sing {
 }
 
 pub struct Verse {
-    song: Arc<Song>,
+    pub(super) song: Arc<Song>,
     pos: f64,
     /// Playback speed.
     pace: f64,
     at: Instant,
-    live: bool,
+    pub(super) live: bool,
     held: bool,
     sing: Sing,
     ink: Color,
@@ -430,7 +430,7 @@ impl Verse {
         self.pace = speed;
         self
     }
-    fn clock(&self, now: Instant) -> f64 {
+    pub(super) fn clock(&self, now: Instant) -> f64 {
         let on = now.saturating_duration_since(self.at).as_secs_f64().min(3.0);
         self.pos + if self.live { on * 1000.0 * self.pace } else { 0.0 }
     }

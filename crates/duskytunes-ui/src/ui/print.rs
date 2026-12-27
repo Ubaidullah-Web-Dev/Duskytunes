@@ -20,7 +20,7 @@ pub struct Print<'a> {
     pub h: f32,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Side {
     Left,
     Middle,

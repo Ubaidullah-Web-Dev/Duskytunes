@@ -686,6 +686,8 @@ fn add_instances(
             );
         }
         atlas::Entry::Fragmented { fragments, size } => {
+            // Duskytunes: a turned picture in parts, where each part must keep to itself.
+            let snap = snap || rotation > 500.0;
             let scaling_x = bounds.width / size.width as f32;
             let scaling_y = bounds.height / size.height as f32;
 

@@ -1,0 +1,1709 @@
+//! The moving lyrics of the whole screen. Every word comes in when it is sung, as large as it fits,
+//! and each interface has its own way to bring it in and take it away. The words are drawn as
+//! pictures by a thread of their own ahead of time, because letters cannot be turned or grown
+//! smoothly.
+
+use super::kit::Look;
+use super::print::{self, Side};
+use super::verse::{Song, Verse};
+use crate::app::Message;
+use crate::face::{self, Face};
+use crate::theme::{self, alpha, mix};
+use crate::widgets::fade;
+use crate::widgets::scene::{figure, scene, Kind};
+use iced::advanced::image::{FilterMethod, Handle, Image, Renderer as _};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Tree, Widget};
+use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
+use iced::{
+    window, Border, Color, Element, Event, Fill, Font, Length, Point, Rectangle, Renderer, Size,
+    Theme, Vector,
+};
+use iced_wgpu::tilting::tilted;
+use image::RgbaImage;
+use std::f32::consts::PI;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+/// How long a line takes to leave (ms), and how long it stays when nobody sings after it.
+const OUT: f64 = 420.0;
+const STAYS: f64 = 2600.0;
+/// The camera sets off this long before a word comes (ms).
+const AHEAD: f64 = 400.0;
+/// More words than this are shown in several parts.
+const MOST: usize = 9;
+/// The largest letters that are drawn (real pixels). Above that they are enlarged.
+const SHARP: f32 = 330.0;
+/// Empty room around the letters of a picture, in letter sizes.
+const ROOM: f32 = 0.34;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Token {
+    text: String,
+    from: f64,
+    to: f64,
+}
+
+/// What is on the screen at one time.
+#[derive(Debug, Clone, PartialEq)]
+struct Shot {
+    words: Vec<Token>,
+    /// When it begins to leave.
+    leave: f64,
+    /// The word that is held longest.
+    strong: Option<usize>,
+    rtl: bool,
+}
+
+impl Shot {
+    fn from(&self) -> f64 {
+        self.words[0].from
+    }
+}
+
+/// Where a long line is best cut: near even parts, but rather after a comma.
+fn parts(words: &[Token]) -> Vec<&[Token]> {
+    let n = words.len();
+    if n <= MOST {
+        return vec![words];
+    }
+    let want = n.div_ceil(MOST - 1);
+    let (mut out, mut at) = (Vec::new(), 0);
+    for left in (2..=want).rev() {
+        let even = at + (n - at).div_ceil(left);
+        let ends = |i: usize| words[i - 1].text.ends_with([',', ';', '.', '!', '?', ')']);
+        let near = [even, even.saturating_sub(1), even + 1, even.saturating_sub(2)];
+        let cut = near.into_iter().find(|i| *i > at + 1 && *i < n && ends(*i)).unwrap_or(even);
+        out.push(&words[at..cut]);
+        at = cut;
+    }
+    out.push(&words[at..]);
+    out
+}
+
+fn shots(song: &Song, lead: f64) -> Vec<Shot> {
+    let mut all = Vec::new();
+    for l in song.lines.iter().filter(|l| l.at.is_some() && !l.words.is_empty()) {
+        // Some sources time every syllable, but a word comes in one piece.
+        let mut words: Vec<Token> = Vec::new();
+        let mut open = false;
+        for w in &l.words {
+            match words.last_mut().filter(|_| open) {
+                Some(t) => {
+                    t.text.push_str(w.text.trim());
+                    t.to = w.to;
+                }
+                None => {
+                    words.push(Token { text: w.text.trim().into(), from: w.from, to: w.to });
+                }
+            }
+            open = !w.gap;
+        }
+        words.retain(|w| !w.text.is_empty());
+        if words.is_empty() {
+            continue;
+        }
+        let rtl = l.rtl;
+        all.extend(parts(&words).into_iter().map(|p| Shot {
+            strong: strongest(p),
+            leave: p[p.len() - 1].to + STAYS,
+            words: p.to_vec(),
+            rtl,
+        }));
+    }
+    for i in 1..all.len() {
+        let next: f64 = all[i].from() - lead;
+        let last = all[i - 1].words.last().map_or(0.0, |w| w.from);
+        all[i - 1].leave = all[i - 1].leave.min((next - 60.0).max(last + 80.0));
+    }
+    all
+}
+
+fn strongest(words: &[Token]) -> Option<usize> {
+    let long = |w: &Token| w.to - w.from;
+    let mean = words.iter().map(long).sum::<f64>() / words.len() as f64;
+    let letters = |w: &Token| w.text.chars().filter(|c| c.is_alphanumeric()).count();
+    let far = (0..words.len()).filter(|i| letters(&words[*i]) >= 3);
+    far.filter(|i| long(&words[*i]) >= mean * 1.2 || words.len() < 3)
+        .max_by(|a, b| long(&words[*a]).total_cmp(&long(&words[*b])))
+}
+
+/// How the words of an interface stand.
+#[derive(Debug, Clone, Copy)]
+struct Way {
+    leading: f32,
+    /// Between two words.
+    gap: f32,
+    /// The largest letters, as a part of the height.
+    most: f32,
+    side: Side,
+    /// Every row is made as wide as the others.
+    poster: bool,
+    /// How far words stand off their row.
+    loose: f32,
+    /// How long before it is sung a word begins to come in (ms).
+    lead: f64,
+    capitals: bool,
+}
+
+fn way() -> Way {
+    let base = Way {
+        leading: 1.04,
+        gap: 0.26,
+        most: 0.34,
+        side: Side::Middle,
+        poster: false,
+        loose: 0.0,
+        lead: 90.0,
+        capitals: false,
+    };
+    match face::now() {
+        Face::Lithic => Way { side: Side::Left, most: 0.26, lead: 140.0, ..base },
+        Face::Minimal => Way { side: Side::Left, leading: 0.98, lead: 170.0, ..base },
+        Face::Material => Way { leading: 1.16, gap: 0.3, lead: 110.0, ..base },
+        Face::Glass => Way { leading: 1.12, lead: 200.0, ..base },
+        Face::Magazine => Way { side: Side::Left, poster: true, lead: 160.0, ..base },
+        Face::Arcade => Way { leading: 1.2, gap: 0.6, most: 0.26, lead: 120.0, ..base },
+        Face::Comic => Way {
+            poster: true,
+            capitals: true,
+            loose: 0.05,
+            leading: 1.1,
+            gap: 0.34,
+            lead: 90.0,
+            ..base
+        },
+        Face::Ink => Way { leading: 1.14, gap: 0.3, lead: 150.0, ..base },
+        Face::Metro => Way { side: Side::Left, leading: 1.42, most: 0.24, lead: 170.0, ..base },
+        Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 220.0, ..base },
+        Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 130.0, ..base },
+        Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 190.0, ..base },
+    }
+}
+
+/// How the camera of an interface behaves.
+#[derive(Debug, Clone, Copy)]
+struct Lens {
+    /// How quickly it follows.
+    quick: f32,
+    /// How close it goes while there are few words.
+    near: f32,
+    /// How far it may roll, in degrees.
+    roll: f32,
+    /// The strong word again, huge and faint behind the others.
+    echo: f32,
+    /// How strongly words smear when it moves fast.
+    trail: f32,
+}
+
+fn lens() -> Lens {
+    let l = |quick, near, roll, echo, trail| Lens { quick, near, roll, echo, trail };
+    match face::now() {
+        Face::Lithic => l(4.6, 1.22, 0.0, 0.0, 0.0),
+        Face::Minimal => l(5.6, 1.7, 0.0, 0.05, 0.0),
+        Face::Material => l(6.4, 1.5, 2.4, 0.0, 0.5),
+        Face::Glass => l(4.2, 1.5, 1.4, 0.08, 0.0),
+        Face::Magazine => l(5.4, 1.55, 0.0, 0.06, 0.0),
+        Face::Arcade => l(7.0, 1.0, 0.0, 0.0, 0.0),
+        Face::Comic => l(9.5, 1.6, 4.0, 0.0, 1.0),
+        Face::Ink => l(3.4, 1.4, 0.0, 0.07, 0.0),
+        Face::Metro => l(5.0, 1.4, 0.0, 0.0, 1.0),
+        Face::Cosmos => l(2.9, 1.6, 3.0, 0.0, 0.0),
+        Face::Scrapbook => l(5.8, 1.45, 5.0, 0.0, 0.0),
+        Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
+    }
+}
+
+/// Where the next line lies from this one, in rooms. The camera travels there.
+fn onward(i: usize) -> Vector {
+    let v = Vector::new;
+    match face::now() {
+        Face::Lithic | Face::Minimal => v(0.0, 1.1),
+        Face::Material => [v(1.05, 0.5), v(0.95, -0.7), v(0.2, 1.1)][i % 3],
+        Face::Magazine => [v(1.1, 0.0), v(1.1, 0.0), v(0.0, 1.1)][i % 3],
+        Face::Arcade | Face::Metro => v(1.2, 0.0),
+        // From panel to panel, as a page is read.
+        Face::Comic => [v(1.15, 0.0), v(-0.9, 1.1), v(1.15, 0.1), v(0.0, 1.15)][i % 4],
+        Face::Ink => v(0.95, 0.16 * chance(i)),
+        // These two go into the depth.
+        Face::Glass => v(0.0, 0.0),
+        Face::Cosmos => v(0.5 * chance(i), 0.4 * chance(i + 9)),
+        Face::Scrapbook => [v(0.9, 0.75), v(-1.05, 0.5), v(0.85, -0.9), v(0.2, 1.1)][i % 4],
+        // The lift goes up.
+        Face::Deco => v(0.0, -1.1),
+    }
+}
+
+/// What the camera looks at. `at` is a place in the world, where the lines lie next to each other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct View {
+    at: Point,
+    zoom: f32,
+    roll: f32,
+}
+
+/// A camera that is always on its way somewhere and never jerks: every value has its speed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Camera {
+    now: [f32; 4],
+    speed: [f32; 4],
+    placed: bool,
+}
+
+impl Camera {
+    fn view(&self) -> View {
+        let [x, y, zoom, roll] = self.now;
+        View { at: Point::new(x, y), zoom: zoom.exp(), roll }
+    }
+    /// True while it still moves.
+    fn follow(&mut self, to: View, quick: f32, dt: f32) -> bool {
+        let to = [to.at.x, to.at.y, to.zoom.max(0.01).ln(), to.roll];
+        if !self.placed {
+            *self = Camera { now: to, speed: [0.0; 4], placed: true };
+            return false;
+        }
+        let fall = (-quick * dt).exp();
+        for ((at, speed), to) in self.now.iter_mut().zip(&mut self.speed).zip(to) {
+            let far = *at - to;
+            let push = (*speed + quick * far) * dt;
+            *speed = (*speed - quick * push) * fall;
+            *at = to + (far + push) * fall;
+        }
+        let near = |i: usize, far: f32| (self.now[i] - to[i]).abs() < far;
+        !(near(0, 0.3) && near(1, 0.3) && near(2, 0.0006) && near(3, 0.0004))
+    }
+}
+
+/// Looks at the world through the camera.
+#[derive(Debug, Clone, Copy)]
+struct Eye {
+    /// The middle of the screen.
+    mid: Point,
+    view: View,
+    /// Where the line that is drawn begins in the world.
+    line: Vector,
+    /// How much room a line has.
+    room: Size,
+    screen: Rectangle,
+}
+
+impl Eye {
+    fn sees(&self, p: Point) -> Point {
+        let v = (p + self.line - self.view.at) * self.view.zoom;
+        let (sin, cos) = self.view.roll.sin_cos();
+        self.mid + Vector::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos)
+    }
+    /// The same box where it is seen. It is not turned.
+    fn frame(&self, b: Rectangle) -> Rectangle {
+        let (mid, k) = (self.sees(b.center()), self.view.zoom);
+        let size = Size::new(b.width * k, b.height * k);
+        Rectangle::new(Point::new(mid.x - size.width / 2.0, mid.y - size.height / 2.0), size)
+    }
+}
+
+fn font(i: usize, strong: bool) -> Font {
+    match face::now() {
+        Face::Lithic => theme::display(),
+        Face::Minimal => face::TIGHT,
+        Face::Material => face::FLEX_BOLD,
+        Face::Glass => face::ROUND_BOLD,
+        Face::Magazine if strong => face::DIDONE_LARGE_IT,
+        Face::Magazine => face::DIDONE_LARGE,
+        Face::Arcade => face::PIXEL,
+        Face::Comic => face::BANG,
+        Face::Ink => face::MINCHO_BOLD,
+        Face::Metro => face::SIGNS_BOLD,
+        Face::Cosmos => face::STARS,
+        // Cut out of different papers.
+        Face::Scrapbook => {
+            [face::PEN, face::TYPED, face::DIDONE_LARGE, face::PEN, face::SIGNS_BOLD][i % 5]
+        }
+        Face::Deco => face::MARQUEE,
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Place {
+    at: Point,
+    wide: f32,
+    size: f32,
+    row: usize,
+}
+
+/// Puts words into rows so that they become as large as possible. `wide`: how wide each word is at
+/// size 1.
+fn compose(wide: &[f32], w: Way, room: Size, rtl: bool, seed: usize) -> Vec<Place> {
+    let n = wide.len();
+    let row = |a: usize, b: usize| wide[a..b].iter().sum::<f32>() + w.gap * (b - a - 1) as f32;
+    let mut best: (f32, Vec<usize>) = (0.0, vec![0, n]);
+    for k in 1..=n.min(6) {
+        // The cut into `k` rows whose widest row is the narrowest.
+        let mut far = vec![vec![(f32::MAX, 0usize); n + 1]; k + 1];
+        far[0][0].0 = 0.0;
+        for r in 1..=k {
+            for b in r..=n {
+                for a in r - 1..b {
+                    let worst = far[r - 1][a].0.max(row(a, b));
+                    if worst < far[r][b].0 {
+                        far[r][b] = (worst, a);
+                    }
+                }
+            }
+        }
+        let size = (room.width / far[k][n].0)
+            .min(room.height / (k as f32 * w.leading))
+            .min(room.height * w.most);
+        if size > best.0 * 1.06 {
+            let mut cuts = vec![n];
+            for r in (1..=k).rev() {
+                cuts.push(far[r][cuts[cuts.len() - 1]].1);
+            }
+            cuts.reverse();
+            best = (size, cuts);
+        }
+    }
+    let (size, cuts) = best;
+    let rows: Vec<(usize, usize)> = cuts.windows(2).map(|c| (c[0], c[1])).collect();
+    let mut sizes: Vec<f32> = rows
+        .iter()
+        .map(|(a, b)| if w.poster { (room.width / row(*a, *b)).min(size * 1.7) } else { size })
+        .collect();
+    let tall = sizes.iter().sum::<f32>() * w.leading;
+    if tall > room.height {
+        sizes.iter_mut().for_each(|s| *s *= room.height / tall);
+    }
+    let tall = sizes.iter().sum::<f32>() * w.leading;
+    let mut y = (room.height - tall) / 2.0;
+    let mut out = vec![Place::default(); n];
+    for (r, ((a, b), s)) in rows.iter().zip(&sizes).enumerate() {
+        let full = row(*a, *b) * s;
+        let mut x = match w.side {
+            Side::Left if !rtl => 0.0,
+            Side::Middle => (room.width - full) / 2.0,
+            _ => room.width - full,
+        };
+        for i in *a..*b {
+            let own = wide[i] * s;
+            let left = if rtl { room.width - x - own } else { x };
+            let off = chance(seed * 31 + i) * w.loose * s;
+            out[i] = Place { at: Point::new(left, y + off), wide: own, size: *s, row: r };
+            x += own + w.gap * s;
+        }
+        y += s * w.leading;
+    }
+    out
+}
+
+/// Between -1 and 1, always the same for the same number.
+fn chance(n: usize) -> f32 {
+    let v = ((n as f32 + 1.0) * 12.9898).sin() * 43_758.547;
+    (v - v.floor()) * 2.0 - 1.0
+}
+
+/// What a word lies on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ground {
+    None,
+    /// Letters cut into stone, with a dark and a light edge.
+    Carved,
+    /// A thick line around them and a hard shadow.
+    Outlined,
+    /// A hard shadow in steps.
+    Stepped,
+    Pill,
+    /// A cut piece of paper, and which one.
+    Paper(u8),
+}
+
+#[derive(Debug, Clone)]
+struct Job {
+    text: String,
+    font: Font,
+    /// In real pixels.
+    size: f32,
+    /// Letters, what is around them, and the shadow.
+    inks: [Color; 3],
+    /// The letters go from the first ink to this one.
+    down: Option<Color>,
+    ground: Ground,
+    ghost: bool,
+}
+
+struct Pic {
+    sharp: Handle,
+    /// The same, out of focus.
+    ghost: Option<Handle>,
+}
+
+/// How wide a word is at size 1.
+fn wide_of(text: &str, font: Font) -> f32 {
+    use iced::advanced::text::{self, Paragraph as _};
+    const AT: f32 = 100.0;
+    let p = <Renderer as text::Renderer>::Paragraph::with_text(text::Text {
+        content: text,
+        bounds: Size::INFINITE,
+        size: AT.into(),
+        line_height: text::LineHeight::Relative(1.0),
+        font,
+        align_x: text::Alignment::Left,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::Advanced,
+        wrapping: text::Wrapping::None,
+    });
+    p.min_bounds().width / AT
+}
+
+const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
+const GREEN: Color = Color::from_rgb(0.0, 1.0, 0.0);
+const BLUE: Color = Color::from_rgb(0.0, 0.0, 1.0);
+
+/// First every ink gets a colour channel of its own, then the channels become the real colours.
+fn bake(job: &Job) -> Option<Pic> {
+    let s = job.size;
+    let m = (s * ROOM).ceil();
+    let wide = (wide_of(&job.text, job.font) * s + 2.0 * m).ceil().max(2.0);
+    let tall = (s + 2.0 * m).ceil();
+    let black = RgbaImage::from_pixel(wide as u32, tall as u32, image::Rgba([0, 0, 0, 255]));
+    let mut mask = print::draw(black, |p| {
+        let (b, _) = p.set(&job.text, job.font, s, 1.0, f32::MAX, Side::Left);
+        // Low enough for the tails of letters.
+        let area = (m * 0.5, m - s * 0.06, wide - m, s * 1.24);
+        match job.ground {
+            Ground::Pill => p.plate(area, area.3 / 2.0, GREEN),
+            Ground::Paper(n) => {
+                let k = f32::from(n);
+                let shade = (area.0 + s * 0.02, area.1 + s * 0.05, area.2, area.3);
+                let soft = s * 0.07;
+                let d = print::boxed(shade, 0.0);
+                p.all(|x, y| (BLUE, (0.5 - d(x, y) / soft).clamp(0.0, 1.0) * 0.7));
+                // Scissors never cut quite straight.
+                let slant = [0.03, -0.024, 0.018, -0.034][usize::from(n) % 4];
+                let edge = move |x: f32, y: f32| {
+                    let (u, v) = (x - area.0 - area.2 / 2.0, y - area.1 - area.3 / 2.0);
+                    let top = -area.3 / 2.0 + u * slant + (u * 0.013 + k).sin() * s * 0.008;
+                    let foot = area.3 / 2.0 - u * slant * 0.7;
+                    let side = area.2 / 2.0 - v * slant * 1.5;
+                    (top - v).max(v - foot).max(u.abs() - side)
+                };
+                p.fill((0.0, 0.0, wide, tall), edge, GREEN);
+            }
+            Ground::Stepped => {
+                let by = (s * 0.0625).round().max(1.0);
+                p.put(&b, m + by, m + by, BLUE);
+            }
+            Ground::Carved => {
+                let by = (s * 0.014).max(1.0);
+                p.put(&b, m - by, m - by, BLUE);
+                p.put(&b, m + by, m + by, GREEN);
+            }
+            Ground::Outlined | Ground::None => {}
+        }
+        p.put(&b, m, m, RED);
+    })?;
+    if job.ground == Ground::Outlined {
+        outline(&mut mask, s * 0.05, (s * 0.045, s * 0.07));
+    }
+    let sharp = in_colour(&mask, job, m);
+    let ghost = job.ghost.then(|| {
+        use image::imageops::{blur, resize, FilterType::Triangle};
+        // Out of focus nobody sees that it is small.
+        let (w, h) = ((mask.width() / 5).max(2), (mask.height() / 5).max(2));
+        in_colour(&blur(&resize(&mask, w, h, Triangle), s * 0.012), job, m / 5.0)
+    });
+    Some(Pic { sharp, ghost })
+}
+
+fn in_colour(mask: &RgbaImage, job: &Job, m: f32) -> Handle {
+    let (w, h) = mask.dimensions();
+    let tall = (h as f32 - 2.0 * m).max(1.0);
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for (_, y, p) in mask.enumerate_pixels() {
+        let main = match job.down {
+            Some(to) => mix(job.inks[0], to, ((y as f32 - m) / tall).clamp(0.0, 1.0)),
+            None => job.inks[0],
+        };
+        let inks = [main, job.inks[1], job.inks[2]];
+        let (mut c, mut a) = ([0.0f32; 3], 0.0f32);
+        for (ink, k) in inks.iter().zip(p.0) {
+            let k = f32::from(k) / 255.0 * ink.a;
+            for (to, v) in c.iter_mut().zip([ink.r, ink.g, ink.b]) {
+                *to += v * k;
+            }
+            a += k;
+        }
+        let one = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+        let c = if a > 0.001 { c.map(|v| v / a) } else { [main.r, main.g, main.b] };
+        px.extend([one(c[0]), one(c[1]), one(c[2]), one(a)]);
+    }
+    Handle::from_rgba(w, h, px)
+}
+
+/// Draws a line this thick around the red letters, and the same shape again as a shadow.
+fn outline(mask: &mut RgbaImage, thick: f32, by: (f32, f32)) {
+    let (w, h) = (mask.width() as usize, mask.height() as usize);
+    let far = distance(&mask.pixels().map(|p| p.0[0] > 127).collect::<Vec<_>>(), w, h);
+    let line = |x: f32, y: f32| {
+        if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
+            return 0.0;
+        }
+        (thick + 0.5 - far[y as usize * w + x as usize]).clamp(0.0, 1.0)
+    };
+    for (x, y, p) in mask.enumerate_pixels_mut() {
+        let (x, y) = (x as f32, y as f32);
+        let red = f32::from(p.0[0]) / 255.0;
+        let green = line(x, y) * (1.0 - red);
+        let blue = line(x - by.0.round(), y - by.1.round()) * (1.0 - red - green).max(0.0);
+        p.0 = [p.0[0], (green * 255.0) as u8, (blue * 255.0) as u8, 255];
+    }
+}
+
+/// How far every pixel is from the next one that is set.
+fn distance(on: &[bool], w: usize, h: usize) -> Vec<f32> {
+    const FAR: f32 = 1e9;
+    let mut d: Vec<f32> = on.iter().map(|o| if *o { 0.0 } else { FAR }).collect();
+    let line = |f: &[f32]| -> Vec<f32> {
+        let n = f.len();
+        let (mut v, mut z) = (vec![0usize; n], vec![0.0f32; n + 1]);
+        let mut k = 0;
+        (z[0], z[1]) = (-FAR, FAR);
+        for q in 1..n {
+            loop {
+                let p = v[k];
+                let s = ((f[q] + (q * q) as f32) - (f[p] + (p * p) as f32)) / (2 * (q - p)) as f32;
+                if s <= z[k] && k > 0 {
+                    k -= 1;
+                    continue;
+                }
+                if s > z[k] {
+                    k += 1;
+                }
+                (v[k], z[k], z[k + 1]) = (q, if k == 0 { -FAR } else { s }, FAR);
+                break;
+            }
+        }
+        k = 0;
+        (0..n)
+            .map(|q| {
+                while z[k + 1] < q as f32 {
+                    k += 1;
+                }
+                (q as f32 - v[k] as f32).powi(2) + f[v[k]]
+            })
+            .collect()
+    };
+    for x in 0..w {
+        let col: Vec<f32> = (0..h).map(|y| d[y * w + x]).collect();
+        for (y, v) in line(&col).into_iter().enumerate() {
+            d[y * w + x] = v;
+        }
+    }
+    for y in 0..h {
+        let row = line(&d[y * w..(y + 1) * w]);
+        d[y * w..(y + 1) * w].copy_from_slice(&row);
+    }
+    d.iter().map(|v| v.sqrt()).collect()
+}
+
+/// How a word is shown right now.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Pose {
+    /// In letter sizes.
+    by: Vector,
+    turn: f32,
+    grow: f32,
+    see: f32,
+    /// How much is out of focus.
+    ghost: f32,
+    /// The part that shows: left, top, right, bottom.
+    part: [f32; 4],
+    /// The part stays where it is while the word moves behind it.
+    still: bool,
+}
+
+const REST: Pose = Pose {
+    by: Vector::ZERO,
+    turn: 0.0,
+    grow: 1.0,
+    see: 1.0,
+    ghost: 0.0,
+    part: [0.0, 0.0, 1.0, 1.0],
+    still: false,
+};
+
+fn soft(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+/// Fast at first, then slower and slower.
+fn lands(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
+}
+/// Goes a little too far and comes back.
+fn springs(t: f32) -> f32 {
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let t = t.max(0.0);
+    1.0 - (-6.5 * t).exp() * (t * 10.5).cos() * (1.0 - t)
+}
+
+/// `ms`: since the word began to come in. `n`: a number of its own.
+fn comes(ms: f64, n: usize, strong: bool) -> Pose {
+    let ms = ms as f32;
+    let t = |over: f32| (ms / over).clamp(0.0, 1.0);
+    let seen = |over: f32| soft(ms / over);
+    let lean = |deg: f32| (chance(n) * deg).to_radians();
+    match face::now() {
+        // Cut into the stone from left to right.
+        Face::Lithic => Pose {
+            part: [0.0, 0.0, soft(t(430.0)), 1.0],
+            by: Vector::new(0.0, 0.03 * (1.0 - lands(t(600.0)))),
+            ..REST
+        },
+        // Rises from behind its line.
+        Face::Minimal => {
+            Pose { by: Vector::new(0.0, 1.1 * (1.0 - lands(t(620.0)))), still: true, ..REST }
+        }
+        Face::Material => Pose {
+            grow: 0.4 + 0.6 * springs(t(720.0)),
+            turn: lean(9.0) * (1.0 - springs(t(720.0))),
+            see: seen(120.0),
+            ..REST
+        },
+        // Comes into focus.
+        Face::Glass => Pose {
+            grow: 1.0 + 0.26 * (1.0 - lands(t(780.0))),
+            see: seen(300.0),
+            ghost: 1.0 - soft(t(520.0)),
+            by: Vector::new(0.0, 0.12 * (1.0 - lands(t(780.0)))),
+            ..REST
+        },
+        // Set like type: every second word from below, the others from the side.
+        Face::Magazine => {
+            let far = 1.0 - lands(t(640.0));
+            let by = if strong { Vector::new(-0.6 * far, 0.0) } else { Vector::new(0.0, far) };
+            let part = if strong { [0.0, 0.0, 1.0 - far, 1.0] } else { REST.part };
+            Pose { by, part, still: true, ..REST }
+        }
+        // Falls in steps and bounces, as in an old game.
+        Face::Arcade => {
+            let u = t(460.0);
+            let drop = if u < 0.55 {
+                1.0 - (u / 0.55).powi(2)
+            } else {
+                0.16 * ((u - 0.55) / 0.45 * PI).sin()
+            };
+            let step = |v: f32| (v * 8.0).round() / 8.0;
+            Pose { by: Vector::new(0.0, -step(drop * 1.5)), see: f32::from(ms > 0.0), ..REST }
+        }
+        // Thrown onto the page.
+        Face::Comic => {
+            let u = t(150.0);
+            let shake = (-(ms - 150.0).max(0.0) / 110.0).exp() * f32::from(u >= 1.0);
+            let k = if strong { 1.9 } else { 1.1 };
+            Pose {
+                grow: 1.0 + k * (1.0 - u).powi(2) - 0.12 * shake * (ms * 0.04).cos(),
+                turn: lean(4.2) + lean(16.0) * (1.0 - u),
+                see: seen(70.0),
+                ..REST
+            }
+        }
+        // Wet ink that dries.
+        Face::Ink => Pose {
+            part: [0.0, 0.0, lands(t(520.0)), 1.0],
+            ghost: 1.0 - soft((ms - 120.0) / 560.0),
+            grow: 1.0 + 0.05 * (1.0 - lands(t(700.0))),
+            ..REST
+        },
+        // Pulls in like a train.
+        Face::Metro => {
+            let far = (1.0 - t(760.0)).powi(3);
+            Pose { by: Vector::new(2.6 * far, 0.0), see: seen(260.0), ..REST }
+        }
+        Face::Cosmos => Pose {
+            see: seen(560.0),
+            ghost: 1.0 - soft(t(900.0)),
+            grow: 0.9 + 0.1 * lands(t(1200.0)),
+            by: Vector::new(chance(n) * 0.18, 0.3) * (1.0 - lands(t(1200.0))),
+            ..REST
+        },
+        // Put down on the page, a little crooked.
+        Face::Scrapbook => Pose {
+            grow: 1.0 + 0.45 * (1.0 - lands(t(300.0))),
+            turn: lean(3.4) + lean(-14.0) * (1.0 - springs(t(560.0))),
+            see: seen(110.0),
+            by: Vector::new(0.0, -0.3 * (1.0 - lands(t(300.0)))),
+            ..REST
+        },
+        // The doors of the lift open.
+        Face::Deco => {
+            let half = lands(t(620.0)) / 2.0;
+            Pose {
+                part: [0.5 - half, 0.0, 0.5 + half, 1.0],
+                see: seen(160.0),
+                by: Vector::new(0.0, 0.1 * (1.0 - lands(t(620.0)))),
+                ..REST
+            }
+        }
+    }
+}
+
+/// `t`: 0 to 1 over the whole line. `i` of `n`: which word it is.
+fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
+    // One word a little after the other.
+    let late = i as f32 / n.max(1) as f32 * 0.35;
+    let u = ((t - late) / 0.65).clamp(0.0, 1.0);
+    let heavy = u * u;
+    match face::now() {
+        Face::Lithic => Pose {
+            by: Vector::new(0.0, 0.7 * heavy),
+            turn: (chance(seed) * 7.0).to_radians() * heavy,
+            see: 1.0 - soft(u * 1.15),
+            ..REST
+        },
+        Face::Minimal | Face::Magazine => {
+            Pose { by: Vector::new(0.0, -1.1 * u.powi(3)), still: true, ..REST }
+        }
+        Face::Material => Pose { grow: 1.0 - 0.6 * heavy, see: 1.0 - soft(u), ..REST },
+        Face::Glass => {
+            // Past the camera.
+            Pose { grow: 1.0 + 0.7 * heavy, see: 1.0 - soft(u), ghost: soft(u * 1.6), ..REST }
+        }
+        // Blinks away.
+        Face::Arcade => Pose { see: f32::from(t < 0.85 && (t * 7.0) as i32 % 2 == 0), ..REST },
+        Face::Comic => Pose {
+            by: Vector::new(chance(seed) * 3.2, -1.4 + chance(seed + 7)) * heavy,
+            turn: (chance(seed) * 70.0).to_radians() * heavy,
+            see: 1.0 - soft((u - 0.35) / 0.65),
+            ..REST
+        },
+        Face::Ink => Pose { see: 1.0 - soft((t - 0.45) / 0.55), ghost: soft(t * 0.7), ..REST },
+        Face::Metro => Pose { by: Vector::new(-3.0 * u.powi(3), 0.0), see: 1.0 - soft(u), ..REST },
+        Face::Cosmos => {
+            Pose { grow: 1.0 + 0.5 * heavy, see: 1.0 - soft(u), ghost: soft(u * 1.5), ..REST }
+        }
+        Face::Scrapbook => Pose {
+            by: Vector::new(chance(seed) * 0.5, 2.0) * heavy,
+            turn: (chance(seed) * 34.0).to_radians() * heavy,
+            see: 1.0 - soft((u - 0.4) / 0.6),
+            ..REST
+        },
+        Face::Deco => {
+            let half = 0.5 * soft(1.0 - u);
+            Pose { part: [0.5 - half, 0.0, 0.5 + half, 1.0], see: 1.0 - soft(u * 0.8), ..REST }
+        }
+    }
+}
+
+impl Pose {
+    fn and(self, o: Pose) -> Pose {
+        Pose {
+            by: self.by + o.by,
+            turn: self.turn + o.turn,
+            grow: self.grow * o.grow,
+            see: self.see * o.see,
+            ghost: self.ghost.max(o.ghost),
+            part: [
+                self.part[0].max(o.part[0]),
+                self.part[1].max(o.part[1]),
+                self.part[2].min(o.part[2]),
+                self.part[3].min(o.part[3]),
+            ],
+            still: self.still || o.still,
+        }
+    }
+}
+
+/// The colours of the words, and of what is drawn around them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Inks {
+    plain: Color,
+    hot: Color,
+    page: Color,
+    dark: Color,
+    more: [Color; 6],
+}
+
+pub struct Kinetic {
+    verse: Verse,
+    inks: Inks,
+    /// Over a video.
+    film: bool,
+    scale: f32,
+}
+
+impl Kinetic {
+    /// `scale`: how many real pixels one has.
+    pub fn new(l: &Look, verse: Verse, film: bool, scale: f32) -> Kinetic {
+        let more = face::chord(&l.t, l.accent);
+        // Comic draws it as a star, which is loud enough on any picture.
+        let dim = film && face::now() != Face::Comic;
+        let light = |c: Color| if dim { mix(c, Color::WHITE, 0.35) } else { c };
+        let hot = match face::now() {
+            Face::Deco => theme::metal(l.accent)[1],
+            _ => l.accent,
+        };
+        let plain = if film { Color::WHITE } else { l.p.ink };
+        let page = if film { Color::BLACK } else { l.p.paper };
+        let dark = if l.paper_dark() || film { Color::BLACK } else { l.p.ink };
+        let inks = Inks { plain, hot: light(hot), page, dark, more };
+        Kinetic { verse, inks, film, scale }
+    }
+
+    fn job(&self, shot: &Shot, i: usize, place: Place, seed: usize) -> Job {
+        let c = &self.inks;
+        let strong = shot.strong == Some(i);
+        let ink = if strong { c.hot } else { c.plain };
+        let none = Color::TRANSPARENT;
+        let job = Job {
+            text: spelled(&shot.words[i].text),
+            font: font(i + seed, strong),
+            size: (place.size * self.scale * lens().near.min(1.35)).min(SHARP),
+            inks: [ink, none, none],
+            down: None,
+            ground: Ground::None,
+            ghost: matches!(face::now(), Face::Glass | Face::Ink | Face::Cosmos),
+        };
+        match face::now() {
+            Face::Lithic => {
+                let light = alpha(Color::WHITE, if theme::luma(c.page) > 0.4 { 0.9 } else { 0.2 });
+                Job { ground: Ground::Carved, inks: [ink, light, alpha(Color::BLACK, 0.55)], ..job }
+            }
+            Face::Material if strong => {
+                Job { ground: Ground::Pill, inks: [face::on(c.hot), c.hot, none], ..job }
+            }
+            Face::Glass => Job { down: Some(mix(ink, c.more[0], 0.3)), ..job },
+            Face::Arcade => {
+                Job { ground: Ground::Stepped, inks: [ink, none, alpha(c.dark, 0.6)], ..job }
+            }
+            Face::Comic => {
+                // The loud word stands on a star of the main colour.
+                let loud = [c.more[2], c.more[1], Color::from_rgb8(255, 224, 74)];
+                let clear = |k: &Color| theme::contrast(*k, c.hot) >= 2.6;
+                let loud = loud.into_iter().find(clear).unwrap_or(Color::WHITE);
+                let fill = if strong { loud } else { Color::WHITE };
+                let line = Color::from_rgb8(18, 16, 20);
+                Job { ground: Ground::Outlined, inks: [fill, line, line], ..job }
+            }
+            Face::Scrapbook => {
+                let n = (i * 2 + seed) % 5;
+                let sheet = Color::from_rgb8(250, 246, 236);
+                let kraft = Color::from_rgb8(222, 198, 160);
+                let grey = Color::from_rgb8(232, 230, 224);
+                let sheet = match n {
+                    _ if strong => c.more[2],
+                    1 => kraft,
+                    3 => grey,
+                    _ => sheet,
+                };
+                let ink = Color::from_rgb8(38, 34, 40);
+                let shade = alpha(Color::BLACK, 0.5);
+                Job { ground: Ground::Paper(n as u8), inks: [ink, sheet, shade], ..job }
+            }
+            Face::Deco => {
+                let [light, plain, dark] = theme::metal(c.hot);
+                if strong {
+                    Job { inks: [light, none, none], down: Some(mix(plain, dark, 0.4)), ..job }
+                } else {
+                    Job { down: Some(mix(ink, plain, 0.35)), ..job }
+                }
+            }
+            _ => job,
+        }
+    }
+}
+
+fn spelled(s: &str) -> String {
+    if way().capitals {
+        s.to_uppercase()
+    } else {
+        s.to_string()
+    }
+}
+
+/// A line whose places are known and whose pictures are being made.
+struct Set {
+    shot: usize,
+    places: Vec<Place>,
+    pics: Vec<Option<Pic>>,
+    from: Option<mpsc::Receiver<(usize, Pic)>>,
+}
+
+impl Set {
+    /// Takes the pictures that are ready. True while some are missing.
+    fn take(&mut self) -> bool {
+        let Some(rx) = &self.from else { return false };
+        loop {
+            match rx.try_recv() {
+                Ok((i, pic)) => self.pics[i] = Some(pic),
+                Err(mpsc::TryRecvError::Empty) => return true,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.from = None;
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+type Key = (usize, [u32; 3], Inks, bool);
+
+#[derive(Default)]
+struct State {
+    song: Option<Arc<Song>>,
+    shots: Vec<Shot>,
+    key: Option<Key>,
+    /// New colours come in many small steps. The pictures are made again when they are done.
+    turned: Option<(Key, Instant)>,
+    sets: Vec<Set>,
+    ms: f64,
+    camera: Camera,
+    last: Option<Instant>,
+    /// Where every line lies in the world, in rooms.
+    ways: Vec<Vector>,
+}
+
+impl State {
+    fn begin(&mut self, song: &Song, lead: f64) {
+        self.shots = shots(song, lead);
+        self.ways = (0..self.shots.len())
+            .scan(Vector::ZERO, |at, i| {
+                let here = *at;
+                *at = *at + onward(i);
+                Some(here)
+            })
+            .collect();
+        self.camera.placed = false;
+    }
+    fn place(&self, shot: usize, room: Size) -> Vector {
+        let w = self.ways[shot];
+        Vector::new(w.x * room.width, w.y * room.height)
+    }
+    /// What the camera should look at: the words that are there, and the one that comes next.
+    fn aim(&self, room: Size, ahead: f64) -> Option<View> {
+        let l = lens();
+        let i = self.shots.partition_point(|s| s.from() - ahead <= self.ms).saturating_sub(1);
+        let shot = self.shots.get(i)?;
+        let line = self.place(i, room);
+        let whole = Rectangle::new(Point::ORIGIN, room);
+        let set = self.sets.iter().find(|x| x.shot == i);
+        let box_of = |p: &Place| {
+            let size = Size::new(p.wide, p.size * way().leading);
+            Rectangle::new(p.at, size)
+        };
+        let there = set.and_then(|x| {
+            let words = x.places.iter().zip(&shot.words).enumerate();
+            words
+                .filter(|(k, (_, w))| *k == 0 || w.from - ahead <= self.ms)
+                .map(|(_, (p, _))| box_of(p))
+                .reduce(|a, b| a.union(&b))
+        });
+        let there = there.unwrap_or(whole);
+        let fits = (room.width / there.width.max(1.0)).min(room.height / there.height.max(1.0));
+        // Never so close that a word would leave the screen.
+        let zoom = (fits * 0.84).clamp(1.0, l.near);
+        // The closer it is, the more it looks at the words and not at the middle.
+        let k = ((zoom - 1.0) / 0.25).clamp(0.0, 1.0);
+        let (a, b) = (whole.center(), there.center());
+        let at = Point::new(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
+        let span = (shot.leave - shot.from()).max(2400.0);
+        let slow = ((self.ms - shot.from()) / span).clamp(0.0, 1.0) as f32;
+        let drift = if l.near > 1.0 { 1.0 + 0.035 * slow } else { 1.0 };
+        let roll = (chance(i * 3 + 1) * l.roll).to_radians();
+        Some(View { at: at + line, zoom: zoom * drift, roll: roll * (1.0 - 0.4 * slow) })
+    }
+}
+
+impl State {
+    /// The last line that has begun.
+    fn now(&self, lead: f64) -> Option<usize> {
+        self.shots.partition_point(|s| s.from() - lead <= self.ms).checked_sub(1)
+    }
+}
+
+impl Widget<Message, Theme, Renderer> for Kinetic {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Fill, Fill)
+    }
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, Fill, Fill)
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _: &Rectangle,
+    ) {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else { return };
+        let s = tree.state.downcast_mut::<State>();
+        let (b, w) = (layout.bounds(), way());
+        let song = &self.verse.song;
+        let face = face::now() as usize;
+        if !s.song.as_ref().is_some_and(|o| Arc::ptr_eq(o, song)) {
+            *s = State { song: Some(song.clone()), ..State::default() };
+            s.begin(song, w.lead);
+        }
+        let ms = self.verse.clock(*now);
+        let was = s.ms;
+        s.ms = if ms < s.ms && s.ms - ms < 400.0 && self.verse.live { s.ms } else { ms };
+        if (s.ms - was).abs() > 1500.0 {
+            // Somebody jumped. Do not fly over the whole song.
+            s.camera.placed = false;
+        }
+
+        let sizes = [b.width, b.height, self.scale].map(f32::to_bits);
+        let key: Key = (face, sizes, self.inks, self.film);
+        if s.key != Some(key) {
+            let was = s.key.filter(|k| (k.0, k.1) == (key.0, key.1));
+            let since = match s.turned {
+                Some((k, t)) if k == key => t,
+                _ => *now,
+            };
+            s.turned = Some((key, since));
+            if was.is_none() || now.saturating_duration_since(since) > Duration::from_millis(180) {
+                if was.is_none_or(|k| k.0 != key.0) {
+                    s.begin(song, w.lead);
+                }
+                if was.is_none() {
+                    s.camera.placed = false;
+                }
+                (s.key, s.turned) = (Some(key), None);
+                s.sets.clear();
+            } else {
+                shell.request_redraw();
+            }
+        }
+
+        let at = s.now(w.lead);
+        // The line before, this one and the next.
+        let first = at.map_or(0, |i| i.saturating_sub(1));
+        let keep = first..(at.map_or(0, |i| i + 1) + 1).min(s.shots.len());
+        let gone = |x: &Set| s.ms > s.shots[x.shot].leave + OUT && Some(x.shot) != at;
+        s.sets.retain(|x| keep.contains(&x.shot) && !gone(x));
+        let mut waits = false;
+        for i in keep {
+            let gone = s.ms > s.shots[i].leave + OUT;
+            if gone || s.sets.iter().any(|x| x.shot == i) {
+                continue;
+            }
+            let shot = &s.shots[i];
+            let wide: Vec<f32> = (0..shot.words.len())
+                .map(|k| {
+                    wide_of(&spelled(&shot.words[k].text), font(k + i, shot.strong == Some(k)))
+                })
+                .collect();
+            let places = compose(&wide, w, b.size(), shot.rtl, i);
+            let jobs: Vec<Job> =
+                (0..places.len()).map(|k| self.job(shot, k, places[k], i)).collect();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                for (k, job) in jobs.iter().enumerate() {
+                    let sent = bake(job).map(|p| tx.send((k, p)));
+                    // Nobody wants them any more.
+                    if matches!(sent, Some(Err(_))) {
+                        return;
+                    }
+                }
+            });
+            let pics = places.iter().map(|_| None).collect();
+            s.sets.push(Set { shot: i, places, pics, from: Some(rx) });
+        }
+        for x in &mut s.sets {
+            waits |= x.take();
+        }
+        if waits {
+            shell.request_redraw_at(*now + Duration::from_millis(8));
+        }
+        let dt = s.last.map_or(0.016, |t| now.saturating_duration_since(t).as_secs_f32()).min(0.05);
+        s.last = Some(*now);
+        let aim = s.aim(b.size(), w.lead + AHEAD);
+        let moves = aim.is_some_and(|to| {
+            let still = View { at: to.at, zoom: 1.0, roll: 0.0 };
+            if fade::still() {
+                s.camera.placed = false;
+            }
+            s.camera.follow(if fade::still() { still } else { to }, lens().quick, dt)
+        });
+        if moves {
+            shell.request_redraw();
+        }
+        if !self.verse.live {
+            return;
+        }
+        if at.is_some_and(|i| s.ms < s.shots[i].leave + OUT) {
+            shell.request_redraw();
+        } else if let Some(next) = s.shots.get(at.map_or(0, |i| i + 1)) {
+            let wait = (next.from() - w.lead - AHEAD - s.ms).clamp(8.0, 1000.0);
+            shell.request_redraw_at(*now + Duration::from_millis(wait as u64));
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        _: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let s = tree.state.downcast_ref::<State>();
+        let b = layout.bounds();
+        for set in &s.sets {
+            let shot = &s.shots[set.shot];
+            let t = (s.ms - shot.leave) / OUT;
+            // Without animations an old line makes room at once.
+            if t < if fade::still() { 0.0 } else { 1.0 } {
+                let mut view = s.camera.view();
+                if fade::still() {
+                    // Every line stands in the middle, there is nothing to fly to.
+                    let mid = Rectangle::with_size(b.size()).center();
+                    let at = mid + s.place(set.shot, b.size());
+                    view = View { at, zoom: 1.0, roll: 0.0 };
+                } else {
+                    let bass =
+                        crate::ui::viz::levels().iter().take(4).fold(0.0f32, |a, v| a.max(*v));
+                    view.zoom *= 1.0 + 0.012 * if self.verse.live { bass } else { 0.0 };
+                    view.at = view.at + self.shake(shot, s.ms);
+                }
+                let eye = Eye {
+                    mid: b.center(),
+                    view,
+                    line: s.place(set.shot, b.size()),
+                    room: b.size(),
+                    screen: *viewport,
+                };
+                let [vx, vy, ..] = s.camera.speed;
+                let fly = Vector::new(vx, vy) * (0.012 * lens().trail * view.zoom);
+                self.draw_shot(r, set, shot, (s.ms, t.max(0.0) as f32), (eye, fly), *viewport);
+            }
+        }
+    }
+}
+
+/// A box of colour.
+fn slab(r: &mut Renderer, bounds: Rectangle, round: f32, c: Color, line: Option<(f32, Color)>) {
+    let (width, color) = line.unwrap_or((0.0, Color::TRANSPARENT));
+    let border = Border { width, color, radius: round.into() };
+    r.fill_quad(renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() }, c);
+}
+
+impl Kinetic {
+    /// The ground trembles when a loud word lands.
+    fn shake(&self, shot: &Shot, ms: f64) -> Vector {
+        let far = match face::now() {
+            Face::Comic => 15.0,
+            Face::Lithic => 3.5,
+            _ => return Vector::ZERO,
+        };
+        let Some(i) = shot.strong else { return Vector::ZERO };
+        let t = (ms - shot.words[i].from - 40.0) as f32;
+        if !(0.0..420.0).contains(&t) {
+            return Vector::ZERO;
+        }
+        let k = far * (-t / 95.0).exp();
+        Vector::new((t * 0.075).sin() * k, (t * 0.098).cos() * k)
+    }
+
+    fn draw_shot(
+        &self,
+        r: &mut Renderer,
+        set: &Set,
+        shot: &Shot,
+        (ms, out): (f64, f32),
+        (eye, fly): (Eye, Vector),
+        view: Rectangle,
+    ) {
+        let (w, calm) = (way(), fade::still());
+        let since = |i: usize| ms - (shot.words[i].from - w.lead);
+        if since(0) < 0.0 {
+            // Drawn unseen, so the pictures are on the graphics card when they are needed.
+            for (i, pic) in set.pics.iter().enumerate() {
+                for h in pic.iter().flat_map(|p| [Some(&p.sharp), p.ghost.as_ref()]).flatten() {
+                    let at = Rectangle::new(view.position() + Vector::new(i as f32, 0.0), PIXEL);
+                    r.draw_image(Image::new(h.clone()).opacity(0.004_f32), at, at);
+                }
+            }
+            return;
+        }
+        if let (Some(i), false) = (shot.strong, calm) {
+            self.draw_echo(r, set, shot, i, since(i) as f32, out, eye, view);
+        }
+        r.with_layer(view, |r| self.under(r, set, shot, ms, out, eye));
+        r.with_layer(view, |r| {
+            for (i, p) in set.places.iter().enumerate() {
+                let (Some(pic), true) = (&set.pics[i], since(i) >= 0.0) else { continue };
+                let n = set.shot * 17 + i;
+                let pose = if calm {
+                    Pose { see: 1.0 - soft(out), ..REST }
+                } else {
+                    let pose = comes(since(i), n, shot.strong == Some(i));
+                    if out > 0.0 {
+                        pose.and(goes(out, i, set.places.len(), n))
+                    } else {
+                        pose
+                    }
+                };
+                if fly.x.hypot(fly.y) > 5.0 {
+                    for (k, a) in [(2.0, 0.12), (1.0, 0.24)] {
+                        let late = Pose { see: pose.see * a, ..pose };
+                        let line = eye.line + fly * (k / eye.view.zoom);
+                        self.draw_word(r, pic, *p, late, Eye { line, ..eye });
+                    }
+                }
+                self.draw_word(r, pic, *p, pose, eye);
+            }
+        });
+        r.with_layer(view, |r| self.over(r, set, shot, ms, out, eye));
+    }
+
+    /// Huge, faint and far behind, so it moves less than the words in front.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_echo(
+        &self,
+        r: &mut Renderer,
+        set: &Set,
+        shot: &Shot,
+        i: usize,
+        since: f32,
+        out: f32,
+        eye: Eye,
+        view: Rectangle,
+    ) {
+        let a = lens().echo * soft(since / 700.0) * (1.0 - soft(out));
+        let (Some(pic), true) = (&set.pics[i], a > 0.004) else { return };
+        let p = set.places[i];
+        let at = eye.sees(Point::new(p.at.x + p.wide / 2.0, p.at.y + p.size / 2.0));
+        let at = eye.mid + (at - eye.mid) * 0.35;
+        let k = 2.6 + 0.00012 * since.min(6000.0);
+        let half = Size::new((p.wide + 2.0 * ROOM * p.size) * k, p.size * (1.0 + 2.0 * ROOM) * k);
+        let area = Rectangle::new(
+            Point::new(
+                at.x - half.width / 2.0 + chance(shot.words.len()) * 40.0,
+                at.y - half.height / 2.0,
+            ),
+            half,
+        );
+        let h = pic.ghost.as_ref().unwrap_or(&pic.sharp);
+        r.with_layer(view, |r| r.draw_image(Image::new(h.clone()).opacity(a), area, area));
+    }
+
+    fn draw_word(&self, r: &mut Renderer, pic: &Pic, p: Place, pose: Pose, eye: Eye) {
+        if pose.see <= 0.004 || pose.part[2] <= pose.part[0] {
+            return;
+        }
+        let m = p.size * ROOM;
+        let flat = Rectangle {
+            x: p.at.x - m,
+            y: p.at.y + (way().leading - 1.0) * p.size / 2.0 - m,
+            width: p.wide + 2.0 * m,
+            height: p.size + 2.0 * m,
+        };
+        let rest = eye.frame(flat);
+        let mid = eye.sees(flat.center() + pose.by * p.size);
+        let size = Size::new(rest.width * pose.grow, rest.height * pose.grow);
+        let at = Point::new(mid.x - size.width / 2.0, mid.y - size.height / 2.0);
+        let at = Rectangle::new(at, size);
+        // Behind its line the word is hidden closer to the letters than its picture goes.
+        let window = if pose.still { rest.shrink([m * 0.45 * eye.view.zoom, 0.0]) } else { at };
+        let [x0, y0, x1, y1] = pose.part;
+        let cut = Rectangle {
+            x: window.x + window.width * x0,
+            y: window.y + window.height * y0,
+            width: window.width * (x1 - x0),
+            height: window.height * (y1 - y0),
+        };
+        let mut put = |h: &Handle, a: f32| {
+            if a > 0.004 {
+                let near = matches!(face::now(), Face::Arcade);
+                let how = if near { FilterMethod::Nearest } else { FilterMethod::Linear };
+                let pic = Image::new(h.clone()).opacity(a).filter_method(how);
+                tilted(pose.turn + eye.view.roll, mid, || r.draw_image(pic, at, cut));
+            }
+        };
+        match &pic.ghost {
+            Some(g) => {
+                put(g, pose.see * soft(pose.ghost * 1.4));
+                put(&pic.sharp, pose.see * soft((1.0 - pose.ghost) * 1.4));
+            }
+            None => put(&pic.sharp, pose.see),
+        }
+    }
+
+    /// Where the letters of a word stand.
+    fn spot(&self, p: Place, eye: Eye) -> Rectangle {
+        let y = p.at.y + (way().leading - 1.0) * p.size / 2.0;
+        eye.frame(Rectangle { x: p.at.x, y, width: p.wide, height: p.size })
+    }
+
+    /// What is behind the words.
+    fn under(&self, r: &mut Renderer, set: &Set, shot: &Shot, ms: f64, out: f32, eye: Eye) {
+        let (c, calm) = (&self.inks, fade::still());
+        let see = 1.0 - soft(out * 1.3);
+        let strong = shot.strong.map(|i| {
+            let since = (ms - shot.words[i].from + way().lead) as f32;
+            (self.spot(set.places[i], eye), since, set.places[i].size * eye.view.zoom)
+        });
+        let strong =
+            strong.filter(|s| s.1 >= 0.0).map(|s| (s.0, if calm { 1e6 } else { s.1 }, s.2));
+        match (face::now(), strong) {
+            (Face::Comic, Some((at, since, size))) => {
+                let k = springs((since - 60.0) / 520.0) * (1.0 - 0.5 * soft(out));
+                let wide = (at.width * 0.78 + size * 0.5) * k;
+                let area = Rectangle::new(at.center(), Size::ZERO)
+                    .expand(iced::Padding::from([size * 1.02 * k, wide]));
+                let ink = alpha(Color::from_rgb8(18, 16, 20), see);
+                let fill = alpha(c.hot, see);
+                scene(Kind::Burst, &[15.0, 0.7, size * 0.06], &[fill, ink]).paint(r, area);
+            }
+            (Face::Ink, Some((at, since, size))) => {
+                let area = Rectangle {
+                    x: at.x - size * 0.12,
+                    y: at.y + size * 0.72,
+                    width: at.width + size * 0.24,
+                    height: size * 0.42,
+                };
+                let done = soft((since - 180.0) / 620.0);
+                if done > 0.02 {
+                    let p = [done, size * 0.15, set.shot as f32 % 23.0];
+                    scene(Kind::Stroke, &p, &[alpha(c.hot, 0.8 * see)]).paint(r, area);
+                }
+            }
+            (Face::Glass, Some((at, since, size))) => {
+                let k = lands(since / 800.0);
+                let area = at.expand([size * 0.1, size * 0.3 * k]);
+                let a = k * see;
+                let line = Some((1.2, alpha(Color::WHITE, 0.34 * a)));
+                slab(r, area, size * 0.42, alpha(Color::WHITE, 0.12 * a), line);
+            }
+            (Face::Material, _) => {
+                let since = (ms - shot.from() + way().lead) as f32;
+                let k = if calm { 1.0 } else { springs(since / 1100.0) } * (1.0 - 0.2 * soft(out));
+                let d = eye.room.height * 1.08 * k * eye.view.zoom;
+                let mid = eye.sees(Rectangle::with_size(eye.room).center());
+                let area = Rectangle::new(mid, Size::ZERO).expand(d / 2.0);
+                let ink = alpha(c.hot, 0.13 * see);
+                let live = self.verse.live && !calm;
+                scene(Kind::Cookie, &[12.0, 0.03], &[ink]).live(live).paint(r, area);
+            }
+            (Face::Metro, _) => self.draw_lines(r, set, shot, ms, see, eye),
+            (Face::Magazine, _) => {
+                // A rule below every row but the last.
+                let last = set.places.last().map_or(0, |p| p.row);
+                for (row, from, to) in rows_of(set, shot).into_iter().filter(|q| q.0 < last) {
+                    let Some(p) = set.places.iter().find(|p| p.row == row) else { continue };
+                    let done = ((ms - from) / (to - from).max(400.0)) as f32;
+                    let done = if calm { f32::from(done >= 0.0) } else { done };
+                    let at = self.spot(*p, eye);
+                    let from = eye.sees(Point::ORIGIN).x;
+                    let wide = eye.room.width * eye.view.zoom * soft(done);
+                    let y = at.y + at.height * (1.0 + way().leading) / 2.0;
+                    let area = Rectangle { x: from, y, width: wide, height: 1.5 };
+                    slab(r, area, 0.0, alpha(c.plain, 0.45 * see), None);
+                }
+            }
+            (Face::Cosmos, _) if set.places.len() > 1 => {
+                let stars: Vec<Point> = set
+                    .places
+                    .iter()
+                    .map(|p| {
+                        let at = self.spot(*p, eye);
+                        Point::new(
+                            at.center_x() - eye.screen.x,
+                            at.y - at.height * 0.1 - eye.screen.y,
+                        )
+                    })
+                    .collect();
+                let n = shot.words.iter().rposition(|w| w.from <= ms);
+                let done = n.map_or(-1.0, |i| {
+                    let w = &shot.words[i];
+                    let next = shot.words.get(i + 1).map_or(w.to, |n| n.from);
+                    i as f32 + ((ms - w.from) / (next - w.from).max(1.0)).min(1.0) as f32
+                });
+                let done = if calm { n.map_or(-1.0, |i| i as f32) } else { done };
+                let size = set.places[0].size;
+                let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
+                let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
+                figure(&stars, p, inks).paint(r, eye.screen);
+            }
+            (Face::Deco, _) => {
+                let (top, foot) = set.places.iter().fold((f32::MAX, 0.0f32), |a, p| {
+                    let at = self.spot(*p, eye);
+                    (a.0.min(at.y), a.1.max(at.y + at.height))
+                });
+                let since = (ms - shot.from() + way().lead) as f32;
+                let k = if calm { 1.0 } else { lands(since / 1100.0) };
+                let wide = (eye.room.width * 0.62).min(900.0) * eye.view.zoom;
+                let mid = eye.mid.x;
+                let ink = alpha(c.hot, 0.9 * see);
+                for y in [top - 34.0, foot + 6.0] {
+                    let area = Rectangle { x: mid - wide / 2.0, y, width: wide, height: 28.0 };
+                    scene(Kind::Ornament, &[k, 1.0], &[ink]).paint(r, area);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Below every row runs the line of its train, with a station for each word.
+    fn draw_lines(&self, r: &mut Renderer, set: &Set, shot: &Shot, ms: f64, see: f32, eye: Eye) {
+        let c = &self.inks;
+        for (row, _, _) in rows_of(set, shot) {
+            let ink = alpha(c.more[(set.shot + row) % 3], see);
+            let all: Vec<(Place, &Token)> =
+                set.places.iter().copied().zip(&shot.words).filter(|p| p.0.row == row).collect();
+            let Some(first) = all.first() else { continue };
+            let start = self.spot(first.0, eye);
+            let (thick, y) = ((start.height * 0.075).max(5.0), start.y + start.height * 1.1);
+            let mut head = None;
+            for (i, (p, w)) in all.iter().enumerate().filter(|(_, q)| q.1.from <= ms) {
+                let done = ((ms - w.from) / (w.to - w.from).max(1.0)).min(1.0) as f32;
+                let at = self.spot(*p, eye);
+                let next = all.get(i + 1).map_or(at.x + at.width, |n| self.spot(n.0, eye).x);
+                let to = at.x + (next - at.x) * done;
+                head = Some(head.map_or(to, |h: f32| h.max(to)));
+            }
+            let Some(head) = head else { continue };
+            let line = Rectangle { x: start.x, y, width: head - start.x, height: thick };
+            slab(r, line, thick / 2.0, ink, None);
+            let d = thick * 2.3;
+            let page = alpha(c.page, see);
+            for (p, _) in all.iter().filter(|q| q.1.from <= ms) {
+                let bounds = Rectangle {
+                    x: self.spot(*p, eye).x - if p.at.x == first.0.at.x { 0.0 } else { d / 2.0 },
+                    y: y + (thick - d) / 2.0,
+                    width: d,
+                    height: d,
+                };
+                slab(r, bounds, d / 2.0, page, Some((d * 0.2, alpha(c.plain, see))));
+            }
+        }
+    }
+
+    /// What is in front of the words.
+    fn over(&self, r: &mut Renderer, set: &Set, shot: &Shot, ms: f64, out: f32, eye: Eye) {
+        if fade::still() {
+            return;
+        }
+        let c = &self.inks;
+        match face::now() {
+            // Chips of stone fall where a word is cut.
+            Face::Lithic => {
+                for (i, p) in set.places.iter().enumerate() {
+                    let since = (ms - shot.words[i].from + way().lead) as f32;
+                    let at = self.spot(*p, eye);
+                    for k in 0..9 {
+                        let n = set.shot * 97 + i * 11 + k;
+                        let t = (since - k as f32 * 46.0) / 640.0;
+                        if !(0.0..1.0).contains(&t) {
+                            continue;
+                        }
+                        let x = at.x + at.width * soft(k as f32 * 46.0 / 430.0);
+                        let x = x + chance(n) * at.height * 0.5 * t;
+                        let y = at.y
+                            + at.height * (0.55 + chance(n + 50) * 0.2 - 0.25 * t + 1.1 * t * t);
+                        let d = (at.height * (0.03 + 0.018 * chance(n + 9))).max(2.0);
+                        let ink = alpha(mix(c.plain, c.hot, 0.35), 0.8 * (1.0 - t));
+                        slab(r, Rectangle { x, y, width: d, height: d }, 0.0, ink, None);
+                    }
+                }
+            }
+            Face::Arcade => {
+                for (i, p) in set.places.iter().enumerate() {
+                    let t = ((ms - shot.words[i].from) / 640.0) as f32;
+                    let at = self.spot(*p, eye);
+                    let up = Point::new(at.center_x(), at.y - at.height * 0.02);
+                    let strong = shot.strong == Some(i);
+                    let (word, size) = if strong { ("+50", 0.34) } else { ("+10", 0.24) };
+                    crate::widgets::flourish::rises(
+                        r,
+                        word,
+                        up,
+                        at.height * size,
+                        face::PIXEL,
+                        c.hot,
+                        t,
+                    );
+                }
+            }
+            Face::Ink if out > 0.0 => {
+                let area = set
+                    .places
+                    .iter()
+                    .map(|p| self.spot(*p, eye))
+                    .reduce(|a, q| a.union(&q))
+                    .unwrap_or(eye.screen);
+                crate::widgets::flourish::blade(r, area, out, -0.12, [c.plain, c.hot]);
+            }
+            Face::Scrapbook => {
+                let Some(i) = shot.strong else { return };
+                let p = set.places[i];
+                let since = (ms - shot.words[i].from) as f32 - 160.0;
+                if since < 0.0 || out > 0.0 {
+                    return;
+                }
+                let at = self.spot(p, eye);
+                let mid = Point::new(at.center_x(), at.y - at.height * 0.08);
+                let k = 1.0 + 0.5 * (1.0 - lands(since / 220.0));
+                let (wide, tall) = ((at.height * 0.8).min(at.width * 0.6), at.height * 0.2);
+                let area = Rectangle::new(mid, Size::ZERO).expand(wide);
+                let inks = [alpha(c.more[3], soft(since / 90.0)), alpha(Color::BLACK, 0.25)];
+                let turn = chance(set.shot) * 0.08;
+                let size = [turn, set.shot as f32 % 13.0, wide * k, tall * k];
+                scene(Kind::Tape, &size, &inks).paint(r, area);
+            }
+            _ => {}
+        }
+    }
+}
+
+const PIXEL: Size = Size::new(1.0, 1.0);
+
+/// When each row begins and ends.
+fn rows_of(set: &Set, shot: &Shot) -> Vec<(usize, f64, f64)> {
+    let mut all: Vec<(usize, f64, f64)> = Vec::new();
+    for (p, w) in set.places.iter().zip(&shot.words) {
+        match all.last_mut().filter(|r| r.0 == p.row) {
+            Some(r) => r.2 = w.to,
+            None => all.push((p.row, w.from, w.to)),
+        }
+    }
+    all
+}
+
+impl<'a> From<Kinetic> for Element<'a, Message> {
+    fn from(k: Kinetic) -> Self {
+        Element::new(k)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn token(s: &str, from: f64, to: f64) -> Token {
+        Token { text: s.into(), from, to }
+    }
+
+    #[test]
+    fn syllables_become_words_and_long_lines_become_parts() {
+        let word = |t: &str, a: f64| json!({"text": t, "start_ms": a, "end_ms": a + 200.0});
+        let long = "one two three four, five six seven eight nine ten eleven twelve";
+        let song = Song::new(&json!({"synced": true, "lines": [
+            {"time_ms": 1000, "end_time_ms": 2000, "text": "Summertime now",
+             "words": [word("Sum", 1000.0), word("mer", 1200.0), word("time ", 1400.0), word("now", 1600.0)]},
+            {"time_ms": 9000, "end_time_ms": 14000, "text": long},
+        ]}));
+        let all = shots(&song, 100.0);
+        assert_eq!(all[0].words.len(), 2);
+        assert_eq!(all[0].words[0].text, "Summertime");
+        assert_eq!(all[0].words[0].to, 1600.0);
+        assert!(all.len() > 2, "twelve words need more than one part");
+        assert_eq!(all[1].words.last().unwrap().text, "four,");
+        let n: usize = all[1..].iter().map(|s| s.words.len()).sum();
+        assert_eq!(n, 12, "no word is lost");
+        for two in all.windows(2) {
+            assert!(two[0].leave < two[1].from(), "a line leaves before the next one comes");
+        }
+    }
+
+    #[test]
+    fn words_never_leave_their_room() {
+        for face in Face::ALL {
+            face::put_on(face);
+            for wide in [vec![9.0], vec![1.0, 2.0], vec![2.2; 9], vec![0.4, 3.0, 5.5, 0.3, 1.0]] {
+                for room in [Size::new(1500.0, 600.0), Size::new(500.0, 300.0)] {
+                    for rtl in [false, true] {
+                        let w = way();
+                        for p in compose(&wide, w, room, rtl, 3) {
+                            assert!(p.at.x >= -0.5 && p.at.x + p.wide <= room.width + 0.5, "{p:?}");
+                            let off = w.loose * p.size + 0.5;
+                            assert!(p.at.y >= -off, "{p:?}");
+                            assert!(p.at.y + p.size * w.leading <= room.height + off, "{p:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_word_comes_to_rest_and_leaves() {
+        for face in Face::ALL {
+            face::put_on(face);
+            let p = comes(5000.0, 4, false);
+            assert!((p.grow - 1.0).abs() < 0.01 && p.see == 1.0 && p.ghost == 0.0, "{face:?}");
+            assert_eq!(p.part, REST.part, "{face:?}");
+            assert!(p.by.x.abs() + p.by.y.abs() < 0.01, "{face:?}");
+            let p = goes(1.0, 8, 9, 5);
+            let gone = p.see < 0.01 || p.part[2] - p.part[0] < 0.01 || (p.still && p.by.y < -1.0);
+            assert!(gone, "{face:?} {p:?}");
+        }
+    }
+
+    #[test]
+    fn the_camera_arrives_without_going_too_far() {
+        let mut c = Camera::default();
+        let view = |x: f32, zoom: f32| View { at: Point::new(x, 0.0), zoom, roll: 0.0 };
+        assert!(!c.follow(view(0.0, 1.0), 6.0, 0.016), "the first look needs no way");
+        let to = view(900.0, 1.5);
+        let mut was = 0.0;
+        for _ in 0..60 {
+            c.follow(to, 6.0, 0.016);
+            let x = c.view().at.x;
+            assert!(x >= was && x <= 900.5, "{x}");
+            was = x;
+        }
+        assert!(was > 850.0, "it is there after a second: {was}");
+        (0..200).for_each(|_| {
+            c.follow(to, 6.0, 0.016);
+        });
+        assert!(!c.follow(to, 6.0, 0.016), "and then it rests");
+    }
+
+    #[test]
+    fn the_longest_held_word_is_the_strong_one() {
+        let words =
+            [token("I", 0.0, 900.0), token("love", 900.0, 1000.0), token("you", 1000.0, 2500.0)];
+        assert_eq!(strongest(&words), Some(2));
+    }
+
+    #[test]
+    fn distances_are_right() {
+        let mut on = vec![false; 25];
+        on[12] = true;
+        let d = distance(&on, 5, 5);
+        assert_eq!((d[12], d[13], d[2]), (0.0, 1.0, 2.0));
+        assert!((d[0] - 8f32.sqrt()).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_word_becomes_a_picture() {
+        let job = Job {
+            text: "Hello".into(),
+            font: Font::DEFAULT,
+            size: 60.0,
+            inks: [Color::WHITE, Color::BLACK, Color::BLACK],
+            down: None,
+            ground: Ground::Outlined,
+            ghost: true,
+        };
+        let pic = bake(&job).unwrap();
+        assert!(pic.ghost.is_some());
+        let Handle::Rgba { pixels, .. } = pic.sharp else { panic!("not pixels") };
+        assert!(pixels.chunks(4).any(|p| p[3] == 255), "something is drawn");
+        assert!(pixels.chunks(4).any(|p| p[3] == 0), "and the rest is clear");
+    }
+}

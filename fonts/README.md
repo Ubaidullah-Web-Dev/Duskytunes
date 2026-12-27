@@ -19,7 +19,7 @@ changed font may not carry the original's name. Only the interface in use loads 
 | `DtFlex-*` | Material You | Google Sans Flex |
 | `DtRound-*` | Glass | Manrope |
 | `DtDidone*` | Magazine | Bodoni Moda |
-| `DtPixel-*`, `DtPress-*` | Arcade | Pixelify Sans, Press Start 2P |
+| `DtPixel-*`, `DtPress-*` | Arcade | Pixelify Sans, Press Start 2P (without the joined fi, which reads as an A) |
 | `DtBang-*`, `DtComic-*` | Comic | Bangers, Comic Neue |
 | `DtMincho-*`, `DtBrush-*` | Ink | Shippori Mincho, Yuji Boku |
 | `DtSigns-*` | Metro | Overpass |

@@ -60,7 +60,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         out.atlas = vec4(input.atlas_pos, input.atlas_pos + input.atlas_scale);
         out.layer = input.layer;
         out.opacity = input.opacity;
-        out.tilted = 1.0;
+        // Only the parts of a picture too large for one page are snapped here.
+        out.tilted = 1.0 + f32(input.snap);
         out.local = globals.scale_factor * local;
         return out;
     }
@@ -140,7 +141,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));
         let uv = clamp(input.uv, input.atlas.xy + texel, input.atlas.zw - texel);
         let c = textureSample(u_texture, u_sampler, uv, input.layer);
-        return c * vec4<f32>(1.0, 1.0, 1.0, clamp(0.5 - off, 0.0, 1.0) * input.opacity);
+        let own = input.tilted < 1.5 || (all(input.uv >= input.atlas.xy) && all(input.uv < input.atlas.zw));
+        return c * vec4<f32>(1.0, 1.0, 1.0, clamp(0.5 - off, 0.0, 1.0) * input.opacity * f32(own));
     }
     let fragment = input.position.xy;
     let position = input.clip_bounds.xy;

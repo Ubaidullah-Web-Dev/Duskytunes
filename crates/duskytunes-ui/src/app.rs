@@ -498,7 +498,7 @@ pub struct App {
     pub stage: bool,
     pub focus: bool,
     pub theatre: bool,
-    pub theatre_words: bool,
+    pub theatre_words: ui::theatre::Words,
     pub film: ui::film::Film,
     pub shed: Option<(crate::widgets::shed::Shot, Point)>,
     pub card: Card,
@@ -725,6 +725,7 @@ impl App {
         let accent = t.accent("youtube", None, false);
         let (id, open) = window::open(main_window(DEFAULT_SIZE));
         let pick = |k: &str| prefs.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let sung = ui::theatre::Words::parse(prefs.get("theatreWords"));
         let viz = Viz {
             shape: Shape::parse(&pick("vizStyle")),
             tint: Tint::parse(&pick("vizColour")),
@@ -759,7 +760,7 @@ impl App {
             stage: false,
             focus: false,
             theatre: false,
-            theatre_words: false,
+            theatre_words: sung,
             film: ui::film::Film::default(),
             shed: None,
             card: Card::default(),
@@ -1619,7 +1620,11 @@ impl App {
             Message::News(go) => return self.news(go),
             Message::Film(m) => return self.film(m),
             Message::Theatre(on) => return self.theatre(on),
-            Message::TheatreWords => self.theatre_words = !self.theatre_words,
+            Message::TheatreWords => {
+                self.theatre_words = ui::theatre::words(self).next(self);
+                self.prefs.set("theatreWords", self.theatre_words.key());
+                self.prefs.save();
+            }
             Message::StatueNext(back) => {
                 let next = stone::next(self.statue_choice(), back);
                 let _ = self.apply(Message::StatueIs(next));
@@ -3780,7 +3785,7 @@ impl App {
             "stage" => return self.apply(Message::Stage(arg == "on")),
             "focus" => return self.apply(Message::Focus(arg == "on")),
             "theatre" => return self.apply(Message::Theatre(arg == "on")),
-            "words" => self.theatre_words = arg == "on",
+            "words" => self.theatre_words = ui::theatre::Words::parse(Some(&json!(arg))),
             "video" => return self.film(ui::film::F::Show(arg == "on")),
             "statue" => {
                 self.prefs.set("statue", arg);
