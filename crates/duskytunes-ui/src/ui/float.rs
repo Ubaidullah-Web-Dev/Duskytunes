@@ -225,22 +225,45 @@ pub fn menu_pad() -> f32 {
 
 /// The sign beside the choice that is taken.
 fn mark<'a>(l: &Look) -> El<'a> {
+    let on = taken(l).1;
     let dot = |w: f32, h: f32, c: Color, r: f32| -> El<'a> {
         container(space()).width(w).height(h).style(plate_bare(c, r)).into()
     };
     match face::now() {
         Face::Lithic => dot(9.0, 9.0, l.accent, -4.5),
-        Face::Minimal => dot(7.0, 7.0, l.accent, 3.5),
+        Face::Minimal => dot(7.0, 7.0, on, 3.5),
         Face::Material | Face::Glass => icon("check-circle", fs::LG).color(l.accent).into(),
         Face::Magazine => dot(18.0, 3.0, l.accent, 0.0),
-        Face::Arcade => dot(10.0, 10.0, face::chord(&l.t, l.accent)[2], 0.0),
+        Face::Arcade => dot(10.0, 10.0, on, 0.0),
         Face::Comic => icon("heart-filled", fs::LG).color(l.accent).into(),
         Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
         Face::Metro => icon("check", fs::LG).color(l.accent).into(),
-        Face::Cosmos => super::faces::cosmos::star(8.0, l.accent),
+        Face::Cosmos => super::faces::cosmos::star(8.0, on),
         Face::Scrapbook => super::faces::scrapbook::tick(18.0, l.accent),
         Face::Deco => super::faces::deco::gem(8.0, l.accent),
     }
+}
+
+/// The ground of the choice that is taken, and the ink on it.
+fn taken(l: &Look) -> (Color, Color) {
+    let c = l.accent;
+    let k = if l.paper_dark() { 1.0 } else { 0.8 };
+    let ground = match face::now() {
+        Face::Material => mix(l.p.paper_lift, c, 0.26),
+        Face::Glass => alpha(l.p.ink, 0.16),
+        // These are filled, with the words cut out.
+        Face::Minimal => return (l.p.ink, l.p.paper),
+        Face::Cosmos => return (c, l.on_accent(c)),
+        Face::Comic | Face::Arcade => {
+            let c = face::chord(&l.t, c)[2];
+            return (c, face::on(c));
+        }
+        // Gone over with a highlighter.
+        Face::Scrapbook => alpha(face::chord(&l.t, c)[2], 0.34),
+        Face::Deco => alpha(c, 0.3 * k),
+        _ => alpha(c, 0.2 * k),
+    };
+    (ground, l.p.ink)
 }
 
 pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
@@ -248,8 +271,13 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
     let choices = items.iter().any(|i| i.on);
     let last = items.len();
     let rows = items.iter().enumerate().map(|(i, it)| {
-        let ink = if it.danger { l.p.alert } else { l.p.ink };
-        let dim = if it.danger { l.p.alert } else { l.p.ink_dim };
+        let (ground, on_it) = taken(l);
+        let (ink, dim) = match (it.danger, it.on) {
+            (true, _) => (l.p.alert, l.p.alert),
+            (_, true) if on_it != l.p.ink => (on_it, on_it),
+            (_, true) => (on_it, l.accent),
+            _ => (l.p.ink, l.p.ink_dim),
+        };
         let mut words = label(it.label.as_str()).size(fs::MD).color(ink).fill();
         if it.on {
             words = words.font(crate::theme::bold());
@@ -267,7 +295,8 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
             r = r.push(mark(l));
         }
         let c = container(r).padding([0.0, side()]);
-        let b = row_btn(l, c, row_h(), None, None, Message::MenuPick(i));
+        let ground = it.on.then_some(ground);
+        let b = row_btn(l, c, row_h(), ground, None, Message::MenuPick(i));
         if f == Face::Magazine && i + 1 < last {
             return stack![
                 b,

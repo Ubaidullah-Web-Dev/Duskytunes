@@ -444,8 +444,10 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
 pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
-    let part = |name: &str, body: El<'a>| -> El<'a> {
-        container(column![title(app, name), body].spacing(28)).padding([0.0, edge]).into()
+    let part = |name: &str, about: About, way: &Option<Message>, body: El<'a>| -> El<'a> {
+        container(column![led(app, title(app, name), about, way), body].spacing(28))
+            .padding([0.0, edge])
+            .into()
     };
     let mut all = column![].spacing(84).width(Fill);
     if !d.mood.is_empty() {
@@ -456,15 +458,20 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         return container(all.push(more).spacing(40)).padding(pad(26.0, 0.0, 0.0, 0.0)).into();
     }
     if !d.recent.is_empty() {
-        all = all.push(part("Recently played", recent(app, d, w)));
+        all = all.push(part("Recently played", About::Things, &d.ways.recent, recent(app, d, w)));
     }
     if !d.mixes.1.is_empty() {
         let name =
             if d.mixes.0 == "Your playlists" { "Your constellations" } else { d.mixes.0.as_str() };
-        all = all.push(part(name, mixes(app, &d.mixes.1, w)));
+        all = all.push(part(name, About::Lists, &d.ways.mixes, mixes(app, &d.mixes.1, w)));
     }
     if !d.artists.is_empty() {
-        all = all.push(part("Artists, by how often you listen", moons(app, &d.artists, w)));
+        all = all.push(part(
+            "Artists, by how often you listen",
+            About::People,
+            &d.ways.artists,
+            moons(app, &d.artists, w),
+        ));
     }
     let two = w >= 1060.0 && d.fresh.1.len() >= 2 && !d.moods.is_empty();
     let half = if two { (w - 90.0) / 2.0 } else { w };
@@ -477,7 +484,8 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .interaction(iced::mouse::Interaction::Pointer)
                 .into()
         });
-        column![title(app, &d.fresh.0), column(rows)].spacing(24)
+        column![led(app, title(app, &d.fresh.0), About::Things, &d.ways.fresh), column(rows)]
+            .spacing(24)
     });
     let map = (!d.moods.is_empty())
         .then(|| column![title(app, "By mood"), moods(app, d, half.min(980.0))].spacing(24));
@@ -485,7 +493,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         let n = d.songs.1.len().min(if w >= 1060.0 { 8 } else { 6 });
         let (cols, cell) = columns(w, 470.0, 60.0, 2);
         let rows = (0..n).map(|i| tap_song(app, &d.songs, i, line(app, &d.songs.1[i], cell)));
-        part(&d.songs.0, table(rows.collect(), cols, cell, 60.0, 0.0))
+        part(&d.songs.0, About::Things, &d.ways.songs, table(rows.collect(), cols, cell, 60.0, 0.0))
     });
     all = all.push(songs);
     if two {
@@ -595,12 +603,20 @@ pub fn search(app: &App) -> El<'_> {
                 let r = container(r).height(57).align_y(Center);
                 song_press(app, s, column![r, hline(alpha(l.accent, 0.16))])
             });
-            r = r.push(container(column(songs)).width(Fill));
+            r = r.push(container(column(songs).push(more_songs(app, &f))).width(Fill));
             let mut all = column![r].spacing(56);
-            for (name, some) in [("Albums", &f.albums), ("Playlists", &f.playlists)] {
+            for (name, some, key) in
+                [("Albums", &f.albums, "albums"), ("Playlists", &f.playlists, "playlists")]
+            {
                 if !some.is_empty() {
                     let cards = super::super::home::cards(app, some, 180.0, 24.0);
-                    all = all.push(column![title(app, name), cards].spacing(24));
+                    all = all.push(
+                        column![
+                            led(app, title(app, name), About::Things, &found_all(some, key)),
+                            cards
+                        ]
+                        .spacing(24),
+                    );
                 }
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(22.0, edge, 0.0, edge)))

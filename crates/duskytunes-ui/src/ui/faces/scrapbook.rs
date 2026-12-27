@@ -540,6 +540,7 @@ fn fresh<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
             .into()
     });
     let head = label(&d.fresh.0).font(PEN).size(66.0).line_height(1.0).color(l.p.ink).fill();
+    let head = led(app, head, About::Things, &d.ways.fresh);
     let head = container(head).height(94).padding([0, 6]).align_y(Center);
     let all = column![head].extend(rows);
     let all = container(all).padding(pad(26.0, 30.0, 34.0, 30.0)).width(w);
@@ -587,31 +588,40 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let inside = |x: El<'a>| -> El<'a> { container(x).padding([0.0, edge]).width(Fill).into() };
-    let part =
-        |name: &str, body: El<'a>| inside(column![title(app, name), body].spacing(20).into());
+    let part = |name: &str, about: About, way: &Option<Message>, body: El<'a>| {
+        inside(column![led(app, title(app, name), about, way), body].spacing(20).into())
+    };
     let mut all = column![].spacing(74).width(Fill);
     if !d.mood.is_empty() {
-        let all = all.push(part("What mood is it?", moods(app, d)));
+        let all = all.push(part("What mood is it?", About::Things, &None, moods(app, d)));
         let more = d.has_more(app).then(|| inside(d.more(app)));
         return container(all.push(more).spacing(46)).padding(pad(20.0, 0.0, 0.0, 0.0)).into();
     }
     if !d.recent.is_empty() {
-        all = all.push(part("Recently played", recent(app, d, w)));
+        all = all.push(part("Recently played", About::Things, &d.ways.recent, recent(app, d, w)));
     }
     if !d.mixes.1.is_empty() {
         let name = if d.mixes.0 == "Your playlists" { "Your mixtapes" } else { "Mixtapes for you" };
-        all = all.push(part(name, mixes(app, &d.mixes.1, w)));
+        all = all.push(part(name, About::Lists, &d.ways.mixes, mixes(app, &d.mixes.1, w)));
     }
     let has_new = d.fresh.1.len() >= 2;
     if w >= 1080.0 && has_new && !d.artists.is_empty() {
         let right = (w * 0.4).clamp(430.0, 640.0);
         let left = w - right - 76.0;
-        let left = column![title(app, "Favourite people"), people(app, &d.artists, left, 2)];
+        let left = column![
+            led(app, title(app, "Favourite people"), About::People, &d.ways.artists),
+            people(app, &d.artists, left, 2)
+        ];
         let left = container(left.spacing(26)).width(Fill);
         all = all.push(inside(row![left, fresh(app, d, right)].spacing(76).into()));
     } else {
         if !d.artists.is_empty() {
-            all = all.push(part("Favourite people", people(app, &d.artists, w, 1)));
+            all = all.push(part(
+                "Favourite people",
+                About::People,
+                &d.ways.artists,
+                people(app, &d.artists, w, 1),
+            ));
         }
         if has_new {
             all = all.push(inside(fresh(app, d, w.min(720.0))));
@@ -633,10 +643,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         let rows = table(rows.collect(), cols, cell, 50.0, 0.0);
         let rows = container(rows).padding(pad(30.0, 30.0, 36.0, 30.0)).width(Fill);
         let rows = sheet(&app.look, 2, Some((66.0, 96.0)), 0.0, rows).seed(33.0);
-        all = all.push(part(&d.songs.0, rows.into()));
+        all = all.push(part(&d.songs.0, About::Things, &d.ways.songs, rows.into()));
     }
     if !d.moods.is_empty() {
-        all = all.push(part("What mood is it?", moods(app, d)));
+        all = all.push(part("What mood is it?", About::Things, &None, moods(app, d)));
     }
     if d.has_more(app) {
         all = all.push(inside(d.more(app)));
@@ -747,14 +757,23 @@ pub fn search(app: &App) -> El<'_> {
                 song_press(app, s, container(r).height(H).align_y(Center).padding([0, 8]))
             });
             if !f.songs.is_empty() {
-                let songs = container(column(songs)).padding(pad(24.0, 22.0, 30.0, 22.0));
+                let songs = container(column(songs).push(more_songs(app, &f)))
+                    .padding(pad(24.0, 22.0, 30.0, 22.0));
                 r = r.push(sheet(l, 2, Some((H, 24.0 + H)), 0.0, songs.width(Fill)).seed(17.0));
             }
             let mut all = column![r].spacing(52);
-            for (name, some) in [("Albums", &f.albums), ("Playlists", &f.playlists)] {
+            for (name, some, key) in
+                [("Albums", &f.albums, "albums"), ("Playlists", &f.playlists, "playlists")]
+            {
                 if !some.is_empty() {
                     let cards = super::super::home::cards(app, some, 180.0, 30.0);
-                    all = all.push(column![title(app, name), cards].spacing(22));
+                    all = all.push(
+                        column![
+                            led(app, title(app, name), About::Things, &found_all(some, key)),
+                            cards
+                        ]
+                        .spacing(22),
+                    );
                 }
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(24.0, edge, 0.0, edge)))

@@ -173,13 +173,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 ];
                 tap(app, it, c.spacing(3).width(cell))
             });
-            all = all.push(gap()).push(title(app, "Jump back in")).push(table(
-                cards.collect(),
-                n,
-                cell,
-                26.0,
-                20.0,
-            ));
+            all = all
+                .push(gap())
+                .push(led(app, title(app, "Jump back in"), About::Things, &d.ways.recent))
+                .push(table(cards.collect(), n, cell, 26.0, 20.0));
         }
     }
     if !d.moods.is_empty() {
@@ -216,13 +213,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             .align_y(Center);
             tap(app, m, sheet(app, 38.0, container(r).padding(20).width(cell)))
         });
-        all = all.push(gap()).push(title(app, &d.mixes.0)).push(table(
-            cards.collect(),
-            n,
-            cell,
-            24.0,
-            24.0,
-        ));
+        all = all
+            .push(gap())
+            .push(led(app, title(app, &d.mixes.0), About::Lists, &d.ways.mixes))
+            .push(table(cards.collect(), n, cell, 24.0, 24.0));
     }
     if !d.artists.is_empty() {
         let (n, cell) = columns(w, 150.0, 20.0, 8);
@@ -235,13 +229,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .center_x(cell)
                 .into()
         });
-        all = all.push(gap()).push(title(app, "Your artists")).push(table(
-            cards.collect(),
-            n,
-            cell,
-            20.0,
-            20.0,
-        ));
+        all = all
+            .push(gap())
+            .push(led(app, title(app, "Your artists"), About::People, &d.ways.artists))
+            .push(table(cards.collect(), n, cell, 20.0, 20.0));
     }
     let two = w >= 900.0;
     let mut halves: Vec<El> = Vec::new();
@@ -264,8 +255,13 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             )
         });
         let c = column![
-            container(label(d.songs.0.clone()).font(ROUND_BOLD).size(23.0).color(l.p.ink).fill())
-                .padding([0, 14]),
+            container(led(
+                app,
+                label(d.songs.0.clone()).font(ROUND_BOLD).size(23.0).color(l.p.ink).fill(),
+                About::Things,
+                &d.ways.songs
+            ))
+            .padding([0, 14]),
             column(rows)
         ];
         halves.push(sheet(app, 38.0, container(c.spacing(12)).padding([26, 20])));
@@ -287,8 +283,13 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             )
         });
         let c = column![
-            container(label(d.fresh.0.clone()).font(ROUND_BOLD).size(23.0).color(l.p.ink).fill())
-                .padding([0, 14]),
+            container(led(
+                app,
+                label(d.fresh.0.clone()).font(ROUND_BOLD).size(23.0).color(l.p.ink).fill(),
+                About::Things,
+                &d.ways.fresh
+            ))
+            .padding([0, 14]),
             column(rows)
         ];
         halves.push(sheet(app, 38.0, container(c.spacing(12)).padding([26, 20])));
@@ -428,13 +429,20 @@ pub fn search(app: &App) -> El<'_> {
                 ];
                 r = r.push(tap(app, t, c.spacing(12).align_x(Center).width(270)));
             }
-            let sheet_ =
-                sheet(app, 38.0, container(r.push(column(rows).width(Fill))).padding(24).width(w));
+            let sheet_ = sheet(
+                app,
+                38.0,
+                container(r.push(column(rows).push(more_songs(app, &f)).width(Fill)))
+                    .padding(24)
+                    .width(w),
+            );
             let mut all = column![sheet_].spacing(22).width(w);
-            for (name, some) in [("Albums", &f.albums), ("Playlists", &f.playlists)] {
+            for (name, some, key) in
+                [("Albums", &f.albums, "albums"), ("Playlists", &f.playlists, "playlists")]
+            {
                 if !some.is_empty() {
                     all = all
-                        .push(title(app, name))
+                        .push(led(app, title(app, name), About::Things, &found_all(some, key)))
                         .push(super::super::home::cards(app, some, 176.0, 22.0));
                 }
             }

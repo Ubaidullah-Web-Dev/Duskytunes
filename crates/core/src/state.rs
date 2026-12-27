@@ -1267,7 +1267,7 @@ impl AppState {
         Ok(())
     }
 
-    async fn resolve(
+    pub(crate) async fn resolve(
         self: &std::sync::Arc<Self>,
         video_id: &str,
         is_upload: bool,
@@ -1526,7 +1526,7 @@ impl AppState {
         Ok(data)
     }
 
-    async fn resolve_youtube(
+    pub(crate) async fn resolve_youtube(
         self: &std::sync::Arc<Self>,
         video_id: &str,
         is_upload: bool,

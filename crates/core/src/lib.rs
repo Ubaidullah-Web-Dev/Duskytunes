@@ -2,6 +2,7 @@
 //! daemon tomorrow) supplies the three traits in [`host`].
 pub mod host;
 
+mod align;
 pub mod cipher;
 pub mod db;
 pub mod discord;

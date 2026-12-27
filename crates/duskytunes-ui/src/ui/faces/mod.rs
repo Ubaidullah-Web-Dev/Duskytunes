@@ -25,6 +25,7 @@ pub(crate) use crate::playback::{fmt_time, Track};
 pub(crate) use crate::theme::{self, alpha, fs, mix};
 pub(crate) use crate::widgets::cover as spot;
 pub(crate) use crate::widgets::flourish;
+use crate::widgets::further::About;
 pub(crate) use crate::widgets::pill::{pill as mark_of, Pill};
 pub(crate) use crate::widgets::scene::{scene, Kind as Pic, Scene};
 pub(crate) use crate::widgets::seek::{Rail, Seek};
@@ -442,6 +443,21 @@ fn search(app: &App) -> El<'_> {
     }
 }
 
+/// Some have pages that all begin at the same edge, however wide the window is.
+fn widest(app: &App) -> f32 {
+    let whole = matches!(face::now(), Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco);
+    if whole && app.page() != Page::Settings {
+        f32::INFINITY
+    } else {
+        super::home::WIDEST
+    }
+}
+/// The room the pages have that all interfaces share.
+pub fn shared_width(app: &App) -> f32 {
+    let w = super::home::full_width(app);
+    (w - 2.0 * side(w)).clamp(200.0, widest(app))
+}
+
 fn shared(app: &App) -> El<'_> {
     let page: El = match app.page() {
         Page::Artist => super::media::artist(app),
@@ -459,10 +475,7 @@ fn shared(app: &App) -> El<'_> {
         Face::Cosmos => 20.0,
         _ => 16.0,
     };
-    // Some have pages that all begin at the same edge, however wide the window is.
-    let whole = matches!(face::now(), Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco)
-        && app.page() != Page::Settings;
-    let most = if whole { f32::INFINITY } else { super::home::WIDEST };
+    let most = widest(app);
     let page = container(page).max_width(most).height(Fill);
     let float = if foot() == 0.0 && app.pb.now.is_some() { 118.0 } else { 0.0 };
     container(container(page).center_x(Fill).height(Fill))
@@ -505,6 +518,50 @@ pub struct Day {
     pub moods: Vec<(String, String)>,
     pub mood: String,
     pub rest: Vec<Value>,
+    pub ways: Ways,
+}
+/// Where the rows lead that show only a part of what they have.
+#[derive(Default)]
+pub struct Ways {
+    recent: Option<Message>,
+    mixes: Option<Message>,
+    fresh: Option<Message>,
+    songs: Option<Message>,
+    artists: Option<Message>,
+}
+/// The name of a row, and the key that opens all of it.
+fn led<'a>(app: &App, name: impl Into<El<'a>>, about: About, way: &Option<Message>) -> El<'a> {
+    let Some(m) = way else { return name.into() };
+    let at = match face::now() {
+        Face::Material | Face::Arcade | Face::Magazine => iced::Alignment::End,
+        _ => Center,
+    };
+    let key = further(&app.look, about, m.clone());
+    row![container(name).width(Fill), key].spacing(20).align_y(at).into()
+}
+/// Under the songs a search found.
+fn more_songs<'a>(app: &App, f: &Found) -> Option<El<'a>> {
+    let key = further(&app.look, About::Things, found_all(&f.songs, "songs")?);
+    let key = container(key).padding(pad(16.0, 0.0, 6.0, 0.0)).width(Fill);
+    Some(
+        match face::now() {
+            Face::Deco => key.align_x(Center),
+            _ => key,
+        }
+        .into(),
+    )
+}
+/// Everything the search found of one kind.
+fn found_all(of: &[Value], key: &'static str) -> Option<Message> {
+    (of.len() >= 3).then_some(Message::SearchMore(key))
+}
+/// The artists the listener hears most, as cards.
+pub fn known_artists(app: &App) -> Vec<Value> {
+    let card = |a: &Value| {
+        json!({ "kind": "artist", "id": text(a, "channelId"), "title": text(a, "name"),
+                "thumbnail": text(a, "thumbnail") })
+    };
+    app.home.familiar.iter().map(card).collect()
 }
 
 /// A number that is always the same for the same name.
@@ -555,6 +612,8 @@ impl Day {
             return d;
         }
         d.recent = super::home::recents_of(&app.personal, Some(&app.pb.provider), 8);
+        let page = super::home::on_a_page;
+        d.ways.recent = (d.recent.len() >= 5).then(|| page("@recent", "Recently played"));
         let kind = |s: &Value, want: &[&str]| {
             let all = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
             let n = all.iter().filter(|i| want.contains(&text(i, "kind"))).count();
@@ -563,10 +622,10 @@ impl Day {
         let mut take = |test: &dyn Fn(&Value) -> bool| {
             let at = left.iter().position(test)?;
             let s = left.remove(at);
-            Some((text(&s, "title").to_string(), items(&s, "items")))
+            Some(((text(&s, "title").to_string(), items(&s, "items")), super::home::whole(&s)))
         };
         let mix = |s: &Value| text(s, "title").to_lowercase().contains("mix");
-        d.mixes = take(&|s| mix(s) && kind(s, &["playlist"]))
+        (d.mixes, d.ways.mixes) = take(&|s| mix(s) && kind(s, &["playlist"]))
             .or_else(|| take(&|s| kind(s, &["playlist"])))
             .unwrap_or_default();
         if d.mixes.1.is_empty() {
@@ -575,28 +634,27 @@ impl Day {
                         "subtitle": text(p, "subtitle"), "thumbnail": text(p, "thumbnail") })
             };
             d.mixes = ("Your playlists".into(), app.playlists.iter().map(own).collect());
+            d.ways.mixes = Some(Message::Nav(Page::Library, json!({})));
         }
-        d.fresh = take(&|s| kind(s, &["album"]))
+        (d.fresh, d.ways.fresh) = take(&|s| kind(s, &["album"]))
             .or_else(|| take(&|s| kind(s, &["album", "playlist"])))
             .unwrap_or_default();
-        let named = |s: &Value| (text(s, "title").to_string(), items(s, "items"));
-        let songs = h.again.as_ref().map(named).filter(|s| s.1.len() >= 3);
-        d.songs = songs.or_else(|| take(&|s| kind(s, &["song"]))).unwrap_or_default();
+        let named =
+            |s: &Value| ((text(s, "title").to_string(), items(s, "items")), super::home::whole(s));
+        let songs = h.again.as_ref().map(named).filter(|s| s.0 .1.len() >= 3);
+        (d.songs, d.ways.songs) =
+            songs.or_else(|| take(&|s| kind(s, &["song"]))).unwrap_or_default();
         d.songs.1.retain(|i| text(i, "kind") == "song");
         if d.songs.1.is_empty() && !h.picked.is_empty() {
             d.songs = ("Picked for you".into(), h.picked.clone());
+            d.ways.songs = Some(page("@picked", "Picked for you"));
             d.songs.1.retain(|i| text(i, "kind") == "song");
         }
-        d.artists = h
-            .familiar
-            .iter()
-            .map(|a| {
-                json!({ "kind": "artist", "id": text(a, "channelId"), "title": text(a, "name"),
-                        "thumbnail": text(a, "thumbnail") })
-            })
-            .collect();
+        d.artists = known_artists(app);
+        d.ways.artists = super::home::all_artists(app);
         if d.artists.is_empty() {
-            d.artists = take(&|s| kind(s, &["artist"])).map(|s| s.1).unwrap_or_default();
+            let found = take(&|s| kind(s, &["artist"])).unwrap_or_default();
+            (d.artists, d.ways.artists) = (found.0 .1, found.1);
         }
         if let Some(f) = &h.forgotten {
             left.push(f.clone());
@@ -623,10 +681,7 @@ impl Day {
             if some.is_empty() {
                 continue;
             }
-            let more = text(s, "moreBrowseId");
-            let p = json!({ "id": more, "title": text(s, "title"), "params": s.get("moreParams") });
-            let more = (!more.is_empty()).then(|| Message::Nav(Page::List, p));
-            let head = super::home::section_head(l, text(s, "title"), more);
+            let head = super::home::section_head(l, text(s, "title"), super::home::whole(s));
             all = all.push(column![head, super::home::cards(app, &some, 176.0, 18.0)].spacing(14));
         }
         if h.loading_more {
@@ -996,6 +1051,8 @@ pub const PAGES: [(&str, &str, Page); 4] = [
 ];
 pub fn here(app: &App, page: Page) -> bool {
     let at = match app.page() {
+        // All of a row of the home page.
+        Page::List if !text(&app.route().params, "row").is_empty() => Page::Home,
         Page::Playlist | Page::Album | Page::Artist | Page::List => Page::Library,
         p => p,
     };

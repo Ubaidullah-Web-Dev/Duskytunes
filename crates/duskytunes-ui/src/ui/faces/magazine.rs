@@ -86,10 +86,11 @@ fn figure<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
 fn section<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
     column![rule(app, 2.0), content.into()].spacing(24).into()
 }
-fn head<'a>(app: &App, w: f32, title: &str, note: &str) -> El<'a> {
+fn head<'a>(app: &App, w: f32, title: &str, note: &str, way: &Option<Message>) -> El<'a> {
     let size = (w * 0.066).clamp(44.0, 100.0);
     let note = italic(note, 19.0, quiet(app));
-    row![headline(title, size, app.look.p.ink, 1.0), note].spacing(20).align_y(iced::Bottom).into()
+    let name = row![headline(title, size, app.look.p.ink, 1.0), note];
+    led(app, name.spacing(20).align_y(iced::Bottom), About::Things, way)
 }
 
 pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
@@ -112,7 +113,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 let all = d.recent.iter().map(|it| figure(app, it, cell));
                 table(all.collect(), n, cell, 24.0, 30.0)
             };
-            let top = head(app, w, "Lately, you", "Recently played");
+            let top = head(app, w, "Lately, you", "Recently played", &d.ways.recent);
             all = all.push(section(app, column![top, body].spacing(30)));
         }
         if !d.mixes.1.is_empty() {
@@ -135,11 +136,11 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             let name = &d.mixes.0;
             let rows = column(rows);
             let body: El = if w >= 1100.0 {
-                row![container(headline(name, 100.0, l.p.ink, 3.0)).width(w * 0.31), rows]
-                    .spacing(44)
-                    .into()
+                let key = d.ways.mixes.clone().map(|m| further(l, About::Lists, m));
+                let name = column![headline(name, 100.0, l.p.ink, 3.0)].push(key).spacing(26);
+                row![name.width(w * 0.31), rows].spacing(44).into()
             } else {
-                column![head(app, w, name, ""), rows].spacing(24).into()
+                column![head(app, w, name, "", &d.ways.mixes), rows].spacing(24).into()
             };
             all = all.push(section(app, body));
         }
@@ -154,7 +155,9 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             });
             let names =
                 row(names).spacing(size * 0.24).wrap().vertical_spacing(4.0).align_x(Center);
-            let c = column![italic("Your artists", 19.0, quiet(app)), names].spacing(18);
+            let c = column![italic("Your artists", 19.0, quiet(app)), names]
+                .push(d.ways.artists.clone().map(|m| further(l, About::People, m)))
+                .spacing(18);
             let c = container(c.align_x(Center)).center_x(Fill).padding(pad(26.0, 0.0, 0.0, 0.0));
             all = all.push(section(app, c));
         }
@@ -172,14 +175,17 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 );
                 tap_song(app, &d.songs, i, r)
             });
-            let top = head(app, w, &d.songs.0, "");
+            let top = head(app, w, &d.songs.0, "", &d.ways.songs);
             all = all.push(section(app, column![top, column(rows)].spacing(20)));
         }
         if d.fresh.1.len() >= 2 {
             let (n, cell) = columns(w, 210.0, 28.0, 5);
             let cards = d.fresh.1.iter().take(n).map(|it| figure(app, it, cell));
             let cards = table(cards.collect(), n, cell, 28.0, 30.0);
-            all = all.push(section(app, column![head(app, w, &d.fresh.0, ""), cards].spacing(30)));
+            all = all.push(section(
+                app,
+                column![head(app, w, &d.fresh.0, "", &d.ways.fresh), cards].spacing(30),
+            ));
         }
     }
     if !d.moods.is_empty() {
@@ -333,7 +339,7 @@ pub fn search(app: &App) -> El<'_> {
             if let Some(t) = f.top.as_ref().filter(|_| w >= 760.0) {
                 r = r.push(figure(app, t, (w * 0.26).clamp(190.0, 400.0)));
             }
-            r = r.push(container(column(songs)).width(Fill));
+            r = r.push(container(column(songs).push(more_songs(app, &f))).width(Fill));
             if w >= 1120.0 && !f.albums.is_empty() {
                 let rows = f.albums.iter().take(7).map(|a| {
                     let r = row![
@@ -343,13 +349,28 @@ pub fn search(app: &App) -> El<'_> {
                     let r = container(r.spacing(12).align_y(Center)).height(54).align_y(Center);
                     tap(app, a, column![hline(l.p.ink), r])
                 });
-                let c = column![italic("Albums", 30.0, l.p.ink), space().height(8), column(rows)];
+                let c = column![
+                    led(
+                        app,
+                        italic("Albums", 30.0, l.p.ink),
+                        About::Things,
+                        &found_all(&f.albums, "albums")
+                    ),
+                    space().height(8),
+                    column(rows)
+                ];
                 r = r.push(c.width(380));
             }
             let mut all = column![r].spacing(60);
             if !f.playlists.is_empty() {
                 let cards = super::super::home::cards(app, &f.playlists, 190.0, 26.0);
-                let top = super::magazine::head(app, w, "The playlists", "");
+                let top = super::magazine::head(
+                    app,
+                    w,
+                    "The playlists",
+                    "",
+                    &found_all(&f.playlists, "playlists"),
+                );
                 all = all.push(section(app, column![top, cards].spacing(28)));
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(28.0, edge, 0.0, edge)))

@@ -207,13 +207,9 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         let (n, cell) = columns(w, 150.0, 16.0, 8);
         let cards =
             d.recent.iter().take(n).enumerate().map(|(i, it)| cartridge(app, it, cell, i == 0));
-        all = all.push(title(app, "Pick a cartridge")).push(table(
-            cards.collect(),
-            n,
-            cell,
-            16.0,
-            20.0,
-        ));
+        all = all
+            .push(led(app, title(app, "Pick a cartridge"), About::Things, &d.ways.recent))
+            .push(table(cards.collect(), n, cell, 16.0, 20.0));
     }
     if !d.mixes.1.is_empty() {
         let (n, cell) = columns(w, 330.0, 28.0, 3);
@@ -237,7 +233,13 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 column![pic, container(low.spacing(12).align_y(iced::Bottom)).padding([14, 16])];
             container(tap(app, m, frame(app, c))).width(cell).into()
         });
-        all = all.push(title(app, "Worlds")).push(table(cards.collect(), n, cell, 28.0, 32.0));
+        all = all.push(led(app, title(app, "Worlds"), About::Lists, &d.ways.mixes)).push(table(
+            cards.collect(),
+            n,
+            cell,
+            28.0,
+            32.0,
+        ));
     }
     let mut halves: Vec<El> = Vec::new();
     let two = w >= 1050.0;
@@ -253,8 +255,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             ];
             container(tap(app, a, c.spacing(8).width(px + 12.0))).center_x(cell).into()
         });
-        let c =
-            column![title(app, "Choose your artist"), table(cards.collect(), n, cell, 20.0, 22.0)];
+        let c = column![
+            led(app, title(app, "Choose your artist"), About::People, &d.ways.artists),
+            table(cards.collect(), n, cell, 20.0, 22.0)
+        ];
         halves.push(c.spacing(18).width(half).into());
     }
     if d.songs.1.len() >= 3 {
@@ -271,7 +275,12 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             tap_song(app, &d.songs, i, r)
         });
         let c = frame(app, container(column(rows)).padding([14, 18]));
-        halves.push(column![title(app, "High scores"), c].spacing(18).width(Fill).into());
+        halves.push(
+            column![led(app, title(app, "High scores"), About::Things, &d.ways.songs), c]
+                .spacing(18)
+                .width(Fill)
+                .into(),
+        );
     }
     if !halves.is_empty() {
         let both: El =
@@ -281,7 +290,9 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     if d.fresh.1.len() >= 2 {
         let (n, cell) = columns(w, 150.0, 16.0, 8);
         let cards = d.fresh.1.iter().take(n).map(|it| cartridge(app, it, cell, false));
-        all = all.push(title(app, "New games")).push(table(cards.collect(), n, cell, 16.0, 20.0));
+        all = all
+            .push(led(app, title(app, "New games"), About::Things, &d.ways.fresh))
+            .push(table(cards.collect(), n, cell, 16.0, 20.0));
     }
     if !d.moods.is_empty() {
         let c = face::chord(&l.t, l.accent);
@@ -610,20 +621,18 @@ pub fn search(app: &App) -> El<'_> {
                     .align_y(Center);
                 song_press(app, s, r)
             });
-            c = c.push(column(rows));
+            c = c.push(column(rows)).push(more_songs(app, &f));
             let mut all = column![frame(app, container(c).padding([22, 24]))].spacing(18);
-            for (name, some) in [("Albums", &f.albums), ("Worlds", &f.playlists)] {
+            for (name, some, key) in
+                [("Albums", &f.albums, "albums"), ("Worlds", &f.playlists, "playlists")]
+            {
                 let room = if two { w * 0.54 } else { w };
                 let (n, cell) = columns(room, 150.0, 16.0, 6);
                 if !some.is_empty() {
                     let cards = some.iter().take(n).map(|a| cartridge(app, a, cell, false));
-                    all = all.push(title(app, name)).push(table(
-                        cards.collect(),
-                        n,
-                        cell,
-                        16.0,
-                        20.0,
-                    ));
+                    all = all
+                        .push(led(app, title(app, name), About::Things, &found_all(some, key)))
+                        .push(table(cards.collect(), n, cell, 16.0, 20.0));
                 }
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(0.0, 4.0, 0.0, 0.0)))

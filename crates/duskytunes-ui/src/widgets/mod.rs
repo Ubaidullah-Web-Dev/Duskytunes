@@ -37,6 +37,7 @@ pub mod drift;
 pub mod film;
 pub mod flourish;
 pub mod frieze;
+pub mod further;
 pub mod gauge;
 pub mod gilt;
 pub mod glide;

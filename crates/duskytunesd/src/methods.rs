@@ -1012,7 +1012,7 @@ impl Dispatch for Methods {
                 ok(duskytunes_core::romanize::for_client(st, lyrics).await)
             }
             // Whether the song has a music video (`has_video`), and where its picture is.
-            "has_video" | "get_video" => {
+            "has_video" | "get_video" | "get_video_times" => {
                 let wanted = duskytunes_core::video::Wanted {
                     video_id: arg::<String>(&params, "videoId")?,
                     title: arg::<String>(&params, "title")?,
@@ -1025,6 +1025,9 @@ impl Dispatch for Methods {
                 }
                 if method == "has_video" {
                     return ok(duskytunes_core::video::exists(st, &wanted).await);
+                }
+                if method == "get_video_times" {
+                    return ok(duskytunes_core::video::times(st, &wanted).await);
                 }
                 ok(duskytunes_core::video::find(st, &wanted).await)
             }

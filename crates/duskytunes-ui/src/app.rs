@@ -213,6 +213,7 @@ pub enum Pending {
     Lyrics(String),
     FilmThere(String),
     Film(String),
+    FilmTimes(String),
     Stations(u64, bool),
     Tuned(String),
     Downloads,
@@ -2324,6 +2325,13 @@ impl App {
             }
             _ => {}
         }
+        let row = text(&self.route().params, "row").to_string();
+        if self.page() == Page::List && !row.is_empty() {
+            let all = self.whole_row(&row);
+            let r = self.route_mut();
+            r.media = Media { data: Some(all), scroll: r.media.scroll, ..Media::default() };
+            return;
+        }
         let id = json!(text(&self.route().params, "id"));
         let (method, params) = match self.page() {
             Page::Playlist => ("get_playlist", json!({ "id": id })),
@@ -2347,6 +2355,25 @@ impl App {
         r.media = Media { loading: true, scroll: r.media.scroll, ..Media::default() };
         let uid = r.uid;
         self.request(method, params, Pending::Media(uid));
+    }
+
+    /// All of a row of the home page. Songs come as a list that can be played.
+    fn whole_row(&self, row: &str) -> Value {
+        let h = &self.home;
+        let items = match row {
+            "@recent" => ui::home::recents_of(&self.personal, Some(&self.pb.provider), usize::MAX),
+            "@picked" => h.picked.clone(),
+            "@artists" => ui::faces::known_artists(self),
+            _ => {
+                let mut all = h.again.iter().chain(&h.forgotten).chain(&h.sections);
+                all.find(|s| text(s, "title") == row).map(|s| list(s, "items")).unwrap_or_default()
+            }
+        };
+        if items.is_empty() || items.iter().any(|i| text(i, "kind") != "song") {
+            return Value::Array(items);
+        }
+        let songs: Vec<Value> = items.iter().map(ids::as_song).collect();
+        json!({ "items": songs, "title": text(&self.route().params, "title") })
     }
 
     fn load_stations(&mut self, more: bool) {
@@ -2666,19 +2693,29 @@ impl App {
                     ("soundcloud", "soundcloud", "SoundCloud"),
                     ("tidal", "tidal", "Tidal"),
                 ] {
-                    let here = self.pb.provider == id;
-                    add(if here { "check-circle" } else { glyph }, name, Message::SetProvider(id));
+                    out.push(MenuItem {
+                        icon: glyph,
+                        label: name.into(),
+                        danger: false,
+                        on: self.pb.provider == id,
+                        msg: Message::SetProvider(id),
+                    });
                 }
+                let mut add = |icon, label: &str, msg| {
+                    out.push(MenuItem { icon, label: label.into(), danger: false, on: false, msg })
+                };
                 add("settings", "Settings", Message::Nav(Page::Settings, json!({})));
             }
             MenuFor::Sort => {
                 let now = self.route().media.sort.clone();
                 for (key, name) in SORTS {
-                    add(
-                        if now == key { "check-circle" } else { "sort" },
-                        name,
-                        Message::SortBy(key),
-                    );
+                    out.push(MenuItem {
+                        icon: "sort",
+                        label: name.into(),
+                        danger: false,
+                        on: now == key,
+                        msg: Message::SortBy(key),
+                    });
                 }
             }
             MenuFor::Page => {
@@ -3235,6 +3272,7 @@ impl App {
             (Pending::Stream, res) => self.stream = res.unwrap_or_default(),
             (Pending::FilmThere(id), res) => return self.film_there(id, res),
             (Pending::Film(id), res) => return self.film_reply(id, res),
+            (Pending::FilmTimes(id), res) => return self.film_times(id, res),
             (Pending::Quiet, _) | (Pending::Report, Ok(_)) => {}
             (Pending::Report | Pending::Played(_), Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Snapshot, Ok(v)) => {
@@ -3726,6 +3764,10 @@ impl App {
                     "page",
                     iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
                 );
+            }
+            "menu" if arg == "app" => {
+                self.pressed.set(Point::new(self.size.width - 90.0, 48.0));
+                return self.apply(Message::OpenMenu(MenuFor::App));
             }
             "menu" => {
                 self.pressed.set(Point::new(700.0, 400.0));

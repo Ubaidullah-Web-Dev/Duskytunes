@@ -430,20 +430,17 @@ pub fn fmt_count(n: u64) -> String {
 
 pub fn grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     let w = page_width(app);
-    let cols = ((w / (size::CARD_W + 16.0)).floor() as usize).max(2);
-    let cell = (w / cols as f32).floor();
+    let gap = 16.0;
+    let cols = (((w + gap) / (size::CARD_W + gap)).floor() as usize).max(2);
+    let cell = ((w + gap) / cols as f32).floor() - gap;
     // Only the rows of cards near the visible part are built.
     let rows: Vec<&[Value]> = items.chunks(cols).collect();
-    let h = cell + 64.0;
+    let h = cell + 80.0;
     let shown = tracks::window(rows.len(), h, app.route().media.scroll, app.size.height);
     let mut col = column![space().height(shown.start as f32 * h)];
     for r in &rows[shown.clone()] {
-        col = col.push(
-            container(row(r
-                .iter()
-                .map(|i| container(card(app, i, cell - 16.0)).center_x(cell).into())))
-            .height(h),
-        );
+        let cards = row(r.iter().map(|i| card(app, i, cell))).spacing(gap);
+        col = col.push(container(cards).height(h));
     }
     col.push(space().height((rows.len() - shown.end) as f32 * h + 80.0)).into()
 }
@@ -454,12 +451,20 @@ pub fn list(app: &App) -> El<'_> {
         "" => "More",
         t => t,
     };
-    let head = column![
-        eyebrow("Browse", l.ink_faint()),
-        label(title).font(theme::display()).size(theme::head(fs::TITLE)).color(l.p.ink).fill()
-    ]
-    .spacing(4);
+    let head =
+        label(title).font(theme::display()).size(theme::head(fs::TITLE)).color(l.p.ink).fill();
     let d = match loaded(app, "") {
+        Ok(d) if d.is_object() => {
+            let controls = row![
+                btn(l, Some("play"), "Play", true, Message::PlayFrom(None, Some(false))),
+                btn(l, Some("shuffle"), "Shuffle", false, Message::PlayFrom(None, Some(true))),
+                space::horizontal(),
+                filter(app, "Filter")
+            ];
+            let controls = controls.spacing(12).align_y(Center);
+            let o = Opts { source: title.into(), ..Opts::default() };
+            return collection(app, d, head.into(), controls.into(), o, None);
+        }
         Ok(d) => d.as_array().map(Vec::as_slice).unwrap_or_default(),
         Err(e) => return column![head, e].into(),
     };

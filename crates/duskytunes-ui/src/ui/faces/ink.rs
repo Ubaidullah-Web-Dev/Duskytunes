@@ -204,7 +204,9 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let mut all = column![].spacing(84).width(Fill);
-    let part = |name: &str, body: El<'a>| column![title(app, name), body].spacing(28);
+    let part = |name: &str, about: About, way: &Option<Message>, body: El<'a>| {
+        column![led(app, title(app, name), about, way), body].spacing(28)
+    };
     if d.mood.is_empty() {
         if !d.recent.is_empty() {
             let (n, cell) = columns(w, 170.0, 28.0, 6);
@@ -218,7 +220,12 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 ];
                 tap(app, it, column![pic, words.spacing(2)].spacing(16).width(cell))
             });
-            all = all.push(part("Heard lately", table(cards.collect(), n, cell, 28.0, 34.0)));
+            all = all.push(part(
+                "Heard lately",
+                About::Things,
+                &d.ways.recent,
+                table(cards.collect(), n, cell, 28.0, 34.0),
+            ));
         }
         if !d.mixes.1.is_empty() {
             let (n, cell) = columns(w, 190.0, 32.0, 6);
@@ -238,7 +245,12 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 let s = scroll(app, sign, sheet, sheet * 1.9, i as f32 * 5.0 + 2.0, i == 0, None);
                 tap(app, m, column![s, words.spacing(2)].spacing(18).width(cell).align_x(Center))
             });
-            all = all.push(part(&d.mixes.0, table(cards.collect(), n, cell, 32.0, 40.0)));
+            all = all.push(part(
+                &d.mixes.0,
+                About::Lists,
+                &d.ways.mixes,
+                table(cards.collect(), n, cell, 32.0, 40.0),
+            ));
         }
         let two = w >= 1080.0;
         let mut halves: Vec<El> = Vec::new();
@@ -255,9 +267,14 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                         .into()
                 });
             halves.push(
-                part("Voices you return to", table(cards.collect(), n, cell, 20.0, 26.0))
-                    .width(half)
-                    .into(),
+                part(
+                    "Voices you return to",
+                    About::People,
+                    &d.ways.artists,
+                    table(cards.collect(), n, cell, 20.0, 26.0),
+                )
+                .width(half)
+                .into(),
             );
         }
         let line = |c: El<'a>| -> El<'a> {
@@ -276,7 +293,11 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         };
         if d.fresh.1.len() >= 2 {
             let rows = d.fresh.1.iter().take(6).map(|it| tap(app, it, line(entry(it))));
-            halves.push(part("Newly arrived", column(rows).into()).width(Fill).into());
+            halves.push(
+                part("Newly arrived", About::Things, &d.ways.fresh, column(rows).into())
+                    .width(Fill)
+                    .into(),
+            );
         }
         if !halves.is_empty() {
             all = all.push(if two {
@@ -288,7 +309,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         if d.songs.1.len() >= 3 {
             let rows = (0..d.songs.1.len().min(6))
                 .map(|i| tap_song(app, &d.songs, i, line(entry(&d.songs.1[i]))));
-            all = all.push(part(&d.songs.0, column(rows).into()));
+            all = all.push(part(&d.songs.0, About::Things, &d.ways.songs, column(rows).into()));
         }
     }
     if !d.moods.is_empty() {
@@ -297,8 +318,12 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             link(label(&d.moods[i].0).font(MINCHO_BOLD).size(30.0), c, l.accent, mood_msg(d, i))
         });
         let words = row(words).spacing(44).wrap().vertical_spacing(14.0);
-        all = all
-            .push(part("By mood", column![words, stroke(app, 40.0, 16.0, 4.0)].spacing(20).into()));
+        all = all.push(part(
+            "By mood",
+            About::Things,
+            &None,
+            column![words, stroke(app, 40.0, 16.0, 4.0)].spacing(20).into(),
+        ));
     }
     if d.has_more(app) {
         all = all.push(d.more(app));
@@ -448,20 +473,41 @@ pub fn search(app: &App) -> El<'_> {
                     .center();
                 r = r.push(tap(app, t, column![pic, name].spacing(8).width(d)));
             }
-            r = r.push(container(column(songs)).width(Fill));
+            r = r.push(container(column(songs).push(more_songs(app, &f))).width(Fill));
             if w >= 1060.0 && !f.albums.is_empty() {
                 let rows = f.albums.iter().take(7).map(|a| {
                     let year = super::minimal::year(text(a, "subtitle"));
                     tap(app, a, line(text(a, "title").to_string(), year, 21.0, None))
                 });
                 r = r.push(
-                    column![label("Albums").size(19.0).color(quiet(app)), column(rows)].width(330),
+                    column![
+                        led(
+                            app,
+                            label("Albums").size(19.0).color(quiet(app)),
+                            About::Things,
+                            &found_all(&f.albums, "albums")
+                        ),
+                        column(rows)
+                    ]
+                    .spacing(8)
+                    .width(330),
                 );
             }
             let mut all = column![r].spacing(60);
             if !f.playlists.is_empty() {
                 let cards = super::super::home::cards(app, &f.playlists, 190.0, 26.0);
-                all = all.push(column![title(app, "Playlists"), cards].spacing(24));
+                all = all.push(
+                    column![
+                        led(
+                            app,
+                            title(app, "Playlists"),
+                            About::Lists,
+                            &found_all(&f.playlists, "playlists")
+                        ),
+                        cards
+                    ]
+                    .spacing(24),
+                );
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(24.0, edge, 0.0, edge)))
         }

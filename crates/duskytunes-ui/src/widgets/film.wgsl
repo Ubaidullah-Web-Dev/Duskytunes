@@ -15,10 +15,15 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4(c * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
 }
 
-// As in vendor/iced_wgpu/src/shader/image.wgsl: round, cut or scalloped.
+// As in vendor/iced_wgpu/src/shader/image.wgsl: round, cut, stepped or scalloped.
 fn shape(p: vec2<f32>, size: vec2<f32>, c: vec4<f32>) -> f32 {
     if (c.x > 1.0e5) {
         let n = round(c.y / c.x * 100.0);
+        if (n > 99.0) {
+            let step = c.x - round(c.x / 1.0e6) * 1.0e6;
+            let q = abs(p) - size;
+            return max(max(q.x, q.y), min(q.x, q.y) + max(step, 0.0));
+        }
         let a = c.z / c.x;
         let r = min(size.x, size.y) * (1.0 - 2.0 * a + 2.0 * a * cos(n * atan2(p.y, p.x)));
         return (length(p) - r) * 0.93;

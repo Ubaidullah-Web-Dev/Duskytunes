@@ -37,6 +37,9 @@ pub struct Film {
     on: bool,
     asking: bool,
     parts: Vec<(f64, f64, f64)>,
+    /// The parts come from listening to both. `asked`: that is on its way or done.
+    heard: bool,
+    asked: bool,
     secs: Option<f64>,
     over: bool,
     pub loose: bool,
@@ -128,6 +131,13 @@ impl Reel {
     }
 }
 
+fn parts(v: &Value) -> Vec<(f64, f64, f64)> {
+    let three = |p: &Value| {
+        let n = |i: usize| p.get(i).and_then(Value::as_f64);
+        Some((n(0)?, n(1)?, n(2)?))
+    };
+    v.as_array().map(|a| a.iter().filter_map(three).collect()).unwrap_or_default()
+}
 fn at(parts: &[(f64, f64, f64)], t: f64) -> f64 {
     let p = parts.iter().rev().find(|p| p.0 <= t).or(parts.first());
     p.map_or(t, |p| p.1 + t - p.0).max(0.0)
@@ -234,7 +244,7 @@ impl App {
             Ok(v) if !v.is_null() => v,
             _ => return self.film_failed(),
         };
-        let nudge = self.prefs.get("videoNudge").and_then(|n| n.get(&id)).and_then(Value::as_f64);
+        let nudge = self.prefs.get("videoShift").and_then(|n| n.get(&id)).and_then(Value::as_f64);
         let (t, speed) = (self.pb.shown_position(), self.pb.speed());
         let lead = if self.playing() { 0.8 * speed } else { 0.0 };
         let high = self.film_height() as usize;
@@ -243,15 +253,10 @@ impl App {
         f.loose = v.get("loose").and_then(Value::as_bool).unwrap_or(false);
         f.nudge = nudge.unwrap_or(0.0);
         f.secs = v.get("secs").and_then(Value::as_f64);
-        let three = |p: &Value| {
-            let n = |i: usize| p.get(i).and_then(Value::as_f64);
-            Some((n(0)?, n(1)?, n(2)?))
-        };
-        f.parts = v
-            .get("parts")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(three).collect())
-            .unwrap_or_default();
+        // What was heard is better than what was guessed.
+        if !f.heard {
+            f.parts = v.get("parts").map(parts).unwrap_or_default();
+        }
         if !f.on {
             return Task::none();
         }
@@ -264,6 +269,23 @@ impl App {
                 return self.film_failed();
             }
         }
+        if !self.film.asked {
+            self.film.asked = true;
+            if let Some(p) = self.film_params() {
+                self.request("get_video_times", p, Pending::FilmTimes(id));
+            }
+        }
+        self.film_follow()
+    }
+
+    /// The daemon has listened to both, so the picture can move to where it belongs.
+    pub fn film_times(&mut self, id: String, res: Result<Value, String>) -> Task<Message> {
+        let heard = res.map(|v| parts(&v)).unwrap_or_default();
+        if id != self.film.id || heard.is_empty() {
+            return Task::none();
+        }
+        self.film.parts = heard;
+        self.film.heard = true;
         self.film_follow()
     }
 
@@ -298,7 +320,7 @@ impl App {
                 self.film.nudge = if by == 0.0 { 0.0 } else { self.film.nudge + by };
                 let mut all = self
                     .prefs
-                    .get("videoNudge")
+                    .get("videoShift")
                     .and_then(Value::as_object)
                     .cloned()
                     .unwrap_or_default();
@@ -306,7 +328,7 @@ impl App {
                     all.clear();
                 }
                 all.insert(self.film.id.clone(), json!(self.film.nudge));
-                self.prefs.set("videoNudge", Value::Object(all));
+                self.prefs.set("videoShift", Value::Object(all));
                 self.prefs.save();
                 let task = self.film_follow();
                 let n = self.film.nudge;
@@ -341,7 +363,17 @@ pub fn round(app: &App) -> iced::border::Radius {
 }
 
 pub fn screen<'a>(app: &App, name: &'static str, url: &str, w: f32, h: f32) -> El<'a> {
-    let (px, radius) = (h.max(w * 0.6), round(app));
+    cut_screen(app, name, url, (w, h), round(app))
+}
+/// With the corners of the frame it lies in.
+pub fn cut_screen<'a>(
+    app: &App,
+    name: &'static str,
+    url: &str,
+    (w, h): (f32, f32),
+    radius: iced::border::Radius,
+) -> El<'a> {
+    let px = h.max(w * 0.6);
     let handle = app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone());
     let lift = app.look.p.paper_lift;
     let base: El = match &handle {

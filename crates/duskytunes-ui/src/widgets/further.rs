@@ -1,0 +1,418 @@
+//! The key beside the name of a row, which opens all of it on a page of its own. Every interface
+//! has its own, and each answers the pointer in its own way.
+
+use super::fade::{Fade, QUICK};
+use super::scene::{scene, waits, Kind};
+use super::slider::Inks;
+use super::{icon, label};
+use crate::face::{self, steps, Face};
+use crate::theme::{alpha, metal, mix};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Tree, Widget};
+use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
+use iced::border::Radius;
+use iced::{
+    window, Border, Color, Element, Event, Length, Padding, Point, Rectangle, Renderer, Shadow,
+    Size, Theme, Vector,
+};
+
+/// What the row holds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum About {
+    Things,
+    Lists,
+    People,
+}
+
+struct Further<'a, M> {
+    /// The words, and the arrow after them.
+    parts: [Element<'a, M>; 2],
+    inks: Inks,
+    msg: M,
+}
+
+fn words(about: About) -> &'static str {
+    use About::{Lists, People};
+    match (face::now(), about) {
+        (Face::Lithic | Face::Ink, _) => "See all",
+        (Face::Minimal, _) => "All",
+        (Face::Material, _) => "Show all",
+        (Face::Glass, _) => "View all",
+        (Face::Magazine, Lists) => "Dive in",
+        (Face::Magazine, _) => "Read on",
+        (Face::Arcade, People) => "ALL PLAYERS",
+        (Face::Arcade, _) => "MORE",
+        (Face::Comic, People) => "MEET THEM ALL!",
+        (Face::Comic, _) => "SEE THEM ALL!",
+        (Face::Metro, _) => "All stops",
+        (Face::Cosmos, _) => "Explore",
+        (Face::Scrapbook, _) => "turn the page",
+        (Face::Deco, People) => "Full cast",
+        (Face::Deco, _) => "Full programme",
+    }
+}
+
+/// `f`: the letters it is written in, and how large.
+pub fn further<'a, M: Clone + 'a>(
+    about: About,
+    (font, size): (iced::Font, f32),
+    inks: Inks,
+    msg: M,
+) -> Element<'a, M> {
+    let arrow = if face::now() == Face::Arcade { "play" } else { "arrow-right" };
+    let words = label(words(about)).font(font).size(size).line_height(1.2);
+    let parts = [words.into(), icon(arrow, (size * ratio()).round()).into()];
+    Element::new(Further { parts, inks, msg })
+}
+
+/// The arrow beside the letters.
+fn ratio() -> f32 {
+    match face::now() {
+        Face::Scrapbook => 0.72,
+        Face::Comic | Face::Material | Face::Glass => 1.0,
+        _ => 0.9,
+    }
+}
+fn room() -> Padding {
+    let (y, left, right) = match face::now() {
+        Face::Lithic => (7.0, 13.0, 11.0),
+        Face::Minimal => (6.0, 0.0, 2.0),
+        Face::Material => (7.0, 18.0, 7.0),
+        Face::Glass => (7.0, 17.0, 7.0),
+        Face::Magazine => (6.0, 2.0, 2.0),
+        Face::Arcade => (11.0, 14.0, 13.0),
+        Face::Comic => (9.0, 15.0, 12.0),
+        Face::Ink => (8.0, 4.0, 4.0),
+        Face::Metro => (7.0, 15.0, 7.0),
+        Face::Cosmos => (9.0, 4.0, 4.0),
+        Face::Scrapbook => (3.0, 10.0, 10.0),
+        Face::Deco => (9.0, 20.0, 18.0),
+    };
+    Padding { top: y, bottom: y, left, right }
+}
+/// Between the words and the arrow, and what the arrow's own round ground adds to it.
+fn gap() -> (f32, f32) {
+    match face::now() {
+        Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
+        Face::Minimal => (30.0, 0.0),
+        Face::Arcade | Face::Comic => (9.0, 0.0),
+        _ => (8.0, 0.0),
+    }
+}
+
+#[derive(Default)]
+struct State {
+    hot: Fade,
+    down: Fade,
+    over: bool,
+    pressed: bool,
+}
+
+fn quad(r: &mut Renderer, bounds: Rectangle, c: Color, border: Border) {
+    r.fill_quad(renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() }, c);
+}
+fn edge(color: Color, width: f32, radius: impl Into<Radius>) -> Border {
+    Border { color, width, radius: radius.into() }
+}
+
+impl<M: Clone> Further<'_, M> {
+    /// The ground of it, and the colours of the words and the arrow on it.
+    fn ground(
+        &self,
+        r: &mut Renderer,
+        b: Rectangle,
+        arrow: Rectangle,
+        k: f32,
+        down: f32,
+    ) -> [Color; 2] {
+        let c = self.inks;
+        let none = Color::TRANSPARENT;
+        let flat = edge(none, 0.0, 0.0);
+        let foot = |x: f32, wide: f32, up: f32, h: f32| Rectangle {
+            x: b.x + x,
+            y: b.y + b.height - up,
+            width: wide.max(0.0),
+            height: h,
+        };
+        // What lies under the arrow alone.
+        let disc = |grow: f32| {
+            let d = b.height - 8.0 + grow;
+            let m = arrow.center();
+            Rectangle { x: m.x - d / 2.0, y: m.y - d / 2.0, width: d, height: d }
+        };
+        match face::now() {
+            // A slab with cut corners that is painted from the left.
+            Face::Lithic => {
+                quad(r, b, alpha(c.ink, 0.05), edge(alpha(c.ink, 0.22), 1.0, -7.0));
+                if k > 0.0 {
+                    let area = Rectangle { width: b.width * k, ..b };
+                    r.with_layer(area, |r| quad(r, b, c.accent, edge(none, 0.0, -7.0)));
+                }
+                [mix(alpha(c.ink, 0.78), c.on_accent, k); 2]
+            }
+            // The line to the arrow gets longer.
+            Face::Minimal => {
+                let y = arrow.center_y();
+                let from = arrow.x - 22.0;
+                let line =
+                    Rectangle { x: from, y: y - 0.75, width: 22.0 + 9.0 * k + 6.0, height: 1.5 };
+                quad(r, line, mix(alpha(c.ink, 0.6), c.accent, k), flat);
+                [mix(alpha(c.ink, 0.72), c.ink, k), mix(alpha(c.ink, 0.6), c.accent, k)]
+            }
+            // The ends turn from round to square.
+            Face::Material => {
+                let round = b.height / 2.0 + (12.0 - b.height / 2.0) * k;
+                quad(r, b, mix(c.paper, c.accent, 0.2 + 0.1 * k), edge(none, 0.0, round));
+                let d = disc(2.0 * k);
+                quad(r, d, c.accent, edge(none, 0.0, d.width / 2.0 + (9.0 - d.width / 2.0) * k));
+                [c.ink, c.on_accent]
+            }
+            Face::Glass => {
+                let q = renderer::Quad {
+                    bounds: b,
+                    border: edge(alpha(Color::WHITE, 0.34 + 0.2 * k), 1.0, b.height / 2.0),
+                    shadow: Shadow {
+                        color: alpha(Color::BLACK, 0.12 + 0.08 * k),
+                        offset: Vector::new(0.0, 4.0),
+                        blur_radius: 14.0,
+                    },
+                    snap: false,
+                };
+                r.fill_quad(q, alpha(Color::WHITE, 0.14 + 0.12 * k));
+                let d = disc(0.0);
+                // The bead grows into the whole capsule.
+                let x = d.x + (b.x + 4.0 - d.x) * k;
+                let bead = Rectangle { x, width: d.x + d.width - x, ..d };
+                quad(r, bead, alpha(Color::WHITE, 0.92), edge(none, 0.0, d.height / 2.0));
+                let dark = Color::from_rgb(0.12, 0.08, 0.2);
+                [mix(c.ink, dark, k), dark]
+            }
+            // Two rules, the lower one gets thick.
+            Face::Magazine => {
+                quad(r, foot(0.0, b.width, 3.0, 1.0), alpha(c.ink, 0.35), flat);
+                let thick = 3.0;
+                quad(r, foot(0.0, b.width * k, 2.0 + thick / 2.0, thick), c.accent, flat);
+                [mix(c.ink, c.accent, k); 2]
+            }
+            // A key that goes down.
+            Face::Arcade => {
+                let s = 4.0;
+                let dark = mix(c.accent, Color::BLACK, 0.42);
+                let low = Rectangle { x: b.x, y: b.y + s, width: b.width, height: b.height - s };
+                quad(r, low, dark, flat);
+                let y = (s * down / 2.0).round() * 2.0;
+                let top = Rectangle { y: b.y + y, height: b.height - s, ..b };
+                quad(r, top, mix(c.accent, Color::WHITE, 0.24 * k), flat);
+                let light = Rectangle { height: 2.0, ..top };
+                quad(r, light, alpha(Color::WHITE, 0.45), flat);
+                [c.on_accent; 2]
+            }
+            // A caption that jumps out of the page.
+            Face::Comic => {
+                let far = 3.0 + 3.0 * k - 4.0 * down;
+                let up = Vector::new(-1.5, -1.5) * (k - down);
+                quad(r, b + Vector::new(far, far) + up, c.ink, flat);
+                quad(r, b + up, mix(c.loud, Color::WHITE, 0.3 * k), edge(c.ink, 3.0, 0.0));
+                [face::on(c.loud); 2]
+            }
+            // A stroke of the brush under it, drawn when the pointer comes.
+            Face::Ink => {
+                quad(r, foot(0.0, b.width, 3.0, 1.0), alpha(c.ink, 0.25 * (1.0 - k)), flat);
+                if k > 0.02 {
+                    let area = foot(-4.0, b.width + 8.0, 9.0, 12.0);
+                    scene(Kind::Stroke, &[k, 7.0, 5.0], &[c.accent]).paint(r, area);
+                }
+                [c.ink, mix(alpha(c.ink, 0.7), c.accent, k)]
+            }
+            // A sign with the interchange ring at its end.
+            Face::Metro => {
+                quad(r, b, c.ink, edge(none, 0.0, 4.0));
+                let line = foot(0.0, b.width * k, 4.0, 4.0);
+                let low = Radius { bottom_left: 4.0, bottom_right: 4.0, ..Radius::default() };
+                quad(r, line, c.accent, edge(none, 0.0, low));
+                let d = disc(-1.0);
+                quad(r, d, mix(c.paper, c.accent, k), edge(none, 0.0, d.width / 2.0));
+                [c.paper, mix(c.ink, c.on_accent, k)]
+            }
+            // A star travels along the dotted line and leaves it drawn.
+            Face::Cosmos => {
+                let y = b.y + b.height - 3.0;
+                let n = (b.width / 7.0) as usize;
+                for i in 0..=n {
+                    let at = i as f32 / n.max(1) as f32;
+                    if at >= k {
+                        let dot = Rectangle::new(
+                            Point::new(b.x + at * (b.width - 2.0), y - 1.0),
+                            Size::new(2.0, 2.0),
+                        );
+                        quad(r, dot, alpha(c.accent, 0.7), edge(none, 0.0, 1.0));
+                    }
+                }
+                let line = Rectangle { x: b.x, y: y - 0.6, width: b.width * k, height: 1.2 };
+                quad(r, line, c.accent, flat);
+                let (d, x) = (17.0, b.x + b.width * k);
+                let star = Rectangle { x: x - d / 2.0, y: y - d / 2.0, width: d, height: d };
+                scene(Kind::Star, &[6.0, 0.0, 0.22], &[c.accent, c.accent]).paint(r, star);
+                [mix(c.ink, c.accent, 0.4 + 0.6 * k), c.accent]
+            }
+            // Gone over with a marker.
+            Face::Scrapbook => {
+                let line = foot(4.0, b.width - 8.0, 4.0, 1.6);
+                quad(r, line, alpha(c.ink, 0.5 * (1.0 - k)), edge(none, 0.0, 0.8));
+                if k > 0.02 {
+                    let area = Rectangle { y: b.y + 5.0, height: b.height - 8.0, ..b };
+                    scene(Kind::Marker, &[k, 4.0, 2.5], &[alpha(c.loud, 0.62)]).paint(r, area);
+                }
+                [c.ink; 2]
+            }
+            // A small plaque between two diamonds, polished under the pointer.
+            Face::Deco => {
+                let [light, plain, dark] = metal(c.accent);
+                let line = mix(plain, light, k);
+                quad(r, b, mix(alpha(c.paper, 0.9), plain, k), edge(line, 1.4, steps(4.0)));
+                let inner = Rectangle {
+                    x: b.x + 4.0,
+                    y: b.y + 4.0,
+                    width: b.width - 8.0,
+                    height: b.height - 8.0,
+                };
+                quad(r, inner, none, edge(alpha(mix(line, dark, k), 0.5), 1.0, steps(3.0)));
+                let words = mix(c.accent, c.on_accent, k);
+                [words, words]
+            }
+        }
+    }
+}
+
+impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+    fn children(&self) -> Vec<Tree> {
+        self.parts.iter().map(Tree::new).collect()
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&self.parts);
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+    fn layout(&mut self, tree: &mut Tree, r: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let (pad, (gap, more)) = (room(), gap());
+        let free = layout::Limits::new(Size::ZERO, Size::new(limits.max().width, f32::INFINITY));
+        let [words, arrow] = &mut self.parts;
+        let words = words.as_widget_mut().layout(&mut tree.children[0], r, &free);
+        let arrow = arrow.as_widget_mut().layout(&mut tree.children[1], r, &free);
+        let (w, a) = (words.size(), arrow.size());
+        let high = w.height.max(a.height);
+        let y = |h: f32| pad.top + (high - h) / 2.0;
+        let x = pad.left + w.width + gap;
+        let size = Size::new(x + a.width + more + pad.right, pad.top + high + pad.bottom);
+        let parts = vec![
+            words.move_to(Point::new(pad.left, y(w.height))),
+            arrow.move_to(Point::new(x, y(a.height))),
+        ];
+        layout::Node::with_children(size, parts)
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _: &Rectangle,
+    ) {
+        let s = tree.state.downcast_mut::<State>();
+        let over = cursor.is_over(layout.bounds());
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
+                s.pressed = true;
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if s.pressed => {
+                s.pressed = false;
+                shell.request_redraw();
+                if over {
+                    shell.publish(self.msg.clone());
+                    shell.capture_event();
+                }
+            }
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                s.over = over;
+                let hot = s.hot.step(over, *now, QUICK * 2);
+                let down = s.down.step(s.pressed && over, *now, QUICK);
+                let late = match face::now() {
+                    Face::Ink => waits(Kind::Stroke),
+                    Face::Cosmos => waits(Kind::Star),
+                    Face::Scrapbook => waits(Kind::Marker),
+                    _ => false,
+                };
+                if hot || down || late {
+                    shell.request_redraw();
+                }
+            }
+            _ => {}
+        }
+        if over != s.over {
+            shell.request_redraw();
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        theme: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        view: &Rectangle,
+    ) {
+        let s = tree.state.downcast_ref::<State>();
+        let (k, down) = (s.hot.at, s.down.at);
+        let mut at = layout.children();
+        let (Some(words), Some(arrow)) = (at.next(), at.next()) else { return };
+        let inks = self.ground(r, layout.bounds(), arrow.bounds(), k, down);
+        let f = face::now();
+        // The caption and the key take what is on them along.
+        let all = match f {
+            Face::Comic => Vector::new(-1.5, -1.5) * (k - down),
+            Face::Arcade => Vector::new(0.0, (2.0 * down).round() * 2.0 - 2.0),
+            _ => Vector::ZERO,
+        };
+        let on = match f {
+            Face::Material | Face::Glass | Face::Metro => 0.0,
+            Face::Minimal => 9.0 * k,
+            Face::Arcade => (2.0 * k).round() * 2.0,
+            _ => 4.0 * k,
+        };
+        let moves = [all, all + Vector::new(on, 0.0)];
+        for (i, at) in [words, arrow].into_iter().enumerate() {
+            let style = renderer::Style { text_color: inks[i] };
+            r.with_translation(moves[i], |r| {
+                let part = self.parts[i].as_widget();
+                part.draw(&tree.children[i], r, theme, &style, at, cursor, view);
+            });
+        }
+    }
+    fn mouse_interaction(
+        &self,
+        _: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Rectangle,
+        _: &Renderer,
+    ) -> mouse::Interaction {
+        if cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+}

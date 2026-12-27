@@ -551,8 +551,12 @@ pub fn bare_cover<'a>(
 ) -> El<'a> {
     use crate::widgets::cover::BAR;
     if app.film.showing() && name != BAR {
-        let (w, h) = super::film::size(app, px);
-        return super::film::screen(app, name, url, w, h);
+        let size = super::film::size(app, px);
+        let radius = match crate::face::now() {
+            crate::face::Face::Deco => radius.into(),
+            _ => super::film::round(app),
+        };
+        return super::film::cut_screen(app, name, url, size, radius);
     }
     let radius = radius.into();
     let pic = crate::widgets::cover::Cover {
@@ -670,6 +674,32 @@ pub fn track_from<'a>(
     done: Message,
 ) -> El<'a> {
     crate::widgets::blade(max, value, moved, done, slider_inks(l)).rest(rest).into()
+}
+/// The key that opens all of a row, on the ground `inks` are made for.
+pub fn further_in<'a>(
+    about: crate::widgets::further::About,
+    inks: crate::widgets::slider::Inks,
+    msg: Message,
+) -> El<'a> {
+    use crate::face::{self as f, Face};
+    let letters = match f::now() {
+        Face::Lithic => (theme::bold(), fs::SM),
+        Face::Minimal => (theme::ui(), 18.0),
+        Face::Material => (f::FLEX_BOLD, 15.5),
+        Face::Glass => (f::ROUND_BOLD, 15.5),
+        Face::Magazine => (f::DIDONE_IT, 22.0),
+        Face::Arcade => (f::PRESS, 13.0),
+        Face::Comic => (f::BANG, 19.0),
+        Face::Ink => (f::MINCHO_BOLD, 19.0),
+        Face::Metro => (f::SIGNS_BOLD, 16.0),
+        Face::Cosmos => (f::ORBIT, 18.0),
+        Face::Scrapbook => (f::PEN, 36.0),
+        Face::Deco => (f::DECO_BOLD, 18.0),
+    };
+    crate::widgets::further::further(about, letters, inks, msg)
+}
+pub fn further<'a>(l: &Look, about: crate::widgets::further::About, msg: Message) -> El<'a> {
+    further_in(about, slider_inks(l), msg)
 }
 pub fn slider_inks(l: &Look) -> crate::widgets::slider::Inks {
     let lithic = crate::face::now() == crate::face::Face::Lithic;

@@ -230,25 +230,29 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             let (n, cell) = columns(w, 230.0, 16.0, 4);
             let cards = d.recent.iter().take(if n == 3 { 6 } else { 8 }).enumerate();
             let cards = cards.map(|(i, it)| card(app, it, cell, c[(i * 5 + i / 4) % 6]));
-            all = all.push(gap()).push(caption(app, "Earlier that day...", c[2])).push(table(
-                cards.collect(),
-                n,
-                cell,
-                16.0,
-                16.0,
-            ));
+            all = all
+                .push(gap())
+                .push(led(
+                    app,
+                    caption(app, "Earlier that day...", c[2]),
+                    About::Things,
+                    &d.ways.recent,
+                ))
+                .push(table(cards.collect(), n, cell, 16.0, 16.0));
         }
         if !d.mixes.1.is_empty() {
             let (n, cell) = columns(w - 8.0, 200.0, 18.0, 6);
             let cards =
                 d.mixes.1.iter().take(n).enumerate().map(|(i, m)| issue(app, m, cell, i, c[i % 6]));
-            all = all.push(gap()).push(caption(app, "Collect them all!", c[0])).push(table(
-                cards.collect(),
-                n,
-                cell,
-                18.0,
-                24.0,
-            ));
+            all = all
+                .push(gap())
+                .push(led(
+                    app,
+                    caption(app, "Collect them all!", c[0]),
+                    About::Lists,
+                    &d.ways.mixes,
+                ))
+                .push(table(cards.collect(), n, cell, 18.0, 24.0));
         }
         if !d.artists.is_empty() {
             let (n, cell) = columns(w - 80.0, 150.0, 14.0, 8);
@@ -267,8 +271,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 container(tap(app, a, c)).center_x(cell).into()
             });
             let red = c[1];
-            let body =
-                column![caption(app, "The cast", c[2]), table(cast.collect(), n, cell, 14.0, 14.0)];
+            let body = column![
+                led(app, caption(app, "The cast", c[2]), About::People, &d.ways.artists),
+                table(cast.collect(), n, cell, 14.0, 14.0)
+            ];
             let body = container(body.spacing(20)).padding([26, 34]);
             all = all.push(gap()).push(panel(app, red, None, Some(dots(alpha(c[2], 0.4))), body));
         }
@@ -289,8 +295,10 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 );
                 tap_song(app, &d.songs, i, r)
             });
-            all =
-                all.push(gap()).push(caption(app, &d.songs.0, c[3])).push(column(rows).spacing(8));
+            all = all
+                .push(gap())
+                .push(led(app, caption(app, &d.songs.0, c[3]), About::Things, &d.ways.songs))
+                .push(column(rows).spacing(8));
         }
         if d.fresh.1.len() >= 2 {
             let (n, cell) = columns(w, 230.0, 16.0, 5);
@@ -301,13 +309,15 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .take(n)
                 .enumerate()
                 .map(|(i, it)| card(app, it, cell, c[(i + 2) % 6]));
-            all = all.push(gap()).push(caption(app, "Hot off the press!", c[4])).push(table(
-                cards.collect(),
-                n,
-                cell,
-                16.0,
-                16.0,
-            ));
+            all = all
+                .push(gap())
+                .push(led(
+                    app,
+                    caption(app, "Hot off the press!", c[4]),
+                    About::Things,
+                    &d.ways.fresh,
+                ))
+                .push(table(cards.collect(), n, cell, 16.0, 16.0));
         }
     }
     if !d.moods.is_empty() {
@@ -571,7 +581,13 @@ pub fn search(app: &App) -> El<'_> {
         let r = container(r.spacing(12).align_y(Center)).height(52).align_y(Center);
         column![line, song_press(app, s, r)].into()
     });
-    let songs = panel(app, page(app), None, None, container(column(songs)).padding([12, 26]));
+    let songs = panel(
+        app,
+        page(app),
+        None,
+        None,
+        container(column(songs).push(more_songs(app, &f))).padding([12, 26]),
+    );
     let mut right = column![songs].spacing(16).width(Fill);
     if !f.albums.is_empty() {
         let names = f.albums.iter().take(8).map(|a| {
@@ -584,6 +600,7 @@ pub fn search(app: &App) -> El<'_> {
             tap(app, a, n)
         });
         let head = label("THE ALBUMS").font(BANG).size(30.0).color(face::on(c[0]));
+        let head = led(app, head, About::Things, &found_all(&f.albums, "albums"));
         let b = column![head, row(names).spacing(10).wrap().vertical_spacing(10.0)].spacing(14);
         right =
             right.push(panel(app, c[0], None, None, container(b).padding([18, 24]).width(Fill)));
@@ -597,7 +614,10 @@ pub fn search(app: &App) -> El<'_> {
             .take(n)
             .enumerate()
             .map(|(i, it)| card(app, it, cell, c[(i + 3) % 6]));
-        right = right.push(table(cards.collect(), n, cell, 16.0, 16.0));
+        let name = caption(app, "The box sets", c[2]);
+        right = right
+            .push(led(app, name, About::Lists, &found_all(&f.playlists, "playlists")))
+            .push(table(cards.collect(), n, cell, 16.0, 16.0));
     }
     let right = scrolled(app, right.push(space().height(under(app))));
     let right = column![field, answer(app, (0.0, 0.0), right)].spacing(16).width(Fill);

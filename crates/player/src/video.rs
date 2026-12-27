@@ -49,11 +49,17 @@ enum Follow {
     Speed(f64),
     Jump,
 }
+/// How long before it is seen a picture has to be the newest one, in seconds: mpv names its time when
+/// it is ready and not when it is drawn, and the window takes a moment to show it. Measured by
+/// comparing screenshots with the video.
+fn lead(fps: f64) -> f64 {
+    0.05 + 1.1 / if (10.0..=60.0).contains(&fps) { fps } else { 30.0 }
+}
 fn follow(song: f64, picture: f64, speed: f64) -> Follow {
     let off = song - picture;
     if off.abs() > 1.2 {
         Follow::Jump
-    } else if off.abs() < 0.045 {
+    } else if off.abs() < 0.015 {
         Follow::Speed(speed)
     } else {
         Follow::Speed(speed * (1.0 + (off * 0.6).clamp(-0.12, 0.12)))
@@ -108,6 +114,57 @@ pub fn run(args: &[String]) -> i32 {
             eprintln!("video: {e}");
             println!("end");
             1
+        }
+    }
+}
+
+/// Decodes the sound of an address as fast as it arrives and writes it to stdout: one channel of
+/// 16-bit samples, `args[0]` a second. The user agent and the address come on stdin.
+pub fn listen(args: &[String]) -> i32 {
+    let mut lines = std::io::stdin().lock().lines();
+    let mut line = || lines.next().and_then(Result::ok).unwrap_or_default();
+    let (agent, url) = (line(), line());
+    let rate = args.first().and_then(|r| r.parse::<u32>().ok()).unwrap_or(8000).to_string();
+    let core = Mpv(unsafe { mpv::mpv_create() });
+    if url.is_empty() || core.0.is_null() {
+        return 1;
+    }
+    for (k, v) in [
+        ("config", "no"),
+        ("terminal", "no"),
+        ("load-scripts", "no"),
+        ("ytdl", "no"),
+        ("vid", "no"),
+        ("sid", "no"),
+        ("audio-display", "no"),
+        ("ao", "pcm"),
+        ("ao-pcm-file", "/dev/stdout"),
+        ("ao-pcm-waveheader", "no"),
+        ("audio-samplerate", &rate),
+        ("audio-channels", "mono"),
+        ("audio-format", "s16"),
+        ("demuxer-max-bytes", "4MiB"),
+        ("demuxer-max-back-bytes", "0"),
+    ] {
+        core.set(k, v);
+    }
+    if !agent.is_empty() {
+        core.set("user-agent", &agent);
+    }
+    if unsafe { mpv::mpv_initialize(core.0) } < 0 || core.command(&["loadfile", &url]) < 0 {
+        return 1;
+    }
+    loop {
+        let e = unsafe { &*mpv::mpv_wait_event(core.0, -1.0) };
+        match e.event_id {
+            mpv::mpv_event_id_MPV_EVENT_END_FILE => {
+                let end = unsafe { &*(e.data as *const mpv::mpv_event_end_file) };
+                // What is still on its way to stdout is written when it is taken down.
+                unsafe { mpv::mpv_terminate_destroy(core.0) };
+                return i32::from(end.error < 0);
+            }
+            mpv::mpv_event_id_MPV_EVENT_SHUTDOWN => return 1,
+            _ => {}
         }
     }
 }
@@ -215,7 +272,7 @@ fn show(args: &[String]) -> Result<(), String> {
     });
 
     let (mut shown, mut paused, mut jumped) = (0u32, false, std::time::Instant::now());
-    let mut size = (0usize, 0usize);
+    let (mut size, mut fps) = ((0usize, 0usize), 0.0);
     loop {
         // Empty mpv's event queue now and then. Only a broken stream matters here.
         let say = from.recv_timeout(Duration::from_millis(500));
@@ -252,6 +309,7 @@ fn show(args: &[String]) -> Result<(), String> {
                         let Some(song) = n.next().filter(|n| n.is_finite()) else { continue };
                         speed = n.next().filter(|n| (0.1..=4.0).contains(n)).unwrap_or(speed);
                         let Some(here) = core.number("time-pos") else { continue };
+                        let song = if paused { song } else { song + lead(fps) * speed };
                         match follow(song.max(0.0), here, speed) {
                             // A jump takes a moment, so only ask for it once.
                             Follow::Jump if jumped.elapsed() > Duration::from_millis(1500) => {
@@ -276,7 +334,7 @@ fn show(args: &[String]) -> Result<(), String> {
                     let n = |k| core.number(k).unwrap_or(0.0) as i64;
                     let is = (n("dwidth"), n("dheight"));
                     size = fitted(is, (w, h));
-                    let fps = core.number("container-fps").unwrap_or(0.0);
+                    fps = core.number("container-fps").unwrap_or(0.0);
                     head(6).store((fps * 1000.0) as u32, Ordering::Relaxed);
                 }
                 let line = stride(size.0);
@@ -329,7 +387,7 @@ mod tests {
 
     #[test]
     fn the_picture_follows_the_song() {
-        assert_eq!(follow(10.0, 10.02, 1.0), Follow::Speed(1.0));
+        assert_eq!(follow(10.0, 10.01, 1.0), Follow::Speed(1.0));
         assert_eq!(follow(90.0, 10.0, 1.0), Follow::Jump);
         let Follow::Speed(k) = follow(10.4, 10.0, 1.25) else { panic!() };
         assert!(k > 1.25 && k < 1.42, "behind, so a little faster: {k}");

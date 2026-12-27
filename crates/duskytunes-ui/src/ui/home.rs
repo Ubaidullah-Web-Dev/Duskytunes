@@ -6,6 +6,7 @@ use super::viz::Shape;
 use crate::app::{text, App, Message};
 use crate::playback::{fmt_time, Track};
 use crate::theme::{self, alpha, fs, size};
+use crate::widgets::further::About;
 use crate::widgets::{arrive, button, icon, label, reveal};
 use iced::widget::text as para;
 use iced::widget::{button as looks, column, container, image, mouse_area, row, space, stack};
@@ -33,6 +34,9 @@ pub fn full_width(app: &App) -> f32 {
     (app.size.width - super::frame::nav_width(app) - panel).max(200.0)
 }
 pub fn page_width(app: &App) -> f32 {
+    if crate::face::now() != crate::face::Face::Lithic {
+        return super::faces::shared_width(app);
+    }
     (full_width(app) - 2.0 * side(app)).clamp(200.0, WIDEST)
 }
 fn side(app: &App) -> f32 {
@@ -108,7 +112,8 @@ pub fn view(app: &App) -> El<'_> {
         let recents = recents_of(&app.personal, Some(&app.pb.provider), 14);
         if !recents.is_empty() {
             let rail = cards(app, &recents, 148.0, 16.0);
-            col = col.push(column![heading(l, None, "Jump back in"), rail].spacing(14));
+            let all = (recents.len() >= 5).then(|| on_a_page("@recent", "Recently played"));
+            col = col.push(column![section_head(l, "Jump back in", all), rail].spacing(14));
         }
         if let Some(tiles) = super::shortcuts::grid(app) {
             col = col.push(tiles);
@@ -146,7 +151,7 @@ pub fn view(app: &App) -> El<'_> {
             let why = para(h.why.as_str()).size(fs::SM).color(l.ink_muted()).width(Fill);
             shelves = shelves.push(
                 column![
-                    section_head(l, "Picked for you", None),
+                    section_head(l, "Picked for you", Some(on_a_page("@picked", "Picked for you"))),
                     cards(app, &h.picked, size::CARD_W, 16.0),
                     why
                 ]
@@ -164,7 +169,7 @@ pub fn view(app: &App) -> El<'_> {
         shelves = shelves.push(song_grid(app, s, "jump-back", 15));
     }
     for s in &h.sections {
-        shelves = shelves.push(shelf(app, s));
+        shelves = shelves.push(home_shelf(app, s));
     }
     if h.loading_more {
         shelves = shelves.push(busy("Loading more\u{2026}", l.ink_muted()));
@@ -480,7 +485,7 @@ fn song_grid<'a>(app: &'a App, s: &'a Value, glyph: &'static str, most: usize) -
     column![
         row![
             icon(glyph, fs::LG).color(l.accent),
-            container(section_head(l, &title, see_all(s))).width(Fill)
+            container(section_head(l, &title, whole(s))).width(Fill)
         ]
         .spacing(8)
         .align_y(Center),
@@ -606,7 +611,9 @@ fn familiar(app: &App) -> El<'_> {
     }
     let panel =
         container(panel).width(Fill).height(h).style(plate(l.p.paper, l.line(), l.radius()));
-    column![heading(l, Some("group"), "Familiar artists"), panel].spacing(16).into()
+    let head = container(heading(l, Some("group"), "Familiar artists")).width(Fill);
+    let all = all_artists(app).map(|m| further(l, About::People, m));
+    column![row![head].push(all).align_y(Center), panel].spacing(16).into()
 }
 
 pub fn recents_of(personal: &Value, provider: Option<&str>, most: usize) -> Vec<Value> {
@@ -627,6 +634,24 @@ fn see_all(s: &Value) -> Option<Message> {
     (!more.is_empty()).then(|| Message::Nav(crate::app::Page::List, p))
 }
 
+/// A row of the home page on a page of its own. `row`: its name, or "@" and what it is.
+pub fn on_a_page(row: &str, title: &str) -> Message {
+    Message::Nav(crate::app::Page::List, json!({ "title": title, "row": row }))
+}
+/// The page a row of the home page leads to: what the service has for it, or else all we have.
+pub fn whole(s: &Value) -> Option<Message> {
+    let n = s.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let title = text(s, "title");
+    see_all(s).or_else(|| (n >= 5 && !title.is_empty()).then(|| on_a_page(title, title)))
+}
+/// Whom the listener follows, or without an account whom they hear most.
+pub fn all_artists(app: &App) -> Option<Message> {
+    if app.signed_in() && app.pb.provider == "youtube" {
+        return Some(Message::Nav(crate::app::Page::Library, json!({ "tab": "artists" })));
+    }
+    (app.home.familiar.len() >= 3).then(|| on_a_page("@artists", "Your artists"))
+}
+
 pub fn shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
     let l = &app.look;
     let items = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -635,23 +660,15 @@ pub fn shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
         .into()
 }
 
+fn home_shelf<'a>(app: &'a App, s: &'a Value) -> El<'a> {
+    let items = s.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let head = section_head(&app.look, text(s, "title"), whole(s));
+    column![head, cards(app, items, size::CARD_W, 16.0)].spacing(16).into()
+}
+
 pub fn section_head<'a>(l: &Look, title: &str, more: Option<Message>) -> El<'a> {
-    let mut r = row![container(heading(l, None, title)).width(Fill)].spacing(12).align_y(Center);
-    if let Some(m) = more {
-        r = r.push(
-            mouse_area(
-                row![
-                    eyebrow("See all", l.ink_muted()),
-                    icon("arrow-right", fs::SM).color(l.ink_muted())
-                ]
-                .spacing(4)
-                .align_y(Center),
-            )
-            .on_press(m)
-            .interaction(iced::mouse::Interaction::Pointer),
-        );
-    }
-    r.into()
+    let r = row![container(heading(l, None, title)).width(Fill)].spacing(12).align_y(Center);
+    r.push(more.map(|m| further(l, About::Things, m))).into()
 }
 
 pub fn cards<'a>(app: &'a App, items: &[Value], w: f32, gap: f32) -> El<'a> {

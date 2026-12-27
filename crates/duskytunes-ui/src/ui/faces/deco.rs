@@ -107,6 +107,11 @@ fn art<'a>(app: &App, it: &Value, d: f32) -> El<'a> {
 fn double<'a>(c: Color) -> El<'a> {
     column![hline(c), space().height(3), hline(c)].width(Fill).into()
 }
+/// The key under a row, in the middle like everything on the programme.
+fn plaque<'a>(app: &App, about: About, way: &Option<Message>) -> Option<El<'a>> {
+    let key = further(&app.look, about, way.clone()?);
+    Some(container(key).center_x(Fill).into())
+}
 fn title<'a>(app: &App, s: &str, w: f32) -> El<'a> {
     let l = &app.look;
     let n = s.chars().count().max(1) as f32;
@@ -433,8 +438,10 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
 pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
-    let part = |name: &str, body: El<'a>| -> El<'a> {
-        container(column![title(app, name, w), body].spacing(36)).padding([0.0, edge]).into()
+    let part = |name: &str, about: About, way: &Option<Message>, body: El<'a>| -> El<'a> {
+        container(column![title(app, name, w), body].push(plaque(app, about, way)).spacing(36))
+            .padding([0.0, edge])
+            .into()
     };
     let mut all = column![].spacing(88).width(Fill);
     if !d.mood.is_empty() {
@@ -443,15 +450,15 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
         return container(all.push(more).spacing(44)).padding(pad(34.0, 0.0, 0.0, 0.0)).into();
     }
     if !d.recent.is_empty() {
-        all = all.push(part("Recently played", recent(app, d, w)));
+        all = all.push(part("Recently played", About::Things, &d.ways.recent, recent(app, d, w)));
     }
     if !d.mixes.1.is_empty() {
         let own = d.mixes.0 == "Your playlists";
         let name = if own { "Your playlists" } else { "Programmes for tonight" };
-        all = all.push(part(name, doors(app, &d.mixes.1, w)));
+        all = all.push(part(name, About::Lists, &d.ways.mixes, doors(app, &d.mixes.1, w)));
     }
     if !d.artists.is_empty() {
-        all = all.push(part("Starring", stars(app, &d.artists, w)));
+        all = all.push(part("Starring", About::People, &d.ways.artists, stars(app, &d.artists, w)));
     }
     let songs = (d.songs.1.len() >= 3).then(|| {
         let n = d.songs.1.len().min(if w >= 1060.0 { 8 } else { 6 });
@@ -460,7 +467,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
             let row = wave(entry(app, &d.songs.1[i], cell));
             tap_song(app, &d.songs, i, row)
         });
-        part(&d.songs.0, table(rows.collect(), cols, cell, 70.0, 0.0))
+        part(&d.songs.0, About::Things, &d.ways.songs, table(rows.collect(), cols, cell, 70.0, 0.0))
     });
     all = all.push(songs);
     let two = w >= 1060.0 && d.fresh.1.len() >= 2 && !d.moods.is_empty();
@@ -475,7 +482,9 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .interaction(iced::mouse::Interaction::Pointer)
                 .into()
         });
-        column![title(app, &d.fresh.0, half), column(rows)].spacing(28)
+        column![title(app, &d.fresh.0, half), column(rows)]
+            .push(plaque(app, About::Things, &d.ways.fresh))
+            .spacing(28)
     });
     let dial = (!d.moods.is_empty())
         .then(|| column![title(app, "By mood", rest), moods(app, d, rest)].spacing(28));
@@ -592,12 +601,18 @@ pub fn search(app: &App) -> El<'_> {
                     .push(label(t.duration()).size(19.0).color(quiet(app)).width(52).align_right());
                 song_press(app, s, container(r).height(56).align_y(Center))
             });
-            r = r.push(container(column(songs)).width(Fill));
+            r = r.push(container(column(songs).push(more_songs(app, &f))).width(Fill));
             let mut all = column![r].spacing(60);
-            for (name, some) in [("Albums", &f.albums), ("Playlists", &f.playlists)] {
+            for (name, some, key) in
+                [("Albums", &f.albums, "albums"), ("Playlists", &f.playlists, "playlists")]
+            {
                 if !some.is_empty() {
                     let cards = super::super::home::cards(app, some, 180.0, 24.0);
-                    all = all.push(column![title(app, name, w), cards].spacing(30));
+                    all = all.push(
+                        column![title(app, name, w), cards]
+                            .push(plaque(app, About::Things, &found_all(some, key)))
+                            .spacing(30),
+                    );
                 }
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(26.0, edge, 0.0, edge)))

@@ -74,12 +74,23 @@ pub fn bar(app: &App) -> El<'_> {
 }
 
 fn part<'a>(app: &App, w: f32, name: &str, content: impl Into<El<'a>>) -> El<'a> {
+    part_of(app, w, name, &None, content)
+}
+fn part_of<'a>(
+    app: &App,
+    w: f32,
+    name: &str,
+    way: &Option<Message>,
+    content: impl Into<El<'a>>,
+) -> El<'a> {
     let l = &app.look;
     let name = label(name).size(18.0).color(quiet(app));
     let body: El = if w >= 1000.0 {
-        row![container(name.fill()).width(240), container(content).width(Fill)].spacing(20).into()
+        let key = way.clone().map(|m| further(l, About::Things, m));
+        let name = column![name.fill()].push(key).spacing(10).width(240);
+        row![name, container(content).width(Fill)].spacing(20).into()
     } else {
-        column![name, content.into()].spacing(18).into()
+        column![led(app, name, About::Things, way), content.into()].spacing(18).into()
     };
     column![hline(alpha(l.p.ink, 0.14)), body].spacing(34).into()
 }
@@ -103,10 +114,11 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .spacing(2);
                 tap(app, it, column![cover(app, it, cell, 0.0), words].spacing(14).width(cell))
             });
-            all = all.push(part(
+            all = all.push(part_of(
                 app,
                 w,
                 "Recently played",
+                &d.ways.recent,
                 table(cards.collect(), n, cell, 28.0, 44.0),
             ));
         }
@@ -120,7 +132,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .align_y(Center);
                 big_row(l, face, 62.0, m)
             });
-            all = all.push(part(app, w, &d.mixes.0, column(rows)));
+            all = all.push(part_of(app, w, &d.mixes.0, &d.ways.mixes, column(rows)));
         }
         if d.songs.1.len() >= 3 {
             let rows = (0..d.songs.1.len().min(6)).map(|i| {
@@ -132,7 +144,7 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 ];
                 tap_song(app, &d.songs, i, container(r.align_y(Center)).height(50).align_y(Center))
             });
-            all = all.push(part(app, w, &d.songs.0, column(rows)));
+            all = all.push(part_of(app, w, &d.songs.0, &d.ways.songs, column(rows)));
         }
         if !d.artists.is_empty() {
             let (n, cell) = columns(inside, 180.0, 28.0, 4);
@@ -144,7 +156,8 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                     Message::OpenCard(a.clone()),
                 )
             });
-            all = all.push(part(app, w, "Artists", table(names.collect(), n, cell, 28.0, 16.0)));
+            let names = table(names.collect(), n, cell, 28.0, 16.0);
+            all = all.push(part_of(app, w, "Artists", &d.ways.artists, names));
         }
         if d.fresh.1.len() >= 2 {
             let (n, cell) = columns(inside, 170.0, 28.0, 4);
@@ -156,7 +169,8 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
                 .spacing(2);
                 tap(app, it, column![cover(app, it, cell, 0.0), words].spacing(14).width(cell))
             });
-            all = all.push(part(app, w, &d.fresh.0, table(cards.collect(), n, cell, 28.0, 44.0)));
+            let cards = table(cards.collect(), n, cell, 28.0, 44.0);
+            all = all.push(part_of(app, w, &d.fresh.0, &d.ways.fresh, cards));
         }
     }
     if !d.moods.is_empty() {
@@ -330,7 +344,7 @@ pub fn search(app: &App) -> El<'_> {
                 let t = Track(s);
                 song_press(app, s, line(t.title(), t.duration(), Some(&t)))
             });
-            let songs = column![name("Songs"), column(songs)];
+            let songs = column![name("Songs"), column(songs)].push(more_songs(app, &f));
             let albums = f.albums.iter().take(8).map(|a| {
                 let r =
                     hovered_row(l, line(text(a, "title").into(), year(text(a, "subtitle")), None));
@@ -340,7 +354,10 @@ pub fn search(app: &App) -> El<'_> {
                     .interaction(iced::mouse::Interaction::Pointer)
                     .into()
             });
-            let albums = column![name("Albums"), column(albums)];
+            let albums = column![
+                led(app, name("Albums"), About::Things, &found_all(&f.albums, "albums")),
+                column(albums)
+            ];
             let mut r = row![].spacing((w * 0.05).min(70.0));
             if let Some(t) = &f.top {
                 let px = (w * 0.21).clamp(150.0, 300.0);
@@ -359,7 +376,8 @@ pub fn search(app: &App) -> El<'_> {
             let mut all = column![r].spacing(60);
             if !f.playlists.is_empty() {
                 let cards = super::super::home::cards(app, &f.playlists, 176.0, 28.0);
-                all = all.push(part(app, w, "Playlists", cards));
+                let way = found_all(&f.playlists, "playlists");
+                all = all.push(part_of(app, w, "Playlists", &way, cards));
             }
             scrolled(app, all.push(space().height(under(app))).padding(pad(40.0, edge, 0.0, edge)))
         }
