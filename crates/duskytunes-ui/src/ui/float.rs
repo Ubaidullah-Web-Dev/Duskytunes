@@ -49,6 +49,7 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Ink => (edge(alpha(l.p.ink, 0.35), 1.0), soft(0.24, 6.0, 24.0)),
         Face::Metro => (edge(l.p.ink, 3.0), soft(0.26, 8.0, 26.0)),
         Face::Cosmos => (edge(alpha(l.accent, 0.75), 1.0), soft(0.34, 10.0, 34.0)),
+        Face::Scrapbook => (edge(alpha(l.p.ink, 0.12), 1.0), soft(0.3, 9.0, 24.0)),
     };
     container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
 }
@@ -88,6 +89,11 @@ pub fn frame<'a>(
         Face::Cosmos => {
             let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.32), 0.0);
             container(container(content).padding(1).style(line)).padding(5).into()
+        }
+        // Nothing stands below the tape.
+        Face::Scrapbook => {
+            let all = container(content).padding(pad(extra(), 0.0, 0.0, 0.0));
+            super::faces::scrapbook::taped(l, all)
         }
         _ => content,
     };
@@ -146,6 +152,7 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
             let star = super::faces::cosmos::star(11.0, l.accent);
             row![star, set(face::STARS, 30.0)].spacing(9).align_y(Center).into()
         }
+        Face::Scrapbook => set(face::PEN, 48.0).line_height(0.94).into(),
         // The round sign of a line, with the first letter.
         Face::Metro => {
             let sign = super::faces::line_sign(
@@ -199,6 +206,7 @@ pub fn menu_pad() -> f32 {
         Face::Comic => 18.0,
         Face::Metro => 22.0,
         Face::Cosmos => 24.0,
+        Face::Scrapbook => 26.0,
         _ => 16.0,
     }
 }
@@ -218,6 +226,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
         Face::Metro => icon("check", fs::LG).color(l.accent).into(),
         Face::Cosmos => super::faces::cosmos::star(8.0, l.accent),
+        Face::Scrapbook => super::faces::scrapbook::tick(18.0, l.accent),
     }
 }
 
@@ -281,6 +290,7 @@ pub fn extra() -> f32 {
         Face::Arcade => 8.0,
         Face::Comic | Face::Metro => 6.0,
         Face::Cosmos => 12.0,
+        Face::Scrapbook => 10.0,
         _ => 0.0,
     }
 }
@@ -303,6 +313,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
         Face::Ink => Border { color: l.accent, width: 1.0, radius: 2.0.into() },
         Face::Cosmos => Border { color: l.accent, width: 1.0, radius: 14.0.into() },
+        Face::Scrapbook => Border { radius: 2.0.into(), ..Border::default() },
         _ => Border::default(),
     };
     let shadow = if f == Face::Comic { hard(Color::BLACK, 3.0) } else { Shadow::default() };
@@ -374,6 +385,12 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(alpha(accent, if hot { 1.0 } else { 0.5 }), 1.0, 18.0),
                     Shadow::default(),
                 ),
+                // A label out of a label maker.
+                Face::Scrapbook => (
+                    if hot { mix(t.p.paper_lift, loud, 0.3) } else { t.p.paper_lift },
+                    edge(alpha(t.p.ink, if hot { 0.8 } else { 0.4 }), 1.5, 3.0),
+                    Shadow::default(),
+                ),
                 // Drawn like a station where lines meet.
                 Face::Metro => (
                     t.p.paper_lift,
@@ -411,10 +428,14 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Ink => (l.accent, edge(Color::TRANSPARENT, 0.0, 1.5), Some(3.0)),
         Face::Metro => (l.accent, edge(Color::TRANSPARENT, 0.0, 16.0), None),
         Face::Cosmos => (alpha(l.accent, 0.16), edge(l.accent, 1.2, 16.0), None),
+        Face::Scrapbook => {
+            (super::faces::scrapbook::marker(l), edge(Color::TRANSPARENT, 0.0, 2.0), None)
+        }
     };
     let on_mark = match f {
         _ if under.is_some() => l.p.ink,
         Face::Arcade | Face::Comic => face::on(loud),
+        Face::Scrapbook => l.p.ink,
         Face::Cosmos => l.accent,
         _ => l.on_accent(l.accent),
     };

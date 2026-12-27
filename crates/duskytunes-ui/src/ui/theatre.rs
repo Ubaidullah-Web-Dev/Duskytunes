@@ -11,13 +11,24 @@ use iced::widget::{column, container, image, mouse_area, row, space, stack, text
 use iced::{gradient, Center, Fill, Point, Radians};
 use serde_json::json;
 
-fn round(px: f32) -> iced::border::Radius {
+/// The corners of the large cover.
+pub fn round(px: f32) -> iced::border::Radius {
     match face::now() {
         Face::Material => face::lobes(12.0, 2.2),
         Face::Glass => 44.0.into(),
-        Face::Ink => (px / 2.0).into(),
+        Face::Ink | Face::Cosmos => (px / 2.0).into(),
         _ => 0.0.into(),
     }
+}
+
+/// The scene of the interface, with the living pattern of its bar over the whole width.
+fn ground(app: &App, h: f32) -> El<'_> {
+    use super::faces::{backdrop, pattern};
+    // Some rise from the ground, the others fill everything.
+    let tall = if matches!(face::now(), Face::Arcade | Face::Scrapbook) { 0.42 } else { 1.0 };
+    let low = container(pattern(app, 1.7)).width(Fill).height((h * tall).round());
+    let low = container(low).width(Fill).height(Fill).align_y(iced::Bottom);
+    stack![backdrop(app), low].width(Fill).height(Fill).into()
 }
 
 pub fn statue_height(app: &App) -> f32 {
@@ -42,7 +53,8 @@ pub fn view(app: &App) -> El<'_> {
     if !pic.shape.stands() {
         pic.strength = 0.85;
     }
-    let pic = pic.view(h);
+    let own = face::now() != Face::Lithic && app.viz.hero.is_none();
+    let pic: El = if own { ground(app, h) } else { pic.view(h) };
 
     let framed = face::now() == Face::Lithic && app.statue_choice() == "cover";
     let statue: El = match &app.statue {
@@ -72,8 +84,12 @@ pub fn view(app: &App) -> El<'_> {
         }
         None if face::now() != Face::Lithic => {
             let px = (r * 1.12).min(w * 0.5).round();
-            let pic = playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px));
             let (x, y) = ((at - px / 2.0).max(0.0), (h * 0.43 - px / 2.0).max(0.0));
+            let pic = if face::now() == Face::Scrapbook {
+                super::faces::scrapbook::large(app, &t.thumbnail(), (px * 0.9).round())
+            } else {
+                playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px))
+            };
             container(pic).padding(pad(y, 0.0, 0.0, x)).width(Fill).height(h).clip(true).into()
         }
         None => space().into(),
@@ -141,7 +157,7 @@ pub fn view(app: &App) -> El<'_> {
         ib("dashboard")
             .dia(42.0)
             .tip(crate::keys::hint("Next visualizer", crate::keys::Act::Style(false)))
-            .on(l, Some(Message::HeroStyle(app.hero_shape().next()))),
+            .on(l, Some(Message::HeroStyle(app.hero_step(false)))),
         ib("close")
             .dia(42.0)
             .tip(crate::keys::hint("Leave", crate::keys::Act::Close))

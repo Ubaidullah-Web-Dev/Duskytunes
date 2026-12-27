@@ -197,7 +197,7 @@ pub fn view(app: &App) -> El<'_> {
         return column![top, hline(l.line_soft()), page].height(Fill).into();
     }
     let size = if face::now() == Face::Arcade { 20.0 } else { fs::XL + 6.0 };
-    let title = label("Settings").font(theme::display()).size(size).color(l.p.ink);
+    let title = label("Settings").font(theme::display()).size(theme::head(size)).color(l.p.ink);
     let rail = column![title, space().height(6), search, space().height(8)]
         .extend(places)
         .spacing(4)
@@ -210,10 +210,11 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Arcade => 26.0,
         Face::Comic => 48.0,
         Face::Metro | Face::Cosmos => 46.0,
+        Face::Scrapbook => 72.0,
         _ => 38.0,
     };
     column![
-        label(name).font(theme::display()).size(size).color(l.p.ink).fill(),
+        label(name).font(theme::display()).size(theme::head(size)).color(l.p.ink).fill(),
         label(about).size(fs::MD).color(l.ink_muted()).fill()
     ]
     .spacing(6)
@@ -242,6 +243,9 @@ fn place<'a>(
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
         Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Cosmos => (alpha(accent, 0.13), accent, border(alpha(accent, 0.7), 1.0, 20.0), false),
+        Face::Scrapbook => {
+            (crate::ui::faces::scrapbook::marker(l), ink, border(accent, 0.0, 2.0), false)
+        }
         Face::Minimal | Face::Magazine => (accent, ink, Border::default(), true),
     };
     let c = if on { on_it } else { dim };
@@ -274,40 +278,20 @@ fn place<'a>(
     stack![b].push_under(m).into()
 }
 
-/// The items of a group on one surface.
-fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
-    let l = &app.look;
-    let f = face::now();
+/// What colour the tiles of Material have.
+fn tile(l: &Look) -> Color {
+    alpha(l.accent, if l.paper_dark() { 0.09 } else { 0.07 })
+}
+/// The surface under a group of things. `tiles`: they bring their own. `n` makes torn paper differ.
+pub fn surface<'a>(
+    l: &Look,
+    n: usize,
+    tiles: bool,
+    body: container::Container<'a, Message>,
+) -> El<'a> {
+    // What is inside keeps its own distance from the edge.
+    let body = container(body).width(Fill);
     let dark = l.paper_dark();
-    let n = items.len();
-    let side = match f {
-        Face::Minimal | Face::Magazine => 0.0,
-        Face::Material | Face::Glass => 22.0,
-        _ => 18.0,
-    };
-    // Material has a tile for every item. The others draw a line between them.
-    let tiles = f == Face::Material;
-    let tile = alpha(l.accent, if dark { 0.09 } else { 0.07 });
-    let rows = items.into_iter().enumerate().map(|(i, it)| {
-        let r = line(l, it, side);
-        if tiles {
-            let (big, little) = (24.0, 6.0);
-            let (top, end) =
-                (if i == 0 { big } else { little }, if i + 1 == n { big } else { little });
-            let round = iced::border::Radius::default().top(top).bottom(end);
-            return container(r).width(Fill).style(plate_bare(tile, round)).into();
-        }
-        if i + 1 == n {
-            return r;
-        }
-        let rule = container(hline(if f == Face::Comic || f == Face::Arcade {
-            alpha(l.p.ink, 0.35)
-        } else {
-            l.line_soft()
-        }));
-        column![r, rule.padding([0.0, side])].into()
-    });
-    let body = container(column(rows).spacing(if tiles { 4 } else { 0 })).width(Fill);
     let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
     let black = if dark { Color::BLACK } else { l.p.ink };
     let (paper, lift, ink) = (l.p.paper, l.p.paper_lift, l.p.ink);
@@ -316,9 +300,10 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
         offset: iced::Vector::new(by, by),
         blur_radius: 0.0,
     };
-    let body: El = match f {
+    match face::now() {
         Face::Lithic => body.style(plate(lift, l.line(), l.slab())).into(),
-        Face::Material => body.into(),
+        Face::Material if tiles => body.into(),
+        Face::Material => body.style(plate_bare(tile(l), 24.0)).into(),
         Face::Minimal => column![hline(l.p.ink), body].into(),
         Face::Magazine => {
             column![container(space()).width(Fill).height(4).style(bg(l.p.ink)), body].into()
@@ -343,9 +328,51 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
             let back = plate_bare(alpha(lift, 0.8), 0.0);
             container(crate::ui::faces::cosmos::framed(l, body)).style(back).into()
         }
+        Face::Scrapbook => {
+            let body = body.padding(pad(16.0, 0.0, 14.0, 0.0));
+            crate::ui::faces::scrapbook::card(l, n, body)
+        }
+    }
+}
+
+/// The items of a group on one surface.
+fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
+    let l = &app.look;
+    let f = face::now();
+    let n = items.len();
+    let side = match f {
+        Face::Minimal | Face::Magazine => 0.0,
+        Face::Material | Face::Glass => 22.0,
+        _ => 18.0,
     };
+    // Material has a tile for every item. The others draw a line between them.
+    let tiles = f == Face::Material;
+    let tile = tile(l);
+    let rows = items.into_iter().enumerate().map(|(i, it)| {
+        let r = line(l, it, side);
+        if tiles {
+            let (big, little) = (24.0, 6.0);
+            let (top, end) =
+                (if i == 0 { big } else { little }, if i + 1 == n { big } else { little });
+            let round = iced::border::Radius::default().top(top).bottom(end);
+            return container(r).width(Fill).style(plate_bare(tile, round)).into();
+        }
+        if i + 1 == n {
+            return r;
+        }
+        let rule = container(hline(if f == Face::Comic || f == Face::Arcade {
+            alpha(l.p.ink, 0.35)
+        } else {
+            l.line_soft()
+        }));
+        column![r, rule.padding([0.0, side])].into()
+    });
+    let body = container(column(rows).spacing(if tiles { 4 } else { 0 })).width(Fill);
+    let body = surface(l, title.len(), tiles, body);
     let name = if f == Face::Cosmos {
         label(title).font(theme::display()).size(27.0)
+    } else if f == Face::Scrapbook {
+        label(title).font(theme::display()).size(48.0)
     } else {
         label(title).font(theme::bold()).size(fs::LG)
     };

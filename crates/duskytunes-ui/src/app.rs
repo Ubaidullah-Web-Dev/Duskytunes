@@ -329,7 +329,8 @@ pub enum Message {
     SoloPoll,
     Statue(Option<stone::Statue>),
     Rescaled(window::Id, f32),
-    HeroStyle(Shape),
+    /// None: what belongs to the interface.
+    HeroStyle(Option<Shape>),
 
     HushDownloads,
     OpenCard(Value),
@@ -366,7 +367,12 @@ pub enum Message {
     ToggleSub,
     SortBy(&'static str),
     StartRadio(&'static str, String, String),
-    Enqueue { items: Vec<Value>, from: String, continuation: Option<String>, next: bool },
+    Enqueue {
+        items: Vec<Value>,
+        from: String,
+        continuation: Option<String>,
+        next: bool,
+    },
     RemoveRow(usize),
     Unqueue(usize),
     ClearQueue,
@@ -481,7 +487,7 @@ pub struct App {
     pub sidebar_open: bool,
     pub panel_open: bool,
     pub poster: bool,
-    faces_read: u8,
+    faces_read: u32,
     pub panel_lyrics: bool,
     pub lyrics: Lyrics,
     pub radio: Radio,
@@ -742,7 +748,7 @@ impl App {
             sidebar_open: false,
             panel_open: face::now() == Face::Lithic,
             poster: false,
-            faces_read: 1 << face::now() as u8,
+            faces_read: 1 << face::now() as u32,
             panel_lyrics: false,
             lyrics: Lyrics::default(),
             radio: Radio::default(),
@@ -1152,6 +1158,14 @@ impl App {
         self.viz.hero.unwrap_or(own)
     }
 
+    /// The next one, or the one before. Between the last and the first is the interface's own.
+    pub fn hero_step(&self, back: bool) -> Option<Shape> {
+        if face::now() == Face::Lithic {
+            return Some(self.hero_shape().step(back));
+        }
+        Shape::cycle(self.viz.hero, back)
+    }
+
     pub fn hero_live(&self) -> bool {
         let page = if self.stage {
             face::now() != Face::Lithic
@@ -1273,7 +1287,10 @@ impl App {
             Message::Poster => {
                 self.stage = self.pb.now.is_some();
                 self.poster = self.stage
-                    && matches!(face::now(), Face::Comic | Face::Ink | Face::Metro | Face::Cosmos);
+                    && matches!(
+                        face::now(),
+                        Face::Comic | Face::Ink | Face::Metro | Face::Cosmos | Face::Scrapbook
+                    );
                 self.lyrics.held = false;
             }
             Message::Interface(f) => return self.change_face(f),
@@ -1619,7 +1636,7 @@ impl App {
                 return self.say(what, ToastKind::Info);
             }
             Message::HeroStyle(s) => {
-                self.viz.hero = Some(s);
+                self.viz.hero = s;
                 self.save_viz();
             }
 
@@ -2171,7 +2188,7 @@ impl App {
     fn change_face(&mut self, f: Face) -> Task<Message> {
         self.prefs.set("interface", f.key());
         self.prefs.save();
-        let bit = 1 << f as u8;
+        let bit = 1 << f as u32;
         let new = if self.faces_read & bit == 0 { f.fonts() } else { &[] };
         self.faces_read |= bit;
         let read = new.iter().map(|b| iced::font::load(*b).discard());
@@ -2236,7 +2253,11 @@ impl App {
         if self.stack.len() > 50 {
             self.stack.remove(1);
         }
-        self.load_page();
+        if page == Page::Home && !self.home.sections.is_empty() && self.home.error.is_empty() {
+            self.ask_home(self.home.selected.clone());
+        } else {
+            self.load_page();
+        }
         if page == Page::Search && !q.is_empty() && q != self.search.searched {
             self.search.query = q;
             self.run_search();
@@ -2921,9 +2942,13 @@ impl App {
     }
 
     fn load_home(&mut self, selected: String) {
+        self.home.sections.clear();
+        self.ask_home(selected);
+    }
+    /// What is on the page stays until the answer is there.
+    fn ask_home(&mut self, selected: String) {
         let h = &mut self.home;
         h.request += 1;
-        h.sections.clear();
         h.continuation = None;
         h.loading = true;
         h.loading_more = false;
@@ -4243,6 +4268,16 @@ mod tests {
     }
 
     #[test]
+    fn every_interface_loads_its_fonts_once() {
+        let (mut a, _rx) = app();
+        a.faces_read = 0;
+        for (i, f) in Face::ALL.into_iter().enumerate() {
+            let _ = a.change_face(f);
+            assert_eq!(a.faces_read.count_ones() as usize, i + 1, "{f:?}");
+        }
+    }
+
+    #[test]
     fn home_pages_append_and_stop() {
         let (mut a, mut rx) = app();
         a.load_home(String::new());
@@ -4261,6 +4296,14 @@ mod tests {
         assert!(a.home.continuation.is_none(), "an empty page ends the feed");
         let _ = a.reply(Pending::Home(r - 1), Ok(json!({ "sections": [] })));
         assert_eq!(a.home.sections.len(), 1, "a stale reply changes nothing");
+        let ready = |a: &App| a.page_ready().0;
+        a.navigate(Page::Library, json!({}));
+        a.navigate(Page::Home, json!({}));
+        assert!(a.home.loading && ready(&a), "the page stays while it is asked for again");
+        let r = a.home.request;
+        let new = json!({ "sections": [{ "title": "B" }, { "title": "C" }] });
+        let _ = a.reply(Pending::Home(r), Ok(new));
+        assert!(a.home.sections.len() == 2 && ready(&a));
     }
 
     #[test]

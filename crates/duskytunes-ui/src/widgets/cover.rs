@@ -12,6 +12,7 @@ use iced::widget::image::{FilterMethod, Handle};
 use iced::{
     window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Transformation, Vector,
 };
+use iced_wgpu::tilting;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -25,6 +26,21 @@ struct Spot {
     radius: Radius,
     handle: Option<Handle>,
     frame: u64,
+    lean: Leans,
+}
+/// How far a cover is turned, and how far that moves its middle.
+#[derive(Debug, Clone, Copy, Default)]
+struct Leans {
+    angle: f32,
+    by: Vector,
+}
+impl Leans {
+    fn now(b: Rectangle) -> Leans {
+        let Some((angle, pivot)) = tilting::now() else { return Leans::default() };
+        let (v, (sin, cos)) = (b.center() - pivot, angle.sin_cos());
+        let by = Vector::new(v.x * (cos - 1.0) - v.y * sin, v.x * sin + v.y * (cos - 1.0));
+        Leans { angle, by }
+    }
 }
 struct Flight {
     to: &'static str,
@@ -38,6 +54,8 @@ struct Flight {
 #[derive(Default)]
 struct Sky {
     spots: HashMap<&'static str, Spot>,
+    /// Known when a cover is drawn, not when it is placed.
+    leans: HashMap<&'static str, Leans>,
     flight: Option<Flight>,
     frame: u64,
     now: Option<Instant>,
@@ -184,7 +202,8 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
             SKY.with_borrow_mut(|sky| {
                 sky.tick(*now);
                 let handle = s.shown.clone();
-                let end = Spot { place, radius: self.radius, handle, frame: sky.frame };
+                let lean = sky.leans.get(self.name).copied().unwrap_or_default();
+                let end = Spot { place, radius: self.radius, handle, frame: sky.frame, lean };
                 if !s.there {
                     s.there = true;
                     let from = sky.before(self.name).filter(|f| {
@@ -233,8 +252,11 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
         viewport: &Rectangle,
     ) {
         let s = tree.state.downcast_ref::<State>();
-        let away = SKY.with_borrow(|k| k.flight.as_ref().is_some_and(|f| f.to == self.name));
         let b = layout.bounds();
+        let away = SKY.with_borrow_mut(|k| {
+            k.leans.insert(self.name, Leans::now(b));
+            k.flight.as_ref().is_some_and(|f| f.to == self.name)
+        });
         if away || !b.intersects(viewport) {
             return;
         }
@@ -265,7 +287,9 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
             if let Some(h) = old {
                 draw(r, h, self.filter, b, self.radius, 1.0);
                 if let Some(h) = self.handle.as_ref().filter(|_| k > 0.0) {
-                    r.with_layer(b, |r| {
+                    // A turned cover reaches out of its place.
+                    let out = b.width * tilting::now().map_or(0.0, |t| t.0.sin().abs());
+                    r.with_layer(b.expand(out), |r| {
                         let size = 1.0 + 0.07 * (1.0 - k);
                         let c = b.center();
                         let to = Transformation::translate(c.x, c.y)
@@ -394,7 +418,15 @@ impl<M> Widget<M, Theme, Renderer> for Flights {
                 height: part(a.height, b.height, k),
             };
             let radius = corners(f.from.radius, f.end.radius, k.clamp(0.0, 1.0));
-            r.with_layer(layout.bounds(), |r| draw(r, &f.handle, f.filter, at, radius, 1.0));
+            let to = s.leans.get(f.to).copied().unwrap_or_default();
+            let (from, k) = (f.from.lean, k.clamp(0.0, 1.0));
+            let at = at + from.by * (1.0 - k) + to.by * k;
+            let angle = part(from.angle, to.angle, k);
+            r.with_layer(layout.bounds(), |r| {
+                tilting::tilted(angle, at.center(), || {
+                    draw(r, &f.handle, f.filter, at, radius, 1.0);
+                });
+            });
         });
     }
 }
@@ -418,6 +450,7 @@ mod tests {
             radius: 0.0.into(),
             handle: None,
             frame,
+            lean: Leans::default(),
         };
         s.tick(ms(0));
         s.tick(ms(0));

@@ -5,8 +5,39 @@ const ROUNDS_ITSELF = -1;
 fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     switch i32(s.p.x) {
         case 9: { return cosmos(at, size); }
+        case 10: { return scrapbook(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// A polaroid held by tape, and a line of the pen. ink: ink, paper, tape, pen, picture, its light.
+fn scrapbook(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = at - size * 0.5;
+    let u = size.y / 100.0;
+    let q = turn(v + vec2(size.x * 0.12, 0.0), -0.09);
+    let half = vec2(31.0, 36.0) * u;
+    let g = abs(fract(at / 16.0) - 0.5) * 16.0;
+    var c = vec4(s.ink[0].rgb, clamp(max(g.x, g.y) - 7.4, 0.0, 1.0) * 0.12);
+    let far = clamp(1.0 - box(q - vec2(0.0, 2.5), half - 1.0, 2.0) / 7.0, 0.0, 1.0);
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), far * far * 0.3);
+    c = over(c, s.ink[1], edge(box(q, half, 1.0)));
+    let p = q + vec2(0.0, 5.5 * u);
+    let pic = box(p, vec2(27.0) * u, 0.0);
+    c = over(c, s.ink[4], edge(pic));
+    // A hill and a sun are enough for a picture.
+    c = over(c, s.ink[5], edge(max(pic, length(p - vec2(9.0, -7.0) * u) - 8.0 * u)));
+    c = over(c, vec4(0.0, 0.0, 0.0, 0.3), edge(max(pic, (6.0 - 7.0 * sin(p.x / u * 0.09 + 0.6)) * u - p.y)));
+    let t = turn(q + vec2(0.0, 36.0 * u), 0.1);
+    c = over(c, s.ink[2], edge(box(t, vec2(14.0, 5.0) * u, 0.0)) * 0.85);
+    let w = v - vec2(size.x * 0.27, 0.0);
+    let x = clamp(w.x / (13.0 * u), -1.0, 1.0);
+    for (var i = 0; i < 3; i++) {
+        let y = (f32(i) - 1.0) * 15.0 * u;
+        let long = select(1.0, 0.55, i == 2);
+        let line = abs(w.y - y - sin(w.x / u * 0.5 + f32(i) * 2.0) * 2.2 * u) * 0.75 - 1.1;
+        c = over(c, select(s.ink[0], s.ink[3], i == 1), edge(max(line, max(-w.x - 13.0 * u, w.x + 13.0 * u - 26.0 * u * long))));
+    }
+    return c;
 }
 
 /// ink: gold, stars.

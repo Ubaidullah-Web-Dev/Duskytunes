@@ -534,15 +534,33 @@ pub fn playing_cover<'a>(
     px: f32,
     radius: impl Into<iced::border::Radius>,
 ) -> El<'a> {
+    let pic = bare_cover(app, name, url, px, radius);
+    if name == crate::widgets::cover::BAR {
+        return pic;
+    }
+    let w = if app.film.showing() { super::film::size(app, px).0 } else { px };
+    super::film::switched(app, pic, w)
+}
+/// The same without the switch between cover and video.
+pub fn bare_cover<'a>(
+    app: &App,
+    name: &'static str,
+    url: &str,
+    px: f32,
+    radius: impl Into<iced::border::Radius>,
+) -> El<'a> {
     use crate::widgets::cover::BAR;
     if app.film.showing() && name != BAR {
         let (w, h) = super::film::size(app, px);
-        return super::film::switched(app, super::film::screen(app, name, url, w, h), w);
+        return super::film::screen(app, name, url, w, h);
     }
     let radius = radius.into();
     let pic = crate::widgets::cover::Cover {
         name,
-        base: artwork(app, url, px, radius, "music"),
+        base: match crate::face::now() {
+            crate::face::Face::Scrapbook => plain_art(app, url, px, radius, "music"),
+            _ => artwork(app, url, px, radius, "music"),
+        },
         handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
         radius,
         filter: cover_filter(),
@@ -550,16 +568,35 @@ pub fn playing_cover<'a>(
             && (app.stage || app.theatre || app.route().media.scroll < 4.0),
         film: false,
     };
-    if name == BAR {
-        pic.into()
-    } else {
-        super::film::switched(app, pic, px)
-    }
+    pic.into()
 }
 
 /// Paler while it cannot be played because there is no internet.
 pub fn reachable<'a>(app: &App, item: &serde_json::Value, el: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::dim::dim(!app.pb.within_reach(item), el).into()
+}
+
+/// Only the picture, without a line around it, for what brings a frame of its own.
+pub fn plain_art<'a>(
+    app: &App,
+    url: &str,
+    px: f32,
+    radius: impl Into<iced::border::Radius>,
+    placeholder: &str,
+) -> El<'a> {
+    let src = cover_key(app, url, px);
+    let radius = radius.into();
+    if let Some(a) = app.art.get(&src) {
+        let pic = image(a.handle.clone()).width(px).height(px).border_radius(radius);
+        return crate::widgets::shown(&a.seen, pic.content_fit(iced::ContentFit::Cover)).into();
+    }
+    let c = alpha(Color::WHITE, 0.4);
+    let empty = container(icon(placeholder, (px * 0.36).round()).color(c)).center(px);
+    if src.is_empty() {
+        return empty.into();
+    }
+    let want = src.clone();
+    sensor(empty).key(src).anticipate(200).on_show(move |_| Message::WantArt(want.clone())).into()
 }
 
 pub fn artwork<'a>(
@@ -571,6 +608,10 @@ pub fn artwork<'a>(
 ) -> El<'a> {
     let l = &app.look;
     let radius = radius.into();
+    if crate::face::now() == crate::face::Face::Scrapbook && px >= 30.0 {
+        let round = radius.top_left >= px / 2.0 - 1.0;
+        return super::faces::scrapbook::print(app, url, px, round, placeholder);
+    }
     let src = cover_key(app, url, px);
     match app.art.get(&src) {
         Some(a) => over(
@@ -727,7 +768,10 @@ pub fn heading<'a>(l: &Look, name: Option<&str>, title: &str) -> El<'a> {
     if let Some(n) = name {
         r = r.push(icon(n, fs::LG).color(l.accent));
     }
-    r.push(label(title).font(theme::display()).size(fs::XL + 2.0).color(l.p.ink).fill()).into()
+    r.push(
+        label(title).font(theme::display()).size(theme::head(fs::XL + 2.0)).color(l.p.ink).fill(),
+    )
+    .into()
 }
 
 pub fn explicit<'a>(l: &Look) -> El<'a> {

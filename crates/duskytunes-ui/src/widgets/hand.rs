@@ -29,6 +29,7 @@ fn pen(face: Face) -> Pen {
         Face::Ink => Pen { nib: Some((1.5, -1.3)), ..of(0.75, "round", "round") },
         Face::Metro => of(2.0, "square", "miter"),
         Face::Cosmos => of(1.2, "round", "round"),
+        Face::Scrapbook => Pen { nib: Some((0.7, -0.5)), ..of(1.3, "round", "round") },
     }
 }
 

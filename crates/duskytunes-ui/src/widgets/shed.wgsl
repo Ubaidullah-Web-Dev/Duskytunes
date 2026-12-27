@@ -105,6 +105,13 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let long = select(15.0, 30.0, abs(fract(turn / 6.2831853 * 12.0) - 0.5) > 0.45);
             wide = select(2.5, long, mark > 0.86);
         }
+        // Scrapbook: a hole torn into the page, white along the edge.
+        case 10: {
+            let jag = (noise(turn * 22.0 + 140.0, 1.0) - 0.5) * 26.0
+                + (noise(turn * 90.0 + 600.0, 2.0) - 0.5) * 9.0;
+            d = length(v) - far * 1.1 * t + jag * min(t * 6.0, 1.0);
+            wide = 7.0 + 11.0 * noise(turn * 40.0 + 260.0, 3.0);
+        }
         // Lithic: a cut stone.
         default: {
             let q = abs(v);

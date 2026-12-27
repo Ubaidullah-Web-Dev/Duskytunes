@@ -37,6 +37,15 @@ pub fn set_ground(light: bool) {
     LIGHT.store(light, Ordering::Relaxed);
 }
 
+/// The size of a heading. Handwriting has small letters and is set larger.
+pub fn head(size: f32) -> f32 {
+    if face::now() == face::Face::Scrapbook {
+        size * 1.7
+    } else {
+        size
+    }
+}
+
 pub fn natural_line(f: Font) -> f32 {
     if f.family == GOTHIC.family {
         1.22
@@ -50,6 +59,10 @@ pub fn natural_line(f: Font) -> f32 {
         1.27
     } else if f.family == face::ORBIT.family {
         1.445
+    } else if f.family == face::PEN.family {
+        1.0
+    } else if f.family == face::TYPED.family {
+        1.08
     } else if f.family == face::ROUND.family || f.family == face::MINCHO.family {
         1.3
     } else {
@@ -65,6 +78,10 @@ pub fn letter(f: Font) -> f32 {
         0.42
     } else if f.family == face::TIGHT.family || f.family == face::DIDONE_LARGE.family {
         0.46
+    } else if f.family == face::PEN.family {
+        0.33
+    } else if f.family == face::TYPED.family {
+        0.57
     } else {
         0.5
     }

@@ -213,8 +213,15 @@ pub fn focus(app: &App) -> El<'_> {
     let veil = container(icon(icon_now, fs::TITLE).color(Color::WHITE))
         .center(art)
         .style(plate_bare(alpha(Color::BLACK, 0.4), l.slab()));
-    let cover = playing_cover(app, FRONT, &t.thumbnail(), art, l.slab());
-    let cover: El = if app.film.showing() {
+    let f = face::now();
+    let cover = match f {
+        Face::Lithic => playing_cover(app, FRONT, &t.thumbnail(), art, l.slab()),
+        Face::Scrapbook => super::faces::scrapbook::large(app, &t.thumbnail(), (art * 0.8).round()),
+        _ => playing_cover(app, FRONT, &t.thumbnail(), art, super::theatre::round(art)),
+    };
+    // A dark square would stand over covers of another shape.
+    let square = matches!(f, Face::Lithic | Face::Minimal | Face::Magazine | Face::Metro);
+    let cover: El = if app.film.showing() || !square && app.flash.is_empty() {
         cover
     } else if app.flash.is_empty() {
         crate::widgets::reveal(cover, veil).from(0.0, 14.0).into()
@@ -292,7 +299,19 @@ pub fn focus(app: &App) -> El<'_> {
     ]
     .spacing(20);
     let front = container(body).padding(pad(24.0, 40.0, 28.0, 40.0)).width(Fill).height(Fill);
+    // Some have a place of their own, in the others the room takes the colours of the cover.
+    let own = matches!(f, Face::Arcade | Face::Comic | Face::Ink | Face::Cosmos | Face::Scrapbook);
     let behind: El = match &app.room {
+        _ if own => {
+            // Small words stand right on it, so the strong ones are toned down.
+            let k = match f {
+                Face::Arcade => 0.66,
+                Face::Ink => 0.5,
+                _ => 0.0,
+            };
+            let veil = container(space()).width(Fill).height(Fill).style(bg(alpha(l.p.paper, k)));
+            stack![super::faces::backdrop(app), veil].into()
+        }
         Some(r) => {
             image(r.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into()
         }

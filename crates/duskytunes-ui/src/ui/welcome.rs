@@ -323,6 +323,7 @@ fn wide_plate<'a>(
     let b = b.on_press(Message::Welcome(msg)).style(|_, _| looks::Style::default());
     let round = match face::now() {
         Face::Material | Face::Glass | Face::Metro | Face::Cosmos => 23.0,
+        Face::Scrapbook => 2.0,
         _ => l.radius(),
     };
     let (back, line, hot) = if loud {
@@ -352,7 +353,7 @@ fn head<'a>(app: &App, w: &Welcome, title: &str, sub: &str) -> El<'a> {
     let f = theme::display();
     let fits = room / (title.chars().count() as f32 * theme::letter(f) * 1.12);
     let most = if face::now() == Face::Arcade { 34.0 } else { 58.0 };
-    let most = if low(app) { most * 0.76 } else { most };
+    let most = theme::head(if low(app) { most * 0.76 } else { most });
     let title = letters(loud(title), f, fits.min(most), l.p.ink).gone(w.leaving);
     let sub = para(sub.to_string())
         .font(theme::ui())
@@ -374,7 +375,7 @@ fn hello<'a>(app: &'a App, w: &Welcome) -> El<'a> {
     let (hi, sub, go) = if w.knows {
         (
             "Say hello to the new",
-            "Eight interfaces, music videos, better lyrics and new shortcuts. Take a quick look around.",
+            "Twenty-five interfaces, music videos, better lyrics and new shortcuts. Take a quick look around.",
             "Show me",
         )
     } else {
@@ -441,7 +442,7 @@ fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
         .map(|(k, name)| (name.to_string(), tone == k, Message::Set(Set::Pref(key, json!(k)))));
     let tones = float::segments(l, "welcome-tone", tones.into());
     let sub = if w.knows {
-        "Lithic is the one you know. The other seven change the whole app, even how things move."
+        "Lithic is the one you know. The others change the whole app, even how things move."
     } else {
         "The whole app changes with it: pages, menus, lyrics, even how things move."
     };

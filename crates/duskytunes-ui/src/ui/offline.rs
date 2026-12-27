@@ -31,6 +31,7 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos => (l.p.paper_lift, l.accent),
+        Face::Scrapbook => (mix(l.p.paper_lift, face::chord(&l.t, l.accent)[2], 0.3), l.p.ink),
         Face::Comic | Face::Metro => {
             let c = face::chord(&l.t, l.accent)[2];
             (c, face::on(c))

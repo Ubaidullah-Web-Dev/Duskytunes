@@ -146,7 +146,10 @@ pub fn view(app: &App) -> El<'_> {
         row![
             column![
                 row![mono("Listening session".into(), l.ink_muted())].spacing(8).align_y(Center),
-                label("Listen Together").font(theme::display()).size(fs::LG).color(l.p.ink),
+                label("Listen Together")
+                    .font(theme::display())
+                    .size(theme::head(fs::LG))
+                    .color(l.p.ink),
             ]
             .spacing(1)
             .width(Fill),

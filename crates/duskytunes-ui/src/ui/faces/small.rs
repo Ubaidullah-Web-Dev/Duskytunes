@@ -42,6 +42,7 @@ fn line(app: &App, h: f32) -> El<'_> {
             (rail, [hot, mix(hot, ground, 0.56), ink])
         }
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
+        Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         _ => (Rail::Line(3.0), [hot, alpha(ink, 0.18), ink]),
     };
     seek(app, rail, h, inks)
@@ -121,6 +122,14 @@ fn cut(px: f32) -> iced::border::Radius {
     }
 }
 
+/// The cover of a small player. On the white of its photo in Scrapbook.
+fn held<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
+    if face::now() != Face::Scrapbook {
+        return playing_cover(app, name, art, px, cut(px));
+    }
+    scrapbook::snap_now(app, name, art, (px * 0.84).round(), None, -2.6, None)
+}
+
 fn names<'a>(app: &App, size: f32) -> El<'a> {
     let [ink, _, quiet] = inks(app);
     let t = small(app);
@@ -130,6 +139,7 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
     let k = match f {
         Face::Arcade => 0.72,
         Face::Comic => 1.1,
+        Face::Scrapbook => 1.55,
         _ => 1.0,
     };
     let title = label(title).font(title_font()).size(size * k).color(ink).fill();
@@ -205,6 +215,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Glass => glass::mini_ground(app),
         Face::Ink => ink::mini_ground(app, s),
         Face::Cosmos => cosmos::sky(app, app.playing()),
+        Face::Scrapbook => scrapbook::page(app),
         _ => space().width(Fill).height(Fill).into(),
     }
 }
@@ -218,6 +229,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Comic => comic::mini(app, s, tools),
         Face::Metro => metro::mini(app, s, tools),
         Face::Cosmos => cosmos::mini(app, s, tools),
+        Face::Scrapbook => scrapbook::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }
@@ -240,7 +252,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else {
         let art = 56.0;
         let t = small(app);
-        let pic = playing_cover(app, spot::BAR, &t.art, art, cut(art));
+        let pic = held(app, spot::BAR, &t.art, art);
         let [ink, hot, _] = inks(app);
         let head =
             row![grip(row![pic, names(app, 19.0)].spacing(12).align_y(Center)), enlarge(ink, hot)]
@@ -277,7 +289,11 @@ fn singing(app: &App, h: f32) -> Option<El<'_>> {
     }
     let [ink, _, _] = inks(app);
     let f = face::now();
-    let size = if f == Face::Arcade { h * 0.42 } else { h * 0.58 };
+    let size = match f {
+        Face::Arcade => h * 0.42,
+        Face::Scrapbook => h * 0.86,
+        _ => h * 0.58,
+    };
     let font = title_font();
     let mut words =
         sung(app, 0, size, font, (ink, alpha(ink, 0.45))).centred().within(h).least(11.0);
@@ -312,10 +328,11 @@ fn close(app: &App, s: Size, edge: f32) -> El<'_> {
     let art = if words.is_some() { room - SUNG } else { room };
     let shape = film::size(app, 1.0);
     let art = art.min((s.width - 2.0 * edge) * 0.46 / shape.0.max(1.0)).max(48.0);
-    let pic = grip(playing_cover(app, spot::MINI, &t.art, art, cut(art)));
+    let pic = grip(held(app, spot::MINI, &t.art, art));
     let (title, k) = match f {
         Face::Arcade => (t.title.to_uppercase(), 0.7),
         Face::Comic => (t.title.to_uppercase(), 1.12),
+        Face::Scrapbook => (t.title, 1.5),
         _ => (t.title, 1.0),
     };
     let size = (art * 0.23).clamp(17.0, 25.0);
@@ -356,7 +373,7 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
     let t = small(app);
     let rows = h >= 150.0;
     let art = (h - 2.0 * edge).min(w * 0.3).max(48.0);
-    let pic = grip(playing_cover(app, spot::MINI, &t.art, art, cut(art)));
+    let pic = grip(held(app, spot::MINI, &t.art, art));
     let space_w = w - film::size(app, art).0 - 2.0 * edge;
     let name = grip(names(app, if h >= 200.0 { 24.0 } else { 18.0 }));
     let big = if h >= 110.0 { 48.0 } else { 40.0 };
@@ -378,6 +395,12 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
             c = c.push(tools(app, None, space_w));
         }
         c.spacing(4).into()
+    } else if h >= 108.0 && space_w < 330.0 {
+        // The buttons go down to the timeline, or next to them nothing is left for the title.
+        let foot = row![keys(app, 38.0), line(app, 16.0)].spacing(8).align_y(Center);
+        column![row![name, enlarge(ink, hot)].align_y(Center), space::vertical(), foot]
+            .height(h - 2.0 * edge)
+            .into()
     } else {
         let under = h >= 96.0;
         // What names, keys and gaps leave over. The timeline matters more than the small buttons.

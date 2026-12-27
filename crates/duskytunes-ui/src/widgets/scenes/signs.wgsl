@@ -73,7 +73,8 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 6: { return bold(v, k); }
         case 7: { return brush(v, k); }
         case 8: { return line(v, k); }
-        default: { return rays(v, k); }
+        case 9: { return rays(v, k); }
+        default: { return by_pen(v, k); }
     }
 }
 
@@ -206,6 +207,24 @@ fn rays(v: vec2<f32>, k: f32) -> f32 {
     return e(mix(play, spark(q, vec2(2.7, 9.6), 0.86), k));
 }
 
+/// Coloured in by hand, with an outline that does not quite meet it.
+fn by_pen(v: vec2<f32>, k: f32) -> f32 {
+    let shake = vec2(fog(v * 0.55 + 3.0) - 0.5, fog(v * 0.55 + 21.0) - 0.5) * 1.5;
+    let d = scrap(v + shake, k);
+    if (u < 1.0) { return e(d - 0.3); }
+    let line = abs(scrap(v - vec2(0.75, -0.6) - shake * 0.7, k) - 0.5) - thin(0.36);
+    let hatch = abs(fract((v.x + v.y * 0.7) / 3.1) - 0.5) * 3.1;
+    let light = 0.22 * e(0.42 - hatch) * ease(1.4, 2.4, u);
+    return max(e(d) * (1.0 - light), e(line));
+}
+fn scrap(v: vec2<f32>, k: f32) -> f32 {
+    let a = four(v, mix(vec2(6.6, 4.0), vec2(6.3, 4.6), k), mix(vec2(13.4, 8.0), vec2(9.8, 4.9), k),
+                    mix(vec2(13.4, 16.0), vec2(10.1, 19.2), k), mix(vec2(7.0, 20.2), vec2(6.7, 19.5), k));
+    let b = four(v, mix(vec2(11.4, 6.8), vec2(14.2, 4.8), k), mix(vec2(19.6, 11.6), vec2(17.6, 4.4), k),
+                    mix(vec2(19.6, 12.2), vec2(17.3, 19.4), k), mix(vec2(11.4, 17.4), vec2(13.9, 19.0), k));
+    return min(a, b) - 0.3;
+}
+
 // ---- next and previous ----
 
 fn skip(face: i32, v: vec2<f32>) -> f32 {
@@ -213,6 +232,13 @@ fn skip(face: i32, v: vec2<f32>) -> f32 {
     if (face == 5 || face == 6) {
         let a = turning(face, (v - vec2(8.0, 12.0)) / 0.74 + 12.0, 0.0);
         return max(a, turning(face, (v - vec2(16.6, 12.0)) / 0.74 + 12.0, 0.0));
+    }
+    if (face == 10) {
+        // An arrow in one stroke, against a line.
+        let w = v + vec2(fog(v * 0.4) - 0.5, fog(v * 0.4 + 9.0) - 0.5) * 1.1;
+        var d = min(reach(w, vec2(2.6, 13.4), vec2(8.6, 11.6)), reach(w, vec2(8.6, 11.6), vec2(16.0, 12.2)));
+        d = min(d, min(reach(w, vec2(11.0, 6.9), vec2(16.4, 12.2)), reach(w, vec2(16.4, 12.2), vec2(10.8, 17.0))));
+        return e(min(d, reach(w, vec2(20.4, 5.8), vec2(20.0, 18.4))) - max(1.0, 0.75 / u));
     }
     bare = true;
     let arrow = turning(face, (v - vec2(9.8, 12.0)) / 0.84 + 12.0, 0.0);
@@ -324,7 +350,7 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let c = over(none, lit(ground, 0.12 * h), e(d));
             return over(c, s.ink[2], e(abs(d + 1.35) - thin(0.36)) * 0.9);
         }
-        default: {
+        case 9: {
             // The sun of an old map. Its rays go round while music plays.
             let g = turn(q, t * 0.12);
             let w = (atan2(g.x, -g.y) / (2.0 * PI) + 1.0) * 16.0 + 0.5;
@@ -335,11 +361,39 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let c = over(none, ground, e(ray));
             return over(c, lit(ground, 0.12 * h), e(length(q) - 7.9));
         }
+        default: {
+            // A postage stamp. It comes loose under the pointer, and is cancelled when music plays.
+            let g = turn(q, 0.07 * h - 0.035 * k) / (1.0 + 0.03 * h - 0.04 * down);
+            let low = 0.2 + 0.5 * h;
+            var c = over(none, vec4(0.0, 0.0, 0.0, 0.22), e(stamp(g - vec2(low, 0.5 + low))) );
+            let paper = stamp(g);
+            c = over(c, lit(ground, 0.12 * h), e(paper));
+            let field = box(g, vec2(7.35), 0.0) + (fog(g * 1.3) - 0.5) * 0.25;
+            c = over(c, s.ink[2], e(abs(field) - thin(0.2)) * ease(1.2, 2.0, u) * 0.85);
+            // The postmark: two rings and the waves beside them.
+            let m = g - vec2(6.6, 6.4);
+            let r = length(m) + (fog(g * 0.8) - 0.5) * 0.5;
+            var ink = min(abs(r - 5.4), abs(r - 3.9)) - 0.22;
+            let wave = m.y - 0.7 * sin(m.x * 1.1);
+            ink = min(ink, max(abs(fract(wave / 2.1) - 0.5) * 2.1 - 0.2, max(m.x + 5.6, abs(m.y) - 4.0)));
+            let dry = ease(0.25, 0.6, fog(g * 1.6 + 5.0));
+            return over(c, vec4(0.0, 0.0, 0.0, 0.32), e(max(ink, paper)) * dry * k * ease(1.5, 2.4, u));
+        }
     }
 }
 fn keycap(p: vec2<f32>) -> f32 {
     let a = abs(p);
     return max(max(a.x, a.y) - 9.0, (a.x + a.y - 15.2) * 0.7071);
+}
+
+/// Paper with half holes along its edges.
+fn stamp(p: vec2<f32>) -> f32 {
+    let a = abs(p);
+    let along = select(p.x, p.y, a.x > a.y);
+    let g = 2.66;
+    let i = clamp(floor(along / g + 0.5), -3.0, 3.0) * g;
+    let hole = length(vec2(max(a.x, a.y) - 9.55, along - i)) - 0.78;
+    return max(max(a.x, a.y) - 9.3, -hole);
 }
 
 // ---- what the player bar lies on ----
@@ -457,7 +511,7 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             // One row has the second colour, as lines have in the real ones.
             return over(c, b, tile * select(0.0, 0.24, row == floor(h / g.y) - 1.0) * (0.55 + 0.45 * odd) * k);
         }
-        default: {
+        case 9: {
             // A cloud of gas, brightest where the star of the song is.
             let p = at * 0.0052 + vec2(t * 0.012, 0.0);
             let n = lump(p + lump(p * 1.7 + 3.0) * 0.9);
@@ -466,6 +520,20 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let near = exp(-d * d) * (0.8 + 0.8 * low);
             c = over(c, b, smoothstep(0.42, 0.86, m) * 0.36 * k);
             return over(c, a, smoothstep(0.34, 0.85, n) * (0.1 + 0.3 * near) * k);
+        }
+        default: {
+            // Coloured in with two pencils, higher where it is louder.
+            let g = 6.4;
+            let p = at.x + (at.y - h) * 0.62 + (fog(at * 0.05) - 0.5) * 5.0;
+            let i = floor(p / g);
+            let odd = hash(vec2(i, 5.0));
+            let loud = heard(clamp(0.03 + 0.6 * abs(at.x / w * 2.0 - 1.0), 0.0, 1.0));
+            let top = h * (1.0 - (0.34 + 0.62 * loud) * (0.62 + 0.55 * odd));
+            let near = 1.0 - smoothstep(x * w - 14.0, x * w + 14.0, at.x + (odd - 0.5) * 60.0);
+            let stroke = abs(fract(p / g) - 0.5) * g - 1.7 - 0.9 * odd;
+            let rough = 0.45 + 0.75 * fog(vec2(at.x * 0.9, at.y * 0.9));
+            let there = clamp((at.y - top) / 16.0, 0.0, 1.0) * edge(stroke) * rough;
+            return over(c, mix(b, a, near), there * mix(0.15, 0.30, near) * k);
         }
     }
 }
@@ -580,7 +648,7 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let way = e(abs(r - 9.0) - 0.75) * 0.32 * (1.0 - e(stop - 1.9));
             return max(max(way, e(abs(stop - 1.8) - 0.6) * 0.75), train);
         }
-        default: {
+        case 9: {
             // A planet on its way round a star.
             let head = fract(t * 0.42);
             let behind = fract(head - turned);
@@ -589,6 +657,20 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let trail = e(abs(r - 9.2) - thin(0.45)) * (0.2 + 0.8 * pow(1.0 - behind, 3.0));
             let star = e(spark(q, vec2(5.4 + 0.7 * sin(t * 3.0)), 0.62));
             return max(max(trail, star), e(length(q - at) - 2.2));
+        }
+        default: {
+            // The pen goes round and round, as one does to make it write.
+            let head = fract(t * 0.36) * 4.4;
+            var a = 0.0;
+            for (var i = 0; i < 3; i++) {
+                let j = f32(i);
+                let w = fract(turned) + j;
+                let p = q - vec2(cos(j * 2.3), sin(j * 2.3)) * 0.9;
+                let r = 7.9 + 0.55 * j - 0.5 + 0.8 * sin((turned + j * 0.3) * 2.0 * PI * 2.0 + j);
+                let there = step(w, head) * (1.0 - ease(3.2, 4.4, head));
+                a = max(a, e(abs(length(p) - r) - max(0.7, 0.6 / u)) * there);
+            }
+            return a;
         }
     }
 }
@@ -649,10 +731,24 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let stop = length(vec2(x, v.y - y));
             return max(e(box(vec2(x, q.y), vec2(0.95, 10.5), 0.95)), e(stop - 3.0)) * (1.0 - e(stop - 1.35));
         }
-        default: {
+        case 9: {
             let at = vec2(sin(t * 1.7), -cos(t * 1.7)) * 9.4;
             let star = spark(q, vec2(5.6 + 5.0 * bass()), 0.62);
             return max(e(star), e(length(q - at) - 1.6) * 0.85);
+        }
+        default: {
+            // One line of the pen, up and down as loud as it is.
+            var d = 99.0;
+            var old = vec2(-10.6, 0.0);
+            for (var j = 1; j <= 8; j++) {
+                let w = f32(j);
+                let up = select(-1.0, 1.0, j % 2 == 0);
+                let much = 1.6 + 8.0 * heard(0.04 + 0.07 * abs(w - 4.0)) * (1.0 - 0.14 * abs(w - 4.0));
+                let next = select(vec2(-10.6 + w * 2.65, up * much), vec2(10.6, 0.0), j == 8);
+                d = min(d, reach(q, old, next));
+                old = next;
+            }
+            return e(d - max(0.85, 0.7 / u));
         }
     }
 }

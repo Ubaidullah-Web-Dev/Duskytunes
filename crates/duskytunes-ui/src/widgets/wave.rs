@@ -120,6 +120,12 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let by = Transformation::translate(far * turn.sin(), far * (1.0 - turn.cos()));
             (room.expand(110.0), by * scaled(b, 0.86 + 0.14 * k))
         }
+        // Laid down on the page.
+        Face::Scrapbook => {
+            let large = 1.0 + 0.16f32.min(40.0 / b.width.max(1.0)) * (1.0 - past);
+            let down = Transformation::translate(0.0, -16.0 * (1.0 - k));
+            (room.expand(40.0), down * scaled(b, large))
+        }
         // Runs in from the right and stops in its place.
         Face::Metro => (room, Transformation::translate(room.width * (1.0 - k), 0.0)),
     }
@@ -193,10 +199,14 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         }
         let (open, to) = pose(b, t);
         let Some(clip) = open.intersection(viewport) else { return };
-        r.with_layer(clip, |r| {
-            r.with_transformation(to, |r| {
-                // Covers cut themselves off at the edge they are told, not at the one around them.
-                c.draw(tree, r, theme, style, layout, cursor, &(clip * to.inverse()));
+        let seen = if face::now() == Face::Scrapbook { (t * 2.6).min(1.0) } else { 1.0 };
+        iced_wgpu::fading::faded(seen, || {
+            r.with_layer(clip, |r| {
+                r.with_transformation(to, |r| {
+                    // Covers cut themselves off at the edge they are told, not at the one around
+                    // them.
+                    c.draw(tree, r, theme, style, layout, cursor, &(clip * to.inverse()));
+                });
             });
         });
     }

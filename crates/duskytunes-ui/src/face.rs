@@ -20,6 +20,7 @@ pub enum Face {
     Ink,
     Metro,
     Cosmos,
+    Scrapbook,
 }
 use Face::*;
 
@@ -66,6 +67,9 @@ pub const BRUSH: Font = Font::with_name("Dt Brush");
 pub const SIGNS: Font = face("Dt Signs", Weight::Medium);
 /// Forum. Lithic has it too, so it is always there.
 pub const STARS: Font = Font::with_name("Forum");
+/// Handwriting and an old typewriter. Neither has a bold weight.
+pub const PEN: Font = Font::with_name("Dt Pen");
+pub const TYPED: Font = Font::with_name("Dt Typed");
 pub const ORBIT: Font = Font::with_name("Dt Orbit");
 pub const ORBIT_BOLD: Font = face("Dt Orbit", Weight::Semibold);
 pub const SIGNS_BOLD: Font = face("Dt Signs", Weight::ExtraBold);
@@ -75,8 +79,8 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 10] =
-        [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos];
+    pub const ALL: [Face; 11] =
+        [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -90,6 +94,7 @@ impl Face {
             Ink => "ink",
             Metro => "metro",
             Cosmos => "cosmos",
+            Scrapbook => "scrapbook",
         }
     }
     pub fn name(self) -> &'static str {
@@ -104,6 +109,7 @@ impl Face {
             Ink => "Ink",
             Metro => "Metro",
             Cosmos => "Cosmos",
+            Scrapbook => "Scrapbook",
         }
     }
     /// What it draws to the sound on its home page.
@@ -119,6 +125,7 @@ impl Face {
             Ink => "the brush circle",
             Metro => "the network",
             Cosmos => "the dial",
+            Scrapbook => "the coloured pencils",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -137,6 +144,7 @@ impl Face {
             Ink => "Brush, washed mountains and a red sun",
             Metro => "A subway map, and your song is the train",
             Cosmos => "A star atlas, and your songs are planets",
+            Scrapbook => "Polaroids, tape and handwritten lyrics",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -160,6 +168,7 @@ impl Face {
             Ink => cut!("DtMincho-Regular", "DtMincho-ExtraBold", "DtBrush-Regular"),
             Metro => cut!("DtSigns-Medium", "DtSigns-ExtraBold"),
             Cosmos => cut!("DtOrbit-Regular", "DtOrbit-SemiBold"),
+            Scrapbook => cut!("DtPen-Regular", "DtTyped-Regular"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -174,6 +183,7 @@ impl Face {
             Ink => MINCHO,
             Metro => SIGNS,
             Cosmos => ORBIT,
+            Scrapbook => TYPED,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -188,6 +198,7 @@ impl Face {
             Ink => MINCHO_BOLD,
             Metro => SIGNS_BOLD,
             Cosmos => ORBIT_BOLD,
+            Scrapbook => TYPED,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -202,6 +213,7 @@ impl Face {
             Ink => MINCHO_BOLD,
             Metro => SIGNS_BOLD,
             Cosmos => STARS,
+            Scrapbook => PEN,
         })
     }
 
@@ -216,6 +228,7 @@ impl Face {
             Ink => (5.0, 8.0),
             Metro => (4.0, 6.0),
             Cosmos => (3.0, 4.0),
+            Scrapbook => (2.0, 2.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -274,6 +287,11 @@ impl Face {
             Cosmos => (
                 ["#e6ebf4", "#f5f8fc", "#141c3a", "#56608a", "#8c5f16", "#ffffff", "#8c5f16"],
                 ["#0a1024", "#121a38", "#f4ead4", "#9aa2c0", "#d8b46c", "#0a1024", "#d8b46c"],
+            ),
+            // Squared paper by day, by night an album with black pages and white pencil.
+            Scrapbook => (
+                ["#f3ecdc", "#fffdf7", "#2b2724", "#6f665b", "#d8402f", "#ffffff", "#d8402f"],
+                ["#1e1b19", "#2b2724", "#f4ecdb", "#b0a698", "#ee6a55", "#1e1b19", "#ee6a55"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -370,6 +388,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#d8b46c", "#6f88dc", "#e8d3a0", "#7fc0b4", "#e09a80", "#b49ae0"]
             }
             Cosmos => ["#8c5f16", "#4a63b8", "#b98a3c", "#2f7f74", "#b0573c", "#6f55a8"],
+            // Red pen, blue pen, yellow marker, and tape in mint, pink and sky blue.
+            Scrapbook if t.paper_dark() => {
+                ["#ee6a55", "#86a2ff", "#f6cf4a", "#8fd3b6", "#f3a0b2", "#9cc2ee"]
+            }
+            Scrapbook => ["#d8402f", "#2747c8", "#f6cf4a", "#8fcfb4", "#f3a0b2", "#9cc2ee"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }

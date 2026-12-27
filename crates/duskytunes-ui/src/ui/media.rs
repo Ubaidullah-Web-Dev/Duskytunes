@@ -455,7 +455,7 @@ pub fn list(app: &App) -> El<'_> {
     };
     let head = column![
         eyebrow("Browse", l.ink_faint()),
-        label(title).font(theme::display()).size(fs::TITLE).color(l.p.ink).fill()
+        label(title).font(theme::display()).size(theme::head(fs::TITLE)).color(l.p.ink).fill()
     ]
     .spacing(4);
     let d = match loaded(app, "") {
@@ -486,7 +486,8 @@ pub fn library(app: &App) -> El<'_> {
     // Pixel letters are much wider than normal ones.
     let size = if face::now() == Face::Arcade { fs::TITLE * 0.7 } else { fs::TITLE };
     let mut names =
-        column![label("Library").font(theme::display()).size(size).color(l.p.ink)].spacing(4);
+        column![label("Library").font(theme::display()).size(theme::head(size)).color(l.p.ink)]
+            .spacing(4);
     if is_grid {
         let unit = tab.trim_end_matches('s');
         let n = grid_items.len();

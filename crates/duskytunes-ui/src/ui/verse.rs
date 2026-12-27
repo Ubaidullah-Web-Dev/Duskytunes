@@ -297,7 +297,7 @@ impl Song {
         (if self.synced { words } else { 0 }, self.lines.iter().filter(sung).count(), all)
     }
 
-    fn singing(&self, ms: f64) -> Option<usize> {
+    pub fn singing(&self, ms: f64) -> Option<usize> {
         self.lines.iter().rposition(|l| l.at.is_some_and(|t| t <= ms))
     }
     /// The line to show as the current one. It moves into place a moment before it is sung, or it
@@ -328,11 +328,14 @@ pub enum Sing {
 impl Sing {
     fn size(self, w: f32) -> f32 {
         match self {
+            Sing::Mini if face::now() == Face::Scrapbook => 30.0,
             Sing::Mini => 19.0,
+            Sing::Stage if face::now() == Face::Scrapbook => (w * 0.062).clamp(34.0, 64.0),
             Sing::Panel => match face::now() {
                 Face::Arcade => 14.0,
                 Face::Comic | Face::Magazine => 25.0,
                 Face::Minimal => 21.0,
+                Face::Scrapbook => 33.0,
                 _ => 23.0,
             },
             Sing::Stage if face::now() != Face::Lithic => (w * 0.042).clamp(22.0, 42.0),
@@ -402,6 +405,11 @@ impl Verse {
         let accent = if solid { l.accent } else { accent };
         let (accent, on) =
             if face::now() == Face::Metro { (l.accent, l.p.ink) } else { (accent, on) };
+        let (accent, on) = if face::now() == Face::Scrapbook {
+            (super::faces::scrapbook::marker(l), l.p.ink)
+        } else {
+            (accent, on)
+        };
         let ground = if sing == Sing::Panel { l.p.paper_lift } else { l.p.paper };
         Verse {
             song,
@@ -507,6 +515,7 @@ fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
     let space = size
         * match face::now() {
             Face::Arcade => 0.75,
+            Face::Scrapbook => 0.36,
             _ if font.family == theme::bold().family => 0.27,
             _ => 0.22,
         };
@@ -854,6 +863,9 @@ impl Verse {
             Face::Lithic => {}
             Face::Material => return self.draw_pill(r, b, (top, s.slab.1.at, wide), done, clear),
             Face::Glass => return self.draw_glass(r, b, (top, s.slab.1.at, wide), done, clear),
+            Face::Scrapbook => {
+                return self.draw_marker(s, r, (b.x + side, top, wide), clear);
+            }
             Face::Minimal => {
                 let bounds = Rectangle {
                     x: b.x + side,
@@ -977,6 +989,30 @@ impl Verse {
             y: top - pad,
             width: (wide + 2.0 * (side - gap) + pad).min(b.width - 2.0 * gap),
             height: tall + 2.0 * pad,
+        }
+    }
+
+    /// The text marker goes over the line as it is sung, row by row.
+    fn draw_marker(&self, s: &State, r: &mut Renderer, (x, top, wide): (f32, f32, f32), a: f32) {
+        use crate::widgets::scene::{scene, Kind};
+        let Some(i) = s.active.filter(|_| a > 0.01) else { return };
+        let (row, line) = (&s.rows[i], &self.song.lines[i]);
+        let k = wide / row.size.width.max(1.0);
+        let em = self.sing.size(0.0).max(row.pieces.first().map_or(20.0, |p| p.size.height)) * k;
+        for (n, (y, from, to, at)) in rows_of(&row.pieces, &line.words, s.ms).iter().enumerate() {
+            let done = if line.rtl { 1.0 } else { ((at - from) / (to - from).max(1.0)).min(1.0) };
+            if done <= 0.0 {
+                continue;
+            }
+            let out = em * 0.12;
+            let area = Rectangle {
+                x: x + from * k - out,
+                y: top + y * k + em * 0.19,
+                width: (to - from) * k + 2.0 * out,
+                height: em * 0.72,
+            };
+            let p = [done, (i * 5 + n * 3) as f32 % 37.0, 2.0];
+            scene(Kind::Marker, &p, &[alpha(self.accent, self.accent.a * a)]).paint(r, area);
         }
     }
 
@@ -1116,6 +1152,7 @@ impl Verse {
                     | Face::Ink
                     | Face::Metro
                     | Face::Cosmos
+                    | Face::Scrapbook
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1178,6 +1215,8 @@ pub enum Voice {
     Line(Color),
     /// Every word is a star below the line, and they are joined as it is sung.
     Stars(Color),
+    /// Written by hand on a stroke of a text marker: its colour, and that of the pencil.
+    Write(Color, Color),
 }
 const OUT: f32 = 0.52;
 const AFTER: f64 = 700.0;
@@ -1408,6 +1447,12 @@ impl Widget<Message, Theme, Renderer> for Sung {
             let drawn = if fade::still() { 99.0 } else { joined(&line.words, s.ms) };
             self.draw_line(r, area, (s.stars, s.line.unwrap_or(0)), drawn, hot, come);
         }
+        if let (Voice::Write(mark, _), Some(i)) = (self.voice, s.line) {
+            let words = &self.verse.song.lines[i].words;
+            let ms = if fade::still() { f64::MAX } else { s.ms };
+            let rows = rows_of(&s.pieces, words, ms);
+            self.draw_marks(r, b, &rows, (s.size, i), alpha(mark, mark.a * come));
+        }
         let part = |p: &Piece| Point::new(b.x + p.at.x, b.y + p.at.y + up);
         if let Some((c, px)) = self.outline {
             for p in &s.pieces {
@@ -1431,7 +1476,33 @@ impl Widget<Message, Theme, Renderer> for Sung {
                 }
             }
         }
+        if let (Voice::Write(_, c), Some(i), false) = (self.voice, s.line, fade::still()) {
+            self.draw_pencil(s, r, b, &self.verse.song.lines[i], c, *viewport);
+        }
     }
+}
+
+/// The rows of a line: how far down each is, where it begins and ends, and where the song is in it.
+fn rows_of(pieces: &[Piece], words: &[Word], ms: f64) -> Vec<(f32, f32, f32, f32)> {
+    let mut all: Vec<(f32, f32, f32, f32)> = Vec::new();
+    for (i, p) in pieces.iter().enumerate() {
+        let (from, to) = (p.at.x, p.at.x + p.size.width);
+        if all.last().is_none_or(|r| (r.0 - p.at.y).abs() > 1.0) {
+            all.push((p.at.y, from, to, from));
+        }
+        let Some(row) = all.last_mut() else { continue };
+        (row.1, row.2) = (row.1.min(from), row.2.max(to));
+        let Some(w) = words.get(p.word).filter(|w| w.from <= ms) else { continue };
+        let done = ((ms - w.from) / (w.to - w.from).max(1.0)).min(1.0) as f32;
+        row.3 = from + p.size.width * done;
+        // Between two words it goes on to the next one.
+        let next = pieces.get(i + 1).filter(|n| (n.at.y - p.at.y).abs() < 1.0);
+        if let Some((n, w2)) = next.and_then(|n| Some((n, words.get(n.word)?))) {
+            let t = ((ms - w.to) / (w2.from - w.to).max(1.0)).clamp(0.0, 1.0) as f32;
+            row.3 += (n.at.x - to).max(0.0) * t * f32::from(done >= 1.0);
+        }
+    }
+    all
 }
 
 /// How many stars of a line are joined at `ms`. It travels evenly from word to word.
@@ -1448,7 +1519,11 @@ fn joined(words: &[Word], ms: f64) -> f32 {
 
 impl Sung {
     fn leaves(&self) -> bool {
-        self.step == 0 && matches!(self.voice, Voice::Brush(_) | Voice::Print(_) | Voice::Stars(_))
+        self.step == 0
+            && matches!(
+                self.voice,
+                Voice::Brush(_) | Voice::Print(_) | Voice::Stars(_) | Voice::Write(..)
+            )
     }
     fn draw_old(&self, s: &Shown, r: &mut Renderer, b: Rectangle, t: f32, view: Rectangle) {
         if t >= 1.0 {
@@ -1468,6 +1543,20 @@ impl Sung {
             let b = Rectangle { y: b.y - self.size * 1.1 * t * t, height: s.old_size.height, ..b };
             let line = s.line.unwrap_or(1).saturating_sub(1);
             return self.draw_line(r, b, (s.old_stars, line), 99.0, hot, 1.0 - soft(t));
+        }
+        if let Voice::Write(mark, _) = self.voice {
+            // Rubbed out from the left, the marker under it with it.
+            let gone = soft(t * 1.25);
+            let from = area.x + area.width * gone;
+            let part = Rectangle { x: from, width: (area.x + area.width - from).max(0.0), ..area };
+            let Some(part) = part.intersection(&view) else { return };
+            return r.with_layer(part, |r| {
+                let rows = rows_of(&s.old, &[], 0.0);
+                let full: Vec<_> = rows.iter().map(|q| (q.0, q.1, q.2, q.2)).collect();
+                let i = s.line.unwrap_or(1).saturating_sub(1);
+                self.draw_marks(r, b, &full, (s.size, i), alpha(mark, mark.a * (1.0 - t)));
+                line(r, (0.0, 0.0), 1.0 - 0.6 * t, part);
+            });
         }
         let Voice::Brush(hot) = self.voice else {
             let up = -self.size * 0.5 * soft(t * 1.6);
@@ -1491,6 +1580,90 @@ impl Sung {
         }
     }
 
+    fn draw_marks(
+        &self,
+        r: &mut Renderer,
+        b: Rectangle,
+        rows: &[(f32, f32, f32, f32)],
+        (size, i): (f32, usize),
+        c: Color,
+    ) {
+        use crate::widgets::scene::{scene, Kind};
+        let out = size * 0.1;
+        for (n, (y, from, to, at)) in rows.iter().enumerate().filter(|(_, q)| q.3 > q.1) {
+            let area = Rectangle {
+                x: b.x + from - out,
+                y: b.y + y + size * self.leading * 0.5 - size * 0.34,
+                width: to - from + 2.0 * out,
+                height: size * 0.7,
+            };
+            // A little ahead of the pencil.
+            let done = ((at - from + out * 2.0) / area.width).clamp(0.0, 1.0);
+            scene(Kind::Marker, &[done, (i * 5 + n * 3) as f32 % 37.0, 3.5], &[c]).paint(r, area);
+        }
+    }
+    /// The pencil that writes the words. It goes on to the next one by itself and leaves at the
+    /// end of the line.
+    fn draw_pencil(
+        &self,
+        s: &Shown,
+        r: &mut Renderer,
+        b: Rectangle,
+        l: &Line,
+        c: Color,
+        view: Rectangle,
+    ) {
+        use crate::widgets::scene::{scene, Kind};
+        const COMES: f64 = 500.0;
+        let (Some(first), Some(last)) = (s.pieces.first(), s.pieces.last()) else { return };
+        let Some(w0) = l.words.get(first.word) else { return };
+        let end = l.words.get(last.word).map_or(w0.to, |w| w.to);
+        if l.rtl || s.ms < w0.from - COMES || s.ms > end + AFTER {
+            return;
+        }
+        let size = s.size;
+        let foot = |p: &Piece| b.y + p.at.y + size * self.leading * 0.5 + size * 0.2;
+        let i = s.pieces.iter().rposition(|p| l.words[p.word].from <= s.ms);
+        let mut at = Point::new(b.x + first.at.x, foot(first));
+        if let Some(i) = i {
+            let (p, w) = (&s.pieces[i], &l.words[s.pieces[i].word]);
+            let done = ((s.ms - w.from) / (w.to - w.from).max(1.0)).clamp(0.0, 1.0) as f32;
+            // Up and down once for every letter.
+            let n = w.text.chars().count().max(1) as f32;
+            let up = (done * n * std::f32::consts::TAU).cos() * 0.5 - 0.5;
+            at = Point::new(b.x + p.at.x + p.size.width * done, foot(p) + up * size * 0.24);
+            if let Some(next) = s.pieces.get(i + 1).filter(|_| done >= 1.0) {
+                let w2 = &l.words[next.word];
+                let t = soft(((s.ms - w.to) / (w2.from - w.to).max(1.0)) as f32);
+                let to = Point::new(b.x + next.at.x, foot(next));
+                let lift = (t * std::f32::consts::PI).sin() * size * 0.16;
+                at = Point::new(at.x + (to.x - at.x) * t, at.y + (to.y - at.y) * t - lift);
+            }
+        }
+        let come = soft(((s.ms - w0.from + COMES) / COMES) as f32);
+        let go = soft(((s.ms - end) / AFTER) as f32);
+        let away = (1.0 - come).max(go);
+        at = Point::new(at.x + away * size * 0.9, at.y - away * size * 0.7);
+        let u = (size * 0.13).clamp(7.0, 17.0);
+        let long = u * 9.4;
+        let area =
+            Rectangle { x: at.x - 6.0, y: at.y - long, width: long + 6.0, height: long + 8.0 };
+        let Some(clip) = area.intersection(&view) else { return };
+        let see = |c: Color| alpha(c, c.a * (1.0 - away));
+        let grey = |v: u8| Color::from_rgb8(v, v, v);
+        let inks = [
+            see(c),
+            see(Color::from_rgb8(240, 214, 170)),
+            see(grey(48)),
+            see(grey(186)),
+            see(Color::from_rgb8(232, 146, 156)),
+            see(Color::from_rgb8(40, 28, 14)),
+        ];
+        r.with_layer(clip, |r| {
+            scene(Kind::Pencil, &[6.0, long, -0.86, u], &inks).paint(r, area);
+        });
+    }
+
     /// Room below the words.
     fn below(&self) -> f32 {
         if matches!(self.voice, Voice::Stars(_)) && self.step == 0 {
@@ -1501,7 +1674,7 @@ impl Sung {
     }
     fn draws_on(&self, l: &Line, ms: f64) -> bool {
         let span = l.words.first().zip(l.words.last());
-        matches!(self.voice, Voice::Stars(_))
+        matches!(self.voice, Voice::Stars(_) | Voice::Write(..))
             && span.is_some_and(|(a, z)| (a.from..z.to + AFTER).contains(&ms))
     }
     /// The constellation of a line, below its words. `(n, i)`: how many stars, and which line it is.
@@ -1648,6 +1821,13 @@ impl Sung {
                 put(r, wait, 1.0, clip);
                 put(r, mix(ink, hot, glow * 0.75), 1.0, part);
             }
+            Voice::Write(..) => {
+                // Faint like a first draft, then in ink up to where the pencil is.
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                put(r, wait, 1.0, clip);
+                put(r, ink, 1.0, if done >= 1.0 { clip } else { part });
+            }
             Voice::Slam(hot) => {
                 let t = (since / 300.0).min(1.0) as f32;
                 let k = 1.0 + 0.46 * (1.0 - t).powi(3) - 0.07 * (t * std::f32::consts::PI).sin();
@@ -1663,7 +1843,9 @@ impl Sung {
 
     fn set(&self, words: &[Word], size: f32, w: f32) -> (Vec<Piece>, f32, f32) {
         let pitch = size * self.leading;
-        let space = size * theme::letter(self.font) * 0.56;
+        // The crossbar of a handwritten t reaches far to the left.
+        let wide = if self.font.family == face::PEN.family { 1.1 } else { 0.56 };
+        let space = size * theme::letter(self.font) * wide;
         let (mut out, mut x, mut top, mut wide) = (Vec::<Piece>::new(), 0.0f32, 0.0f32, 0.0f32);
         let mut row = 0;
         let middle = |row: &mut [Piece], used: f32| {

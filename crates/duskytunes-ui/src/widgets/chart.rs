@@ -177,6 +177,14 @@ impl Look {
                 let p = [d * 0.42, 0.0, if loud || hot { 0.45 } else { 0.0 }];
                 scene(Kind::Star, &p, &[star, c]).paint(r, at);
             }
+            Face::Scrapbook => {
+                // Coloured in with a pencil, a little over its edges.
+                let c = if loud || hot { c } else { mix(self.chord[i % 6], self.ink, 0.12) };
+                let (w, h) = (of(0.68, 38.0), h.max(5.0));
+                let at = rect(mid - w / 2.0, foot - h, w, h).expand(3.0);
+                let dense = if loud || hot { 1.0 } else { 0.0 };
+                scene(Kind::Hatch, &[i as f32 * 3.0, dense], &[c, self.ink]).paint(r, at);
+            }
             Face::Metro => {
                 // A line with a station at its end.
                 let w = of(0.34, 12.0);

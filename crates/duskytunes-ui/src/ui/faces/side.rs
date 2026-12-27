@@ -89,6 +89,11 @@ pub fn view(app: &App) -> El<'_> {
                 .height(Fill)
                 .into()
         }
+        // A page of a spiral pad.
+        Face::Scrapbook => {
+            let all = container(all).padding(pad(16.0, 0.0, 0.0, 0.0)).height(Fill);
+            scrapbook::pad_page(l, all.width(Fill))
+        }
         // A hanging scroll with a rod at each end.
         _ => {
             let rod = || container(space()).width(Fill).height(12).style(plate_bare(line, 6.0));
@@ -107,6 +112,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Material => (15.0, l.accent),
         Face::Comic | Face::Magazine | Face::Metro => (20.0, l.p.ink),
         Face::Cosmos => (21.0, l.accent),
+        Face::Scrapbook => (33.0, l.p.ink),
         Face::Minimal => (14.0, l.ink_muted()),
         _ => (16.0, l.p.ink),
     };
@@ -128,6 +134,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Magazine => (l.p.ink, 26.0),
         Face::Metro => (l.p.paper, 18.0),
         Face::Cosmos => (l.p.ink, 23.0),
+        Face::Scrapbook => (l.p.ink, 33.0),
         _ => (l.p.ink, 17.0),
     };
     let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
@@ -172,6 +179,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
             container(card(art(54.0, 0.0))).padding(10).style(plate_bare(l.p.ink, 4.0)).into()
         }
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
+        Face::Scrapbook => card(art(66.0, 0.0)).into(),
         _ => {
             let ring = ink::enso(app, 74.0, 5.0, 0.93, 3.0);
             let pic = stack![ring, iced::widget::center(art(50.0, 25.0)).width(74).height(74)];
@@ -199,6 +207,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Ink | Face::Cosmos => art(44.0, 22.0),
         Face::Metro => row![stop(l, n), art(44.0, 0.0)].spacing(10).align_y(Center).into(),
         Face::Lithic => art(48.0, l.radius()),
+        Face::Scrapbook => art(46.0, 0.0),
     };
     let mut title = label(t.title()).size(fs::MD).color(l.p.ink).fill();
     if !matches!(f, Face::Lithic | Face::Minimal) {

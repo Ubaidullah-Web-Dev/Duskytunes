@@ -507,7 +507,8 @@ fn library_tabs(app: &App) -> El<'_> {
 
 fn sidebar(app: &App) -> El<'_> {
     let l = &app.look;
-    let name = label("Duskytunes").font(theme::display()).size(28.0).color(l.p.ink).fill();
+    let name =
+        label("Duskytunes").font(theme::display()).size(theme::head(28.0)).color(l.p.ink).fill();
     let header = container(
         row![name, ib("rail-collapse").on(l, Some(Message::ToggleSidebar))]
             .spacing(8)
@@ -574,7 +575,7 @@ pub fn panel(app: &App) -> El<'_> {
     let tab = |title: &'static str, on: bool, lyrics: bool| -> El<'_> {
         let (t, accent) = (l.t.clone(), l.accent);
         let word = if on {
-            label(title).font(theme::display()).size(28.0)
+            label(title).font(theme::display()).size(theme::head(28.0))
         } else {
             label(title).size(fs::MD)
         };
@@ -1022,6 +1023,7 @@ fn scroller() -> (f32, f32) {
         Face::Ink => (4.0, 2.0),
         Face::Metro => (7.0, 3.5),
         Face::Cosmos => (2.0, 1.0),
+        Face::Scrapbook => (4.0, 2.0),
     }
 }
 

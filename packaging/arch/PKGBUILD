@@ -83,6 +83,9 @@ package() {
   for face in Geologica GrenzeGotisch Forum; do
     install -Dm644 "fonts/$face-OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/$face-OFL.txt"
   done
+  install -Dm644 fonts/faces/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/faces-OFL.txt"
+  install -Dm644 fonts/faces/SpecialElite-Apache-2.0.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/SpecialElite-Apache-2.0.txt"
 
   # Japanese romanization dictionary (crates/core/src/romanize/japanese.rs reads this path).
   install -Dm644 "$srcdir/ipadic-mecab-2_7_0/system.dic.zst" "$pkgdir/usr/share/duskytunes/dict/ipadic/system.dic.zst"

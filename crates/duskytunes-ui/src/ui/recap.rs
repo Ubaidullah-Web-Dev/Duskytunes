@@ -302,11 +302,11 @@ fn chips<'a>(app: &App, d: &Value) -> El<'a> {
     hscroll(l, all)
 }
 
-fn sheet<'a>(
-    l: &crate::ui::kit::Look,
-    what: impl Into<El<'a>>,
-) -> container::Container<'a, Message> {
-    container(what).padding(20).width(Fill).style(plate(l.tint5(), l.line_soft(), l.radius()))
+fn sheet<'a>(l: &crate::ui::kit::Look, n: usize, what: impl Into<El<'a>>) -> El<'a> {
+    // These two have only a line above, so nothing has to keep away from an edge.
+    let side = if matches!(face::now(), Face::Minimal | Face::Magazine) { 0.0 } else { 20.0 };
+    let body = container(what).padding([20.0, side]).width(Fill);
+    crate::ui::settings::page::surface(l, n, false, body)
 }
 
 /// The bar behind a row shows how much of the first one it has.
@@ -348,7 +348,7 @@ pub fn view(app: &App) -> El<'_> {
     let digits = grouped(minutes).len() as f32;
     let share =
         |part: f32| (wide * part - 60.0) / (digits * theme::letter(theme::display()) * 1.12);
-    let big = share(if two { 0.52 } else { 1.0 }).clamp(44.0, 132.0);
+    let big = share(if two { 0.52 } else { 1.0 }).clamp(44.0, theme::head(132.0));
     let going = text(d, "today").starts_with(period);
     let when = if going { format!("{} so far", name(period)) } else { name(period) };
     let mut words = format!("That is {} of music.", span(num(d, "secs")));
@@ -362,7 +362,7 @@ pub fn view(app: &App) -> El<'_> {
         tally(minutes, big, theme::display(), l.accent),
         label(if minutes == 1 { "minute" } else { "minutes" })
             .font(theme::display())
-            .size(fs::XL)
+            .size(theme::head(fs::XL))
             .color(ink),
         para(words).size(fs::MD).color(l.ink_muted()),
         space().height(6),
@@ -373,7 +373,7 @@ pub fn view(app: &App) -> El<'_> {
     let (who, why) = kind(&hours(d));
     let fact = |value: String, what: &str| {
         column![
-            label(value).font(theme::display()).size(fs::XL).color(ink),
+            label(value).font(theme::display()).size(theme::head(fs::XL)).color(ink),
             label(what).size(fs::SM).color(l.ink_muted()).fill()
         ]
         .spacing(2)
@@ -402,11 +402,11 @@ pub fn view(app: &App) -> El<'_> {
         grid = grid.push(line);
     }
     let kind_of = column![
-        label(who).font(theme::display()).size(fs::XL).color(l.accent),
+        label(who).font(theme::display()).size(theme::head(fs::XL)).color(l.accent),
         para(why).size(fs::SM).color(l.ink_muted())
     ]
     .spacing(4);
-    let facts = sheet(l, column![kind_of, hline(l.line_soft()), grid].spacing(18));
+    let facts = sheet(l, 1, column![kind_of, hline(l.line_soft()), grid].spacing(18));
     let top: El = if two {
         row![
             container(count).width(iced::FillPortion(11)),
@@ -420,7 +420,8 @@ pub fn view(app: &App) -> El<'_> {
     };
 
     // --- songs and artists
-    let title = |s: &str| label(s.to_string()).font(theme::display()).size(fs::XL).color(ink);
+    let title =
+        |s: &str| label(s.to_string()).font(theme::display()).size(theme::head(fs::XL)).color(ink);
     let rank = |i: usize| {
         label((i + 1).to_string()).font(theme::mono()).size(fs::SM).color(l.ink_muted()).width(22)
     };
@@ -507,9 +508,10 @@ pub fn view(app: &App) -> El<'_> {
     let days_head = if is_year(period) { "Month by month" } else { "Day by day" };
     let best =
         if is_year(period) { "The fullest month stands out" } else { "The fullest day stands out" };
-    let days = sheet(l, column![head(days_head, best), days].spacing(12));
+    let days = sheet(l, 2, column![head(days_head, best), days].spacing(12));
     let clock = sheet(
         l,
+        3,
         column![head("Around the clock", "The hours of the night stand out"), clock].spacing(12),
     );
     let when: El = if wide >= 980.0 {

@@ -54,6 +54,18 @@ pub enum Kind {
     Ruler,
     Star,
     Comet,
+    Grid,
+    Snap,
+    Note,
+    Tape,
+    Mixtape,
+    Pen,
+    Squiggle,
+    Marker,
+    Pencil,
+    Flick,
+    Film,
+    Hatch,
     Floor,
     Mark,
 }
@@ -73,6 +85,7 @@ fn book(i: usize) -> &'static str {
         0 => bound!("first.wgsl"),
         1 => bound!("metro.wgsl"),
         2 => bound!("cosmos.wgsl"),
+        3 => bound!("scrapbook.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -100,6 +113,18 @@ impl Kind {
             Kind::Ruler => (2, 9),
             Kind::Star => (2, 10),
             Kind::Comet => (2, 11),
+            Kind::Grid => (3, 4),
+            Kind::Snap => (3, 5),
+            Kind::Note => (3, 6),
+            Kind::Tape => (3, 7),
+            Kind::Mixtape => (3, 8),
+            Kind::Pen => (3, 9),
+            Kind::Squiggle => (3, 10),
+            Kind::Marker => (3, 11),
+            Kind::Pencil => (3, 12),
+            Kind::Flick => (3, 13),
+            Kind::Film => (3, 14),
+            Kind::Hatch => (3, 15),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -153,6 +178,11 @@ pub fn figure(at: &[iced::Point], p: [f32; 7], [line, stars]: [Color; 2]) -> Sce
 impl Scene {
     pub fn round(mut self, r: f32) -> Self {
         self.round = r;
+        self
+    }
+    /// Changes one of its numbers.
+    pub fn with(mut self, i: usize, v: f32) -> Self {
+        self.p[i] = v;
         self
     }
     pub fn faint(mut self, k: f32) -> Self {

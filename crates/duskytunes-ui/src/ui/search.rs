@@ -44,7 +44,7 @@ pub fn view(app: &App) -> El<'_> {
     .style(plate(l.p.paper_lift, l.line(), l.radius()));
     let head = column![
         eyebrow("Music / discovery", l.ink_faint()),
-        label("Search").font(theme::display()).size(fs::TITLE).color(l.p.ink),
+        label("Search").font(theme::display()).size(theme::head(fs::TITLE)).color(l.p.ink),
     ]
     .spacing(4);
     let msg = |m: String, c| -> El<'_> {

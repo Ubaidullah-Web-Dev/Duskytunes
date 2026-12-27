@@ -213,9 +213,42 @@ where
         } else {
             0.0
         };
+        let color = self.color.unwrap_or(style.text_color);
         for (p, x) in st.parts.iter().zip(&st.xs) {
-            let color = self.color.unwrap_or(style.text_color);
-            renderer.fill_paragraph(p.raw(), Point::new(b.x + dx + x, b.y), color, *viewport);
+            let at = Point::new(b.x + dx + x, b.y);
+            match iced_wgpu::tilting::now() {
+                Some(tilt) => leaning(renderer, p, at, b.height, color, *viewport, tilt),
+                None => renderer.fill_paragraph(p.raw(), at, color, *viewport),
+            }
+        }
+    }
+}
+
+/// Letters cannot be turned, so the line is drawn in narrow strips, each a little lower than the
+/// one before. By the few degrees a sheet of paper leans, that looks the same.
+fn leaning<R: text::Renderer>(
+    r: &mut R,
+    p: &Plain<R::Paragraph>,
+    at: Point,
+    tall: f32,
+    color: Color,
+    view: Rectangle,
+    (angle, pivot): (f32, Point),
+) {
+    // Room for letters that reach out of their line.
+    let out = tall * 0.6;
+    let (from, wide) = (at.x - out, p.min_width() + 2.0 * out);
+    let (sin, cos) = angle.sin_cos();
+    let n = (wide * sin.abs() * 2.5).ceil().clamp(1.0, 90.0);
+    let y = at.y + tall / 2.0 - pivot.y;
+    let side = (at.x + p.min_width() / 2.0 - pivot.x) * (cos - 1.0) - y * sin;
+    for i in 0..n as usize {
+        let x = from + wide * i as f32 / n;
+        let next = from + wide * (i + 1) as f32 / n;
+        let down = ((x + next) / 2.0 - pivot.x) * sin + y * (cos - 1.0);
+        let strip = Rectangle { x: x + side, width: next - x, ..view };
+        if let Some(strip) = strip.intersection(&view) {
+            r.fill_paragraph(p.raw(), Point::new(at.x + side, at.y + down), color, strip);
         }
     }
 }

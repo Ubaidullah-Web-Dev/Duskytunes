@@ -1,4 +1,4 @@
-//! The lyric cards of the seven other interfaces, each drawn in its own style. `card::paint` draws
+//! The lyric cards of all other interfaces, each drawn in its own style. `card::paint` draws
 //! Lithic's.
 
 use super::card::{blend, slab, Spec};
@@ -263,6 +263,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Comic => comic(p, s),
         Face::Metro => metro(p, s),
         Face::Cosmos => cosmos(p, s),
+        Face::Scrapbook => scrapbook(p, s),
         _ => ink(p, s),
     })
 }
@@ -750,6 +751,223 @@ fn cosmos(p: &mut Print<'_>, s: &Spec) {
     p.put(&t, M + 32.0, M - 8.0 - t.tall / 2.0, s.ink);
     let t = p.one(&s.artists, face::ORBIT, 28.0, w - 2.0 * M, Side::Middle);
     p.put(&t, M, foot - 28.0, mix(s.ink, s.paper, 0.32));
+}
+
+/// The same shaky line for the same seed, between -1 and 1.
+fn shaky(x: f32, seed: f32) -> f32 {
+    (x + seed * 1.7).sin() * 0.55
+        + (x * 2.3 + seed * 3.1).sin() * 0.3
+        + (x * 5.1 + seed).sin() * 0.15
+}
+/// A line of a pen through these places, a little thinner where the hand is fast.
+fn pen(p: &mut Print<'_>, places: &[(f32, f32)], thick: f32, c: Color) {
+    let of = |f: fn(f32, f32) -> f32, from: f32, x: bool| {
+        places.iter().fold(from, |m, q| f(m, if x { q.0 } else { q.1 }))
+    };
+    let (x0, y0) = (of(f32::min, f32::MAX, true), of(f32::min, f32::MAX, false));
+    let (x1, y1) = (of(f32::max, f32::MIN, true), of(f32::max, f32::MIN, false));
+    let line = |x: f32, y: f32| {
+        let mut d = f32::MAX;
+        for (i, two) in places.windows(2).enumerate() {
+            let ((ax, ay), (bx, by)) = (two[0], two[1]);
+            let (ex, ey) = (bx - ax, by - ay);
+            let k =
+                (((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey).max(0.001)).clamp(0.0, 1.0);
+            let half = thick * (0.44 + 0.1 * shaky(i as f32 * 0.35, 2.0));
+            d = d.min((x - ax - ex * k).hypot(y - ay - ey * k) - half);
+        }
+        d
+    };
+    let t = thick;
+    p.fill((x0 - t, y0 - t, x1 - x0 + 2.0 * t, y1 - y0 + 2.0 * t), line, c);
+}
+/// Two quick lines under a word.
+pub fn underline(p: &mut Print<'_>, x: f32, y: f32, w: f32, thick: f32, c: Color) {
+    let at = |k: f32, seed: f32| y - k * w * 0.012 + shaky(k * 5.0, seed) * thick * 0.7;
+    let mut all: Vec<(f32, f32)> =
+        (0..=24).map(|i| i as f32 / 24.0).map(|k| (x + w * k, at(k, 1.0))).collect();
+    all.extend(
+        (0..=24)
+            .map(|i| 1.0 - i as f32 / 24.0)
+            .map(|k| (x + w * (0.12 + 0.86 * k), at(k, 4.0) + thick * (1.2 + 2.6 * (1.0 - k)))),
+    );
+    pen(p, &all, thick, c);
+}
+fn pen_star(p: &mut Print<'_>, (x, y): (f32, f32), r: f32, thick: f32, c: Color) {
+    let tip = |i: usize| {
+        let a = -PI / 2.0 + 0.12 + i as f32 * TAU * 2.0 / 5.0;
+        (x + a.cos() * r, y + a.sin() * r)
+    };
+    let mut all: Vec<_> = (0..5).map(tip).collect();
+    all.push((x + r * 0.16, y - r * 1.06));
+    pen(p, &all, thick, c);
+}
+fn pen_heart(p: &mut Print<'_>, (x, y): (f32, f32), r: f32, thick: f32, c: Color) {
+    let all: Vec<_> = (0..=44)
+        .map(|i| {
+            let t = i as f32 / 44.0 * TAU * 1.03;
+            let side = 16.0 * t.sin().powi(3);
+            let up =
+                13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
+            (x + side * r / 16.0 + shaky(t, 2.0) * r * 0.05, y - up * r / 16.0)
+        })
+        .collect();
+    pen(p, &all, thick, c);
+}
+/// A stroke of a text marker with frayed ends.
+pub fn marker(p: &mut Print<'_>, (x, y, w, h): Rect, seed: f32, c: Color) {
+    let shape = move |px: f32, py: f32| {
+        let end = |s: f32| {
+            let hair = chance((py / 3.0) as i32, (seed * 31.0 + s) as i32) * 9.0;
+            hair + shaky(py * 0.09, seed + s) * 5.0
+        };
+        let from = x + end(1.0);
+        let to = x + w - end(5.0);
+        let lift = shaky(px * 0.008, seed) * 3.5;
+        let deep = (y + lift - py).max(py - y - h - shaky(px * 0.011, seed + 3.0) * 3.5);
+        deep.max(from - px).max(px - to)
+    };
+    p.fill((x - 8.0, y - 8.0, w + 16.0, h + 16.0), shape, c);
+}
+/// Squared paper.
+pub fn squares(p: &mut Print<'_>, s: &Spec) {
+    let line = mix(s.ink, s.chord[1], 0.6);
+    let a = if s.light { 0.16 } else { 0.13 };
+    let step = 40.0;
+    p.all(|x, y| {
+        let on = |v: f32| (1.1 - ((v + step / 2.0) % step - step / 2.0).abs()).clamp(0.0, 1.0);
+        (line, on(x).max(on(y)) * a)
+    });
+    p.all(|x, y| (s.ink, chance(x as i32 / 2, y as i32 / 2) * 0.022));
+}
+/// Photo paper, and what is written on it. It stays white at night.
+fn photo(s: &Spec) -> (Color, Color) {
+    if s.light {
+        (mix(s.paper, Color::WHITE, 0.75), s.ink)
+    } else {
+        (mix(s.ink, s.paper, 0.07), s.paper)
+    }
+}
+/// Draws something flat and lays it on the page, turned and with a shadow. `size` is its own size,
+/// `(cx, cy)` where its middle goes.
+fn laid(
+    p: &mut Print<'_>,
+    size: (f32, f32),
+    (cx, cy): (f32, f32),
+    turn: f32,
+    ground: Color,
+    draw: impl FnOnce(&mut Print<'_>),
+) {
+    let (w, h) = (size.0.round(), size.1.round());
+    let c = |v: f32| (v * 255.0).round() as u8;
+    let blank = image::Rgba([c(ground.r), c(ground.g), c(ground.b), 255]);
+    let page = std::mem::replace(&mut p.img, RgbaImage::from_pixel(w as u32, h as u32, blank));
+    let whole = std::mem::replace(&mut (p.w, p.h), (w, h));
+    draw(p);
+    (p.w, p.h) = whole;
+    let sheet = std::mem::replace(&mut p.img, page);
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let back = move |x: f32, y: f32| {
+        let (dx, dy) = (x - cx, y - cy);
+        (dx * cos + dy * sin + w / 2.0, dy * cos - dx * sin + h / 2.0)
+    };
+    let edge = boxed((0.0, 0.0, w, h), 2.0);
+    let far = (w + h) / 2.0 + 40.0;
+    let deep = (h * 0.035).clamp(6.0, 20.0);
+    for y in (cy - far) as i32..(cy + far) as i32 {
+        for x in (cx - far) as i32..(cx + far) as i32 {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (sx, sy) = back(fx - deep * 0.2, fy - deep * 0.7);
+            let near = (1.0 - (edge(sx, sy) + deep * 0.6) / (deep * 2.0)).clamp(0.0, 1.0);
+            blend(&mut p.img, x, y, Color::BLACK, near * near * 0.34);
+            let (u, v) = back(fx, fy);
+            let a = (0.5 - edge(u, v)).clamp(0.0, 1.0);
+            if a > 0.0 {
+                let (u, v) = ((u - 0.5).clamp(0.0, w - 1.0), (v - 0.5).clamp(0.0, h - 1.0));
+                if let Some(c) = image::imageops::interpolate_bilinear(&sheet, u, v) {
+                    blend(&mut p.img, x, y, Color::from_rgb8(c[0], c[1], c[2]), a);
+                }
+            }
+        }
+    }
+}
+/// A strip of tape with torn ends.
+pub fn tape(p: &mut Print<'_>, (cx, cy): (f32, f32), (w, h): (f32, f32), turn: f32, c: Color) {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let shape = move |x: f32, y: f32| {
+        let (dx, dy) = (x - cx, y - cy);
+        let (u, v) = (dx * cos + dy * sin, dy * cos - dx * sin);
+        let teeth = ((v / h * 7.0).fract().abs() - 0.5).abs() * h * 0.12;
+        (u.abs() - w / 2.0 + teeth).max(v.abs() - h / 2.0)
+    };
+    let far = (w + h) / 2.0;
+    p.fill((cx - far, cy - far, 2.0 * far, 2.0 * far), shape, Color { a: 0.86, ..c });
+}
+/// A polaroid whose picture is `n` wide, its middle at `at`, with a word on it.
+pub fn polaroid(
+    p: &mut Print<'_>,
+    s: &Spec,
+    pic: Option<&(u32, u32, Vec<u8>)>,
+    n: f32,
+    at: (f32, f32),
+    turn: f32,
+    caption: Option<&str>,
+) {
+    let (white, dark) = photo(s);
+    let rim = (n * 0.055).max(4.0);
+    let foot = if caption.is_some() { n * 0.2 } else { rim * 1.9 };
+    let size = (n + 2.0 * rim, n + rim + foot);
+    laid(p, size, at, turn, white, |p| {
+        let at = (rim, rim, n, n);
+        p.picture(pic, mix(dark, white, 0.3), at, boxed(at, 0.0), 0);
+        if let Some(words) = caption {
+            let b = p.one(words, face::PEN, n * 0.125, n, Side::Middle);
+            p.put(&b, rim, rim + n + (foot - b.tall) / 2.0, dark);
+        }
+    });
+}
+
+fn scrapbook(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    squares(p, s);
+    let tall = h > 1500.0;
+    let n = if tall { 530.0 } else { h * 0.3 };
+    let rim = n * 0.055;
+    let (cx, cy) = if tall { (M + 325.0, 540.0) } else { (M + n * 0.62, M + n * 0.6) };
+    let caption = (!s.title.is_empty()).then_some(s.title.as_str());
+    polaroid(p, s, s.cover.as_ref(), n, (cx, cy), -4.0, caption);
+    let up = n * 0.6 + rim;
+    tape(p, (cx - up * 0.07, cy - up), (n * 0.36, n * 0.09), -7.0, s.chord[4]);
+
+    // Drawn beside the picture.
+    let right = cx + n * 0.62;
+    let (sx, sy) = ((right + w - M) / 2.0, cy - n * 0.12);
+    let k = if tall { 0.9 } else { h / 1350.0 };
+    pen_star(p, (sx - 60.0 * k, sy - 30.0 * k), 62.0 * k, 5.5 * k, s.chord[0]);
+    pen_star(p, (sx + 62.0 * k, sy - 96.0 * k), 30.0 * k, 4.5 * k, s.chord[1]);
+    pen_heart(p, (sx + 78.0 * k, sy + 56.0 * k), 40.0 * k, 5.0 * k, s.chord[0]);
+
+    let foot = h - M - if tall { 60.0 } else { 0.0 };
+    let from = cy + n * 0.66 + if tall { 70.0 } else { 26.0 };
+    let below = foot - 84.0;
+    let (most, line) = (if tall { 220.0 } else { 178.0 }, 0.86);
+    let room = (w - 2.0 * M - 20.0, below - from - 20.0);
+    let (b, size) = p.fit(&words(s), face::PEN, room, most, line, Side::Left);
+    let y = from + (room.1 - b.tall).max(0.0) / 2.0;
+    // The last line is the one that was marked.
+    let rows: Vec<(f32, f32)> = b.buffer.layout_runs().map(|r| (r.line_top, r.line_w)).collect();
+    if let Some((top, wide)) = rows.last().filter(|r| r.1 > 0.0) {
+        let c = Color { a: if s.light { 0.85 } else { 0.36 }, ..s.chord[2] };
+        let at = (M - 14.0, y + top + size * 0.12, wide + 34.0, size * 0.68);
+        marker(p, at, 3.0, c);
+    }
+    p.put(&b, M, y, s.ink);
+    let brand = p.one("Duskytunes", face::PEN, 58.0, 260.0, Side::Right);
+    p.put(&brand, w - M - 260.0, foot - 56.0, s.ink);
+    underline(p, w - M - 176.0, foot + 6.0, 174.0, 4.0, s.chord[1]);
+    let by =
+        p.one(&format!("by {}", s.artists), face::TYPED, 31.0, w - 2.0 * M - 290.0, Side::Left);
+    p.put(&by, M, foot - 40.0, mix(s.ink, s.paper, 0.2));
 }
 
 /// Washed mountains and the red sun.

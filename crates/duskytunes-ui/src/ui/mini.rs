@@ -461,7 +461,12 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     let mid_h = h - 24.0 - 54.0 - 66.0;
     let mid: El = if m.view == View::Now {
         let name = column![
-            label(title).font(theme::display()).size(32.0).color(l.p.ink).fill().center(),
+            label(title)
+                .font(theme::display())
+                .size(theme::head(32.0))
+                .color(l.p.ink)
+                .fill()
+                .center(),
             artist_middle(app, fs::SM, l.ink_muted())
         ]
         .spacing(8);

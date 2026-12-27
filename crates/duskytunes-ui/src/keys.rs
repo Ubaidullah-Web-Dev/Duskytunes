@@ -629,7 +629,7 @@ impl App {
     pub(crate) fn next_style(&mut self, back: bool) -> Task<Message> {
         use crate::app::Lab;
         use crate::ui::viz::Shape;
-        let (lab_on, hero) = (self.lab_on(), self.hero_shape());
+        let (lab_on, hero) = (self.lab_on(), self.hero_step(back));
         let on_home = self.page() == crate::app::Page::Home && !self.stage;
         let v = &mut self.viz;
         let name = if self.focus && !self.theatre {
@@ -645,9 +645,8 @@ impl App {
             v.face = Shape::cycle(v.face, back);
             v.face.map_or(face::now().picture(), Shape::key)
         } else if on_home || self.theatre {
-            let next = hero.step(back);
-            v.hero = Some(next);
-            next.key()
+            v.hero = hero;
+            hero.map_or(face::now().picture(), Shape::key)
         } else if !lab_on {
             return self.update(Message::ToggleLab);
         } else {

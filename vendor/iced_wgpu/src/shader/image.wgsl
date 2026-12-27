@@ -29,6 +29,9 @@ struct VertexOutput {
     @location(3) @interpolate(flat) layer: i32,
     @location(4) @interpolate(flat) opacity: f32,
     @location(5) uv: vec2<f32>,
+    // Duskytunes: 1 if the box is turned with its picture, and the place in the box before that.
+    @location(6) @interpolate(flat) tilted: f32,
+    @location(7) local: vec2<f32>,
 }
 
 @vertex
@@ -40,6 +43,27 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
     let tile = input.tile;
     let center = input.center;
+
+    // Duskytunes: the box is turned around its own middle, by the same angle as the picture.
+    if (input.rotation > 500.0) {
+        let a = input.rotation - 1005.3096;
+        let turn = mat2x2<f32>(cos(a), sin(a), -sin(a), cos(a));
+        let half = input.clip_bounds.zw / 2.0;
+        // One pixel more on every side, so its edges can be smooth.
+        let local = (corner * 2.0 - 1.0) * (half + 1.0);
+        let place = input.clip_bounds.xy + half + turn * local;
+        let flat_place = (place - center) * turn + center;
+        out.position = globals.transform * vec4(globals.scale_factor * place, 0.0, 1.0);
+        out.uv = input.atlas_pos + (flat_place - tile.xy) / tile.zw * input.atlas_scale;
+        out.clip_bounds = globals.scale_factor * input.clip_bounds;
+        out.border_radius = globals.scale_factor * min(input.border_radius, vec4(min(half.x, half.y)));
+        out.atlas = vec4(input.atlas_pos, input.atlas_pos + input.atlas_scale);
+        out.layer = input.layer;
+        out.opacity = input.opacity;
+        out.tilted = 1.0;
+        out.local = globals.scale_factor * local;
+        return out;
+    }
 
     // List the unrotated tile corners
     let corners = array<vec2<f32>, 4>(
@@ -108,6 +132,13 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    if (input.tilted > 0.5) {
+        let off = rounded_box_sdf(-2.0 * input.local, input.clip_bounds.zw, input.border_radius * 2.0) / 2.0;
+        let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));
+        let uv = clamp(input.uv, input.atlas.xy + texel, input.atlas.zw - texel);
+        let c = textureSample(u_texture, u_sampler, uv, input.layer);
+        return c * vec4<f32>(1.0, 1.0, 1.0, clamp(0.5 - off, 0.0, 1.0) * input.opacity);
+    }
     let fragment = input.position.xy;
     let position = input.clip_bounds.xy;
     let scale = input.clip_bounds.zw;

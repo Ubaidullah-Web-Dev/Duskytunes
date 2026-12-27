@@ -14,7 +14,7 @@ use iced::{Center, Color, Fill, Shadow, Task};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-mod page;
+pub mod page;
 pub use page::{service_rows, view};
 
 const REPO: &str = "https://github.com/Ubaidullah-Web-Dev/Duskytunes";

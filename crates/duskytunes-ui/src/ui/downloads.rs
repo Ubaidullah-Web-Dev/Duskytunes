@@ -255,7 +255,7 @@ pub fn view(app: &App) -> El<'_> {
         format!("Saving to {folder}")
     };
     let head = column![
-        label("Downloads").font(theme::display()).size(fs::TITLE).color(l.p.ink),
+        label("Downloads").font(theme::display()).size(theme::head(fs::TITLE)).color(l.p.ink),
         label(sub).size(fs::SM).color(l.ink_muted()).fill()
     ]
     .spacing(4)

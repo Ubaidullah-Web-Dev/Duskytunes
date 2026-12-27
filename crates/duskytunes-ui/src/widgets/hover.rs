@@ -89,6 +89,7 @@ impl Glide {
             Face::Minimal => (420.0, 2.0),
             Face::Metro => (330.0, 2.0),
             Face::Cosmos => (240.0, 2.0),
+            Face::Scrapbook => (170.0, 2.0),
             _ => (620.0, 1.8),
         };
         self.moving = fading;
@@ -118,7 +119,8 @@ impl Glide {
         let goal = edges(b);
         let near = goal[1] < self.goal[3] + b.height * 2.0
             && goal[3] > self.goal[1] - b.height * 2.0
-            && (goal[0] - self.goal[0]).abs() < 4.0;
+            && (goal[0] - self.goal[0]).abs() < 4.0
+            && (worn() != Face::Scrapbook || goal == self.goal);
         // Far away or gone for a while: open where the pointer is instead of flying there.
         if self.clear.at <= 0.02 || !near {
             let mid = b.y + b.height / 2.0;
@@ -299,6 +301,8 @@ impl Look {
                     });
                 }
             }
+            // Every row has its own stroke of the marker, see `Hover::draw`.
+            Face::Scrapbook => {}
             Face::Metro => {
                 // A line below, and a station on it that follows the pointer.
                 quad(r, b, plain(0.0), clear(self.ink, 0.06 * k));
@@ -429,6 +433,24 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
                 }
             });
         };
+        if worn() == Face::Scrapbook && k > 0.0 {
+            let b = layout.bounds();
+            let (x, wide) = GLIDE.with_borrow(|g| {
+                let s = g.shape();
+                if g.goal == edges(b) {
+                    (s.x, s.width)
+                } else {
+                    (b.x, b.width)
+                }
+            });
+            // It is swiped out from the pointer to both ends, and fades when the pointer leaves.
+            let tall = (b.height - 8.0).min(44.0);
+            let area = Rectangle { x, y: b.center_y() - tall / 2.0, width: wide, height: tall };
+            let dark = crate::theme::luma(self.look.ground) < 0.3;
+            let c = clear(self.look.loud, k * if dark { 0.2 } else { 0.38 });
+            let p = [1.0, (b.y * 0.13) % 29.0, 2.5];
+            super::scene::scene(super::scene::Kind::Marker, &p, &[c]).paint(r, area);
+        }
         // Behind the words, but rows with a solid ground of their own would hide it there.
         let solid = matches!(worn(), Face::Material | Face::Comic);
         if !solid {

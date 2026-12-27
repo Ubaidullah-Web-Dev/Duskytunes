@@ -522,7 +522,7 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
         |name: &str, on: bool| chip(l, name, s.effects == on, Message::Sound(Snd::Effects(on)));
     let said = if s.fx.shapes() { app.name_of(&s.fx) } else { "Nothing changed".into() };
     let words = column![
-        label("Sound").font(theme::display()).size(fs::XL).color(l.p.ink),
+        label("Sound").font(theme::display()).size(theme::head(fs::XL)).color(l.p.ink),
         label(said).size(fs::SM).color(l.ink_muted())
     ]
     .spacing(2);
@@ -541,16 +541,12 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
     let tall = app.size.height - 48.0;
     let inner = super::frame::vscroll(l, "sound", container(all).padding(24).width(Fill))
         .height(iced::Shrink);
-    let card = container(inner).width(width.min(room)).max_height(tall).style(plate(
-        l.p.paper,
-        l.line(),
-        l.slab(),
-    ));
+    let card = super::float::frame(l, true, inner).width(width.min(room)).max_height(tall);
     super::overlay::modal(
         app,
         0.5,
         Message::Sound(Snd::Close),
-        super::overlay::sheet(l, card, l.slab(), false),
+        super::overlay::sheet(l, card, super::float::corner(l, true), false),
     )
 }
 
@@ -625,10 +621,15 @@ fn equaliser<'a>(app: &'a App, s: &'a Sound, slim: bool) -> El<'a> {
         radius: l.radius(),
     };
     let tall = (app.size.height * 0.27).clamp(140.0, 250.0);
+    // The windows of the other interfaces already have the lighter colour.
+    let (back, line) = match crate::face::now() {
+        crate::face::Face::Lithic => (l.p.paper_lift, Color::TRANSPARENT),
+        _ => (l.p.paper, l.line_soft()),
+    };
     let graph = container(Canvas::new(Graph(pic.clone())).width(Fill).height(Fill))
         .width(Fill)
         .height(tall)
-        .style(plate_bare(l.p.paper_lift, l.radius()));
+        .style(plate(back, line, l.radius()));
 
     let mine = app.profiles();
     let look = |on: bool| (l.accent, l.on_accent(l.accent), l.ink_muted(), on);

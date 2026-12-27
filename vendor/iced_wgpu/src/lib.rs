@@ -23,6 +23,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(missing_docs)]
 pub mod fading;
+pub mod tilting;
 pub mod layer;
 pub mod primitive;
 pub mod settings;
@@ -890,10 +891,14 @@ impl core::image::Renderer for Renderer {
     fn draw_image(
         &mut self,
         mut image: core::Image,
-        bounds: Rectangle,
-        clip_bounds: Rectangle,
+        mut bounds: Rectangle,
+        mut clip_bounds: Rectangle,
     ) {
         image.opacity *= fading::seen();
+        if let Some(angle) = tilting::turned(&mut bounds, &mut clip_bounds) {
+            image.rotation = crate::core::Radians(angle);
+            image.snap = false;
+        }
         let (layer, transformation) = self.layers.current_mut();
         layer.draw_raster(image, bounds, clip_bounds, transformation);
     }

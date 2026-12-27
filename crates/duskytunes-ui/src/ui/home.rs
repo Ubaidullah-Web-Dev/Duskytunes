@@ -82,7 +82,7 @@ pub fn view(app: &App) -> El<'_> {
             .align_y(Center),
     )
     .padding([8, 12])
-    .on_press(Message::HeroStyle(shape.next()))
+    .on_press(Message::HeroStyle(app.hero_step(false)))
     .style({
         let t = l.t.clone();
         move |_, st| looks::Style {
@@ -132,7 +132,7 @@ pub fn view(app: &App) -> El<'_> {
         col = col.push(hscroll(l, chips));
     }
     let status = |s: &str, c: Color| label(s).size(fs::MD).color(c);
-    if h.loading {
+    if h.loading && h.sections.is_empty() {
         col = col.push(waiting(app));
     } else if !h.error.is_empty() {
         let again = btn(l, None, "Try again", false, Message::HomeChip(h.selected.clone()));
@@ -545,7 +545,11 @@ fn familiar(app: &App) -> El<'_> {
         json!({ "id": text(a, "channelId"), "title": text(a, "name") }),
     );
     let name = mouse_area(
-        label(text(a, "name")).font(theme::display()).size(fs::HERO).color(l.p.ink).fill(),
+        label(text(a, "name"))
+            .font(theme::display())
+            .size(theme::head(fs::HERO))
+            .color(l.p.ink)
+            .fill(),
     )
     .on_press(open)
     .interaction(iced::mouse::Interaction::Pointer);

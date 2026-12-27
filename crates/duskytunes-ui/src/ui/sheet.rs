@@ -110,6 +110,8 @@ struct Dress {
     num: Font,
     /// Wide letters are set smaller.
     k: f32,
+    /// Thin handwriting is set larger.
+    tall: f32,
     upper: bool,
     /// Lettering with this line around it.
     line: Option<Color>,
@@ -129,6 +131,7 @@ impl Dress {
             quiet: mix(s.ink, s.paper, 0.4),
             accent: s.accent,
             k: 1.0,
+            tall: 1.0,
             upper: false,
             line: None,
             plate: None,
@@ -226,6 +229,19 @@ impl Dress {
                 super::print::night(p, s);
                 plain(face::STARS, face::ORBIT)
             }
+            Face::Scrapbook => {
+                super::print::squares(p, s);
+                Dress {
+                    num: face::TYPED,
+                    tall: 1.5,
+                    plate: Some(mix(
+                        s.paper,
+                        if s.light { Color::WHITE } else { s.ink },
+                        0.09 + 0.7 * f32::from(s.light),
+                    )),
+                    ..plain(face::PEN, face::TYPED)
+                }
+            }
             Face::Metro => {
                 let x = super::print::lines(p, s, &[M + 28.0, h - M - 20.0]);
                 Dress {
@@ -245,7 +261,8 @@ impl Dress {
     }
     /// One line, cut off where it has no room.
     fn one(&self, p: &mut Print<'_>, s: &str, f: Font, size: f32, w: f32, side: Side) -> Block {
-        p.one(&self.say(s), f, size * self.k, w, side)
+        let k = if f == self.head && f != self.body { self.tall } else { 1.0 };
+        p.one(&self.say(s), f, size * self.k * k, w, side)
     }
     /// Lettering in the manner of the interface.
     fn put(&self, p: &mut Print<'_>, b: &Block, x: f32, y: f32, c: Color, thick: f32) {
@@ -284,6 +301,14 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
             p.rect((x + e, y + e, n - 2.0 * e, n - 2.0 * e), s.wood.0);
             let at = (x + 2.0 * e, y + 2.0 * e, n - 4.0 * e, n - 4.0 * e);
             p.picture(pic, empty, at, boxed(at, 0.0), (n / 34.0).max(3.0) as u32);
+        }
+        Face::Scrapbook => {
+            let (px, turn) = (n * 0.84, if n > 260.0 { -3.0 } else { ((y * 0.37) % 5.0) - 2.5 });
+            super::print::polaroid(p, s, pic, px, (cx, cy), turn, None);
+            if n > 260.0 {
+                let at = (cx - n * 0.03, y + n * 0.045);
+                super::print::tape(p, at, (n * 0.3, n * 0.075), -5.0, s.chord[4]);
+            }
         }
         Face::Comic => {
             let black = Color::from_rgb8(17, 17, 17);
@@ -370,8 +395,8 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
         _ => (x + n + 44.0, top, w - n - 44.0, n),
     };
     let digits = d.say(&grouped(sum.minutes));
-    let most = if tall { 250.0 } else { 210.0 };
-    let space = (nw, (nh - 112.0).max(60.0));
+    let most = if tall { 250.0 } else { 210.0 } * d.tall;
+    let space = (nw, (nh - 112.0 * d.tall).max(60.0));
     let (big, size) = p.fit(&digits, d.head, space, most, 1.0, Side::Left);
     let unit = d.one(p, "minutes of music", d.head, 42.0, nw, Side::Left);
     let kind = d.one(p, sum.kind, d.head, 42.0, nw, Side::Left);
@@ -404,7 +429,12 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
         }
         let (x, wide) = (x + inset, half - 2.0 * inset);
         let t = d.one(p, name, d.head, 36.0, wide, Side::Left);
-        p.put(&t, x, from + 14.0, if d.plate.is_some() { d.ink } else { d.accent });
+        p.put(
+            &t,
+            x,
+            from + 14.0 - (d.tall - 1.0) * 26.0,
+            if d.plate.is_some() { d.ink } else { d.accent },
+        );
         for (i, l) in lines.iter().enumerate() {
             let y = from + 68.0 + i as f32 * row;
             let size = (row * 0.5).clamp(28.0, 33.0);
@@ -420,6 +450,24 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
 }
 
 fn panel(p: &mut Print<'_>, s: &Spec, at: Rect, c: Color) {
+    if s.face == Face::Scrapbook {
+        let (x, y, w, h) = at;
+        for i in 0..7 {
+            let d = i as f32 * 1.6;
+            let shade = Color { a: 0.035, ..Color::BLACK };
+            p.plate((x - d * 0.6, y + 3.0, w + d * 1.2, h + d), 5.0, shade);
+        }
+        p.plate(at, 2.0, c);
+        let k = (y * 0.013 + x * 0.01) as usize;
+        let strip = s.chord[[3, 4, 2, 5][k % 4]];
+        // Over the names of a row there is no room for it.
+        let (at, size, turn) = if w > 3.0 * h {
+            ((x + 7.0, y + 7.0), (74.0, 23.0), -42.0)
+        } else {
+            ((x + w * 0.5, y), (104.0, 27.0), -1.5)
+        };
+        return super::print::tape(p, at, size, turn, strip);
+    }
     if s.face != Face::Comic {
         let round: f32 = if s.face == Face::Material { 36.0 } else { 30.0 };
         return p.plate(at, round.min(at.3 / 2.0), c);
@@ -433,7 +481,7 @@ fn panel(p: &mut Print<'_>, s: &Spec, at: Rect, c: Color) {
 
 fn rows(p: &mut Print<'_>, s: &Spec, d: &Dress, name: &str, lines: &[Line], top: f32) {
     let (x, y, w, h) = d.area;
-    let size = if h > w * 1.4 { 150.0 } else { 108.0 };
+    let size = if h > w * 1.4 { 150.0 } else { 108.0 } * d.tall;
     let (t, _) = p.fit(&d.say(name), d.head, (w, size * 1.3), size, 1.0, Side::Left);
     d.put(p, &t, x, top, d.accent, 8.0);
     let from = top + t.tall + 34.0;

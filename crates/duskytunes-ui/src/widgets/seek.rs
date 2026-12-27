@@ -25,6 +25,8 @@ pub enum Rail {
     Ruler,
     /// A small planet on a thin line.
     Planet,
+    /// Scribbled up and down as far as the song is, with a star at its end.
+    Squiggle,
     /// A train on its line. How thick the line is, how far its first and last stations are from the
     /// edges, whether the line runs on after the last one, and what is behind it.
     Train {
@@ -43,6 +45,7 @@ impl Rail {
         match self {
             Rail::Train { first, last, .. } => (first, last),
             Rail::Ruler => (14.0, 14.0),
+            Rail::Squiggle => (8.0, 8.0),
             _ => (0.0, 0.0),
         }
     }
@@ -131,12 +134,15 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     return;
                 }
                 let px = self.max / b.width.max(1.0) as f64;
-                let waves = self.rail == Rail::Wave && s.glide.alive > 0.0;
+                let waves = matches!(self.rail, Rail::Wave | Rail::Squiggle) && s.glide.alive > 0.0;
                 // The doors open and close.
                 let train = matches!(self.rail, Rail::Train { .. });
                 let waves = waves || train && (0.001..0.999).contains(&s.glide.alive);
                 let waits = super::scene::waits;
-                if train && waits(Kind::Track) || self.rail == Rail::Ruler && waits(Kind::Ruler) {
+                if train && waits(Kind::Track)
+                    || self.rail == Rail::Ruler && waits(Kind::Ruler)
+                    || self.rail == Rail::Squiggle && waits(Kind::Squiggle)
+                {
                     shell.request_redraw();
                 }
                 if waves || s.glide.off(self.run) > px * 0.3 {
@@ -244,6 +250,13 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let x = edges + (b.width - 2.0 * edges) * at;
                 let p = [x, k, self.max as f32, s.glide.alive];
                 scene(Kind::Ruler, &p, &[on, off, third]).paint(r, b);
+            }
+            Rail::Squiggle => {
+                let x = 8.0 + (b.width - 16.0) * at;
+                let p = [x, k, s.glide.alive, (b.height * 0.27).clamp(4.5, 12.0)];
+                let inks = [on, alpha(off, 0.34), off, third];
+                let live = s.glide.alive > 0.0 && !super::fade::still();
+                scene(Kind::Squiggle, &p, &inks).live(live).paint(r, b);
             }
             Rail::Planet => {
                 bar(r, 0.0, b.width, 1.0, 0.0, off, None);

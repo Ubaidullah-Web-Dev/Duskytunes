@@ -1,4 +1,4 @@
-//! The seven other interfaces. Each has its own home, playlist, search and lyrics pages, player bar
+//! The other interfaces. Each has its own home, playlist, search and lyrics pages, player bar
 //! and mini player. All other pages are shared and only change fonts, shapes and colours. The parts
 //! they have in common are here.
 
@@ -12,6 +12,7 @@ mod magazine;
 mod material;
 mod metro;
 mod minimal;
+pub mod scrapbook;
 pub mod side;
 mod small;
 
@@ -53,6 +54,7 @@ pub fn top() -> f32 {
         Face::Ink => 92.0,
         Face::Metro => 85.0,
         Face::Cosmos => 96.0,
+        Face::Scrapbook => 92.0,
     }
 }
 pub fn foot() -> f32 {
@@ -65,6 +67,7 @@ pub fn foot() -> f32 {
         Face::Comic => 104.0,
         Face::Ink => 110.0,
         Face::Metro | Face::Cosmos => 112.0,
+        Face::Scrapbook => 106.0,
     }
 }
 pub fn rail() -> f32 {
@@ -83,7 +86,7 @@ pub fn side(w: f32) -> f32 {
         Face::Glass => 70.0,
         Face::Magazine | Face::Comic => 44.0,
         Face::Arcade => 56.0,
-        Face::Ink | Face::Metro | Face::Cosmos => 80.0,
+        Face::Ink | Face::Metro | Face::Cosmos | Face::Scrapbook => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -135,6 +138,7 @@ pub fn backdrop(app: &App) -> El<'_> {
             ink::hills(app, r).into()
         }
         Face::Cosmos => cosmos::sky(app, false),
+        Face::Scrapbook => scrapbook::page(app),
         _ => space().into(),
     }
 }
@@ -208,6 +212,12 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
             scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, c[0], c[1], c[2]]).into()
         }
         Face::Cosmos => scene(Pic::Mark, &[f as u8 as f32], &[a, p.ink, p.paper]).into(),
+        Face::Scrapbook => {
+            let [tape, blue, pic, sun] = ["#f6cf4a", "#2747c8", "#4b8fd0", "#ffd98a"].map(hex);
+            let white =
+                if theme::luma(p.paper) < 0.3 { mix(p.ink, p.paper, 0.07) } else { p.paper_lift };
+            scene(Pic::Mark, &[f as u8 as f32], &[p.ink, white, tape, blue, pic, sun]).into()
+        }
     }
 }
 
@@ -221,6 +231,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Comic => comic::player(app),
             Face::Metro => metro::player(app),
             Face::Cosmos => cosmos::player(app),
+            Face::Scrapbook => scrapbook::player(app),
             _ => ink::player(app),
         }
     } else if staged {
@@ -233,6 +244,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Comic => comic::lyrics(app),
             Face::Metro => metro::lyrics(app),
             Face::Cosmos => cosmos::lyrics(app),
+            Face::Scrapbook => scrapbook::lyrics(app),
             _ => ink::lyrics(app),
         }
     } else {
@@ -246,7 +258,7 @@ pub fn view(app: &App) -> El<'_> {
         }
     };
     let way = if app.stage { (0.0, 40.0) } else { (44.0 * app.way, 0.0) };
-    let veil = (!matches!(f, Face::Glass | Face::Cosmos)).then_some(l.p.paper);
+    let veil = (!matches!(f, Face::Glass | Face::Cosmos | Face::Scrapbook)).then_some(l.p.paper);
     let page = if app.lab_on() && !staged && app.size.height >= 520.0 {
         let lab = super::lab::view(app, 210.0);
         let edge = side(super::home::full_width(app));
@@ -259,6 +271,8 @@ pub fn view(app: &App) -> El<'_> {
     let page = arrive(key, (way.0 * 0.5, way.1 * 0.5), None, page);
     let ground = if f == Face::Material && staged {
         face::containers(&l.t, l.accent)[0]
+    } else if f == Face::Scrapbook {
+        l.p.paper
     } else {
         veil.unwrap_or(Color::TRANSPARENT)
     };
@@ -294,6 +308,7 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
     let back: El = match face::now() {
         Face::Glass => glass::light(app).into(),
         Face::Cosmos => stack![ground(l.p.paper), cosmos::sky(app, app.hero_live())].into(),
+        Face::Scrapbook => scrapbook::page(app),
         Face::Material if app.stage && app.pb.now.is_some() => {
             ground(face::containers(&l.t, l.accent)[0]).into()
         }
@@ -325,6 +340,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
             flourish::passes(&song, up, [l.accent, l.p.ink, l.p.paper])
         }
         Face::Cosmos => flourish::falls(&song, [l.accent, l.p.ink, l.p.paper]),
+        Face::Scrapbook => flourish::signed(&song, [c[1], l.p.ink, l.p.paper]),
         _ => return None,
     })
 }
@@ -339,6 +355,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Ink => ink::nav(app),
         Face::Metro => metro::nav(app),
         Face::Cosmos => cosmos::nav(app),
+        Face::Scrapbook => scrapbook::nav(app),
         _ => space().into(),
     }
 }
@@ -352,6 +369,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Comic => comic::bar(app),
         Face::Metro => metro::bar(app),
         Face::Cosmos => cosmos::bar(app),
+        Face::Scrapbook => scrapbook::bar(app),
         _ => ink::bar(app),
     }
 }
@@ -366,6 +384,7 @@ fn home(app: &App) -> El<'_> {
         Face::Comic => comic::home(app, &day),
         Face::Metro => metro::home(app, &day),
         Face::Cosmos => cosmos::home(app, &day),
+        Face::Scrapbook => scrapbook::home(app, &day),
         _ => ink::home(app, &day),
     };
     scrolled(app, column![page, space().height(under(app))].width(Fill))
@@ -385,6 +404,7 @@ fn list(app: &App) -> El<'_> {
         Face::Comic => comic::list(app, list),
         Face::Metro => metro::list(app, list),
         Face::Cosmos => cosmos::list(app, list),
+        Face::Scrapbook => scrapbook::list(app, list),
         _ => ink::list(app, list),
     }
 }
@@ -398,6 +418,7 @@ fn search(app: &App) -> El<'_> {
         Face::Comic => comic::search(app),
         Face::Metro => metro::search(app),
         Face::Cosmos => cosmos::search(app),
+        Face::Scrapbook => scrapbook::search(app),
         _ => ink::search(app),
     }
 }
@@ -420,7 +441,8 @@ fn shared(app: &App) -> El<'_> {
         _ => 16.0,
     };
     // Some have pages that all begin at the same edge, however wide the window is.
-    let whole = matches!(face::now(), Face::Metro | Face::Cosmos) && app.page() != Page::Settings;
+    let whole = matches!(face::now(), Face::Metro | Face::Cosmos | Face::Scrapbook)
+        && app.page() != Page::Settings;
     let most = if whole { f32::INFINITY } else { super::home::WIDEST };
     let page = container(page).max_width(most).height(Fill);
     let float = if foot() == 0.0 && app.pb.now.is_some() { 118.0 } else { 0.0 };
@@ -436,6 +458,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
     match face::now() {
         Face::Metro => Some(metro::plain_line(app, height)),
         Face::Cosmos => Some(cosmos::scale(app, height)),
+        Face::Scrapbook => Some(scrapbook::line(app, height)),
         _ => None,
     }
 }
@@ -1005,16 +1028,20 @@ pub fn solid<'a>(
 }
 /// What the player bar lies on, in the colours of the song: every interface has its own.
 pub fn floor<'a>(app: &App, ground: Color, round: f32, bar: impl Into<El<'a>>) -> El<'a> {
-    let l = &app.look;
-    let c = face::chord(&l.t, l.accent);
-    let main = if face::now() == Face::Glass { c[0] } else { l.accent };
-    let x = if app.pb.duration > 0.0 { app.pb.shown_position() / app.pb.duration } else { 0.0 };
-    let p = [face::now() as u8 as f32, x.clamp(0.0, 1.0) as f32, 1.0];
-    let live = scene(Pic::Floor, &p, &[main, c[1]]).round(round).live(app.playing());
+    let live = pattern(app, 1.0).round(round);
     let edge = iced::Border { radius: round.into(), ..Default::default() };
     let under =
         container(space()).width(Fill).height(Fill).style(move |_| fill_style(ground, edge));
     stack![bar.into()].push_under(live).push_under(under).into()
+}
+/// What lives on it while the song plays. `k`: how strong it is.
+pub fn pattern(app: &App, k: f32) -> Scene {
+    let l = &app.look;
+    let c = face::chord(&l.t, l.accent);
+    let main = if face::now() == Face::Glass { c[0] } else { l.accent };
+    let x = if app.pb.duration > 0.0 { app.pb.shown_position() / app.pb.duration } else { 0.0 };
+    let p = [face::now() as u8 as f32, x.clamp(0.0, 1.0) as f32, k];
+    scene(Pic::Floor, &p, &[main, c[1]]).live(app.playing())
 }
 
 /// Play, on the button only this interface has.
@@ -1215,6 +1242,7 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
                 Face::Minimal | Face::Magazine | Face::Ink => Rail::Line(2.0),
                 Face::Comic => Rail::Stripes,
                 Face::Cosmos => Rail::Planet,
+                Face::Scrapbook => Rail::Squiggle,
                 _ => Rail::Round(5.0),
             },
             max: 100.0,
@@ -1223,6 +1251,10 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
             height: 20.0,
             inks: match face::now() {
                 Face::Comic => [face::chord(&l.t, l.accent)[2], hot, ink],
+                Face::Scrapbook => {
+                    let c = face::chord(&l.t, l.accent);
+                    [c[1], ink, c[2]]
+                }
                 _ => [hot, alpha(ink, 0.24), ink],
             },
             moved: Box::new(Message::Volume),

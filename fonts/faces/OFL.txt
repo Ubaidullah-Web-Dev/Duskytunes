@@ -10,6 +10,7 @@ Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/
 Copyright 2021 The Yuji Project Authors (https://github.com/Kinutafontfactory/Yuji)
 Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
 Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)
+Copyright (c) 2010, James Grieshaber (www.typeco.com), with Reserved Font Name "Reenie Beanie"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

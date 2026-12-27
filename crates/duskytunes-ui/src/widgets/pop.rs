@@ -43,6 +43,8 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Ink => (Manner::Unroll { sideways: false, steps: 0.0, bar: 11.0 }, 380),
         Face::Metro => (Manner::Doors { bar: 7.0 }, 300),
         Face::Cosmos => (Manner::Chart, 340),
+        // Laid down like a note.
+        Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
     }
 }
 

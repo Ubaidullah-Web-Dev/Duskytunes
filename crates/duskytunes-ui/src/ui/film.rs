@@ -375,6 +375,7 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
         Face::Lithic => -8.0,
         Face::Material | Face::Glass | Face::Metro | Face::Cosmos => 17.0,
         Face::Ink => 5.0,
+        Face::Scrapbook => 2.0,
         _ => 0.0,
     };
     let half = |name: &'static str, word: &'static str, mine: bool| -> El<'a> {
@@ -425,9 +426,12 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
 }
 
 pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
+    switched_below(app, pic, w, if w >= 220.0 { 12.0 } else { 6.0 })
+}
+/// `top`: how far below the upper edge the switch is.
+pub fn switched_below<'a>(app: &App, pic: impl Into<El<'a>>, w: f32, top: f32) -> El<'a> {
     match switch(app, w) {
         Some(s) => {
-            let top = if w >= 220.0 { 12.0 } else { 6.0 };
             let s = container(s).center_x(Fill).padding(pad(top, 0.0, 0.0, 0.0));
             if app.film.showing() {
                 return crate::widgets::reveal(pic, s).from(0.0, -8.0).into();

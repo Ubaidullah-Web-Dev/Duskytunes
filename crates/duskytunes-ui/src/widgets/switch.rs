@@ -23,6 +23,7 @@ fn measure(f: Face) -> Size {
         Face::Ink => (56.0, 28.0),
         Face::Metro => (62.0, 28.0),
         Face::Cosmos => (56.0, 28.0),
+        Face::Scrapbook => (56.0, 30.0),
     };
     Size::new(w, h)
 }
@@ -170,6 +171,36 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                     alpha(c.accent, there),
                     bare(r / 2.0),
                 );
+            }
+        }
+        Face::Scrapbook => {
+            // A box drawn by pen. It is coloured in, and what slides in it is ticked.
+            use super::scene::{scene, Kind};
+            let all = Rectangle { x: b.x, y: b.y, width: w, height: h };
+            let fill = Rectangle { x: b.x + 4.0, y: b.y + 6.0, width: w - 8.0, height: h - 12.0 };
+            scene(Kind::Marker, &[k, 3.0, 1.5], &[alpha(c.accent, 0.5 * k)]).paint(r, fill);
+            let p = [6.0, 1.0, 2.0, 5.0, 1.0, 0.0, 0.8 + 0.5 * hot, 0.0];
+            scene(Kind::Pen, &p, &[c.ink]).paint(r, all);
+            let d = 18.0 + 2.0 * hot;
+            let at = Rectangle {
+                x: b.x + at(6.0, w - 6.0 - d),
+                y: b.y + (h - d) / 2.0,
+                width: d,
+                height: d,
+            };
+            r.fill_quad(
+                renderer::Quad {
+                    bounds: at,
+                    border: edge(c.ink, 2.0, 3.0),
+                    ..renderer::Quad::default()
+                },
+                mix(c.paper, c.accent, k),
+            );
+            if k > 0.3 {
+                r.with_layer(at.expand(4.0), |r| {
+                    let p = [5.0, (k - 0.3) / 0.7, 2.4, 2.0, 1.0, 0.0, 0.5, 0.0];
+                    scene(Kind::Pen, &p, &[c.on_accent]).paint(r, at.shrink(1.0));
+                });
             }
         }
         Face::Metro => {
