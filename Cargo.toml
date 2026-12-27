@@ -178,6 +178,15 @@ opt-level = 3
 [profile.release.package.unicode-linebreak]
 opt-level = 3
 
+# For trying things out (scripts/try.sh): as fast to use as a release, but a second build only takes
+# seconds, because just the changed parts are compiled again.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
+strip = false
+
 # Spotify streaming (crates/spotify) needs librespot 0.8 with nolight132's librespot-audio fix; the
 # whole set is pinned to the fork rev Sonora uses so the librespot crates stay mutually consistent.
 # No other workspace crate depends on librespot, so this only affects crates/spotify.
