@@ -87,6 +87,7 @@ impl Glide {
             Face::Material => (520.0, 1.35),
             Face::Glass | Face::Ink => (260.0, 1.9),
             Face::Minimal => (420.0, 2.0),
+            Face::Metro => (330.0, 2.0),
             _ => (620.0, 1.8),
         };
         self.moving = fading;
@@ -161,6 +162,7 @@ pub struct Look {
     pub ink: Color,
     /// A second, loud colour for the interfaces that have one.
     pub loud: Color,
+    pub ground: Color,
     pub radius: f32,
 }
 
@@ -267,6 +269,24 @@ impl Look {
                     quad(r, u, plain(1.5), beam(u, g.x.at, clear(self.accent, k), none));
                 }
             }
+            Face::Metro => {
+                // A line below, and a station on it that follows the pointer.
+                quad(r, b, plain(0.0), clear(self.ink, 0.06 * k));
+                if g.goal[3] == row.y + row.height {
+                    let (u, d) = (under(5.0), 15.0);
+                    quad(r, u, plain(2.5), clear(self.accent, k));
+                    let x =
+                        g.x.at.clamp(u.x + d / 2.0, (u.x + u.width - d / 2.0).max(u.x + d / 2.0));
+                    let at = Rectangle {
+                        x: x - d / 2.0,
+                        y: row.y + row.height - d,
+                        width: d,
+                        height: d,
+                    };
+                    let edge = Border { color: clear(self.ink, k), width: 3.5, radius: 7.5.into() };
+                    quad(r, at, edge, clear(self.ground, k));
+                }
+            }
         }
     }
     /// How far the content moves aside for the highlight.
@@ -336,7 +356,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             }
         } else if here.is_some() != s.over
             || here.is_some_and(|p| {
-                matches!(worn(), Face::Glass | Face::Ink) && (p.x - s.x).abs() > 3.0
+                matches!(worn(), Face::Glass | Face::Ink | Face::Metro) && (p.x - s.x).abs() > 3.0
             })
         {
             shell.request_redraw();

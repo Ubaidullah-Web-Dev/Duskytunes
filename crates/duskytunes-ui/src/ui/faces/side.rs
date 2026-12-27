@@ -77,6 +77,11 @@ pub fn view(app: &App) -> El<'_> {
             let style = container::Style { shadow, ..fill_style(back, border(black, 4.0, 0.0)) };
             container(all).padding(4).style(move |_| style).into()
         }
+        Face::Metro => {
+            let head = container(space()).width(Fill).height(6).style(bg(l.accent));
+            let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
+            column![head, sheet].into()
+        }
         // A hanging scroll with a rod at each end.
         _ => {
             let rod = || container(space()).width(Fill).height(12).style(plate_bare(line, 6.0));
@@ -93,7 +98,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Lithic => return container(eyebrow(words, l.ink_faint())).padding([4, 16]).into(),
         Face::Arcade => (12.0, l.accent),
         Face::Material => (15.0, l.accent),
-        Face::Comic | Face::Magazine => (20.0, l.p.ink),
+        Face::Comic | Face::Magazine | Face::Metro => (20.0, l.p.ink),
         Face::Minimal => (14.0, l.ink_muted()),
         _ => (16.0, l.p.ink),
     };
@@ -113,6 +118,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Arcade => (l.p.ink, 13.0),
         Face::Minimal => (l.p.ink, 24.0),
         Face::Magazine => (l.p.ink, 26.0),
+        Face::Metro => (l.p.paper, 18.0),
         _ => (l.p.ink, 17.0),
     };
     let title = label(t.title()).font(theme::display()).size(size).color(ink).fill();
@@ -152,6 +158,10 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
                 container(card(pic.into())).padding(10),
             )
         }
+        // The sign of the station the train stands in.
+        Face::Metro => {
+            container(card(art(54.0, 0.0))).padding(10).style(plate_bare(l.p.ink, 4.0)).into()
+        }
         _ => {
             let ring = ink::enso(app, 74.0, 5.0, 0.93, 3.0);
             let pic = stack![ring, iced::widget::center(art(50.0, 25.0)).width(74).height(74)];
@@ -177,6 +187,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Arcade => container(art(42.0, 0.0)).padding(2).style(bg(l.p.ink)).into(),
         Face::Comic => container(art(44.0, 0.0)).padding(2).style(bg(Color::BLACK)).into(),
         Face::Ink => art(44.0, 22.0),
+        Face::Metro => row![stop(l, n), art(44.0, 0.0)].spacing(10).align_y(Center).into(),
         Face::Lithic => art(48.0, l.radius()),
     };
     let mut title = label(t.title()).size(fs::MD).color(l.p.ink).fill();
@@ -192,6 +203,21 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
     let r = row![pic, column![first, by].spacing(1).width(Fill), tail];
     let left = if f == Face::Lithic { 0.0 } else { 6.0 };
     container(r.spacing(gap).align_y(Center)).padding(pad(0.0, 0.0, 0.0, left)).into()
+}
+
+/// A station on the line that runs down beside the queue.
+pub fn stop<'a>(l: &Look, n: usize) -> El<'a> {
+    let (back, ink, c) = (l.p.paper_lift, l.p.ink, l.accent);
+    let line = column![
+        container(space()).width(8).height(Fill).style(bg(if n > 1 { c } else { alpha(c, 0.0) })),
+        container(space()).width(8).height(Fill).style(bg(c))
+    ];
+    let ring = container(space()).width(20).height(20);
+    let ring = ring.style(move |_| {
+        fill_style(back, iced::Border { color: ink, width: 4.0, radius: 10.0.into() })
+    });
+    let all = stack![iced::widget::center(line.width(8)), iced::widget::center(ring)];
+    container(all).width(22).height(Fill).into()
 }
 
 /// What separates two songs.

@@ -272,7 +272,7 @@ fn places<'a>(l: &Look, w: &Welcome) -> El<'a> {
     let now = w.to.unwrap_or(w.step);
     let round = match face::now() {
         Face::Lithic => -2.0,
-        Face::Material | Face::Glass | Face::Ink => 3.0,
+        Face::Material | Face::Glass | Face::Ink | Face::Metro => 3.0,
         _ => 0.0,
     };
     let all = (0..STEPS).map(|i| {
@@ -322,7 +322,7 @@ fn wide_plate<'a>(
     let b = button(container(face).center_y(Fill)).padding([0, 26]).height(46);
     let b = b.on_press(Message::Welcome(msg)).style(|_, _| looks::Style::default());
     let round = match face::now() {
-        Face::Material | Face::Glass => 23.0,
+        Face::Material | Face::Glass | Face::Metro => 23.0,
         _ => l.radius(),
     };
     let (back, line, hot) = if loud {
@@ -410,20 +410,25 @@ fn hello<'a>(app: &'a App, w: &Welcome) -> El<'a> {
 fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
     let l = &app.look;
     let low = low(app);
+    // There are many, so they are small: all of them should be seen at once.
     let across = match app.size.width {
-        x if x >= if low { 800.0 } else { 1080.0 } => 4,
-        x if x >= 560.0 => 2,
+        x if x >= 1080.0 => 5,
+        x if x >= 860.0 => 4,
+        x if x >= 620.0 => 3,
+        x if x >= 420.0 => 2,
         _ => 1,
     };
+    let pic = if low { 58.0 } else { 74.0 };
     let worn = face::now();
     let rows = Face::ALL.chunks(across).enumerate().map(|(r, some)| {
         let cards = some.iter().enumerate().map(|(c, f)| {
             let ground = (alpha(l.p.paper, 0.86), l.line(), l.radius());
             let slot = (r * across + c, Face::ALL.len());
-            let card = on_plate(w, slot, ground, face_card(app, *f, *f == worn, low));
+            let card = on_plate(w, slot, ground, face_card(app, *f, *f == worn, pic));
             container(card).width(Fill).into()
         });
-        row(cards).spacing(14).into()
+        let free = (some.len()..across).map(|_| space().width(Fill).into());
+        row(cards.chain(free)).spacing(12).into()
     });
     let own = app.prefs.own_colours();
     let (key, tone) = if own {
@@ -442,12 +447,12 @@ fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
     };
     let col = column![
         head(app, w, "Pick your look", sub),
-        space().height(8),
-        column(rows).spacing(14).max_width(1080),
         space().height(4),
-        part(w, 11, tones)
+        part(w, LATE, tones),
+        space().height(8),
+        column(rows).spacing(12).max_width(1180)
     ];
-    let (head, one) = if low { (170.0, 150.0) } else { (210.0, 224.0) };
+    let (head, one) = (if low { 170.0 } else { 200.0 }, pic + 68.0);
     let tall = head + Face::ALL.len().div_ceil(across) as f32 * one;
     (col.spacing(12).align_x(Center).into(), tall)
 }

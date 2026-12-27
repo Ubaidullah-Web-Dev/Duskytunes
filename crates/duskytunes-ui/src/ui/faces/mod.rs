@@ -9,6 +9,7 @@ mod glass;
 mod ink;
 mod magazine;
 mod material;
+mod metro;
 mod minimal;
 pub mod side;
 mod small;
@@ -49,6 +50,7 @@ pub fn top() -> f32 {
         Face::Arcade => 76.0,
         Face::Comic => 84.0,
         Face::Ink => 92.0,
+        Face::Metro => 85.0,
     }
 }
 pub fn foot() -> f32 {
@@ -60,6 +62,7 @@ pub fn foot() -> f32 {
         Face::Arcade => 112.0,
         Face::Comic => 104.0,
         Face::Ink => 110.0,
+        Face::Metro => 112.0,
     }
 }
 pub fn rail() -> f32 {
@@ -78,7 +81,7 @@ pub fn side(w: f32) -> f32 {
         Face::Glass => 70.0,
         Face::Magazine | Face::Comic => 44.0,
         Face::Arcade => 56.0,
-        Face::Ink => 80.0,
+        Face::Ink | Face::Metro => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -197,6 +200,10 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
             let r = [4.0, 3.4, 0.0, 0.0, 160.0, 34.0, 17.0, 420.0];
             scene(Pic::Hills, &r, &[p.ink, p.paper, a]).into()
         }
+        Face::Metro => {
+            let c = ["#e1251b", "#0a59c4", "#f7b500"].map(hex);
+            scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, c[0], c[1], c[2]]).into()
+        }
     }
 }
 
@@ -206,10 +213,10 @@ pub fn view(app: &App) -> El<'_> {
     let staged = app.stage && app.pb.now.is_some();
     let poster = staged && app.poster;
     let page: El = if poster {
-        if f == Face::Comic {
-            comic::player(app)
-        } else {
-            ink::player(app)
+        match f {
+            Face::Comic => comic::player(app),
+            Face::Metro => metro::player(app),
+            _ => ink::player(app),
         }
     } else if staged {
         match f {
@@ -219,6 +226,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Magazine => magazine::lyrics(app),
             Face::Arcade => arcade::lyrics(app),
             Face::Comic => comic::lyrics(app),
+            Face::Metro => metro::lyrics(app),
             _ => ink::lyrics(app),
         }
     } else {
@@ -304,6 +312,11 @@ fn called(app: &App) -> Option<flourish::Flourish> {
             flourish::stage(&song, word, face::PRESS, [ground, c[0], Color::WHITE])
         }
         Face::Ink => flourish::cuts(&song, [l.p.paper, l.accent, l.p.ink]),
+        Face::Metro => {
+            // It runs through just above the player.
+            let up = if app.stage && app.poster { 40.0 } else { foot() };
+            flourish::passes(&song, up, [l.accent, l.p.ink, l.p.paper])
+        }
         _ => return None,
     })
 }
@@ -316,6 +329,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Arcade => arcade::nav(app),
         Face::Comic => comic::nav(app),
         Face::Ink => ink::nav(app),
+        Face::Metro => metro::nav(app),
         _ => space().into(),
     }
 }
@@ -327,6 +341,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Magazine => magazine::bar(app),
         Face::Arcade => arcade::bar(app),
         Face::Comic => comic::bar(app),
+        Face::Metro => metro::bar(app),
         _ => ink::bar(app),
     }
 }
@@ -339,6 +354,7 @@ fn home(app: &App) -> El<'_> {
         Face::Magazine => magazine::home(app, &day),
         Face::Arcade => arcade::home(app, &day),
         Face::Comic => comic::home(app, &day),
+        Face::Metro => metro::home(app, &day),
         _ => ink::home(app, &day),
     };
     scrolled(app, column![page, space().height(under(app))].width(Fill))
@@ -356,6 +372,7 @@ fn list(app: &App) -> El<'_> {
         Face::Magazine => magazine::list(app, list),
         Face::Arcade => arcade::list(app, list),
         Face::Comic => comic::list(app, list),
+        Face::Metro => metro::list(app, list),
         _ => ink::list(app, list),
     }
 }
@@ -367,6 +384,7 @@ fn search(app: &App) -> El<'_> {
         Face::Magazine => magazine::search(app),
         Face::Arcade => arcade::search(app),
         Face::Comic => comic::search(app),
+        Face::Metro => metro::search(app),
         _ => ink::search(app),
     }
 }
@@ -382,12 +400,29 @@ fn shared(app: &App) -> El<'_> {
         _ => super::search::view(app),
     };
     let edge = side(super::home::full_width(app));
-    let up = if face::now() == Face::Material { 28.0 } else { 16.0 };
-    let page = container(page).max_width(super::home::WIDEST).height(Fill);
+    let up = match face::now() {
+        Face::Material => 28.0,
+        Face::Metro => 34.0,
+        _ => 16.0,
+    };
+    // The pages of Metro all begin at the same edge, however wide the window is.
+    let whole = face::now() == Face::Metro && app.page() != Page::Settings;
+    let most = if whole { f32::INFINITY } else { super::home::WIDEST };
+    let page = container(page).max_width(most).height(Fill);
     let float = if foot() == 0.0 && app.pb.now.is_some() { 118.0 } else { 0.0 };
     container(container(page).center_x(Fill).height(Fill))
         .padding(pad(up, edge, float, edge))
         .into()
+}
+
+pub use metro::badge as line_sign;
+
+/// The timeline of an interface on the pages they all share, where others show the sound wave.
+pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
+    match face::now() {
+        Face::Metro => Some(metro::plain_line(app, height)),
+        _ => None,
+    }
 }
 
 pub fn mini<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
@@ -568,7 +603,7 @@ pub fn top_song(app: &App) -> Top {
         },
         None => Top {
             hello,
-            title: hello.to_string(),
+            title: "Nothing playing yet".into(),
             by: "Find something to play".into(),
             album: String::new(),
             art: String::new(),

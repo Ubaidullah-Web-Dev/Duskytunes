@@ -25,9 +25,21 @@ fn key_of(k: impl Hash) -> u64 {
 #[derive(Debug, Clone)]
 enum Act {
     Page,
-    Boom { word: String, at: (f32, f32), size: f32, font: Font },
-    Stage { word: String, font: Font },
+    Boom {
+        word: String,
+        at: (f32, f32),
+        size: f32,
+        font: Font,
+    },
+    Stage {
+        word: String,
+        font: Font,
+    },
     Cuts,
+    /// A train runs through, this far above the lower edge.
+    Passes {
+        up: f32,
+    },
 }
 
 pub struct Flourish {
@@ -56,6 +68,10 @@ pub fn cuts(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Cuts, inks }
 }
 
+pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Passes { up }, inks }
+}
+
 /// The same song always gets the same word.
 pub fn bang_word(key: impl Hash) -> &'static str {
     const WORDS: [&str; 9] =
@@ -68,6 +84,7 @@ impl Flourish {
         Duration::from_millis(match &self.act {
             Act::Page => match face::now() {
                 Face::Ink => 620,
+                Face::Metro => 640,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
                 _ => 460,
@@ -75,6 +92,7 @@ impl Flourish {
             Act::Boom { .. } => 900,
             Act::Stage { .. } => 1500,
             Act::Cuts => 640,
+            Act::Passes { .. } => 1500,
         })
     }
 }
@@ -193,6 +211,24 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         r.fill_text(words("READY!", size * 0.6, *font), at, self.inks[1], clip);
                     }
                 });
+            }
+            Act::Passes { up } => {
+                let tall = (b.width * 0.055).clamp(56.0, 96.0);
+                let thick = tall * 0.2;
+                let area = Rectangle {
+                    // The track lies right on the player: the picture has room for stations below it.
+                    y: b.y + b.height - up - tall * 1.12 - thick,
+                    height: tall * 1.12 + thick * 1.65,
+                    ..b
+                };
+                let long = tall * 8.2;
+                let front = (b.width + long + tall * 4.0) * s.t;
+                let [accent, ink, paper] = self.inks;
+                let a = ((1.0 - s.t) * 6.0).min(1.0);
+                let light = Color::from_rgb8(255, 232, 178);
+                let p = [front, thick, tall, 0.0, b.width, 1.0, 0.0, 2.0];
+                let inks = [fade(accent, a), fade(accent, 0.0), ink, paper, Color::WHITE, light];
+                scene(Kind::Track, &p, &inks).paint(r, area);
             }
             Act::Cuts => {
                 for (from, tilt) in [(0.0, 0.62), (0.3, -0.5)] {

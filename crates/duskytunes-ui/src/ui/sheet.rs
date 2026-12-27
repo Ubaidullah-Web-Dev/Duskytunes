@@ -222,6 +222,13 @@ impl Dress {
                 p.all(|_, y| (s.paper, ((y - from) / (h * 0.12)).clamp(0.0, 1.0) * 0.66));
                 plain(face::MINCHO_BOLD, face::MINCHO)
             }
+            Face::Metro => {
+                let x = super::print::lines(p, s, &[M + 28.0, h - M - 20.0]);
+                Dress {
+                    area: (x, M, w - M - x, h - 2.0 * M),
+                    ..plain(face::SIGNS_BOLD, face::SIGNS)
+                }
+            }
         }
     }
 

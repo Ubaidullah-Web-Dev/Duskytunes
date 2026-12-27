@@ -18,6 +18,7 @@ pub enum Face {
     Arcade,
     Comic,
     Ink,
+    Metro,
 }
 use Face::*;
 
@@ -61,13 +62,16 @@ pub const COMIC: Font = face("Dt Comic", Weight::Bold);
 pub const MINCHO: Font = Font::with_name("Dt Mincho");
 pub const MINCHO_BOLD: Font = face("Dt Mincho", Weight::ExtraBold);
 pub const BRUSH: Font = Font::with_name("Dt Brush");
+pub const SIGNS: Font = face("Dt Signs", Weight::Medium);
+pub const SIGNS_BOLD: Font = face("Dt Signs", Weight::ExtraBold);
 
 macro_rules! cut {
     ($($f:literal),+) => { &[$(include_bytes!(concat!("../../../fonts/faces/", $f, ".ttf")) as &[u8]),+] };
 }
 
 impl Face {
-    pub const ALL: [Face; 8] = [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink];
+    pub const ALL: [Face; 9] =
+        [Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -79,6 +83,7 @@ impl Face {
             Arcade => "arcade",
             Comic => "comic",
             Ink => "ink",
+            Metro => "metro",
         }
     }
     pub fn name(self) -> &'static str {
@@ -91,6 +96,7 @@ impl Face {
             Arcade => "Arcade",
             Comic => "Comic",
             Ink => "Ink",
+            Metro => "Metro",
         }
     }
     /// What it draws to the sound on its home page.
@@ -104,6 +110,7 @@ impl Face {
             Arcade => "the level",
             Comic => "the big bang",
             Ink => "the brush circle",
+            Metro => "the network",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -120,6 +127,7 @@ impl Face {
             Arcade => "A game from the cartridge days",
             Comic => "Panels, bubbles and loud lettering",
             Ink => "Brush, washed mountains and a red sun",
+            Metro => "A subway map, and your song is the train",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -141,6 +149,7 @@ impl Face {
             Arcade => cut!("DtPixel-SemiBold", "DtPress-Regular"),
             Comic => cut!("DtBang-Regular", "DtComic-Bold"),
             Ink => cut!("DtMincho-Regular", "DtMincho-ExtraBold", "DtBrush-Regular"),
+            Metro => cut!("DtSigns-Medium", "DtSigns-ExtraBold"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -153,6 +162,7 @@ impl Face {
             Arcade => PIXEL,
             Comic => COMIC,
             Ink => MINCHO,
+            Metro => SIGNS,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -165,6 +175,7 @@ impl Face {
             Arcade => PIXEL,
             Comic => BANG,
             Ink => MINCHO_BOLD,
+            Metro => SIGNS_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -177,6 +188,7 @@ impl Face {
             Arcade => PRESS,
             Comic => BANG,
             Ink => MINCHO_BOLD,
+            Metro => SIGNS_BOLD,
         })
     }
 
@@ -189,6 +201,7 @@ impl Face {
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
             Ink => (5.0, 8.0),
+            Metro => (4.0, 6.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -239,6 +252,10 @@ impl Face {
                 ["#f2ebdd", "#fbf7ee", "#1b1917", "#6f675d", "#c5301c", "#f2ebdd", "#c5301c"],
                 ["#131318", "#1e1e25", "#ece5d6", "#a49c8f", "#dc4a33", "#fff7ea", "#dc4a33"],
             ),
+            Metro => (
+                ["#f6f5f0", "#ffffff", "#15171a", "#666a70", "#15171a", "#f6f5f0", "#e1251b"],
+                ["#0f1114", "#1b1e23", "#f4f3ee", "#a3a7ad", "#f4f3ee", "#0f1114", "#ff4a3d"],
+            ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
             if dark { night } else { day }.map(hex);
@@ -274,6 +291,11 @@ pub fn chord(t: &Theme, accent: Color) -> [Color; 6] {
         return match now() {
             Glass => ["#ff3d81", "#7b3cff", "#ff9a3d", "#2f5bff", "#e23b9c", "#7b3cff"],
             Material => ["#6b3fa0", "#a03f6b", "#3f6ba0", "#a0703f", "#3f8f7a", "#8a4fc0"],
+            // Red, blue, yellow, green, orange and violet line.
+            Metro if t.paper_dark() => {
+                ["#ff4a3d", "#4a90ff", "#ffc62e", "#22b573", "#ff8a2b", "#b678dc"]
+            }
+            Metro => ["#e1251b", "#0a59c4", "#f7b500", "#008a4b", "#ef6c00", "#8b3fae"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }

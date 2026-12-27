@@ -44,6 +44,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Arcade => (PRESS, 11.0, face::on(loud)),
         Face::Comic => (BANG, 18.0, face::on(loud)),
         Face::Ink => (theme::bold(), 15.0, l.accent),
+        Face::Metro => (theme::bold(), 14.0, face::on(loud)),
         Face::Material => (theme::bold(), 13.0, l.p.ink),
         Face::Glass => (theme::bold(), 13.0, l.p.ink),
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
@@ -71,6 +72,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         }
         Face::Arcade => (loud, edge(Color::TRANSPARENT, 0.0, 0.0), 4.0, dark(loud)),
         Face::Comic => (loud, edge(Color::BLACK, 2.0, 0.0), 0.0, Color::BLACK),
+        Face::Metro => (loud, edge(Color::TRANSPARENT, 0.0, 12.0), 0.0, Color::TRANSPARENT),
         _ => (alpha(l.accent, 0.08), edge(alpha(l.accent, 0.7), 1.5, 3.0), 0.0, Color::TRANSPARENT),
     };
     let shadow = if f == Face::Comic {
@@ -138,6 +140,10 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
                 .into()
         }
         Face::Ink => title(theme::display(), 21.0, l.p.ink).into(),
+        Face::Metro => {
+            let line = container(space()).width(Fill).height(6).style(plate_bare(loud, 3.0));
+            column![title(theme::display(), 21.0, l.p.ink), line].spacing(6).into()
+        }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
     };
     let ruled = matches!(f, Face::Magazine | Face::Ink);

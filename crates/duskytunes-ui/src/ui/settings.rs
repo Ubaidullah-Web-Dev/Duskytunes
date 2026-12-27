@@ -839,7 +839,8 @@ fn skin_card<'a>(
 }
 
 /// `low`: only the picture and the name, for where there is little room.
-pub fn face_card<'a>(app: &App, f: Face, on: bool, low: bool) -> El<'a> {
+/// `tall`: how high the picture is. Below 100 there are no words under the name.
+pub fn face_card<'a>(app: &App, f: Face, on: bool, tall: f32) -> El<'a> {
     let l = &app.look;
     let (t, accent) = (l.t.clone(), l.accent);
     let dark = f.drawn_dark();
@@ -851,9 +852,9 @@ pub fn face_card<'a>(app: &App, f: Face, on: bool, low: bool) -> El<'a> {
     }
     let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(36);
     let pic = container(super::faces::preview(f, &p)).width(Fill).clip(true);
-    let pic = pic.height(if low { 84 } else { 104 });
+    let pic = pic.height(tall);
     let mut all = column![pic.style(bg(p.paper)), head].spacing(8);
-    if !low {
+    if tall >= 100.0 {
         all = all.push(words);
     }
     let b = button(all).padding(12).width(Fill).on_press(Message::Interface(f));

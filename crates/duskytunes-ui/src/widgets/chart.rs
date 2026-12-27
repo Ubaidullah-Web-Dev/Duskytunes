@@ -163,6 +163,17 @@ impl Look {
                 let x = mid + w * 0.3 + lean * 0.3;
                 quad(r, rect(x, foot - h * 0.97, hair, h * 0.4), hair, alpha(c, 0.7));
             }
+            Face::Metro => {
+                // A line with a station at its end.
+                let w = of(0.34, 12.0);
+                let c = if loud || hot { c } else { self.chord[1] };
+                quad(r, up(w), 0.0, c);
+                let d = (w * 2.0).min(slot.width * 0.9);
+                if h > d * 0.6 {
+                    let at = rect(mid - d / 2.0, foot - h - d * 0.3, d, d);
+                    line(r, at, d / 2.0, self.paper, (d * 0.18).max(1.0), self.ink);
+                }
+            }
         }
     }
 }

@@ -261,6 +261,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Magazine => magazine(p, s),
         Face::Arcade => arcade(p, s),
         Face::Comic => comic(p, s),
+        Face::Metro => metro(p, s),
         _ => ink(p, s),
     })
 }
@@ -573,6 +574,47 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
     p.shout(&b, 66.0, h - title_h + (title_h - 40.0 - b.tall) / 2.0, c[2], black, 8.0);
     let b = p.one("DUSKYTUNES!", face::BANG, 34.0, 220.0, Side::Right);
     p.shout(&b, w - 60.0 - 220.0, h - 88.0, white, black, 4.0);
+}
+
+/// Lines that run down the left side, one of them with stations. Returns where they end.
+pub fn lines(p: &mut Print<'_>, s: &Spec, stations: &[f32]) -> f32 {
+    let h = p.h;
+    for (i, x) in [44.0, 78.0, 112.0].into_iter().enumerate() {
+        p.rect((x, 0.0, 22.0, h), s.chord[[3, 1, 0][i]]);
+    }
+    let x = 123.0;
+    for y in stations {
+        p.fill((x - 40.0, y - 40.0, 80.0, 80.0), disc(x, *y, 32.0), s.ink);
+        p.fill((x - 40.0, y - 40.0, 80.0, 80.0), disc(x, *y, 20.0), s.paper);
+    }
+    182.0
+}
+
+fn metro(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let quiet = mix(s.ink, s.paper, 0.4);
+    let cover = if h > 1500.0 { 420.0 } else { h * 0.27 };
+    let foot = h - 96.0;
+    let x = lines(p, s, &[M + 32.0, foot]);
+    let at = (x, M, cover, cover);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    let from = M + cover + 40.0;
+    let room = (w - M - x, foot - 130.0 - from);
+    let most = if h > 1500.0 { 158.0 } else { 128.0 };
+    let (b, _) = p.fit(&words(s), face::SIGNS_BOLD, room, most, 1.0, Side::Left);
+    p.put(&b, x, from + (room.1 - b.tall) / 2.0, s.ink);
+    // The sign of the station.
+    let d = 78.0;
+    let (cx, cy) = (x + cover + 40.0 + d / 2.0, M + d / 2.0);
+    p.fill((cx - d, cy - d, 2.0 * d, 2.0 * d), disc(cx, cy, d / 2.0), s.accent);
+    let one = p.one("1", face::SIGNS_BOLD, 46.0, d, Side::Middle);
+    p.put(&one, cx - d / 2.0, cy - one.tall / 2.0 + 2.0, face::on(s.accent));
+    let t = p.one(&s.title, face::SIGNS_BOLD, 46.0, w - M - x, Side::Left);
+    p.put(&t, x, foot - 50.0, s.ink);
+    let t = p.one(&s.artists, face::SIGNS, 31.0, w - M - x - 220.0, Side::Left);
+    p.put(&t, x, foot + 6.0, quiet);
+    let t = p.one("Duskytunes", face::SIGNS_BOLD, 28.0, 210.0, Side::Right);
+    p.put(&t, w - M - 210.0, foot + 8.0, s.ink);
 }
 
 /// Washed mountains and the red sun.

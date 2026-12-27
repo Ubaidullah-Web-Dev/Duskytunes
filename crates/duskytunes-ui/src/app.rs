@@ -1224,7 +1224,8 @@ impl App {
             }
             Message::Poster => {
                 self.stage = self.pb.now.is_some();
-                self.poster = self.stage && matches!(face::now(), Face::Comic | Face::Ink);
+                self.poster =
+                    self.stage && matches!(face::now(), Face::Comic | Face::Ink | Face::Metro);
                 self.lyrics.held = false;
             }
             Message::Interface(f) => return self.change_face(f),

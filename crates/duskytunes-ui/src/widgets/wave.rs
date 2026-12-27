@@ -113,6 +113,8 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { width: room.width * k, ..room };
             (open, Transformation::IDENTITY)
         }
+        // Runs in from the right and stops in its place.
+        Face::Metro => (room, Transformation::translate(room.width * (1.0 - k), 0.0)),
     }
 }
 
@@ -186,7 +188,8 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         let Some(clip) = open.intersection(viewport) else { return };
         r.with_layer(clip, |r| {
             r.with_transformation(to, |r| {
-                c.draw(tree, r, theme, style, layout, cursor, &viewport.expand(80.0));
+                // Covers cut themselves off at the edge they are told, not at the one around them.
+                c.draw(tree, r, theme, style, layout, cursor, &(clip * to.inverse()));
             });
         });
     }

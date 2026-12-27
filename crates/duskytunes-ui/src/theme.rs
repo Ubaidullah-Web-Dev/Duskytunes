@@ -46,6 +46,8 @@ pub fn natural_line(f: Font) -> f32 {
         1.4
     } else if f.family == face::BANG.family {
         1.08
+    } else if f.family == face::SIGNS.family {
+        1.27
     } else if f.family == face::ROUND.family || f.family == face::MINCHO.family {
         1.3
     } else {

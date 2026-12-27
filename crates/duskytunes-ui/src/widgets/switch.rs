@@ -21,6 +21,7 @@ fn measure(f: Face) -> Size {
         Face::Arcade => (56.0, 28.0),
         Face::Comic => (58.0, 33.0),
         Face::Ink => (56.0, 28.0),
+        Face::Metro => (62.0, 28.0),
     };
     Size::new(w, h)
 }
@@ -143,6 +144,23 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let line = mix(alpha(c.ink, 0.75), c.accent, k);
             quad(x, (h - d) / 2.0, d, d, mix(c.paper, c.accent, k), edge(line, 2.0, 5.0));
             quad(x + 7.0, h / 2.0 - 3.0, d - 14.0, 6.0, alpha(c.paper, k), bare(1.0));
+        }
+        Face::Metro => {
+            // A short line with two stations, and one carriage that goes between them.
+            let y = h - 9.0;
+            quad(6.0, y - 3.0, w - 12.0, 6.0, alpha(c.ink, 0.3), bare(3.0));
+            quad(6.0, y - 3.0, (w - 12.0) * k, 6.0, c.accent, bare(3.0));
+            for x in [0.0, w - 14.0] {
+                quad(x, y - 7.0, 14.0, 14.0, c.paper, edge(c.ink, 3.0, 7.0));
+            }
+            let (kw, kh) = (28.0, 17.0 + hot);
+            let x = at(1.0, w - 1.0 - kw);
+            let body = mix(c.paper, c.accent, k);
+            quad(x, y - 1.0 - kh, kw, kh, body, edge(c.ink, 2.0, 5.0));
+            let glass = mix(c.ink, c.on_accent, k);
+            for i in 0..3 {
+                quad(x + 5.0 + i as f32 * 6.5, y + 3.0 - kh, 5.0, 6.0, glass, bare(1.5));
+            }
         }
     }
 }

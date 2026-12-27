@@ -1,7 +1,9 @@
-//! Backgrounds drawn by the graphics card (comic rays, the arcade landscape, ink mountains) in one
-//! shader, `scene.wgsl`. No pictures have to be kept in memory.
+//! Backgrounds drawn by the graphics card (comic rays, the arcade landscape, ink mountains). No
+//! pictures have to be kept in memory. The shaders are in `scenes`: one book of pictures for the
+//! first eight interfaces and one for each of the others, compiled when it is first needed.
 
 use crate::app::Message;
+use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Shell};
@@ -13,7 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-/// What each picture's numbers mean is written next to its function in `scene.wgsl`.
+/// What each picture's numbers mean is written next to its function in `scenes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Rays,
@@ -42,6 +44,49 @@ pub enum Kind {
     Track,
     Net,
     Ticket,
+    Run,
+    Mark,
+}
+
+/// The interfaces that share the first book.
+const FIRST: usize = 8;
+/// The last one has the small pictures of the later interfaces for the settings.
+const BOOKS: usize = Face::ALL.len() - FIRST + 2;
+fn book(i: usize) -> &'static str {
+    macro_rules! bound {
+        ($f:literal) => {
+            concat!(include_str!("scenes/common.wgsl"), include_str!(concat!("scenes/", $f)))
+        };
+    }
+    match i {
+        0 => bound!("first.wgsl"),
+        1 => bound!("metro.wgsl"),
+        _ => bound!("marks.wgsl"),
+    }
+}
+
+impl Kind {
+    /// Its book and its number in there. Every book has the first four itself.
+    fn place(self) -> (usize, u8) {
+        let own = (face::now() as usize + 1).saturating_sub(FIRST);
+        match self {
+            Kind::Tap if own > 0 => (own, 0),
+            Kind::Heart if own > 0 => (own, 1),
+            Kind::Open if own > 0 => (own, 2),
+            Kind::Toggle if own > 0 => (own, 3),
+            Kind::Track => (1, 4),
+            Kind::Net => (1, 5),
+            Kind::Ticket => (1, 6),
+            Kind::Run => (1, 7),
+            Kind::Mark => (BOOKS - 1, 0),
+            _ => (0, self as u8),
+        }
+    }
+}
+
+/// True while the picture still waits for its shader.
+pub fn waits(kind: Kind) -> bool {
+    arrived(kind.place().0) < 1.0
 }
 
 #[derive(Debug, Clone)]
@@ -92,10 +137,11 @@ impl Scene {
             return;
         }
         static START: OnceLock<Instant> = OnceLock::new();
-        let (mut f, seen) = ([0.0f32; FLOATS], iced_wgpu::fading::seen() * arrived());
+        let (book, number) = self.kind.place();
+        let (mut f, seen) = ([0.0f32; FLOATS], iced_wgpu::fading::seen() * arrived(book));
         // Kind and visibility share a number. Fading each ink instead would leave the pictures
         // with several layers visible for longer than the rest.
-        f[4] = self.kind as u8 as f32 + seen * 0.5;
+        f[4] = number as f32 + seen * 0.5;
         f[6] = if self.live {
             START.get_or_init(Instant::now).elapsed().as_secs_f32() % 3600.0
         } else {
@@ -114,7 +160,7 @@ impl Scene {
                 }
             }
         }
-        r.draw_primitive(bounds, Sheet { floats: Box::new(f), slot: AtomicU32::new(0) });
+        r.draw_primitive(bounds, Sheet { book, floats: Box::new(f), slot: AtomicU32::new(0) });
     }
 }
 
@@ -136,12 +182,14 @@ impl Widget<Message, Theme, Renderer> for Scene {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let waits =
-            arrived() < 1.0 && matches!(event, Event::Window(window::Event::RedrawRequested(_)));
-        if waits {
+        if !layout.bounds().intersects(viewport) {
+            return;
+        }
+        let frame = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        if frame && waits(self.kind) {
             shell.request_redraw();
         }
-        if self.live && layout.bounds().intersects(viewport) {
+        if self.live {
             if let Some(a) = crate::ui::viz::beat(true, event) {
                 shell.request_redraw_at(a.into_inner().1);
             }
@@ -174,17 +222,18 @@ const BYTES: u64 = (FLOATS * 4) as u64;
 
 #[derive(Debug)]
 struct Sheet {
+    book: usize,
     floats: Box<[f32; FLOATS]>,
     slot: AtomicU32,
 }
 
-/// Set once the shader is ready, for the whole program.
-static READY: OnceLock<Instant> = OnceLock::new();
-static ASKED: OnceLock<Instant> = OnceLock::new();
+/// When each book was asked for and when it was ready, for the whole program.
+static READY: [OnceLock<Instant>; BOOKS] = [const { OnceLock::new() }; BOOKS];
+static ASKED: [OnceLock<Instant>; BOOKS] = [const { OnceLock::new() }; BOOKS];
 
 /// Fades the pictures in if they had to wait for the shader. 1 when it was quick.
-fn arrived() -> f32 {
-    match (ASKED.get(), READY.get()) {
+fn arrived(book: usize) -> f32 {
+    match (ASKED[book].get(), READY[book].get()) {
         (Some(a), Some(r)) if *r - *a > std::time::Duration::from_millis(90) => {
             (r.elapsed().as_secs_f32() / 0.35).min(1.0)
         }
@@ -194,7 +243,8 @@ fn arrived() -> f32 {
 }
 
 struct Press {
-    pipeline: Arc<OnceLock<wgpu::RenderPipeline>>,
+    books: [Option<Arc<OnceLock<wgpu::RenderPipeline>>>; BOOKS],
+    format: wgpu::TextureFormat,
     layout: wgpu::BindGroupLayout,
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
@@ -230,36 +280,28 @@ fn hold(
     (buffer, group)
 }
 
-impl Pipeline for Press {
-    fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("duskytunes scenes"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(BYTES),
-                },
-                count: None,
-            }],
-        });
+impl Press {
+    fn open(&mut self, i: usize, device: &wgpu::Device) {
+        if self.books[i].is_some() {
+            return;
+        }
         let all = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("duskytunes scenes"),
-            bind_group_layouts: &[&layout],
+            bind_group_layouts: &[&self.layout],
             push_constant_ranges: &[],
         });
         // The very first time, before the graphics driver knows it, this takes about a second. The
         // window must not stand still for that.
         let pipeline = Arc::new(OnceLock::new());
-        let (slot, gpu) = (pipeline.clone(), device.clone());
-        ASKED.get_or_init(Instant::now);
+        self.books[i] = Some(pipeline.clone());
+        let (slot, gpu) = (pipeline, device.clone());
+        let format = self.format;
+        ASKED[i].get_or_init(Instant::now);
         std::thread::spawn(move || {
             let device = gpu;
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("duskytunes scenes"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(book(i).into()),
             });
             let made = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("duskytunes scenes"),
@@ -287,12 +329,40 @@ impl Pipeline for Press {
                 cache: None,
             });
             let _ = slot.set(made);
-            READY.get_or_init(Instant::now);
+            READY[i].get_or_init(Instant::now);
+        });
+    }
+}
+
+impl Pipeline for Press {
+    fn new(device: &wgpu::Device, _: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("duskytunes scenes"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(BYTES),
+                },
+                count: None,
+            }],
         });
         let least = device.limits().min_uniform_buffer_offset_alignment as u64;
         let (step, room) = (BYTES.next_multiple_of(least.max(16)), 32);
         let (buffer, group) = hold(device, &layout, step * room as u64);
-        Press { pipeline, layout, buffer, group, step, room, used: 0, written: Vec::new() }
+        Press {
+            books: [const { None }; BOOKS],
+            format,
+            layout,
+            buffer,
+            group,
+            step,
+            room,
+            used: 0,
+            written: Vec::new(),
+        }
     }
     fn trim(&mut self) {
         self.used = 0;
@@ -311,6 +381,7 @@ impl Primitive for Sheet {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
+        press.open(self.book, device);
         if press.used == press.room {
             press.room *= 2;
             let size = press.step * press.room as u64;
@@ -331,7 +402,9 @@ impl Primitive for Sheet {
 
     fn draw(&self, press: &Press, pass: &mut wgpu::RenderPass<'_>) -> bool {
         let at = self.slot.load(Ordering::Relaxed) as u64 * press.step;
-        let Some(pipeline) = press.pipeline.get() else { return true };
+        let Some(pipeline) = press.books[self.book].as_ref().and_then(|b| b.get()) else {
+            return true;
+        };
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &press.group, &[at as u32]);
         pass.draw(0..3, 0..1);
@@ -344,17 +417,33 @@ mod tests {
     use super::*;
     #[test]
     fn every_picture_has_its_place_in_the_shader() {
-        let text = include_str!("scene.wgsl");
-        for k in 0..Kind::Tap as u8 {
+        let text = include_str!("scenes/first.wgsl");
+        for k in 0..Kind::Heart as u8 {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
         assert_eq!(FLOATS, 4 * (4 + 8 + 8));
+        assert_eq!(Face::Ink as usize, FIRST - 1);
     }
     /// A shader mistake would otherwise only show by crashing the window.
     #[test]
-    fn the_shader_is_sound() {
-        let module = naga::front::wgsl::parse_str(include_str!("scene.wgsl")).expect("it reads");
-        let (flags, can) = (naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
-        naga::valid::Validator::new(flags, can).validate(&module).expect("it is valid");
+    fn the_shaders_are_sound() {
+        for i in 0..BOOKS {
+            let module = naga::front::wgsl::parse_str(book(i));
+            let module = module.unwrap_or_else(|e| panic!("{i}: {}", e.emit_to_string(book(i))));
+            let (flags, can) =
+                (naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
+            let mut check = naga::valid::Validator::new(flags, can);
+            check.validate(&module).unwrap_or_else(|e| panic!("{i}: {e:?}"));
+        }
+    }
+    #[test]
+    fn a_later_interface_has_its_own_book() {
+        for f in Face::ALL {
+            face::put_on(f);
+            let own = (f as usize + 1).saturating_sub(FIRST);
+            for k in [Kind::Tap, Kind::Heart, Kind::Open, Kind::Toggle] {
+                assert_eq!(k.place().0, own);
+            }
+        }
     }
 }

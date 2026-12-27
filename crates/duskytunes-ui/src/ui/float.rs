@@ -47,6 +47,7 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Arcade => (edge(l.p.ink, 4.0), hard(alpha(Color::BLACK, 0.6), 6.0)),
         Face::Comic => (edge(outline(l), 3.0), hard(outline(l), 6.0)),
         Face::Ink => (edge(alpha(l.p.ink, 0.35), 1.0), soft(0.24, 6.0, 24.0)),
+        Face::Metro => (edge(l.p.ink, 3.0), soft(0.26, 8.0, 26.0)),
     };
     container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
 }
@@ -81,7 +82,7 @@ pub fn frame<'a>(
             column![container(space()).width(Fill).height(5).style(bg(l.accent)), content].into()
         }
         Face::Arcade => container(content).padding(4).into(),
-        Face::Comic => container(content).padding(3).into(),
+        Face::Comic | Face::Metro => container(content).padding(3).into(),
         _ => content,
     };
     container(content).style(move |_| style)
@@ -97,6 +98,7 @@ pub fn opening<'a>(
         Face::Magazine => l.accent,
         Face::Ink => mix(l.p.ink, l.p.paper, 0.25),
         Face::Arcade => face::chord(&l.t, l.accent)[2],
+        Face::Metro => l.accent,
         _ => l.p.ink,
     };
     pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
@@ -133,6 +135,15 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Ink => {
             let seal = container(space()).width(14).height(14).style(plate_bare(l.accent, 3.0));
             row![seal, set(crate::theme::display(), 26.0)].spacing(12).align_y(Center).into()
+        }
+        // The round sign of a line, with the first letter.
+        Face::Metro => {
+            let sign = super::faces::line_sign(
+                &words[..words.chars().next().map_or(0, char::len_utf8)],
+                l.accent,
+                34.0,
+            );
+            row![sign, set(face::SIGNS_BOLD, 26.0)].spacing(13).align_y(Center).into()
         }
     }
 }
@@ -176,6 +187,7 @@ pub fn menu_pad() -> f32 {
         Face::Magazine => 17.0,
         Face::Arcade => 20.0,
         Face::Comic => 18.0,
+        Face::Metro => 22.0,
         _ => 16.0,
     }
 }
@@ -193,6 +205,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Arcade => dot(10.0, 10.0, face::chord(&l.t, l.accent)[2], 0.0),
         Face::Comic => icon("heart-filled", fs::LG).color(l.accent).into(),
         Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
+        Face::Metro => icon("check", fs::LG).color(l.accent).into(),
     }
 }
 
@@ -208,6 +221,9 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
             words = words.font(crate::theme::bold());
         }
         let mut r = row![].spacing(10).align_y(Center);
+        if f == Face::Metro {
+            r = r.push(stop(l, (i, last), it.on, it.danger));
+        }
         // Minimal and Magazine speak through type alone.
         if !it.icon.is_empty() && !matches!(f, Face::Minimal | Face::Magazine) {
             r = r.push(icon(it.icon, fs::MD).color(dim));
@@ -232,12 +248,26 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
     });
     container(column(rows)).padding(((menu_pad() - extra()) / 2.0).max(0.0)).into()
 }
+/// Every row of a menu is a station on one line.
+fn stop<'a>(l: &Look, (i, n): (usize, usize), on: bool, danger: bool) -> El<'a> {
+    let c = if danger { l.p.alert } else { l.accent };
+    let half = |there: bool| {
+        let c = if there { l.accent } else { Color::TRANSPARENT };
+        container(space()).width(5).height(Fill).style(plate_bare(c, 0.0))
+    };
+    let d = if on { 15.0 } else { 13.0 };
+    let edge = Border { color: if on { c } else { l.p.ink }, width: 3.0, radius: (d / 2.0).into() };
+    let back = if on { c } else { ground(l) };
+    let ring = container(space()).width(d).height(d).style(move |_| fill_style(back, edge));
+    let line = column![half(i > 0), half(i + 1 < n)].width(5);
+    container(stack![center(line), center(ring)]).width(15).height(Fill).into()
+}
 /// The part of it that the frame's own lines take.
 pub fn extra() -> f32 {
     match face::now() {
         Face::Magazine => 5.0,
         Face::Arcade => 8.0,
-        Face::Comic => 6.0,
+        Face::Comic | Face::Metro => 6.0,
         _ => 0.0,
     }
 }
@@ -254,6 +284,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
     let line = match f {
         Face::Lithic => Border { color: l.line_strong(), width: 1.0, radius: l.radius().into() },
         Face::Material => Border { radius: 9.0.into(), ..Border::default() },
+        Face::Metro => Border { radius: 4.0.into(), ..Border::default() },
         Face::Glass => Border { color: alpha(l.p.ink, 0.3), width: 1.0, radius: 13.0.into() },
         Face::Arcade => Border { color: l.p.ink, width: 3.0, radius: 0.0.into() },
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
@@ -324,6 +355,12 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(if hot { accent } else { alpha(t.p.ink, 0.4) }, 1.0, 3.0),
                     Shadow::default(),
                 ),
+                // Drawn like a station where lines meet.
+                Face::Metro => (
+                    t.p.paper_lift,
+                    edge(if hot { accent } else { t.p.ink }, 3.0, 18.0),
+                    Shadow::default(),
+                ),
             };
             looks::Style {
                 background: Some(back.into()),
@@ -353,6 +390,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Arcade => (loud, none, None),
         Face::Comic => (loud, edge(outline(l), 3.0, 0.0), None),
         Face::Ink => (l.accent, edge(Color::TRANSPARENT, 0.0, 1.5), Some(3.0)),
+        Face::Metro => (l.accent, edge(Color::TRANSPARENT, 0.0, 16.0), None),
     };
     let on_mark = match f {
         _ if under.is_some() => l.p.ink,
@@ -399,6 +437,10 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Arcade => r.padding(3).style(|_| Default::default()).style({
             let (paper, ink) = (l.p.paper, l.p.ink);
             move |_| fill_style(paper, Border { color: ink, width: 3.0, radius: 0.0.into() })
+        }),
+        Face::Metro => r.padding(3).style({
+            let (paper, ink) = (l.p.paper_lift, l.p.ink);
+            move |_| fill_style(paper, Border { color: ink, width: 3.0, radius: 19.0.into() })
         }),
         Face::Comic => r.style({
             let (paper, black) = (l.p.paper_lift, outline(l));

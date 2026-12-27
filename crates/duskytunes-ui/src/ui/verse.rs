@@ -352,6 +352,10 @@ impl Sing {
         }
     }
     fn side(self) -> f32 {
+        if face::now() == Face::Metro {
+            // Room for the line with its stations.
+            return if self.large() { 70.0 } else { 42.0 };
+        }
         if self.large() {
             28.0
         } else if self == Sing::Panel && matches!(face::now(), Face::Material | Face::Glass) {
@@ -383,6 +387,7 @@ pub struct Verse {
     ink: Color,
     accent: Color,
     on: Color,
+    ground: Color,
 }
 
 impl Verse {
@@ -391,6 +396,9 @@ impl Verse {
         let solid = face::now() == Face::Material;
         let on = if solid { l.on_accent(l.accent) } else { accent };
         let accent = if solid { l.accent } else { accent };
+        let (accent, on) =
+            if face::now() == Face::Metro { (l.accent, l.p.ink) } else { (accent, on) };
+        let ground = if sing == Sing::Panel { l.p.paper_lift } else { l.p.paper };
         Verse {
             song,
             pos,
@@ -402,6 +410,7 @@ impl Verse {
             ink: l.p.ink,
             accent,
             on,
+            ground,
         }
     }
     pub fn pace(mut self, speed: f64) -> Self {
@@ -776,6 +785,9 @@ impl Widget<Message, Theme, Renderer> for Verse {
         let edge = b.height * 0.16;
         let first = s.active.unwrap_or(0);
         r.with_layer(clip, |r| {
+            if face::now() == Face::Metro {
+                self.draw_track(s, r, b, mid);
+            }
             self.draw_slab(s, r, b, mid);
             for (i, row) in s.rows.iter().enumerate() {
                 let turn = i.abs_diff(first).min(12) as f32 * 0.04;
@@ -862,6 +874,56 @@ impl Verse {
             renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() },
             light,
         );
+    }
+
+    /// The line of Metro down the side: every line of the song is a station, and it is travelled as
+    /// far as the song has come.
+    fn draw_track(&self, s: &State, r: &mut Renderer, b: Rectangle, mid: f32) {
+        let k = if self.sing.large() { 1.6 } else { 1.0 };
+        let thick = 7.0 * k;
+        let x = b.x + 15.0 * k;
+        let ahead = mix(self.accent, self.ground, 0.56);
+        let here = s.active.and_then(|i| s.rows.get(i));
+        let here = here.map(|row| mid + s.slab.0.at + s.slab.1.at / 2.0 - row.scroll.at);
+        let split = here.unwrap_or(b.y + b.height).clamp(b.y, b.y + b.height);
+        let edge = (b.height * 0.14).max(1.0);
+        let mut part = |from: f32, to: f32, c: Color| {
+            let tall = to - from;
+            if tall < 1.0 {
+                return;
+            }
+            let bounds = Rectangle { x: x - thick / 2.0, y: from, width: thick, height: tall };
+            // It fades out above and below, like the words.
+            let seen = |y: f32| alpha(c, soft((y - b.y).min(b.y + b.height - y) / edge));
+            let light = [0.0, 0.08, 0.2, 0.5, 0.8, 0.92, 1.0]
+                .into_iter()
+                .fold(gradient::Linear::new(Radians(std::f32::consts::PI)), |g, k| {
+                    g.add_stop(k, seen(from + tall * k))
+                });
+            let q = renderer::Quad { bounds, snap: false, ..renderer::Quad::default() };
+            r.fill_quad(q, light);
+        };
+        part(b.y, split, self.accent);
+        part(split, b.y + b.height, ahead);
+        for (i, row) in s.rows.iter().enumerate() {
+            let y = mid + row.mid() - row.scroll.at;
+            if y < b.y - 20.0 || y > b.y + b.height + 20.0 {
+                continue;
+            }
+            let lit = row.lit.at.clamp(0.0, 1.0);
+            let clear = soft((y - b.y).min(b.y + b.height - y) / edge);
+            let gone = s.active.is_none_or(|a| i <= a);
+            let ink = if gone { self.ink } else { mix(self.ink, self.ground, 0.38) };
+            let d = (13.0 + 11.0 * lit) * k;
+            let bounds = Rectangle { x: x - d / 2.0, y: y - d / 2.0, width: d, height: d };
+            let border = Border {
+                radius: (d / 2.0).into(),
+                width: (3.0 + 1.5 * lit) * k,
+                color: alpha(ink, clear),
+            };
+            let q = renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() };
+            r.fill_quad(q, alpha(self.ground, clear));
+        }
     }
 
     fn around(&self, b: Rectangle, (top, tall, wide): (f32, f32, f32)) -> Rectangle {
@@ -1003,8 +1065,10 @@ impl Verse {
             let w = &l.words[p.word];
             let sung = if lit > 0.0 { ((s.ms - w.from) / (w.to - w.from)) as f32 } else { 0.0 };
             let sung = if l.rtl { soft(lit) } else { sung.clamp(0.0, 1.0) };
-            let calm =
-                matches!(face::now(), Face::Minimal | Face::Glass | Face::Magazine | Face::Ink);
+            let calm = matches!(
+                face::now(),
+                Face::Minimal | Face::Glass | Face::Magazine | Face::Ink | Face::Metro
+            );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
             let area = whole(p, at);
@@ -1062,6 +1126,8 @@ pub enum Voice {
     Type(Color),
     Slam(Color),
     Brush(Color),
+    /// A line is laid below the words, with a station at its end.
+    Line(Color),
 }
 const OUT: f32 = 0.52;
 const AFTER: f64 = 700.0;
@@ -1386,6 +1452,30 @@ impl Sung {
                     (size * 0.03).max(2.0),
                     alpha(hot, glow * come),
                 );
+            }
+            Voice::Line(hot) => {
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                put(r, wait, 1.0, clip);
+                put(r, ink, 1.0, part);
+                let (thick, y) = ((size * 0.09).max(4.0), foot + size * 0.1);
+                // On to the next word, so that it stays one line.
+                let wide = (p.size.width + size * 0.3) * done;
+                bar(r, at.x, y, wide, thick, alpha(hot, come));
+                if done < 1.0 {
+                    let d = thick * 2.2;
+                    let bounds = Rectangle {
+                        x: at.x + wide - d / 2.0,
+                        y: y + (thick - d) / 2.0,
+                        width: d,
+                        height: d,
+                    };
+                    let line = alpha(ink, come);
+                    let border = Border { color: line, width: d * 0.2, radius: (d / 2.0).into() };
+                    let q =
+                        renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() };
+                    r.fill_quad(q, Color { a: come, ..face::on(ink) });
+                }
             }
             Voice::Brush(hot) => {
                 let wet = soft((since / 420.0) as f32);

@@ -5,7 +5,7 @@ use super::fade::{Fade, QUICK};
 use super::glide::Glide;
 use super::scene::{scene, Kind};
 use crate::app::Message;
-use crate::theme::alpha;
+use crate::theme::{alpha, mix};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
@@ -21,6 +21,26 @@ pub enum Rail {
     Brush,
     Round(f32),
     Rule,
+    /// A train on its line. How thick the line is, how far its first and last stations are from the
+    /// edges, whether the line runs on after the last one, and what is behind it.
+    Train {
+        thick: f32,
+        first: f32,
+        last: f32,
+        on: bool,
+        single: bool,
+        ground: Color,
+    },
+}
+
+impl Rail {
+    /// Where the song begins and ends, from the edges.
+    fn ends(self) -> (f32, f32) {
+        match self {
+            Rail::Train { first, last, .. } => (first, last),
+            _ => (0.0, 0.0),
+        }
+    }
 }
 
 pub struct Seek<'a> {
@@ -42,8 +62,13 @@ struct State {
     glide: Glide,
 }
 
-fn part(x: f32, b: Rectangle) -> f64 {
-    ((x - b.x) / b.width.max(1.0)).clamp(0.0, 1.0) as f64
+fn part(x: f32, b: Rectangle, (first, last): (f32, f32)) -> f64 {
+    ((x - b.x - first) / (b.width - first - last).max(1.0)).clamp(0.0, 1.0) as f64
+}
+/// Whether the pointer is on the part that belongs to the song.
+fn on_it(cursor: mouse::Cursor, b: Rectangle, rail: Rail) -> bool {
+    let end = b.x + b.width - (rail.ends().1 - 24.0).max(0.0);
+    cursor.position_over(b).is_some_and(|p| p.x <= end)
 }
 
 impl Widget<Message, Theme, Renderer> for Seek<'_> {
@@ -71,12 +96,12 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
         viewport: &Rectangle,
     ) {
         let (s, b) = (tree.state.downcast_mut::<State>(), layout.bounds());
-        let over = cursor.is_over(b);
+        let over = on_it(cursor, b, self.rail);
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
                 s.held = true;
                 if let Some(p) = cursor.position() {
-                    shell.publish((self.moved)(part(p.x, b) * self.max));
+                    shell.publish((self.moved)(part(p.x, b, self.rail.ends()) * self.max));
                 }
                 shell.capture_event();
             }
@@ -87,7 +112,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if s.held => {
                 if let Some(p) = cursor.land().position() {
-                    shell.publish((self.moved)(part(p.x, b) * self.max));
+                    shell.publish((self.moved)(part(p.x, b, self.rail.ends()) * self.max));
                 }
                 shell.capture_event();
             }
@@ -102,6 +127,12 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 }
                 let px = self.max / b.width.max(1.0) as f64;
                 let waves = self.rail == Rail::Wave && s.glide.alive > 0.0;
+                // The doors open and close.
+                let train = matches!(self.rail, Rail::Train { .. });
+                let waves = waves || train && (0.001..0.999).contains(&s.glide.alive);
+                if train && super::scene::waits(Kind::Track) {
+                    shell.request_redraw();
+                }
                 if waves || s.glide.off(self.run) > px * 0.3 {
                     match s.glide.next() {
                         Some(wait) => shell.request_redraw_at(*now + wait),
@@ -190,6 +221,18 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let clear = Color::TRANSPARENT;
                 scene(Kind::Stripes, &[at, line, 24.0], &[on, off, third, clear]).paint(r, area);
             }
+            Rail::Train { thick, first, last, on: runs, single, ground } => {
+                let thick = thick + k;
+                let tall = (b.height - thick * 1.65) / 1.12;
+                let front = first + (b.width - first - last) * at;
+                let minutes = (self.max / 60.0) as f32;
+                let doors = 1.0 - s.glide.alive;
+                let runs = if runs { 1.0 } else { 0.0 } + if single { 0.1 } else { 0.0 };
+                let p = [front, thick, tall, first, b.width - last, minutes, doors, runs];
+                let light = mix(Color::WHITE, Color::from_rgb8(255, 196, 70), 0.42);
+                let body = mix(Color::WHITE, on, 0.03);
+                scene(Kind::Track, &p, &[on, off, third, ground, body, light]).paint(r, b);
+            }
             Rail::Brush => {
                 bar(r, 0.0, b.width, 1.0, 0.0, alpha(off, 0.45), None);
                 if w > 6.0 {
@@ -210,7 +253,8 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
         _: &Rectangle,
         _: &Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().held || cursor.is_over(layout.bounds()) {
+        let held = tree.state.downcast_ref::<State>().held;
+        if held || on_it(cursor, layout.bounds(), self.rail) {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::default()

@@ -23,6 +23,8 @@ enum Manner {
     /// Uncovered from the edge it hangs on, sideways or downwards, in `steps` jumps (0 is smooth),
     /// with a bar of this thickness on the moving edge.
     Unroll { sideways: bool, steps: f32, bar: f32 },
+    /// Opens from the middle to both sides like the doors of a train.
+    Doors { bar: f32 },
     /// A line across, which then opens up like an old television.
     Tube,
 }
@@ -37,6 +39,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Arcade => (Manner::Tube, 280),
         Face::Comic => (Manner::Grow { small: 0.35, past: 2.6, rise: 0.0 }, 340),
         Face::Ink => (Manner::Unroll { sideways: false, steps: 0.0, bar: 11.0 }, 380),
+        Face::Metro => (Manner::Doors { bar: 7.0 }, 300),
     }
 }
 
@@ -141,6 +144,12 @@ fn uncovered(
                 bars[0] = (from.1 < 0.95).then(|| roll(c.y + c.height));
                 bars[1] = (from.1 > 0.05).then(|| roll(c.y));
             }
+        }
+        Manner::Doors { bar } => {
+            c.width = b.width * k;
+            c.x = b.x + (b.width - c.width) / 2.0;
+            bars[0] = Some(Rectangle { width: bar.min(c.width), ..c });
+            bars[1] = Some(Rectangle { x: c.x + (c.width - bar).max(0.0), width: bar, ..c });
         }
         Manner::Tube => {
             const LINE: f32 = 4.0;

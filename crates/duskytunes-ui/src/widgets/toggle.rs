@@ -1,7 +1,7 @@
 //! One icon that turns from play into pause and back.
 
 use super::fade::Fade;
-use super::scene::{scene, Kind};
+use super::scene::{scene, waits, Kind};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Shell};
@@ -35,15 +35,16 @@ impl<M> Widget<M, Theme, Renderer> for Toggle {
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        _: Layout<'_>,
+        layout: Layout<'_>,
         _: mouse::Cursor,
         _: &Renderer,
         _: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
-        _: &Rectangle,
+        viewport: &Rectangle,
     ) {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
-            if tree.state.downcast_mut::<Fade>().step(self.pause, *now, TURN) {
+            let turns = tree.state.downcast_mut::<Fade>().step(self.pause, *now, TURN);
+            if turns || waits(Kind::Toggle) && layout.bounds().intersects(viewport) {
                 shell.request_redraw();
             }
         }

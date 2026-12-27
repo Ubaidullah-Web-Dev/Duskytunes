@@ -373,7 +373,7 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     let words = room >= 220.0;
     let r = match face::now() {
         Face::Lithic => -8.0,
-        Face::Material | Face::Glass => 17.0,
+        Face::Material | Face::Glass | Face::Metro => 17.0,
         Face::Ink => 5.0,
         _ => 0.0,
     };

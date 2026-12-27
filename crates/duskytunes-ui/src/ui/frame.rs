@@ -638,7 +638,8 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
     let base = row_btn(
         l,
         base,
-        56.0,
+        // The line of Metro runs on from row to row.
+        if face::now() == Face::Metro { 60.0 } else { 56.0 },
         held.then(|| l.tint10()),
         None,
         Message::Call("play_index", json!({ "index": index })),

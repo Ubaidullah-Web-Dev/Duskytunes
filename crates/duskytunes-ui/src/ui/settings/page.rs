@@ -209,6 +209,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
     let size = match face::now() {
         Face::Arcade => 26.0,
         Face::Comic => 48.0,
+        Face::Metro => 46.0,
         _ => 38.0,
     };
     column![
@@ -239,6 +240,7 @@ fn place<'a>(
         Face::Arcade => (loud, face::on(loud), Border::default(), false),
         Face::Comic => (loud, face::on(loud), border(Color::BLACK, 1.0, 0.0), false),
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
+        Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Minimal | Face::Magazine => (accent, ink, Border::default(), true),
     };
     let c = if on { on_it } else { dim };
@@ -335,9 +337,19 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
             })
             .into(),
         Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
+        Face::Metro => body.style(plate_bare(lift, 6.0)).into(),
     };
     let name = label(title).font(theme::bold()).size(fs::LG);
     let name = name.color(if f == Face::Material { l.accent } else { l.p.ink });
+    if f == Face::Metro {
+        // Every group is a line of its own, with its letter.
+        let first = title.chars().next().map_or(0, char::len_utf8);
+        let c = face::chord(&l.t, l.accent)[title.len() % 6];
+        let line = container(space()).width(Fill).height(8).style(plate_bare(c, 4.0));
+        let name = name.size(fs::XL).fill();
+        let head = row![crate::ui::faces::line_sign(&title[..first], c, 32.0), name];
+        return column![head.spacing(12).align_y(Center), line, body].spacing(10).into();
+    }
     column![name, body].spacing(if f == Face::Comic { 12 } else { 10 }).into()
 }
 
@@ -392,7 +404,10 @@ fn look(app: &App) -> Vec<Group<'_>> {
         _ => 1,
     };
     let previews = Face::ALL.chunks(across).map(|some| {
-        row(some.iter().map(|f| face_card(app, *f, *f == worn, false))).spacing(14).into()
+        let cards = some.iter().map(|f| face_card(app, *f, *f == worn, 104.0));
+        // The last row may not be full.
+        let rest = (some.len()..across).map(|_| space().width(Fill).into());
+        row(cards.chain(rest)).spacing(14).into()
     });
     let mut out = vec![group(
         "Interface",

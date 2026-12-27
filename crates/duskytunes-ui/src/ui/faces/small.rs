@@ -29,6 +29,18 @@ fn line(app: &App, h: f32) -> El<'_> {
         Face::Arcade => (Rail::Pixels, [c[1], ink, ink]),
         Face::Comic => (Rail::Stripes, [c[2], c[1], ink]),
         Face::Ink => (Rail::Brush, [hot, ink, hot]),
+        Face::Metro => {
+            let ground = app.look.p.paper;
+            let rail = Rail::Train {
+                thick: h * 0.22,
+                first: h * 1.5,
+                last: 9.0,
+                on: false,
+                single: true,
+                ground,
+            };
+            (rail, [hot, mix(hot, ground, 0.56), ink])
+        }
         _ => (Rail::Line(3.0), [hot, alpha(ink, 0.18), ink]),
     };
     seek(app, rail, h, inks)
@@ -75,10 +87,13 @@ pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
 
 fn keys<'a>(app: &App, big: f32) -> El<'a> {
     let [ink, hot, _] = inks(app);
-    let ground = (hot, app.look.on_accent(hot));
+    let ground = match face::now() {
+        Face::Metro => (ink, app.look.p.paper),
+        _ => (hot, app.look.on_accent(hot)),
+    };
     let round = match face::now() {
         Face::Material if app.playing() => big * 0.3,
-        Face::Material | Face::Glass | Face::Ink | Face::Magazine => big / 2.0,
+        Face::Material | Face::Glass | Face::Ink | Face::Magazine | Face::Metro => big / 2.0,
         Face::Comic => big / 2.0,
         _ => 0.0,
     };
@@ -154,6 +169,8 @@ fn queue(app: &App, h: f32) -> El<'_> {
         ]
         .spacing(10)
         .align_y(Center);
+        let stop = (face::now() == Face::Metro).then(|| super::side::stop(l, i + 1));
+        let r = row![].push(stop).push(r).spacing(10).align_y(Center);
         let r = container(r).padding([0, 8]).height(H).align_y(Center);
         let (rest, over) = (alpha(ink, if on { 0.08 } else { 0.0 }), alpha(ink, 0.1));
         let b = button(r)
@@ -201,6 +218,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Magazine => magazine::mini(app, s, tools),
         Face::Arcade => arcade::mini(app, s, tools),
         Face::Comic => comic::mini(app, s, tools),
+        Face::Metro => metro::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }

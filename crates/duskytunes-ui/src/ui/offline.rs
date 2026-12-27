@@ -7,7 +7,7 @@ use crate::ids;
 use crate::theme::{alpha, fs, mix};
 use crate::widgets::{button, icon, label, unfold::unfold};
 use iced::widget::{button as looks, container, row, space};
-use iced::{Border, Center, Color, Fill};
+use iced::{Border, Center, Fill};
 use serde_json::json;
 
 const H: f32 = 34.0;
@@ -31,7 +31,10 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade => (l.p.paper_lift, l.accent),
-        Face::Comic => (face::chord(&l.t, l.accent)[2], Color::BLACK),
+        Face::Comic | Face::Metro => {
+            let c = face::chord(&l.t, l.accent)[2];
+            (c, face::on(c))
+        }
     };
     let some = !app.pb.saved.is_empty();
     let words = match some {

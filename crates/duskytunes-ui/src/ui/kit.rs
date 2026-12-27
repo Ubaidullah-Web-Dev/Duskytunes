@@ -494,6 +494,7 @@ pub fn firm_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
 }
 fn hovered<'a>(l: &Look, content: impl Into<El<'a>>) -> crate::widgets::hover::Hover<'a, Message> {
     let look = crate::widgets::hover::Look {
+        ground: l.p.paper,
         accent: l.accent,
         ink: l.p.ink,
         loud: crate::face::chord(&l.t, l.accent)[2],
@@ -621,6 +622,9 @@ pub fn track_from<'a>(
 }
 
 pub fn timeline(app: &App, height: f32) -> El<'_> {
+    if let Some(own) = super::faces::own_timeline(app, height) {
+        return own;
+    }
     let l = &app.look;
     let pb = &app.pb;
     if pb.duration <= 0.0 {
