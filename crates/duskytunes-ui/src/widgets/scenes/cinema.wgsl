@@ -78,6 +78,10 @@ fn lens(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = vec4(shade.rgb, clamp(round + s.q.x * (1.0 - round), 0.0, 1.0));
     let above = 1.0 - smoothstep(0.0, max(s.p.y, 1.0), at.y);
     let below = smoothstep(size.y - max(s.p.z, 1.0), size.y, at.y);
+    // Behind words on a bright picture.
+    let off = (at.y - s.q.z) / max(s.q.w, 1.0);
+    let aside = (at.x / size.x - 0.5) * 1.5;
+    c = over(c, shade, s.q.y * exp(-off * off - aside * aside * aside * aside));
     c = over(c, s.ink[0], above * above);
     c = over(c, s.ink[0], below * below * (3.0 - 2.0 * below));
     // The page has none of it.

@@ -14,17 +14,13 @@ fn faint(app: &App) -> Color {
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
     let edge = side(super::super::home::full_width(app));
-    let mut r = row![
-        link(
-            label(if tight(app) { "" } else { "Duskytunes" }).size(18.0).font(theme::bold()),
-            l.p.ink,
-            l.accent,
-            go(app, Page::Home)
-        ),
-        space::horizontal()
-    ]
-    .spacing(if tight(app) { 28 } else { 36 })
-    .align_y(Center);
+    let gap = if slim(app) { 18 } else { 36 };
+    let mut r = row![].spacing(gap).align_y(Center);
+    if !tight(app) {
+        let brand = label("Duskytunes").size(18.0).font(theme::bold());
+        r = r.push(link(brand, l.p.ink, l.accent, go(app, Page::Home)));
+        r = r.push(space::horizontal());
+    }
     for (name, _, page) in PAGES {
         let c = if here(app, page) { l.p.ink } else { quiet(app) };
         let word = link(label(name).size(18.0), c, l.p.ink, go(app, page));
@@ -35,6 +31,9 @@ pub fn nav(app: &App) -> El<'_> {
         };
         r = r.push(column![space().height(6), word, line].spacing(4).width(Length::Shrink));
     }
+    if tight(app) {
+        r = r.push(space::horizontal());
+    }
     r = r.push(corner(app, quiet(app), l.p.ink));
     container(r).padding(pad(34.0, edge - 10.0, 0.0, edge)).height(top()).align_y(Center).into()
 }
@@ -44,28 +43,34 @@ pub fn bar(app: &App) -> El<'_> {
     let w = app.size.width;
     let edge = side(w);
     let t = small(app);
-    let words = row![
-        label(t.title).size(18.0).color(l.p.ink),
-        label(t.by).size(18.0).color(quiet(app)).fill()
-    ]
-    .spacing(16)
-    .align_y(Center);
+    let words = if slim(app) {
+        row![label(t.title).size(18.0).color(l.p.ink).fill()]
+    } else {
+        row![
+            label(t.title).size(18.0).color(l.p.ink),
+            label(t.by).size(18.0).color(quiet(app)).fill()
+        ]
+    };
+    let words = words.spacing(16).align_y(Center);
     let words = mouse_area(rolled(app, words))
         .on_press(Message::Stage(!app.stage))
         .on_right_press(Message::NowMenu)
         .interaction(iced::mouse::Interaction::Pointer);
     let keys = row![
-        sign("previous", 20.0, l.p.ink, quiet(app), call("prev_track")),
+        back_key(app, 20.0, l.p.ink, quiet(app)),
         sign(t.icon, 26.0, l.p.ink, quiet(app), toggle_play()),
         sign("next", 20.0, l.p.ink, quiet(app), call("next_track")),
     ]
     .spacing(16)
     .align_y(Center);
     let clock = format!("{} / {}", time(app.pb.shown_position()), time(app.pb.duration));
-    let tail =
-        row![extras(app, w), label(clock).size(18.0).color(quiet(app))].spacing(18).align_y(Center);
+    let mut tail = row![extras(app, w)].spacing(18).align_y(Center);
+    if !slim(app) {
+        tail = tail.push(label(clock).size(18.0).color(quiet(app)));
+    }
+    let end = if slim(app) { Length::Shrink } else { Fill };
     let body =
-        row![container(words).width(Fill), keys, container(tail).width(Fill).align_x(iced::Right)]
+        row![container(words).width(Fill), keys, container(tail).width(end).align_x(iced::Right)]
             .spacing(20)
             .align_y(Center);
     let line = seek(app, Rail::Line(3.0), 15.0, [l.accent, faint(app), l.p.ink]);

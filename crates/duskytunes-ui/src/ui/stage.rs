@@ -114,8 +114,35 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     .spacing(16)
     .align_y(Center);
 
-    let col_w = (w * 0.34).round().min(440.0);
-    let art = (h - 340.0).min(col_w).max(160.0);
+    // In a narrow window the song stands above the words.
+    let slim = w < 640.0;
+    let col_w = if slim { w - 40.0 } else { (w * 0.34).round().min(440.0) };
+    let art = if slim { 84.0 } else { (h - 340.0).min(col_w).max(160.0) };
+    if slim {
+        let pic = playing_cover(app, FRONT, &t.thumbnail(), art, l.slab());
+        let pic = mouse_area(pic)
+            .on_press(Message::CoverClick)
+            .on_right_press(Message::NowMenu)
+            .interaction(mouse::Interaction::Pointer);
+        let words = column![
+            title_lines(t.title(), fs::LG, w - 40.0 - art - 16.0, l.p.ink, false),
+            label(t.artists()).size(fs::SM).color(l.ink_muted()).fill()
+        ]
+        .spacing(4);
+        let key =
+            |n: &'static str, tip: &str, m| ib(n).dia(34.0).tip(tip.to_string()).on(l, Some(m));
+        let keys = column![
+            key("chevron-down", "Collapse", Message::Stage(false)),
+            key("expand", "Focus", Message::Focus(true))
+        ];
+        let song = row![pic, container(words).width(Fill), keys].spacing(16).align_y(Center);
+        let sung = container(super::lyrics::view(app, super::verse::Sing::Stage));
+        return container(column![song, sung.width(Fill).height(Fill)].spacing(20))
+            .padding(20)
+            .width(Fill)
+            .height(Fill)
+            .into();
+    }
     let cover: El = if app.film.showing() {
         let pic = super::film::screen(app, FRONT, &t.thumbnail(), col_w, col_w * 9.0 / 16.0);
         super::film::switched(app, pic, col_w)

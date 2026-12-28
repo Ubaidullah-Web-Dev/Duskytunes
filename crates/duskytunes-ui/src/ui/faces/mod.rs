@@ -1378,7 +1378,7 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
     if w >= 760.0 && youtube {
         r = r.push(tipped_above(l, like(app, 18.0, (ink, hot, hot)), hint("Like", Act::Like)));
     }
-    if app.film.there() {
+    if app.film.there() && w >= 520.0 {
         let on = app.film.showing();
         r = r.push(b("film", on, &hint("Video", Act::Video), Message::Film(film::F::Toggle)));
     }
@@ -1392,8 +1392,11 @@ pub fn extras_in(app: &App, w: f32, ink: Color, hot: Color) -> El<'_> {
         let on = app.panel_shown() && !app.panel_lyrics;
         r = r.push(b("queue", on, &hint("Queue", Act::Queue), Message::Panel(false)));
     }
-    let on = app.stage && !app.poster;
-    r = r.push(b("mic", on, &hint("Now Playing and lyrics", Act::NowPlaying), Message::Stage(!on)));
+    if !slim(app) {
+        let on = app.stage && !app.poster;
+        let tip = hint("Now Playing and lyrics", Act::NowPlaying);
+        r = r.push(b("mic", on, &tip, Message::Stage(!on)));
+    }
     if w >= 1380.0 {
         r = r.push(volume(app, ink, hot));
     }
@@ -1470,6 +1473,18 @@ pub fn to_stage<'a>(content: impl Into<El<'a>>, msg: Message) -> El<'a> {
 /// move into the menu.
 pub fn tight(app: &App) -> bool {
     face::now() != Face::Lithic && super::home::full_width(app) < 740.0
+}
+
+/// As narrow as a phone. What is there twice makes room for words.
+pub fn slim(app: &App) -> bool {
+    app.size.width < 520.0
+}
+/// The key back to the song before, in the bar.
+pub fn back_key<'a>(app: &App, size: f32, ink: Color, hot: Color) -> El<'a> {
+    if slim(app) {
+        return space().into();
+    }
+    sign("previous", size, ink, hot, call("prev_track"))
 }
 
 pub fn corner<'a>(app: &'a App, ink: Color, hot: Color) -> El<'a> {

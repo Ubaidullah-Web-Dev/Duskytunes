@@ -163,8 +163,8 @@ pub fn bar(app: &App) -> El<'_> {
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let hot = lines(app)[2];
     let mut r = row![
-        container(to_stage(song, open)).width(Length::FillPortion(3)),
-        sign("previous", 23.0, ink, hot, call("prev_track")),
+        container(to_stage(song, open)).width(Length::FillPortion(if w < 1100.0 { 5 } else { 3 })),
+        back_key(app, 23.0, ink, hot),
         play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 23.0, ink, hot, call("next_track")),
     ]
@@ -178,9 +178,9 @@ pub fn bar(app: &App) -> El<'_> {
         // The line lies low in its place, the train stands on it.
         let line = container(line).padding(pad(0.0, 0.0, 14.0, 0.0));
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(line.width(Length::FillPortion(5)))
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     let r = container(r.push(extras_in(app, w, ink, hot)));
     let r = r.padding([0.0, edge]).height(Fill).align_y(Center);

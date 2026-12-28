@@ -133,6 +133,18 @@ fn glass(app: &App, page: Color, (above, below): (f32, f32), dark: f32, live: bo
     let p = [0.13, above, below, 0.74, dark];
     scene(Pic::Lens, &p, &[page, screen(l).1]).live(live)
 }
+/// How much darker the picture has to be for white words in front of it.
+fn needs_shade(app: &App, art: &str) -> f32 {
+    if app.film.showing() {
+        return 0.28;
+    }
+    let glare = app.art.get(&cover_key(app, art, REEL)).map_or(0.0, |a| a.glare());
+    (1.0 - 0.34 / (glare * 0.78).max(0.01)).clamp(0.0, 0.64)
+}
+/// Darkens it where words stand: around `middle`, and `reach` above and below.
+fn shaded(app: &App, glass: Scene, art: &str, middle: f32, reach: f32) -> Scene {
+    glass.with(5, needs_shade(app, art)).with(6, middle).with(7, reach)
+}
 /// A new song begins behind a picture that fades in from the dark.
 fn projected<'a>(
     app: &'a App,
@@ -252,7 +264,7 @@ pub fn bar(app: &App) -> El<'_> {
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(if w < 1500.0 { 3 } else { 4 })),
-        sign("previous", 22.0, l.p.ink, l.accent, call("prev_track")),
+        back_key(app, 22.0, l.p.ink, l.accent),
         play_key(app, t.icon, 64.0, toggle_play()),
         sign("next", 22.0, l.p.ink, l.accent, call("next_track")),
     ]
@@ -262,9 +274,9 @@ pub fn bar(app: &App) -> El<'_> {
         let clock = |s: f64| label(time(s)).size(17.0).color(quiet(app));
         let part = Length::FillPortion(if w < 1500.0 { 3 } else { 7 });
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(container(strip(app, 58.0)).width(part))
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
     floor(app, ground, 0.0, column![hline(alpha(l.p.ink, 0.14)), r.width(Fill)].height(foot()))
@@ -332,10 +344,13 @@ fn hero(app: &App, full: f32) -> El<'_> {
     // The row below looks in, so that one knows that there is more.
     let strip_h = (room * 0.13).clamp(52.0, 104.0);
     let foot_ = if plays { strip_h + 40.0 } else { 24.0 };
-    let h = (room * 0.86).clamp(400.0, 1000.0).min(full * 0.72 + foot_).max(400.0).round();
+    // In a narrow window the switch takes a line of its own above the words.
+    let ahead = if full < 700.0 && app.film.there() { 50.0 } else { 0.0 };
+    let least = 400.0 + ahead;
+    let h = (room * 0.86).clamp(least, 1000.0).min(full * 0.72 + foot_).max(least).round();
     let d = (h * 0.13).clamp(60.0, 86.0);
     let own = chosen_in(app, 64.0, (white, hot));
-    let used = foot_ + d + 40.0 + if own.is_some() { 74.0 } else { 0.0 };
+    let used = ahead + foot_ + d + 40.0 + if own.is_some() { 74.0 } else { 0.0 };
     let w = full - 2.0 * edge;
     let (words, _) = titles(app, &t, w, ((h - used) * 0.52).clamp(48.0, 236.0));
     let key = |n: &'static str, size: f32, msg| sign(n, size, white, hot, msg);
@@ -359,12 +374,14 @@ fn hero(app: &App, full: f32) -> El<'_> {
         keys = keys.push(play);
     }
     let front =
-        column![space().height(Fill), words, space().height(24), keys, space().height(Fill)]
+        column![space().height(ahead), space().height(Fill), words, space().height(24), keys]
+            .push(space().height(Fill))
             .push(own)
             .push(space().height(foot_))
             .align_x(Center)
             .width(Fill);
     let glass = glass(app, l.p.paper, (0.0, h * 0.34), 0.26, app.hero_live());
+    let glass = shaded(app, glass, &t.art, (h + ahead - foot_) * 0.5, (h - foot_) * 0.44);
     let msg = if plays { Message::Poster } else { t.play.clone() };
     let pic = projected(app, spot::FRONT, &t.art, (full, h), glass);
     let mut all = stack![to_stage(pic, msg), container(front).padding([0.0, edge]).height(h)];
@@ -720,7 +737,10 @@ pub fn lyrics(app: &App) -> El<'_> {
     // The words stand where subtitles do, the next line already in the bar below.
     let bars = (h * 0.13).clamp(44.0, 120.0).round();
     let shade = if sung_ { 0.3 } else { 0.78 };
-    let glass = glass(app, dark, (bars * 1.2, h * 0.52), shade, app.hero_live());
+    let mut glass = glass(app, dark, (bars * 1.2, h * 0.52), shade, app.hero_live());
+    if sung_ {
+        glass = shaded(app, glass, &t.art, h * 0.68, h * 0.24);
+    }
     let pic = projected(app, spot::FRONT, &t.art, (w, h), glass);
     let pic = to_stage(pic, Message::Poster);
     if !sung_ {
@@ -757,8 +777,10 @@ pub fn lyrics(app: &App) -> El<'_> {
         .align_x(iced::Right)
         .padding(pad(8.0, edge, 0.0, 0.0));
     let mut all = stack![pic, masked(l, bars), container(all).clip(true).height(Fill), tools];
+    // Beside the lyric tools, or below them where both do not fit.
+    let low = if w < 620.0 { bars + 12.0 } else { 7.0 };
     if let Some(s) = film::switch(app, 260.0) {
-        all = all.push(container(s).padding(pad(7.0, 0.0, 0.0, edge)));
+        all = all.push(container(s).padding(pad(low, 0.0, 0.0, edge)));
     }
     all.width(Fill).height(Fill).into()
 }
@@ -798,6 +820,7 @@ pub fn player(app: &App) -> El<'_> {
     let low = h < 560.0;
     let d = if low { 60.0 } else { 84.0 };
     let glass = glass(app, dark, (h * 0.1, h * 0.74), 0.12, app.hero_live());
+    let glass = shaded(app, glass, &t.art, h * 0.58, h * 0.26);
     let pic = projected(app, spot::FRONT, &t.art, (full, h), glass);
     let pic = to_stage(pic, Message::Stage(true));
     let (words, _) = titles(app, &t, w, (h * 0.3).clamp(44.0, 280.0));

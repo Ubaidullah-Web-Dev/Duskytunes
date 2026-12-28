@@ -841,12 +841,15 @@ fn player_bar(app: &App) -> El<'_> {
     .align_y(Center);
     let song = mouse_area(song).on_right_press(Message::NowMenu);
     let mut left = row![song].spacing(12).align_y(Center).width(side);
-    if crate::ids::provider_of(&id) == "youtube" {
+    if crate::ids::provider_of(&id) == "youtube" && app.size.width >= 460.0 {
         left = left
             .push(like_btn(&id, pb.rating == "like").size(fs::MD).on(l, Some(Message::ToggleLike)));
     }
-    left = left.push(super::downloads::button(app, &id));
-    if app.film.there() {
+    let slim = app.size.width < 520.0;
+    if !slim {
+        left = left.push(super::downloads::button(app, &id));
+    }
+    if app.film.there() && !slim {
         left = left.push(
             ib("film")
                 .size(fs::MD)
@@ -877,6 +880,10 @@ fn player_bar(app: &App) -> El<'_> {
     let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::XS).color(l.ink_faint());
     if app.size.width < 940.0 {
         // Too narrow for three columns: the timeline goes on top, the song and buttons below.
+        let sleep = ib("moon")
+            .active(app.sleep_left().is_some())
+            .tip("Sleep timer")
+            .on(l, Some(Message::SleepMenu));
         let mini = row![
             ib(if pb.paused { "play" } else { "pause" })
                 .dia(38.0)
@@ -884,16 +891,18 @@ fn player_bar(app: &App) -> El<'_> {
                 .primary()
                 .on(l, call("toggle_pause")),
             plate(ib("next"), "next_track"),
-            ib("moon")
-                .active(app.sleep_left().is_some())
-                .tip("Sleep timer")
-                .on(l, Some(Message::SleepMenu)),
+            if slim { space().into() } else { sleep },
             ib("expand").active(app.stage).on(l, Some(Message::Stage(!app.stage))),
         ]
         .spacing(6)
         .align_y(Center);
         let row_h = size::PLAYER_BAR_H - 1.0 - 24.0;
-        let low = row![left.width(Fill), plate(ib("previous"), "prev_track"), mini].spacing(6);
+        let low = if slim {
+            row![left.width(Fill), mini]
+        } else {
+            row![left.width(Fill), plate(ib("previous"), "prev_track"), mini]
+        };
+        let low = low.spacing(6);
         let line = row![time(pb.shown_position()), timeline(app, 20.0), time(pb.duration)]
             .spacing(8)
             .align_y(Center);

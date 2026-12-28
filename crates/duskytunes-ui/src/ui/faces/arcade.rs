@@ -138,17 +138,23 @@ pub fn nav(app: &App) -> El<'_> {
     let name = mouse_area(name)
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r = row![name, space::horizontal()]
-        .spacing(size * if small { 0.95 } else { 1.7 })
-        .align_y(Center);
+    let mut r = row![].spacing(size * if small { 0.95 } else { 1.7 }).align_y(Center);
+    if !slim(app) {
+        r = r.push(name).push(space::horizontal());
+    }
     for (name, _, page) in PAGES {
         let on = here(app, page);
-        let words = |c| press(format!("{}{}", if on { ">" } else { "" }, caps(name)), size, c);
+        let words = |c| {
+            press(format!("{}{}", if on && !slim(app) { ">" } else { "" }, caps(name)), size, c)
+        };
         let c = if on { gold(app) } else { ink };
         let b = reveal(words(c), words(gold(app))).from(0.0, 0.0);
         let b =
             mouse_area(b).on_press(go(app, page)).interaction(iced::mouse::Interaction::Pointer);
         r = r.push(b);
+    }
+    if slim(app) {
+        r = r.push(space::horizontal());
     }
     let r = r.push(corner(app, ink, gold(app)));
     container(r).padding([0.0, edge]).height(top()).align_y(Center).into()
@@ -168,8 +174,9 @@ pub fn bar(app: &App) -> El<'_> {
         .align_y(Center);
     let c = l.p.ink;
     let mut r = row![
-        container(to_stage(song, Message::Stage(!app.stage))).width(Length::FillPortion(3)),
-        sign("previous", 28.0, c, gold(app), call("prev_track")),
+        container(to_stage(song, Message::Stage(!app.stage)))
+            .width(Length::FillPortion(if w < 1100.0 { 4 } else { 3 })),
+        back_key(app, 28.0, c, gold(app)),
         play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 28.0, c, gold(app), call("next_track")),
     ]
@@ -180,9 +187,9 @@ pub fn bar(app: &App) -> El<'_> {
         let line = seek(app, Rail::Pixels, 30.0, [green, night(app), c]);
         let clock = |s: f64| label(time(s)).font(PRESS).size(16.0).color(c);
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(container(line).width(Length::FillPortion(4)))
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     if (1200.0..1380.0).contains(&w) || w >= 1500.0 {
         let full = (app.pb.volume / 20.0).round() as usize;
@@ -712,7 +719,8 @@ pub fn lyrics(app: &App) -> El<'_> {
     let words = container(words).width(Fill).height(Fill).clip(true);
     let pic = playing_cover(app, spot::FRONT, &t.art, art, 0.0);
     let pic = container(pic).padding(6).style(plate_bare(gold(app), 0.0));
-    let r = row![pic, words].spacing(34);
+    // The words need the whole width of a small window.
+    let r = if w < 620.0 { row![words] } else { row![pic, words].spacing(34) };
     let next = container(press("v", 18.0, gold(app)))
         .width(Fill)
         .height(Fill)

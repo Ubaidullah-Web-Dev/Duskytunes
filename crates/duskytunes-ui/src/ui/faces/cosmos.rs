@@ -178,12 +178,23 @@ pub fn nav(app: &App) -> El<'_> {
     let brand = mouse_area(brand)
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r =
-        row![brand, space::horizontal()].spacing(if small { 20 } else { 40 }).align_y(Center);
+    let gap = if slim(app) {
+        10
+    } else if small {
+        20
+    } else {
+        40
+    };
+    let mut r = row![brand, space::horizontal()].spacing(gap).align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);
         let ink = if on { l.accent } else { quiet(app) };
-        let word = link(label(name).size(19.0), ink, l.p.ink, go(app, page));
+        let word = link(
+            label(name).size(if slim(app) { 17.0 } else { 19.0 }),
+            ink,
+            l.p.ink,
+            go(app, page),
+        );
         // A small planet stands below the page that is open.
         let round = iced::Border { radius: 3.0.into(), ..Default::default() };
         let dot: El = if on {
@@ -210,8 +221,8 @@ pub fn bar(app: &App) -> El<'_> {
     let song = row![pic, rolled(app, words)].spacing(18).align_y(Center);
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
-        container(to_stage(song, open)).width(Length::FillPortion(3)),
-        sign("previous", 22.0, l.p.ink, l.accent, call("prev_track")),
+        container(to_stage(song, open)).width(Length::FillPortion(if w < 1100.0 { 6 } else { 3 })),
+        back_key(app, 22.0, l.p.ink, l.accent),
         play_key(app, t.icon, 54.0, toggle_play()),
         sign("next", 22.0, l.p.ink, l.accent, call("next_track")),
     ]
@@ -220,9 +231,9 @@ pub fn bar(app: &App) -> El<'_> {
     if w >= 820.0 {
         let clock = |s: f64| label(time(s)).size(17.0).color(quiet(app));
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(container(seek(app, Rail::Ruler, 38.0, inks(app))).width(Length::FillPortion(6)))
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
     let ground = alpha(l.p.paper, 0.82);

@@ -191,7 +191,7 @@ pub fn bar(app: &App) -> El<'_> {
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(if w < 1500.0 { 3 } else { 4 })),
-        sign("previous", 22.0, l.p.ink, l.accent, call("prev_track")),
+        back_key(app, 22.0, l.p.ink, l.accent),
         play_key(app, t.icon, 66.0, toggle_play()),
         sign("next", 22.0, l.p.ink, l.accent, call("next_track")),
     ]
@@ -202,9 +202,9 @@ pub fn bar(app: &App) -> El<'_> {
     if w >= 860.0 {
         let clock = |s: f64| label(time(s)).size(19.0).color(l.p.ink);
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(container(track(app, 40.0, ground)).width(Length::FillPortion(line)))
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
     let all = column![double(l.accent), r.width(Fill)].height(foot());

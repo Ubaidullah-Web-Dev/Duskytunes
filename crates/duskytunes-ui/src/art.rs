@@ -373,6 +373,27 @@ fn unbarred(img: image::DynamicImage) -> image::DynamicImage {
     img.crop_imm(0, cut(above), w, h - cut(above) - cut(below))
 }
 
+impl Art {
+    /// How bright the brighter half of its middle is, from 0 to 1.
+    pub fn glare(&self) -> f32 {
+        let (w, h, px) = &*self.small;
+        let (from, to) = ((h / 5 * w * 4) as usize, (h * 4 / 5 * w * 4) as usize);
+        let mut all: Vec<f32> = px
+            .get(from..to)
+            .unwrap_or_default()
+            .chunks_exact(4)
+            .map(|p| crate::theme::luma(Color::from_rgb8(p[0], p[1], p[2])))
+            .collect();
+        all.sort_by(|a, b| b.total_cmp(a));
+        all.truncate(all.len() / 2);
+        if all.is_empty() {
+            0.0
+        } else {
+            all.iter().sum::<f32>() / all.len() as f32
+        }
+    }
+}
+
 fn pixels(bytes: &[u8], cap: u32) -> Result<image::RgbaImage, String> {
     let img = unbarred(image::load_from_memory(bytes).map_err(|e| e.to_string())?);
     let short = img.width().min(img.height());

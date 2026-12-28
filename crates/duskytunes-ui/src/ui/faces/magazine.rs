@@ -25,9 +25,16 @@ pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);
     let small = w < 860.0;
-    let name = label("Duskytunes").font(DIDONE_LARGE).size(if small { 32.0 } else { 40.0 });
+    let name = if slim(app) { "D" } else { "Duskytunes" };
+    let name = label(name).font(DIDONE_LARGE).size(if small { 32.0 } else { 40.0 });
     let mut r = row![link(name, l.p.ink, l.accent, go(app, Page::Home)), space::horizontal()]
-        .spacing(if small { 20 } else { 36 })
+        .spacing(if slim(app) {
+            11
+        } else if small {
+            20
+        } else {
+            36
+        })
         .align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);
@@ -48,15 +55,17 @@ pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = (app.size.width, side(app.size.width));
     let t = small(app);
-    let words =
+    let words = if slim(app) {
+        row![label(t.title).size(22.0).color(l.p.ink).fill()]
+    } else {
         row![label(t.title).size(22.0).color(l.p.ink), italic(t.by, 19.0, quiet(app)).fill()]
-            .spacing(22)
-            .align_y(Center);
+    };
+    let words = words.spacing(22).align_y(Center);
     let line = seek(app, Rail::Rule, 22.0, [l.accent, l.p.ink, l.p.ink]);
     let mut r = row![
         container(to_stage(rolled(app, words), Message::Stage(!app.stage)))
-            .width(Length::FillPortion(3)),
-        sign("previous", 24.0, l.p.ink, l.accent, call("prev_track")),
+            .width(Length::FillPortion(if w < 1100.0 { 4 } else { 3 })),
+        back_key(app, 24.0, l.p.ink, l.accent),
         play_key(app, t.icon, 58.0, toggle_play()),
         sign("next", 24.0, l.p.ink, l.accent, call("next_track")),
     ]
@@ -64,9 +73,9 @@ pub fn bar(app: &App) -> El<'_> {
     .align_y(Center);
     if w >= 820.0 {
         r = r
-            .push(label(time(app.pb.shown_position())).size(19.0))
+            .push((w >= 1100.0).then(|| label(time(app.pb.shown_position())).size(19.0)))
             .push(container(line).width(Length::FillPortion(4)))
-            .push(label(time(app.pb.duration)).size(19.0));
+            .push((w >= 1100.0).then(|| label(time(app.pb.duration)).size(19.0)));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
     floor(app, Color::TRANSPARENT, 0.0, column![rule(app, 2.0), r].height(foot()))
@@ -240,7 +249,7 @@ fn hero(app: &App, w: f32) -> El<'_> {
             sign("next", 30.0, l.p.ink, l.accent, call("next_track")),
             like(app, 28.0, (l.p.ink, l.accent, l.accent)),
         ]
-        .spacing(18)
+        .spacing(if slim(app) { 6 } else { 18 })
         .align_y(Center)
     ]
     .height(art.max(330.0));
@@ -401,8 +410,9 @@ pub fn lyrics(app: &App) -> El<'_> {
                 .within(size * 0.8)
         };
         let (_, line, of) = app.lyrics.song.score(app.lyric_pos_ms());
+        let place = if slim(app) { String::new() } else { format!("Line {} of {of}", line.max(1)) };
         let folio = row![
-            italic(format!("Line {} of {of}", line.max(1)), 20.0, quiet(app)),
+            italic(place, 20.0, quiet(app)),
             space::horizontal(),
             lyric_tools(app, quiet(app), l.accent)
         ];

@@ -103,19 +103,26 @@ pub fn nav(app: &App) -> El<'_> {
     let (w, edge) = wide(app);
     let small = w < 860.0;
     let name = label("Duskytunes").font(MINCHO_BOLD).size(if small { 22.0 } else { 27.0 });
-    let mut brand = row![seal(app, 44.0, "\u{97f3}")].spacing(if small { 10 } else { 16 });
+    let mut brand = row![seal(app, if slim(app) { 36.0 } else { 44.0 }, "\u{97f3}")]
+        .spacing(if small { 10 } else { 16 });
     if !tight(app) {
         brand = brand.push(name.color(l.p.ink));
     }
     let name = mouse_area(brand.align_y(Center))
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r =
-        row![name, space::horizontal()].spacing(if small { 18 } else { 38 }).align_y(Center);
+    let gap = if slim(app) {
+        9
+    } else if small {
+        18
+    } else {
+        38
+    };
+    let mut r = row![name, space::horizontal()].spacing(gap).align_y(Center);
     for (name, _, page) in PAGES {
         let on = here(app, page);
         let word = link(
-            label(name).size(19.0),
+            label(name).size(if slim(app) { 17.0 } else { 19.0 }),
             if on { l.p.ink } else { quiet(app) },
             l.accent,
             go(app, page),
@@ -145,8 +152,8 @@ pub fn bar(app: &App) -> El<'_> {
         .align_y(Center);
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
-        container(to_stage(song, open)).width(Length::FillPortion(3)),
-        sign("previous", 24.0, l.p.ink, l.accent, call("prev_track")),
+        container(to_stage(song, open)).width(Length::FillPortion(if w < 1100.0 { 4 } else { 3 })),
+        back_key(app, 24.0, l.p.ink, l.accent),
         play_key(app, t.icon, 52.0, toggle_play()),
         sign("next", 24.0, l.p.ink, l.accent, call("next_track")),
     ]
@@ -156,9 +163,9 @@ pub fn bar(app: &App) -> El<'_> {
         let clock = |s: f64| label(time(s)).size(18.0).color(quiet(app));
         let line = seek(app, Rail::Brush, 30.0, [l.accent, l.p.ink, l.accent]);
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(container(line).width(Length::FillPortion(4)))
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
     let r = column![hline(alpha(l.p.ink, 0.2)), r].height(foot());

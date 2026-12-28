@@ -68,15 +68,17 @@ pub fn bar(app: &App) -> El<'_> {
     let [pc, opc, tc, otc] = tones(app);
     let ground = if app.stage { l.p.paper } else { pc };
     let back = if app.stage { pc } else { l.p.paper };
-    let w = (app.size.width - super::rail(app.size.width) - 40.0).min(1320.0);
+    let w = (app.size.width - super::rail(app.size.width) - if slim(app) { 20.0 } else { 40.0 })
+        .min(1320.0);
     let t = small(app);
     let words = column![
         label(t.title).font(theme::bold()).size(17.0).color(opc).fill(),
         label(t.by).size(15.0).color(alpha(opc, 0.8)).fill()
     ]
     .spacing(2);
-    let song = row![playing_cover(app, spot::BAR, &t.art, 64.0, 32.0), rolled(app, words)]
-        .spacing(16)
+    let pic = if slim(app) { 50.0 } else { 64.0 };
+    let song = row![playing_cover(app, spot::BAR, &t.art, pic, pic / 2.0), rolled(app, words)]
+        .spacing(if slim(app) { 10 } else { 16 })
         .align_y(Center);
     let song = mouse_area(song)
         .on_press(Message::Stage(!app.stage))
@@ -84,21 +86,36 @@ pub fn bar(app: &App) -> El<'_> {
         .interaction(iced::mouse::Interaction::Pointer);
     let left = Radius { top_left: 30.0, bottom_left: 30.0, top_right: 12.0, bottom_right: 12.0 };
     let right = Radius { top_left: 12.0, bottom_left: 12.0, top_right: 30.0, bottom_right: 30.0 };
-    let keys = row![
-        solid("previous", 23.0, (60.0, 60.0), left, (back, opc), None, call("prev_track")),
-        solid(
+    // A small window shows the cover and the name, and play.
+    let small_ = w < 460.0;
+    let mut keys = row![].spacing(6);
+    if !small_ {
+        let look = (back, opc);
+        let msg = call("prev_track");
+        keys = keys.push(solid("previous", 23.0, (60.0, 60.0), left, look, None, msg));
+    }
+    let keys = keys
+        .push(solid(
             t.icon,
             30.0,
-            (110.0, 60.0),
+            (if small_ { 64.0 } else { 110.0 }, 60.0),
             if app.playing() { 18.0 } else { 30.0 },
             (l.accent, l.on_accent(l.accent)),
             None,
-            toggle_play()
-        ),
-        solid("next", 23.0, (60.0, 60.0), right, (back, opc), None, call("next_track")),
-    ]
-    .spacing(6);
-    let mut r = row![container(song).width(Length::FillPortion(3))].spacing(18).align_y(Center);
+            toggle_play(),
+        ))
+        .push(solid(
+            "next",
+            23.0,
+            (if small_ { 48.0 } else { 60.0 }, 60.0),
+            right,
+            (back, opc),
+            None,
+            call("next_track"),
+        ));
+    let mut r = row![container(song).width(Length::FillPortion(3))]
+        .spacing(if small_ { 10 } else { 18 })
+        .align_y(Center);
     if w >= 820.0 {
         let wave = seek(app, Rail::Wave, 28.0, [l.accent, alpha(l.accent, 0.25), opc]);
         let clock = label(time(app.pb.shown_position())).size(14.0).color(alpha(opc, 0.75));
@@ -309,7 +326,10 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let [pc, opc, tc, otc] = tones(app);
     let t = top_song(app);
     let second = w >= 1080.0 && !d.mixes.1.is_empty();
-    let art = if w >= 860.0 { 300.0 } else { (w * 0.3).max(130.0) };
+    // In a narrow window the song stands below its cover.
+    let slim = w < 480.0;
+    let high = if slim { 480.0 } else { 380.0 };
+    let art = if w >= 860.0 { 300.0 } else { (w * 0.3).max(if slim { 156.0 } else { 130.0 }) };
     let glow = scene(Pic::Cookie, &[12.0, 0.022], &[alpha(l.accent, 0.32)])
         .size(art + 44.0, art + 44.0)
         .live(app.hero_live());
@@ -322,11 +342,14 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     } else {
         stack![glow, container(pic).center(art + 44.0)].into()
     };
-    let size = (w * 0.056).clamp(38.0, 84.0);
+    let size = (w * 0.056).clamp(if slim { 32.0 } else { 38.0 }, 84.0);
     let words = column![
-        label(format!("{}, pick up here", t.hello)).size(20.0).color(opc).fill(),
+        label(if slim { t.hello.to_string() } else { format!("{}, pick up here", t.hello) })
+            .size(if slim { 17.0 } else { 20.0 })
+            .color(opc)
+            .fill(),
         big(t.title, size, FLEX_BOLD, 0.97, opc, 2.0),
-        label(t.by).size(24.0).color(opc).fill(),
+        label(t.by).size(if slim { 18.0 } else { 24.0 }).color(opc).fill(),
         space().height(6),
         row![
             solid(
@@ -344,11 +367,12 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     ]
     .spacing(12)
     .width(Fill);
-    let main = container(row![pic, words].spacing(30).align_y(Center))
-        .padding([0, 26])
-        .width(Fill)
-        .height(380)
-        .align_y(Center);
+    let main: El = if slim {
+        column![container(pic).center_x(Fill), words].spacing(8).into()
+    } else {
+        row![pic, words].spacing(30).align_y(Center).into()
+    };
+    let main = container(main).padding([0, 26]).width(Fill).height(high).align_y(Center);
     use crate::ui::viz::Shape;
     let round = matches!(app.viz.face, Some(Shape::Radial | Shape::Helios));
     let main: El = match chosen(app, if round { 230.0 } else { 150.0 }) {
@@ -375,7 +399,7 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
             stack![main].push_under(bars).into()
         }
     };
-    let main = container(main).height(380).style(plate_bare(pc, 48.0));
+    let main = container(main).height(high).style(plate_bare(pc, 48.0));
     if !second {
         return main.into();
     }

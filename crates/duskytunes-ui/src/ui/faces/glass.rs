@@ -55,8 +55,8 @@ pub fn nav(app: &App) -> El<'_> {
             let round = iced::Border { radius: 18.0.into(), ..Default::default() };
             mark_of("nav", alpha(c, 0.22), round)
         });
-        let b = button(label(name).size(17.0).font(font))
-            .padding([8, 20])
+        let b = button(label(name).size(if slim(app) { 16.0 } else { 17.0 }).font(font))
+            .padding([8, if slim(app) { 9 } else { 20 }])
             .on_press(go(app, page))
             .style(move |_, st| looks::Style {
                 background: match (on, st) {
@@ -69,7 +69,9 @@ pub fn nav(app: &App) -> El<'_> {
             });
         marked(b, mark)
     });
-    let pill = container(row(words).spacing(6).align_y(Center)).padding([0, 8]).center_y(52);
+    let pill = container(row(words).spacing(if slim(app) { 1 } else { 6 }).align_y(Center))
+        .padding([0, 8])
+        .center_y(52);
     let pill = sheet(app, 26.0, pill);
     let tools = container(corner(app, ink(app, 0.8), l.p.ink)).width(Fill).align_x(iced::Right);
     let brand = label("Duskytunes").font(ROUND_BOLD).size(20.0).color(l.p.ink);
@@ -99,8 +101,8 @@ pub fn bar(app: &App) -> El<'_> {
     let c = l.p.ink;
     let line = seek(app, Rail::Round(8.0), 28.0, [l.accent, alpha(l.accent, 0.25), c]);
     let mut r = row![
-        container(song).width(Length::FillPortion(3)),
-        sign("previous", 26.0, c, ink(app, 0.6), call("prev_track")),
+        container(song).width(Length::FillPortion(if w < 1000.0 { 4 } else { 3 })),
+        back_key(app, 26.0, c, ink(app, 0.6)),
         play_key(app, t.icon, 62.0, toggle_play()),
         sign("next", 26.0, c, ink(app, 0.6), call("next_track")),
     ]

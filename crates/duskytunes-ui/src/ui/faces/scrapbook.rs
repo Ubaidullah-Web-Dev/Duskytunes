@@ -287,13 +287,18 @@ pub fn nav(app: &App) -> El<'_> {
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
     let mut r = row![brand, space::horizontal()].spacing(if small { 6 } else { 26 });
+    let size = if slim(app) {
+        15.0
+    } else if small {
+        17.0
+    } else {
+        20.0
+    };
     for (i, (name, _, page)) in PAGES.into_iter().enumerate() {
         let on = here(app, page);
         let ink = if on { l.p.ink } else { quiet(app) };
-        let word = link(label(name).size(if small { 17.0 } else { 20.0 }), ink, l.p.ink, {
-            go(app, page)
-        });
-        let word = container(word).padding([7, 12]);
+        let word = link(label(name).size(size), ink, l.p.ink, { go(app, page) });
+        let word = container(word).padding([7, if slim(app) { 6 } else { 12 }]);
         let word: El = if on {
             stack![word].push_under(swipe(marker(l), i as f32 * 5.0)).into()
         } else {
@@ -321,7 +326,7 @@ pub fn bar(app: &App) -> El<'_> {
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
         container(to_stage(song, open)).width(Length::FillPortion(if mid { 5 } else { 3 })),
-        sign("previous", 24.0, l.p.ink, l.accent, call("prev_track")),
+        back_key(app, 24.0, l.p.ink, l.accent),
         play_key(app, t.icon, 58.0, toggle_play()),
         sign("next", 24.0, l.p.ink, l.accent, call("next_track")),
     ]

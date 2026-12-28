@@ -146,7 +146,10 @@ pub fn nav(app: &App) -> El<'_> {
     let name = mouse_area(name)
         .on_press(go(app, Page::Home))
         .interaction(iced::mouse::Interaction::Pointer);
-    let mut r = row![name, space::horizontal()].spacing(if small { 2 } else { 8 }).align_y(Center);
+    let mut r = row![].spacing(if small { 2 } else { 8 }).align_y(Center);
+    if !slim(app) {
+        r = r.push(name).push(space::horizontal());
+    }
     let (k, y) = (l.p.ink, colours(app)[2]);
     for (name, _, page) in PAGES {
         let on = here(app, page);
@@ -174,6 +177,9 @@ pub fn nav(app: &App) -> El<'_> {
         });
         r = r.push(marked(b, on.then(|| mark_of("nav", k, iced::Border::default()))));
     }
+    if slim(app) {
+        r = r.push(space::horizontal());
+    }
     let r = r.push(space().width(8)).push(corner(app, l.p.ink, l.accent));
     container(r).padding([0.0, edge]).height(top()).align_y(Center).into()
 }
@@ -196,8 +202,8 @@ pub fn bar(app: &App) -> El<'_> {
     let song = row![pic, rolled(app, words)].spacing(22).align_y(Center);
     let open = if app.stage { Message::Stage(false) } else { Message::Poster };
     let mut r = row![
-        container(to_stage(song, open)).width(Length::FillPortion(3)),
-        sign("previous", 30.0, ink, c[2], call("prev_track")),
+        container(to_stage(song, open)).width(Length::FillPortion(if w < 1100.0 { 4 } else { 3 })),
+        back_key(app, 30.0, ink, c[2]),
         key(app, t.icon, 70.0, (c[2], face::on(c[2])), toggle_play()),
         sign("next", 30.0, ink, c[2], call("next_track")),
     ]
@@ -206,12 +212,12 @@ pub fn bar(app: &App) -> El<'_> {
     if w >= 820.0 {
         let clock = |s: f64| label(time(s)).size(20.0).color(ink);
         r = r
-            .push(clock(app.pb.shown_position()))
+            .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
             .push(
                 container(seek(app, Rail::Stripes, 32.0, [c[2], c[1], ink]))
                     .width(Length::FillPortion(4)),
             )
-            .push(clock(app.pb.duration));
+            .push((w >= 1100.0).then(|| clock(app.pb.duration)));
     }
     let r = r.push(extras_in(app, w, ink, if l.paper_dark() { l.accent } else { c[2] }));
     let r = container(r).padding([0.0, edge]).height(foot()).align_y(Center);
@@ -381,8 +387,10 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let t = top_song(app);
     let two = w >= 1080.0;
     let main_w = if two { w - 516.0 } else { w };
-    let h = if w >= 760.0 { 560.0 } else { 400.0 };
-    let art = (main_w * 0.38).clamp(120.0, 360.0);
+    // In a narrow window the title stands below the cover.
+    let slim = main_w < 520.0;
+    let h = if w >= 760.0 || slim { 560.0 } else { 400.0 };
+    let art = (main_w * 0.38).clamp(if slim { 150.0 } else { 120.0 }, 360.0);
     let when = match crate::clock::hour() {
         5..12 if main_w < 760.0 => "That morning...",
         12..18 if main_w < 760.0 => "That afternoon...",
@@ -399,17 +407,21 @@ fn hero(app: &App, w: f32) -> El<'_> {
         _ if t.title.contains(' ') => 2.0,
         _ => 1.0,
     };
-    let size = (main_w * 0.155).min(156.0).min((h - 190.0) / lines);
+    let taken = if slim { 190.0 + art * 1.2 } else { 190.0 };
+    let size = (main_w * 0.155).min(156.0).min((h - taken) / lines);
+    let pic = to_stage(playing(app, spot::FRONT, &t.art, art, 0.07), Message::Poster);
+    let (above, beside) =
+        if slim { (Some(container(pic).center_x(Fill)), None) } else { (None, Some(pic)) };
     let words = column![
         caption(app, when, c[2]),
         space::vertical(),
+        above,
         bang(app, &cry(&t.title), size, c[2]).shadow(9.0).within(3.0),
         space().height(14),
         by,
         space::vertical()
     ];
-    let pic = to_stage(playing(app, spot::FRONT, &t.art, art, 0.07), Message::Poster);
-    let r = row![container(words).width(Fill).height(Fill), pic].spacing(16).align_y(Center);
+    let r = row![container(words).width(Fill).height(Fill), beside].spacing(16).align_y(Center);
     let r = container(r).padding(pad(18.0, 26.0, 18.0, 26.0)).height(Fill);
     let main = panel(app, c[0], Some(h), Some(rays(app, c[0], 0.5, 0.5, true)), r);
     if !two {
@@ -683,7 +695,9 @@ pub fn lyrics(app: &App) -> El<'_> {
     let pic = container(to_stage(playing(app, spot::FRONT, &t.art, art, -0.07), Message::Poster))
         .height(Fill)
         .align_y(iced::Bottom);
-    let r = row![pic, container(talk).padding(pad(6.0, 0.0, 0.0, 0.0)).width(Fill)].spacing(6);
+    let talk = container(talk).padding(pad(6.0, 0.0, 0.0, 0.0)).width(Fill);
+    // In a small window the bubble needs all of the panel.
+    let r = if w < 620.0 { row![talk] } else { row![pic, talk].spacing(6) };
     let r = container(r).padding(24).height(Fill);
     let tools = container(lyric_tools(app, black(app), l.p.ink)).padding([2, 10]);
     let tools = container(tools.style(plate_bare(page(app), 0.0)))
@@ -709,7 +723,13 @@ pub fn lyrics(app: &App) -> El<'_> {
             container(panel(app, c[0], Some(high), Some(dots(shade(app, c[0]))), b)).width(460),
         );
     }
-    let n = if w >= 900.0 { 3 } else { 2 };
+    let n = if w >= 900.0 {
+        3
+    } else if slim(app) {
+        1
+    } else {
+        2
+    };
     let mut strip = row![].height(Fill);
     for i in 0..n {
         if i > 0 {
