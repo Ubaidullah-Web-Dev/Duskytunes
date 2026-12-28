@@ -3,8 +3,8 @@
 use crate::art::Seen;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};
-use iced::advanced::{mouse, renderer};
-use iced::{Element, Length, Rectangle, Size};
+use iced::advanced::{mouse, renderer, Clipboard, Shell};
+use iced::{Element, Event, Length, Rectangle, Size};
 
 pub struct Shown<'a, M, T, R> {
     content: Element<'a, M, T, R>,
@@ -30,6 +30,28 @@ impl<M, T, R: iced::advanced::Renderer> Widget<M, T, R> for Shown<'_, M, T, R> {
     }
     fn layout(&mut self, tree: &mut Tree, r: &R, limits: &layout::Limits) -> layout::Node {
         self.content.as_widget_mut().layout(&mut tree.children[0], r, limits)
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        r: &R,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            r,
+            clipboard,
+            shell,
+            viewport,
+        );
     }
     fn draw(
         &self,

@@ -381,6 +381,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Prix
             | Face::Cards
             | Face::Blueprint
+            | Face::Dither
     );
     let behind: El = match &app.room {
         _ if own => {

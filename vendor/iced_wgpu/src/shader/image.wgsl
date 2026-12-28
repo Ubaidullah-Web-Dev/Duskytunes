@@ -35,6 +35,8 @@ struct VertexOutput {
     // Duskytunes: two colours for the picture (`toning.rs`), and how much of them.
     @location(8) @interpolate(flat) dark: vec4<f32>,
     @location(9) @interpolate(flat) light: vec4<f32>,
+    // Duskytunes: how far one pixel is in the picture.
+    @location(10) @interpolate(flat) pixel: vec2<f32>,
 }
 
 fn unpacked(c: f32) -> vec3<f32> {
@@ -63,6 +65,14 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
     var corners4 = input.border_radius;
     let sliced = corners4.x > 5.0e7;
+    let dotted = corners4.x > 3.3e7 && !sliced;
+    out.pixel = input.atlas_scale / (tile.zw * globals.scale_factor);
+    if (dotted) {
+        // How much of it is clear, and how large a dot is (`dotting.rs`).
+        out.dark = vec4(unpacked(corners4.y), (corners4.w % 100.0) / 99.0);
+        out.light = vec4(unpacked(corners4.z), max(round(floor((corners4.x - 3.5e7) / 8000.0) / 4.0 * globals.scale_factor), 1.0));
+        corners4 = vec4(0.0);
+    }
     if (corners4.x > 1.9e7 && !sliced) {
         out.dark = vec4(unpacked(corners4.y), (corners4.w % 100.0) / 99.0);
         out.light = vec4(unpacked(corners4.z), 1.0);
@@ -93,6 +103,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
             out.border_radius = input.border_radius;
             out.light = vec4(input.atlas_scale / (tile.zw * globals.scale_factor), globals.scale_factor * half.y, 1.0);
         }
+        if (dotted) { out.border_radius = input.border_radius; }
         return out;
     }
 
@@ -157,6 +168,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
             out.border_radius = vec4(1.0e6 + (input.border_radius.x - 1.0e6) * globals.scale_factor);
         }
     }
+    if (dotted) { out.border_radius = input.border_radius; }
     out.atlas = vec4(input.atlas_pos, input.atlas_pos + input.atlas_scale);
     out.layer = input.layer;
     out.opacity = input.opacity;
@@ -231,10 +243,80 @@ fn sliced(input: VertexOutput) -> vec4<f32> {
     return colour * vec4<f32>(1.0, 1.0, 1.0, see * clamp(0.5 - off, 0.0, 1.0) * input.opacity * f32(own));
 }
 
+// Duskytunes: a picture in square dots (`dotting.rs`). When a dot appears depends on its place among
+// the 64 around it, the order Bayer found in 1973.
+fn order(i: vec2<f32>) -> f32 {
+    let x = u32(i.x) & 7u;
+    let y = u32(i.y) & 7u;
+    let a = x ^ y;
+    let v = ((a & 1u) << 5u) | ((y & 1u) << 4u) | ((a & 2u) << 2u) | ((y & 2u) << 1u) | ((a & 4u) >> 1u) | ((y & 4u) >> 2u);
+    return (f32(v) + 0.5) / 64.0;
+}
+fn dots(input: VertexOutput, q: vec2<f32>) -> vec4<f32> {
+    let size = input.clip_bounds.zw;
+    if (any(q < vec2(0.0)) || any(q >= size)) { discard; }
+    let cell = input.light.a;
+    let i = floor(q / cell);
+    let middle = (i + 0.5) * cell;
+    let limit = order(i);
+    let code = input.border_radius.w;
+    let gain = floor(code / 10000.0) / 33.0;
+    let tones = round((input.border_radius.x - 3.5e7) / 4.0);
+    let dark = (floor(tones / 20.0) % 100.0) / 100.0;
+    let bend = 0.5 + (tones % 20.0) * 0.075;
+    let fades = floor(code / 100.0) % 100.0;
+    let negative = fades >= 40.0;
+    let way = floor(fades / 10.0) % 4.0;
+    let much = (fades % 10.0) / 10.0;
+    let at = middle / size;
+    var there = 1.0;
+    if (way == 1.0) {
+        there = smoothstep(0.0, much, at.x) * mix(1.0, smoothstep(1.0, 0.72, at.y), 0.7) * smoothstep(0.0, 0.16, at.y);
+    } else if (way == 2.0) {
+        there = smoothstep(1.0, 1.0 - much, at.y);
+    } else if (way == 3.0) {
+        there = 1.0 - smoothstep(1.0 - much, 1.0, 2.0 * length(at - 0.5));
+    }
+    // It goes dot by dot too.
+    let seen = there * input.opacity;
+    if (seen < 0.999 && way == 0.0 && seen <= limit) { discard; }
+
+    let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));
+    let low = input.atlas.xy + texel;
+    let high = input.atlas.zw - texel;
+    let own = textureSampleLevel(u_texture, u_sampler, clamp(input.uv, low, high), input.layer, 0.0);
+    // The middle clears first, and no two dots beside each other at once.
+    let far = length(middle - size * 0.5) / length(size * 0.5);
+    let late = 0.62 * far + 0.36 * order(i.yx + vec2(3.0, 5.0));
+    if (input.dark.a > late + 0.005) {
+        if (seen < 0.999 && seen <= limit) { discard; }
+        return vec4(own.rgb, own.a);
+    }
+    var sum = vec3(0.0);
+    for (var n = 0; n < 4; n++) {
+        let by = vec2(f32(n & 1) - 0.5, f32(n >> 1u) - 0.5) * cell * 0.5;
+        let uv = clamp(input.uv + (middle + by - q) * input.pixel, low, high);
+        sum += textureSampleLevel(u_texture, u_sampler, uv, input.layer, 0.0).rgb;
+    }
+    // Colours are not linear here, so a part of dots looks as bright as it should.
+    var grey = clamp((dot(sum * 0.25, vec3(0.2126, 0.7152, 0.0722)) - dark) * gain, 0.0, 1.0);
+    grey = pow(grey, bend);
+    if (negative) { grey = 1.0 - grey; }
+    let on = grey * mix(1.0, seen, f32(way > 0.0)) > limit;
+    if (!on && way > 0.0) { discard; }
+    return vec4(select(input.dark.rgb, input.light.rgb, on), 1.0);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (input.border_radius.x > 5.0e7) {
         return sliced(input);
+    }
+    if (input.border_radius.x > 3.3e7) {
+        if (input.tilted > 0.5) {
+            return dots(input, input.local + input.clip_bounds.zw * 0.5);
+        }
+        return dots(input, input.position.xy - input.clip_bounds.xy);
     }
     if (input.tilted > 0.5) {
         let off = rounded_box_sdf(-2.0 * input.local, input.clip_bounds.zw, input.border_radius * 2.0) / 2.0;

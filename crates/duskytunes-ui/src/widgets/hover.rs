@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Dither => (300.0, 2.0),
             Face::Blueprint => (640.0, 2.0),
             Face::Cards => (520.0, 1.7),
             Face::Prix => (760.0, 1.3),
@@ -350,6 +351,13 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Dither => {
+                // Dots gather where the pointer is. They stay faint, so that everything can be read.
+                use super::scene::{scene, Kind};
+                let p = [g.x.at - b.x, k, 3.0, 260.0, 0.34, b.height / 2.0];
+                scene(Kind::Crowd, &p, &[clear(self.accent, 0.24)]).paint(r, b);
+                quad(r, bar(3.0), plain(0.0), clear(self.accent, k));
             }
             Face::Blueprint => {
                 // The cross of a drawing table: marks in the corners, and a hair where the pointer is.

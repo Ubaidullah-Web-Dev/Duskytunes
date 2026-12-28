@@ -1163,6 +1163,17 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // Square dots, and fainter ones below them.
+        Face::Dither => {
+            let row = |offset: usize, k: f32| Stroke {
+                line_cap: LineCap::Butt,
+                line_dash: LineDash { segments: &[3.0, 3.0], offset },
+                ..pen(alpha(c, k * c.a), 3.0)
+            };
+            moved(0.0, 0.0, row(0, 1.0));
+            moved(0.0, 3.0, row(3, 0.6));
+            moved(0.0, 9.0, row(0, 0.26));
+        }
         // The line of the drawing, and where its middle would be: long, short, long.
         Face::Blueprint => {
             let line_dash = LineDash { segments: &[12.0, 4.0, 3.0, 4.0], offset: 0 };
@@ -1298,6 +1309,14 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        Face::Dither => {
+            let block = |r: f32| {
+                let from = Point::new(at.x - r, at.y - r);
+                Path::rectangle(from, Size::new(2.0 * r, 2.0 * r))
+            };
+            f.fill(&block(r + 2.0), back);
+            f.fill(&block(r), if chosen { pic.accent } else { c });
         }
         // A hole with the lines through its middle.
         Face::Blueprint => {

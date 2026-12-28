@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Dither => 8.0,
         Face::Blueprint => 9.0,
         Face::Cards => 10.0,
         Face::Prix => 9.0,
@@ -57,7 +58,12 @@ pub fn height() -> f32 {
     match face::now() {
         Face::Material | Face::Comic => 28.0,
         Face::Glass | Face::Deco | Face::Cosmos | Face::Metro | Face::Cinema | Face::Chrono => 24.0,
-        Face::Scrapbook | Face::Desktop | Face::Prix | Face::Cards | Face::Blueprint => 26.0,
+        Face::Scrapbook
+        | Face::Desktop
+        | Face::Prix
+        | Face::Cards
+        | Face::Blueprint
+        | Face::Dither => 26.0,
         _ => 20.0,
     }
 }
@@ -68,6 +74,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Dither => Kind::Sift,
         Face::Blueprint => Kind::Caliper,
         Face::Cards => Kind::Stack,
         Face::Prix => Kind::Revs,
@@ -409,6 +416,13 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Dither => {
+            // The dots stand closer the further it is pushed.
+            let touched = k.max(f32::from(held));
+            let p = [8.0, long - 8.0, x, touched, f32::from(up), rest.unwrap_or(-1.0), 2.0];
+            let inks = [c.accent, alpha(c.ink, 0.7), c.ink, c.paper];
+            super::scene::scene(Kind::Sift, &p, &inks).paint(h.r, h.b);
         }
         Face::Blueprint => {
             // A caliper: the value is what lies between its jaws.

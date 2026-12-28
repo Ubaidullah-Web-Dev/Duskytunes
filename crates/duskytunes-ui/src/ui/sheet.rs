@@ -258,6 +258,13 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Dither => {
+                // The sheet starts in colour and runs out into dots before the first words.
+                super::print::dotted(p, (0.0, 0.0, w, M), 6, s.accent, |x, y| {
+                    1.25 - 1.5 * y / (M - 18.0) - 0.5 * x / w
+                });
+                Dress { num: face::SHADE_BOLD, ..plain(face::GRAIN, face::SHADE) }
+            }
             Face::Blueprint => {
                 let (x, y, w, h) = super::print::squared(p, s);
                 Dress {
@@ -379,6 +386,16 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
         Face::Ink => p.picture(pic, empty, at, disc(cx, cy, r), 0),
+        Face::Dither => {
+            let cell = if n > 260.0 {
+                6
+            } else if n > 120.0 {
+                3
+            } else {
+                2
+            };
+            super::print::halftone(p, s, pic, at, cell, 1.0)
+        }
         Face::Glass => p.picture(pic, empty, at, boxed(at, n * 0.2), 0),
         // Something large gets the whole dial, a small one a ring.
         Face::Cosmos if n > 260.0 => {

@@ -267,6 +267,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Dither => dither(p, s),
         Face::Blueprint => drawing(p, s),
         Face::Cards => playing_card(p, s),
         Face::Prix => prix(p, s),
@@ -1008,6 +1009,102 @@ fn chrono(p: &mut Print<'_>, s: &Spec) {
     let most = if tall { 150.0 } else { 104.0 };
     let (b, _) = p.fit(&words(s), face::DIAL, room, most, 1.1, Side::Middle);
     p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
+}
+
+/// From 0 to 1, when the dot at this place comes.
+fn order(x: i32, y: i32) -> f32 {
+    let (x, y) = ((x & 7) as u32, (y & 7) as u32);
+    let a = x ^ y;
+    let v = ((a & 1) << 5)
+        | ((y & 1) << 4)
+        | ((a & 2) << 2)
+        | ((y & 2) << 1)
+        | ((a & 4) >> 1)
+        | ((y & 4) >> 2);
+    (v as f32 + 0.5) / 64.0
+}
+/// Square dots of `c`, as many as `much` says there are at a place.
+pub fn dotted(
+    p: &mut Print<'_>,
+    (x, y, w, h): Rect,
+    cell: i32,
+    c: Color,
+    much: impl Fn(f32, f32) -> f32,
+) {
+    for j in 0..(h as i32 / cell) {
+        for i in 0..(w as i32 / cell) {
+            let (px, py) = (x + (i * cell) as f32, y + (j * cell) as f32);
+            let half = cell as f32 / 2.0;
+            if much(px + half, py + half) > order(i, j) {
+                p.rect((px, py, cell as f32, cell as f32), c);
+            }
+        }
+    }
+}
+/// The cover in dots, thinner towards its lower edge from `fades` of its height on.
+pub fn halftone(
+    p: &mut Print<'_>,
+    s: &Spec,
+    pic: Option<&(u32, u32, Vec<u8>)>,
+    at: Rect,
+    cell: i32,
+    fades: f32,
+) {
+    let (n, m) = ((at.2 as i32 / cell).max(1) as u32, (at.3 as i32 / cell).max(1) as u32);
+    let pic = pic.and_then(|(w, h, px)| RgbaImage::from_raw(*w, *h, px.clone()));
+    let Some(pic) = pic.filter(|a| a.width() > 0 && a.height() > 0) else {
+        return dotted(p, at, cell, s.ink, |_, y| 0.34 * (y - at.1) / at.3);
+    };
+    let k = (n as f32 / pic.width() as f32).max(m as f32 / pic.height() as f32);
+    let (cw, ch) = ((n as f32 / k) as u32, (m as f32 / k) as u32);
+    let from = ((pic.width() - cw.min(pic.width())) / 2, (pic.height() - ch.min(pic.height())) / 2);
+    let part = image::imageops::crop_imm(&pic, from.0, from.1, cw.max(1), ch.max(1)).to_image();
+    let part = image::imageops::resize(&part, n, m, image::imageops::FilterType::Triangle);
+    let grey = |q: &image::Rgba<u8>| {
+        crate::theme::luma(Color::from_rgb8(q[0], q[1], q[2])).powf(1.0 / 2.2)
+    };
+    let mut all: Vec<f32> = part.pixels().map(grey).collect();
+    let sorted = {
+        let mut v = all.clone();
+        v.sort_by(f32::total_cmp);
+        v
+    };
+    // From its darkest to its brightest part.
+    let (lo, hi) = (sorted[sorted.len() / 50], sorted[sorted.len() * 49 / 50]);
+    for v in &mut all {
+        *v = ((*v - lo) / (hi - lo).max(0.1)).clamp(0.0, 1.0);
+        if s.light {
+            *v = 1.0 - *v;
+        }
+    }
+    let much = |x: f32, y: f32| {
+        let i = (((x - at.0) / cell as f32) as usize).min(n as usize - 1);
+        let j = (((y - at.1) / cell as f32) as usize).min(m as usize - 1);
+        let down = ((y - at.1) / at.3 - fades) / (1.0 - fades).max(0.01);
+        all[j * n as usize + i] * (1.0 - down.clamp(0.0, 1.0)).powf(0.8)
+    };
+    dotted(p, at, cell, s.ink, much);
+}
+/// A poster: the cover in large dots runs out into the paper, and the words stand below it.
+fn dither(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let high = if tall { h * 0.5 } else { h * 0.46 };
+    halftone(p, s, s.cover.as_ref(), (0.0, 0.0, w, high), 9, 0.4);
+    let foot = h - M - 84.0;
+    let long = w - 2.0 * M;
+    dotted(p, (M, foot - 26.0, long, 12.0), 4, s.accent, |x, _| 1.5 * (1.0 - (x - M) / long));
+    let own = p.one("Duskytunes", face::SHADE, 28.0, 240.0, Side::Right);
+    p.put(&own, w - M - 240.0, foot + 40.0, mix(s.ink, s.paper, 0.35));
+    let title = p.one(&s.title, face::GRAIN, 50.0, long - 270.0, Side::Left);
+    p.put(&title, M, foot - 8.0, s.ink);
+    let by = p.one(&s.artists, face::SHADE, 28.0, long - 270.0, Side::Left);
+    p.put(&by, M, foot + 48.0, mix(s.ink, s.paper, 0.35));
+    let top = high * if tall { 0.86 } else { 0.92 };
+    let room = (long, foot - 56.0 - top);
+    let (b, _) =
+        p.fit(&words(s), face::GRAIN, room, if tall { 190.0 } else { 150.0 }, 0.98, Side::Left);
+    p.put(&b, M, top + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 
 /// Paper with squares, and the double edge of a drawing. Gives the room inside it.

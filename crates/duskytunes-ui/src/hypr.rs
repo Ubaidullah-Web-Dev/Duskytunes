@@ -62,7 +62,7 @@ fn corner(win: Rect, mon: Rect, right: f64, bottom: f64) -> (i64, i64) {
 fn rounding(f: Face) -> u8 {
     match f {
         Face::Blueprint => 2,
-        Face::Desktop => 0,
+        Face::Desktop | Face::Dither => 0,
         _ => 16,
     }
 }

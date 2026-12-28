@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Dither, People) => "All faces",
+        (Face::Dither, Lists) => "Every playlist",
+        (Face::Dither, _) => "See all of them",
         (Face::Blueprint, People) => "Everyone",
         (Face::Blueprint, Lists) => "All sheets",
         (Face::Blueprint, _) => "The full set",
@@ -106,6 +109,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Dither => (8.0, 2.0, 2.0),
         Face::Blueprint => (9.0, 3.0, 3.0),
         Face::Cards => (8.0, 17.0, 15.0),
         Face::Prix => (7.0, 20.0, 16.0),
@@ -118,6 +122,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Dither => (12.0, 0.0),
         Face::Blueprint => (12.0, 0.0),
         Face::Cards => (11.0, 0.0),
         Face::Prix => (10.0, 0.0),
@@ -299,6 +304,17 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
+            // A line of dots that closes under the pointer.
+            Face::Dither => {
+                let area = foot(0.0, b.width, 3.0, 4.0);
+                scene(Kind::Shade, &[2.0, 0.34, 0.34, 0.0, 1.0], &[alpha(c.ink, 0.8 * (1.0 - k))])
+                    .paint(r, area);
+                if k > 0.002 {
+                    let p = [2.0, 2.3 * k, 2.3 * k - 1.2, 0.0, 1.0];
+                    scene(Kind::Shade, &p, &[c.accent]).paint(r, area);
+                }
+                [mix(c.ink, c.accent, k); 2]
+            }
             // A line that is measured from its middle to both ends.
             Face::Blueprint => {
                 quad(r, foot(0.0, b.width, 5.5, 1.0), alpha(c.ink, 0.5 * (1.0 - k)), flat);
@@ -447,6 +463,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Dither => waits(Kind::Shade),
                     Face::Blueprint => waits(Kind::Dim),
                     Face::Cards => waits(Kind::Lattice),
                     Face::Prix => waits(Kind::Slant),

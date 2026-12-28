@@ -143,6 +143,8 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // It comes out of the dots, see `draw`.
+        Face::Dither => (room.expand(8.0), Transformation::IDENTITY),
         // Uncovered along one ruler, then pushed into place along the other.
         Face::Blueprint => {
             let first = 1.0 - (1.0 - (t / 0.62).min(1.0)).powi(3);
@@ -235,7 +237,11 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         }
         let (open, to) = pose(b, t);
         let Some(clip) = open.intersection(viewport) else { return };
-        let seen = if face::now() == Face::Scrapbook { (t * 2.6).min(1.0) } else { 1.0 };
+        let seen = match face::now() {
+            Face::Scrapbook => (t * 2.6).min(1.0),
+            Face::Dither => t * t * (3.0 - 2.0 * t),
+            _ => 1.0,
+        };
         iced_wgpu::fading::faded(seen, || {
             r.with_layer(clip, |r| {
                 r.with_transformation(to, |r| {

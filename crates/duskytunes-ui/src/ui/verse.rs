@@ -899,6 +899,22 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Dither => {
+                // Dots lie behind the line, and the voice draws them together below it.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let p = [3.0, 0.5 * clear, -0.04, 0.0, 1.0];
+                scene(Kind::Shade, &p, &[alpha(self.accent, 0.15)]).paint(r, area);
+                let foot = Rectangle { y: area.y + area.height - 4.0, height: 4.0, ..area };
+                let long = if self.song.guess { 1.0 } else { done };
+                let p = [2.0, 3.0 * clear, 0.1, 0.0, 2.2];
+                scene(Kind::Shade, &p, &[self.accent])
+                    .paint(r, Rectangle { width: (foot.width * long).max(4.0), ..foot });
+                return;
+            }
             Face::Blueprint => {
                 // The line has a box whose lines cross, and the voice is measured on its lower edge.
                 use crate::widgets::scene::{scene, Kind};
@@ -1330,6 +1346,7 @@ impl Verse {
                     | Face::Prix
                     | Face::Cards
                     | Face::Blueprint
+                    | Face::Dither
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1404,6 +1421,8 @@ pub enum Voice {
     /// Only the outlines of the words, which are filled in as they are sung. How long the line takes
     /// is measured below. The colour is what lies behind.
     Drafted(Color),
+    /// Made of dots until it is sung. The colour is the paper that shows between them.
+    Develops(Color),
     /// A suit hops from word to word, and is another one every time.
     Hops(Color),
     /// Every word comes with the air a car leaves behind.
@@ -1750,6 +1769,23 @@ impl Widget<Message, Theme, Renderer> for Sung {
                     let c = if sung { self.inks.0 } else { self.inks.1 };
                     r.fill_paragraph(p.para.raw(), at, alpha(c, c.a * come), clip);
                 }
+            }
+        }
+        if let (Voice::Develops(paper), Some(i)) = (self.voice, s.line) {
+            use crate::widgets::scene::{scene, Kind};
+            let rows = rows_of(&s.pieces, &self.verse.song.lines[i].words, s.ms);
+            for (y, from, to, at) in rows.into_iter().filter(|q| q.3 < q.2) {
+                let area = Rectangle {
+                    x: b.x + from - 2.0,
+                    y: b.y + y + up - s.size * 0.1,
+                    width: to - from + s.size * 0.3,
+                    height: s.size * (self.leading + 0.2),
+                };
+                let Some(clip) = area.intersection(viewport) else { continue };
+                let cell = (s.size / 34.0).round().clamp(1.0, 3.0);
+                let front = if at > from { at - from + 2.0 } else { -s.size };
+                let p = [front, s.size * 0.7, cell, 0.56];
+                r.with_layer(clip, |r| scene(Kind::Veil, &p, &[paper]).paint(r, area));
             }
         }
         if let (Voice::Write(_, c), Some(i), false) = (self.voice, s.line, fade::still()) {
@@ -2158,6 +2194,14 @@ impl Sung {
         };
         let foot = at.y + size * self.leading * 0.5 + size * 0.43;
         match self.voice {
+            Voice::Develops(_) => {
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                if done < 1.0 {
+                    put(r, wait, 1.0, clip);
+                }
+                put(r, ink, 1.0, if done >= 1.0 { clip } else { part });
+            }
             Voice::Drafted(paper) => {
                 let part =
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };

@@ -34,6 +34,10 @@ pub enum Rail {
     Minutes {
         ground: Color,
     },
+    /// The hills of a song in dots, and the music pushes them up where it is.
+    Ridge {
+        seed: f32,
+    },
     /// A whole deck in one row, open as far as the song is.
     Ribbon {
         back: Color,
@@ -80,6 +84,7 @@ impl Rail {
             Rail::Gems { .. } => (14.0, 14.0),
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
+            Rail::Ridge { .. } => (4.0, 4.0),
             Rail::Straight { .. } => (26.0, 14.0),
             _ => (0.0, 0.0),
         }
@@ -215,8 +220,14 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Straight { .. }) && waits(Kind::Straight)
                     || matches!(self.rail, Rail::Ribbon { .. }) && waits(Kind::Spread)
                     || matches!(self.rail, Rail::Minutes { .. }) && waits(Kind::Rule)
+                    || matches!(self.rail, Rail::Ridge { .. }) && waits(Kind::Ridge)
                 {
                     shell.request_redraw();
+                }
+                if matches!(self.rail, Rail::Ridge { .. }) && self.run > 0.0 {
+                    if let Some(a) = crate::ui::viz::beat(true, event) {
+                        shell.request_redraw_at(a.into_inner().1);
+                    }
                 }
                 // Nothing moves on it between two cards.
                 let deck = matches!(self.rail, Rail::Ribbon { .. }).then(|| {
@@ -247,7 +258,11 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
         let moved = matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
         let shows = matches!(
             self.rail,
-            Rail::Scale | Rail::Minutes { .. } | Rail::Straight { .. } | Rail::Ribbon { .. }
+            Rail::Scale
+                | Rail::Minutes { .. }
+                | Rail::Straight { .. }
+                | Rail::Ribbon { .. }
+                | Rail::Ridge { .. }
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -366,6 +381,13 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let minutes = (self.max / 60.0) as f32;
                 let p = [at, minutes, k, near, y, marks, (b.height * 0.1).min(5.0)];
                 scene(Kind::Scale, &p, &[off, on, third, Color::BLACK]).paint(r, b);
+            }
+            Rail::Ridge { seed } => {
+                let near = if k > 0.0 && !s.held { 4.0 + (b.width - 8.0) * s.at } else { -1.0 };
+                let cell = if b.height >= 60.0 { 3.0 } else { 2.0 };
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                let p = [at, k, near, cell, seed, live, 4.0];
+                scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
             }
             Rail::Minutes { ground } => {
                 let (y, long, numbers) = ruled(b.height);

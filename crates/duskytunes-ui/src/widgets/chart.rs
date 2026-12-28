@@ -200,6 +200,14 @@ impl Look {
                     }
                 }
             }
+            Face::Dither => {
+                // Dense at its top, and thinner further down.
+                let w = of(0.66, 44.0);
+                let k = if loud || hot { (1.35, 0.5) } else { (0.85, 0.08) };
+                let c = if loud || hot { c } else { mix(self.paper, self.ink, 0.86) };
+                scene(Kind::Shade, &[3.0, k.0, k.1, 3.0, 1.0], &[c]).paint(r, up(w));
+                quad(r, rect(mid - w / 2.0, foot - h, w, 2.0f32.min(h)), 0.0, c);
+            }
             Face::Blueprint => {
                 // An outline with hatching. The best one is filled, and its height is marked.
                 let w = of(0.62, 40.0);

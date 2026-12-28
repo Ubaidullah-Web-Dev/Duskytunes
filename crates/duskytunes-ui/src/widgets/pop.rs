@@ -41,6 +41,8 @@ enum Manner {
     Ticks { n: f32, bar: f32 },
     /// Two pens draw the frame from the corner it hangs on, then it is filled from there.
     Pens,
+    /// Dots gather until they are a sheet, and the rest comes out of it.
+    Gathers,
     /// A bar races across, and the rest follows behind it.
     Races { bar: f32 },
 }
@@ -60,6 +62,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Dither => (Manner::Gathers, 360),
         Face::Blueprint => (Manner::Pens, 340),
         Face::Cards => (Manner::Grow { small: 0.72, past: 1.0, rise: -34.0 }, 320),
         Face::Prix => (Manner::Races { bar: 7.0 }, 300),
@@ -243,7 +246,7 @@ fn uncovered(
                 (c.width, c.height) = (0.0, 0.0);
             }
         }
-        Manner::Grow { .. } | Manner::Tower => {}
+        Manner::Grow { .. } | Manner::Tower | Manner::Gathers => {}
     }
     if c.width >= b.width {
         c.width += SHADOW;
@@ -432,6 +435,26 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                         let q = renderer::Quad { bounds, ..renderer::Quad::default() };
                         r.fill_quad(q, self.edge);
                     }
+                });
+                return;
+            }
+            Manner::Gathers => {
+                let way = match self.from.1 {
+                    y if y < 0.35 => 3.0,
+                    y if y > 0.65 => 1.0,
+                    _ => 4.0,
+                };
+                let ground = self.veil.map_or(self.edge, |v| Color { a: 1.0, ..v.0 });
+                let come = (k / 0.7).min(1.0) * 2.1;
+                r.with_layer(*viewport, |r| {
+                    use super::scene::{scene, Kind};
+                    let p = [5.0, come, come - 1.1, way, 1.0];
+                    scene(Kind::Shade, &p, &[ground]).paint(r, b);
+                });
+                iced_wgpu::fading::faded((k - 0.42) / 0.58, || {
+                    r.with_layer(*viewport, |r| {
+                        c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
+                    });
                 });
                 return;
             }

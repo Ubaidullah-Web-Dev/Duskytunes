@@ -227,6 +227,15 @@ fn set() -> Set {
                 &[Quiet, Through2, Throb],
             )
         },
+        // Out of the dots and back into them.
+        Face::Dither => Set {
+            sizes: &[1.0, 0.6, 1.0, 1.0],
+            ..set(
+                &[Dots, Grain, Own, Pixels, Letters(Soft), Wipe],
+                &[Grain, Own, Dots, Pixels],
+                &[Quiet, Echoes, Throb],
+            )
+        },
         // Put together, measured, cut open and rubbed out. The sheet is turned by a quarter.
         Face::Blueprint => Set {
             turns: &[0, 90, 0, 0, -90, 0],
@@ -427,6 +436,7 @@ pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
             let cell = match face::now() {
                 Face::Arcade => 0.125,
                 Face::Desktop => 0.09,
+                Face::Dither => 0.05,
                 _ => 0.032,
             };
             let part = if out { 1.0 - x } else { soft(x) };

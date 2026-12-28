@@ -12,7 +12,7 @@ use iced::widget::image::{FilterMethod, Handle};
 use iced::{
     window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Transformation, Vector,
 };
-use iced_wgpu::tilting;
+use iced_wgpu::{dotting, tilting};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -121,6 +121,9 @@ struct State {
     film: bool,
     lit_since: Option<Instant>,
     lit: f32,
+    /// Pointed at. Dotted videos are shown as they are then.
+    hot: super::fade::Fade,
+    over: bool,
 }
 
 pub(super) fn draw(
@@ -207,6 +210,12 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                     s.last = None;
                 }
             }
+            if self.film && dotting::is_dotted(&self.radius) {
+                let s = &mut *s;
+                if s.hot.step(s.over, *now, MELT) {
+                    shell.request_redraw();
+                }
+            }
             let place = layout.bounds();
             if self.film && place.intersects(viewport) {
                 if !film::here() {
@@ -252,6 +261,14 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                     sky.spots.insert(self.name, end);
                 }
             });
+        }
+        if let Event::Mouse(_) = event {
+            let s = tree.state.downcast_mut::<State>();
+            let over = self.film && cursor.is_over(layout.bounds());
+            if over != s.over {
+                s.over = over;
+                shell.request_redraw();
+            }
         }
         self.base.as_widget_mut().update(
             &mut tree.children[0],
@@ -299,7 +316,11 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                 }
             }
             if s.lit > 0.0 {
-                r.with_layer(b, |r| film::paint(r, b, self.radius, s.lit, false));
+                let radius = match dotting::is_dotted(&self.radius) {
+                    true => dotting::cleared(self.radius, s.hot.at),
+                    false => self.radius,
+                };
+                r.with_layer(b, |r| film::paint(r, b, radius, s.lit, false));
             }
             return;
         }
@@ -315,7 +336,9 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                     // A layer knows nothing of the one around it.
                     let Some(clip) = b.expand(out).intersection(viewport) else { return };
                     r.with_layer(clip, |r| {
-                        let size = 1.0 + 0.07 * (1.0 - k);
+                        // Dots stay on their grid.
+                        let dotted = dotting::is_dotted(&self.radius);
+                        let size = if dotted { 1.0 } else { 1.0 + 0.07 * (1.0 - k) };
                         let c = b.center();
                         let to = Transformation::translate(c.x, c.y)
                             * Transformation::scale(size)

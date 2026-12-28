@@ -28,6 +28,7 @@ pub enum Face {
     Prix,
     Cards,
     Blueprint,
+    Dither,
 }
 use Face::*;
 
@@ -89,6 +90,10 @@ pub const TABLE: Font = face("Dt Table", Weight::Normal);
 /// Written with a stencil, as on technical drawings.
 pub const PLAN: Font = Font::with_name("Dt Plan");
 pub const PLAN_BOLD: Font = Font::with_name("Dt Plan Bold");
+/// Large titles with fine ends, and quiet words beside them.
+pub const GRAIN: Font = Font::with_name("Dt Grain");
+pub const SHADE: Font = face("Dt Shade", Weight::Medium);
+pub const SHADE_BOLD: Font = face("Dt Shade", Weight::Semibold);
 /// The narrow letters of start numbers and timing screens.
 pub const RACE: Font = face("Dt Race", Weight::Medium);
 pub const RACE_BOLD: Font = face("Dt Race", Weight::Semibold);
@@ -108,9 +113,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 18] = [
+    pub const ALL: [Face; 19] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint,
+        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither,
     ];
 
     pub fn key(self) -> &'static str {
@@ -133,6 +138,7 @@ impl Face {
             Prix => "prix",
             Cards => "cards",
             Blueprint => "blueprint",
+            Dither => "dither",
         }
     }
     pub fn name(self) -> &'static str {
@@ -155,6 +161,7 @@ impl Face {
             Prix => "Grand Prix",
             Cards => "Cards",
             Blueprint => "Blueprint",
+            Dither => "Dither",
         }
     }
     /// What it draws to the sound on its home page.
@@ -178,6 +185,7 @@ impl Face {
             Prix => "the speed of the car",
             Cards => "the pattern of the deck",
             Blueprint => "the plotted sound",
+            Dither => "the dots",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -204,6 +212,7 @@ impl Face {
             Prix => "A race, and your song is one lap of it",
             Cards => "A deck on a blue table, and your queue is the hand",
             Blueprint => "Your music as a technical drawing",
+            Dither => "Covers in two colours, until you point at them",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -235,6 +244,7 @@ impl Face {
             Prix => cut!("DtRace-Medium", "DtRace-SemiBold", "DtRace-ExtraBoldItalic"),
             Cards => cut!("DtCard-Regular", "DtTable-Regular"),
             Blueprint => cut!("DtPlan-Regular", "DtPlan-Bold"),
+            Dither => cut!("DtGrain-Regular", "DtShade-Medium", "DtShade-SemiBold"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -257,6 +267,7 @@ impl Face {
             Prix => RACE,
             Cards => TABLE,
             Blueprint => PLAN,
+            Dither => SHADE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -279,6 +290,7 @@ impl Face {
             Prix => RACE_BOLD,
             Cards => CARD,
             Blueprint => PLAN_BOLD,
+            Dither => SHADE_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -301,6 +313,7 @@ impl Face {
             Prix => RACE_LOUD,
             Cards => CARD,
             Blueprint => PLAN_BOLD,
+            Dither => GRAIN,
         })
     }
 
@@ -309,7 +322,7 @@ impl Face {
     pub fn corners(self) -> Option<(f32, f32)> {
         Some(match self {
             Lithic => return None,
-            Minimal | Magazine | Arcade | Comic | Blueprint => (0.0, 0.0),
+            Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
             Ink => (5.0, 8.0),
@@ -420,6 +433,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // Newsprint, and a dark screen with warm dots.
+            Dither => (
+                ["#ece8dd", "#f7f4ec", "#16130f", "#5c564c", "#b83a1b", "#ffffff", "#b83a1b"],
+                ["#0e0d0f", "#1a191b", "#ece6d8", "#a39d92", "#ef6a4c", "#150a07", "#ef6a4c"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -551,6 +569,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // The inks of a small press.
+            Dither if t.paper_dark() => {
+                ["#ef6a4c", "#e8c26a", "#7fb3c9", "#9fc08a", "#c79ad0", "#ece6d8"]
+            }
+            Dither => ["#b83a1b", "#8a6210", "#2a6480", "#44682f", "#7a4488", "#57514a"],
             // The colours of the teams.
             Prix if t.paper_dark() => {
                 ["#ff6a24", "#5b93f5", "#2bb8a4", "#f0525e", "#f3b61f", "#a98bf0"]

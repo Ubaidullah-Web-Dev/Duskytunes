@@ -13,6 +13,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 15: { return prix(at, size); }
         case 16: { return cards(at, size); }
         case 17: { return blueprint(at, size); }
+        case 18: { return dither(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -40,6 +41,33 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+/// A lit ball over a floor, in dots. ink: paper, dots, the light.
+fn dither(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let cell = max(round(2.0 * s.a.y), 1.0) / s.a.y;
+    let i = floor(at / cell);
+    let v = ((i + 0.5) * cell - size * 0.5) / u;
+    let x = u32(i32(i.x) & 7);
+    let y = u32(i32(i.y) & 7);
+    let a = x ^ y;
+    let n = ((a & 1u) << 5u) | ((y & 1u) << 4u) | ((a & 2u) << 2u) | ((y & 2u) << 1u) | ((a & 4u) >> 1u) | ((y & 4u) >> 2u);
+    let o = (f32(n) + 0.5) / 64.0;
+    let m = v - vec2(0.0, -6.0);
+    let r = length(m) / 29.0;
+    // Which side of the paper is the bright one.
+    let day = f32(dot(s.ink[0].rgb, vec3(0.33)) > 0.4);
+    var much = 0.34 * smoothstep(20.0, 50.0, v.y);
+    let shadow = length(vec2(v.x + 12.0, (v.y - 26.0) * 3.4)) / 40.0;
+    much *= smoothstep(0.55, 1.05, shadow);
+    if (r < 1.0) {
+        let b = dot(vec3(m / 29.0, sqrt(max(1.0 - r * r, 0.0))), normalize(vec3(0.5, -0.62, 0.6)));
+        much = 0.04 + 1.05 * max(b, 0.0);
+        much = mix(much, 1.06 - much, day);
+    }
+    let c = select(s.ink[1], s.ink[2], r < 1.0);
+    return over(s.ink[0], c, f32(much > o));
 }
 
 /// Four cards in a hand. ink: paper, black, red, the back and its lines.

@@ -272,6 +272,7 @@ impl<M> Widget<M, Theme, Renderer> for Swarm {
                     Face::Lithic => -(short * 0.3).min(5.0),
                     Face::Cinema | Face::Chrono | Face::Cards | Face::Blueprint => 1.5,
                     Face::Arcade | Face::Magazine | Face::Comic | Face::Desktop | Face::Prix => 0.0,
+                    Face::Dither => 0.0,
                     _ => short / 2.0,
                 };
                 let line = f == Face::Comic && short > 9.0;

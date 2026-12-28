@@ -24,6 +24,7 @@
 #![allow(missing_docs)]
 pub mod fading;
 pub mod shining;
+pub mod dotting;
 pub mod slicing;
 pub mod tilting;
 pub mod toning;

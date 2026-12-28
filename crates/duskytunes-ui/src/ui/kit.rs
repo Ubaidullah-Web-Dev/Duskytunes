@@ -612,17 +612,22 @@ pub fn bare_cover<'a>(
         let size = super::film::size(app, px);
         let radius = match crate::face::now() {
             crate::face::Face::Deco => radius.into(),
+            crate::face::Face::Dither => super::faces::dither::corners(app, url, size.0),
             _ => super::film::round(app),
         };
         return super::film::cut_screen(app, name, url, size, radius);
     }
-    let radius = radius.into();
+    let radius = match crate::face::now() {
+        crate::face::Face::Dither => super::faces::dither::corners(app, url, px),
+        _ => radius.into(),
+    };
     let pic = crate::widgets::cover::Cover {
         name,
         base: match crate::face::now() {
             crate::face::Face::Scrapbook | crate::face::Face::Cards => {
                 plain_art(app, url, px, radius, "music")
             }
+            crate::face::Face::Dither => super::faces::dither::own(app, url, px),
             _ => artwork(app, url, px, radius, "music"),
         },
         handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
@@ -674,6 +679,10 @@ pub fn artwork<'a>(
     if crate::face::now() == crate::face::Face::Scrapbook && px >= 30.0 {
         let round = radius.top_left >= px / 2.0 - 1.0;
         return super::faces::scrapbook::print(app, url, px, round, placeholder);
+    }
+    if crate::face::now() == crate::face::Face::Dither {
+        let round = radius.top_left >= px / 2.0 - 1.0;
+        return super::faces::dither::print(app, url, px, round, placeholder);
     }
     // Every larger cover has the edge of a card, except for people.
     if crate::face::now() == crate::face::Face::Cards
@@ -764,6 +773,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Dither => (f::SHADE_BOLD, 16.5),
         Face::Blueprint => (f::PLAN_BOLD, 17.0),
         Face::Cards => (f::CARD, 17.0),
         Face::Prix => (f::RACE_BOLD, 18.5),

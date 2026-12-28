@@ -58,6 +58,10 @@ enum Act {
     Deals(Box<Dealt>),
     /// The title block of a drawing is ruled and filled in.
     Signs(Box<Block>),
+    /// A wave of dots runs out from the player. `up`: how far its middle is from the lower edge.
+    Swells {
+        up: f32,
+    },
     /// The plate of a timing screen: a number races in, and the name opens up behind it.
     Leads {
         n: usize,
@@ -182,6 +186,10 @@ pub fn signs(key: impl Hash, block: Block, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Signs(Box::new(block)), inks }
 }
 
+pub fn swells(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Swells { up }, inks }
+}
+
 pub fn dates(
     key: impl Hash,
     title: impl Into<String>,
@@ -214,6 +222,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Dither => 720,
                 Face::Blueprint => 780,
                 Face::Cards => 820,
                 Face::Prix => 700,
@@ -231,6 +240,7 @@ impl Flourish {
             Act::Crossed => 1900,
             Act::Claps { .. } => 1900,
             Act::Deals(_) => 2900,
+            Act::Swells { .. } => 1700,
             Act::Signs(_) => 3000,
             Act::Leads { .. } => 2600,
             Act::Dates { .. } => 2300,
@@ -459,6 +469,16 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 r.with_layer(clip, |r| {
                     super::deck::one(r, (mid, size, angle), over, d.card, d.art.as_ref(), &d.inks);
                 });
+            }
+            Act::Swells { up } => {
+                let side = super::super::ui::faces::side(b.width) + 32.0;
+                for (ink, late, a) in [(self.inks[1], 0.12, 0.4), (self.inks[0], 0.0, 0.85)] {
+                    let t = ((s.t - late) / (1.0 - late)).clamp(0.0, 1.0);
+                    if t > 0.0 {
+                        let p = [t, side, b.height - up, 4.0];
+                        scene(Kind::Swell, &p, &[fade(ink, a)]).paint(r, b);
+                    }
+                }
             }
             Act::Signs(d) => {
                 let [ground, ink, line] = self.inks;

@@ -81,6 +81,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 15: { return race(v, k); }
         case 16: { return facet(v, k); }
         case 17: { return drafted(v, k); }
+        case 18: { return strips(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -100,6 +101,26 @@ fn stone(v: vec2<f32>, k: f32) -> f32 {
     return max(body, e(ends));
 }
 
+/// From 0 to 1, when the dot at this place comes.
+fn order(i: vec2<f32>) -> f32 {
+    let x = u32(i32(i.x) & 7);
+    let y = u32(i32(i.y) & 7);
+    let a = x ^ y;
+    let v = ((a & 1u) << 5u) | ((y & 1u) << 4u) | ((a & 2u) << 2u) | ((y & 2u) << 1u) | ((a & 4u) >> 1u) | ((y & 4u) >> 2u);
+    return (f32(v) + 0.5) / 64.0;
+}
+/// Six strips that get shorter to the right. For pause they close up into two bars.
+fn strips(v: vec2<f32>, k: f32) -> f32 {
+    var d = 99.0;
+    for (var i = 0; i < 6; i++) {
+        let n = f32(i);
+        let late = ease(0.05 * n, 0.72 + 0.05 * n, k);
+        let x = mix(6.5 + 2.45 * n, select(13.9, 7.2, i < 3) + 1.45 * f32(i % 3), late);
+        let half = mix(8.6 * (1.0 - n / 6.6), 7.1, late);
+        d = min(d, box(v - vec2(x, 12.0), vec2(mix(0.82, 0.78, late), half), 0.0));
+    }
+    return e(d);
+}
 /// One line of a drawing, which runs on a little after both ends.
 fn ruled(v: vec2<f32>, a: vec2<f32>, b: vec2<f32>, out: f32) -> f32 {
     let l = length(b - a);
@@ -520,6 +541,16 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 18: {
+            // A sun: full in its middle, and dots around it that go out with the bass.
+            let c = max(round(u * 0.62), 1.0) / u;
+            let i = floor(q / c);
+            let r = length((i + 0.5) * c);
+            let out = 0.35 * h - 0.5 * down + 1.3 * k * bass();
+            let full = 7.7 + 0.5 * h - 0.35 * down;
+            let much = 1.0 - smoothstep(full, 11.4 + out, r);
+            return vec4(ground.rgb, ground.a * f32(much > order(i)) * step(r, 11.9));
+        }
         case 17: {
             // A nut from above. It is turned on when the song changes from play to pause, and a little
             // under the pointer, where its cut face is hatched.
@@ -833,6 +864,19 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 18: {
+            // The sound as light from below, in dots.
+            let cell = max(round(3.0 * s.a.y), 1.0) / s.a.y;
+            let i = floor(vec2(at.x, h - at.y) / cell);
+            let m = (i + 0.5) * cell;
+            let far = abs(m.x / w - 0.5) * 2.0;
+            let tall = h * (0.1 + 0.8 * flows(0.02 + 0.94 * far));
+            let much = 0.78 * (1.0 - m.y / tall);
+            let done = select(0.4, 1.0, m.x < x * w);
+            // Faint where the words of the bar stand.
+            let low = mix(1.0, 0.3, smoothstep(14.0, 30.0, m.y));
+            return over(c, a, f32(much > order(i)) * 0.46 * low * k * done);
+        }
         case 17: {
             // The sound, plotted on the squares of the paper: a point on every line, joined by hand.
             let cell = 20.0;
@@ -1094,6 +1138,16 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 18: {
+            // Sixteen squares, one after the other in the order of the dots, and out again.
+            let i = floor((v - 12.0) / 4.6 + 2.0);
+            if (min(i.x, i.y) < 0.0 || max(i.x, i.y) > 3.0) { return 0.0; }
+            let m = (i - 1.5) * 4.6;
+            let o = order(i * 2.0);
+            let go = fract(t * 0.55) * 2.3;
+            let on = ease(o, o + 0.16, go) - ease(o + 1.0, o + 1.16, go);
+            return max(e(box(q - m, vec2(1.75), 0.0)) * on, e(box(q - m, vec2(0.6), 0.0)) * 0.45);
+        }
         case 17: {
             // A compass draws a circle, and it is rubbed out again from its beginning.
             let r = length(q);
@@ -1185,6 +1239,14 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 18: {
+            // Four columns of squares, as many as the music is loud.
+            let i = vec2(floor((v.x - 2.0) / 5.0), floor((21.6 - v.y) / 4.0));
+            if (min(i.x, i.y) < 0.0 || i.x > 3.0 || i.y > 4.0) { return 0.0; }
+            let m = vec2(4.5 + 5.0 * i.x, 19.6 - 4.0 * i.y);
+            let on = step(i.y, 4.6 * heard(0.05 + 0.24 * i.x));
+            return e(box(v - m, vec2(1.8, 1.45), 0.0)) * on;
         }
         case 17: {
             // Four measures that get as long as the music is loud.

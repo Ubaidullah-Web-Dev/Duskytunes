@@ -1316,6 +1316,7 @@ impl App {
                             | Face::Prix
                             | Face::Cards
                             | Face::Blueprint
+                            | Face::Dither
                     );
                 self.lyrics.held = false;
             }
@@ -4812,6 +4813,7 @@ mod tests {
             accent: Some(iced::Color::from_rgb(0.1, 0.2, 0.9)),
             second: None,
             small: Arc::new((1, 1, vec![0; 4])),
+            tones: [0.0, 0.5, 1.0],
         };
         a.art.insert(art::thumb("file:///x.png", 96.0), Ok(art));
         let _ = a.update(Message::Noop);

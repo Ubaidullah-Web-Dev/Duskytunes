@@ -47,6 +47,7 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Dither => (dither::ridge(app).0, [hot, ink, ink]),
         Face::Blueprint => {
             let (rail, [on, off, _]) = blueprint::ruler(&app.look, ground);
             let on = if hot == app.look.accent { on } else { hot };
@@ -284,6 +285,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Dither => dither::mini(app, s, tools),
         Face::Blueprint => blueprint::mini(app, s, tools),
         Face::Cards => cards::mini(app, s, tools),
         Face::Prix => prix::mini(app, s, tools),
@@ -308,6 +310,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else if m.view == View::Now {
         let w = match face::now() {
             Face::Desktop => desktop::mini_tools(app, s),
+            Face::Dither => dither::mini_tools(s),
             Face::Blueprint => blueprint::mini_tools(s),
             Face::Cards => cards::mini_tools(s),
             Face::Prix => prix::mini_tools(s),

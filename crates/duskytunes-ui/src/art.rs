@@ -166,6 +166,8 @@ pub struct Art {
     /// Another colour of the cover, clearly different from the main one.
     pub second: Option<Color>,
     pub small: Arc<(u32, u32, Vec<u8>)>,
+    /// How dark, how bright on the whole, and how light it is, from 0 to 1.
+    pub tones: [f32; 3],
 }
 
 #[derive(Default)]
@@ -374,6 +376,17 @@ fn unbarred(img: image::DynamicImage) -> image::DynamicImage {
 }
 
 impl Art {
+    fn toned(&self) -> [f32; 3] {
+        let grey =
+            |p: &[u8]| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0;
+        let mut all: Vec<f32> = self.small.2.chunks_exact(4).map(grey).collect();
+        if all.is_empty() {
+            return [0.0, 0.5, 1.0];
+        }
+        all.sort_by(f32::total_cmp);
+        let n = all.len();
+        [all[n * 4 / 100], all.iter().sum::<f32>() / n as f32, all[n * 97 / 100]]
+    }
     /// How bright the brighter half of its middle is, from 0 to 1.
     pub fn glare(&self) -> f32 {
         let (w, h, px) = &*self.small;
@@ -412,13 +425,16 @@ fn decode(key: &str, bytes: &[u8], cap: u32) -> Result<Art, String> {
     let small = resize(&img, 64, 64, Triangle);
     let (accent, second) = main_colours(&small).map_or((None, None), |(a, b)| (Some(a), b));
     let small = resize(&small, 40, 40, Triangle);
-    Ok(Art {
+    let mut art = Art {
         handle: hand_over(key, raw(img)),
         seen: Seen::default(),
         accent,
         second,
         small: Arc::new((40, 40, small.into_raw())),
-    })
+        tones: [0.0, 0.5, 1.0],
+    };
+    art.tones = art.toned();
+    Ok(art)
 }
 
 /// The colour there is most of, and the next one that looks different.
@@ -527,6 +543,7 @@ mod tests {
             accent: None,
             second: None,
             small: Arc::new((0, 0, Vec::new())),
+            tones: [0.0, 0.5, 1.0],
         }
     }
 

@@ -275,6 +275,7 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Dither => Way { leading: 0.94, gap: 0.22, most: 0.46, lead: 300.0, ..base },
         Face::Blueprint => {
             Way { side: Side::Left, leading: 1.3, gap: 0.32, most: 0.28, lead: 270.0, ..base }
         }
@@ -322,6 +323,7 @@ fn lens() -> Lens {
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
         Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
         Face::Cinema => l(4.4, 1.4, 0.0, 0.05, 0.0),
+        Face::Dither => l(3.6, 1.55, 0.0, 0.07, 0.0),
         Face::Blueprint => l(5.0, 1.5, 0.0, 0.0, 0.0),
         Face::Cards => l(5.6, 1.45, 4.0, 0.0, 0.0),
         Face::Prix => l(8.2, 1.5, 3.2, 0.0, 1.0),
@@ -348,6 +350,8 @@ fn onward(i: usize) -> Vector {
         Face::Deco => v(0.0, -1.1),
         // Like windows that were opened one after the other.
         Face::Desktop => v(0.72, 0.86),
+        // Slowly along the wall of a gallery, now and then to the row above or below.
+        Face::Dither => [v(1.05, 0.0), v(0.35, 1.05), v(1.05, 0.0), v(0.35, -1.05)][i % 4],
         // From sheet to sheet, always along a ruler.
         Face::Blueprint => [v(1.15, 0.0), v(0.0, 1.1), v(1.15, 0.0), v(0.0, -1.1)][i % 4],
         // Around the table, from one player to the next.
@@ -482,6 +486,7 @@ fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Dither => face::GRAIN,
         Face::Blueprint => face::PLAN_BOLD,
         Face::Cards => face::CARD,
         Face::Prix => face::RACE_LOUD,
@@ -1039,6 +1044,13 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Comes into focus.
+        Face::Dither => Pose {
+            see: seen(420.0),
+            ghost: 1.0 - soft(t(440.0)),
+            grow: 1.0 + if strong { 0.12 } else { 0.05 } * (1.0 - lands(t(900.0))),
+            ..REST
+        },
         // Pushed into its place along one ruler, then along the other.
         Face::Blueprint => {
             let far = 1.0 - lands(t(330.0));
@@ -1133,6 +1145,7 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        Face::Dither => Pose { grow: 1.0 - 0.05 * u, see: 1.0 - soft(u), ghost: soft(u), ..REST },
         // Rubbed out from its beginning.
         Face::Blueprint => {
             Pose { part: [soft(u), 0.0, 1.0, 1.0], see: 1.0 - soft((u - 0.8) / 0.2), ..REST }
@@ -1993,6 +2006,19 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Dither, _) => {
+                // Light falls on the wall behind the strong word, in dots.
+                let Some((at, since, _)) = strong else { return };
+                let k = if calm { 1.0 } else { lands((since - shot.lead as f32 * 0.4) / 900.0) };
+                let glow = if self.verse.live && !calm {
+                    0.12 * crate::ui::viz::flowing().iter().take(6).sum::<f32>() / 6.0
+                } else {
+                    0.0
+                };
+                let area = at.expand([at.height * 0.75, at.height * 1.5]);
+                let p = [5.0, (0.5 + glow) * k, -0.02, 4.0, 0.8];
+                scene(Kind::Shade, &p, &[alpha(c.hot, 0.3 * see)]).paint(r, area);
             }
             (Face::Blueprint, _) => {
                 // The lines that letters are written between, and the length of the strong word.

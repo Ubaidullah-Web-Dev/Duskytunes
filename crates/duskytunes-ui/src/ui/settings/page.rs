@@ -220,6 +220,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Scrapbook => 72.0,
         Face::Desktop => 32.0,
         Face::Cinema => 48.0,
+        Face::Dither => 56.0,
         Face::Blueprint => 42.0,
         Face::Cards => 44.0,
         Face::Prix => 50.0,
@@ -256,6 +257,7 @@ fn place<'a>(
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
         Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Cinema => (ink, l.p.paper, border(ink, 0.0, 2.0), false),
+        Face::Dither => (accent, l.on_accent(accent), border(accent, 0.0, 0.0), false),
         Face::Blueprint => (ink, l.p.paper, border(ink, 0.0, 0.0), false),
         Face::Cards => {
             use crate::ui::faces::cards::{black, paper};
@@ -351,6 +353,9 @@ pub fn surface<'a>(
             .into(),
         Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
         Face::Metro => body.style(plate_bare(lift, 6.0)).into(),
+        Face::Dither => {
+            crate::ui::faces::dither::based(l, body.style(plate_bare(alpha(lift, 0.72), 0.0)))
+        }
         Face::Blueprint => {
             let inside = body.style(plate_bare(Color::TRANSPARENT, 0.0));
             let framed = crate::ui::faces::blueprint::margin(l, inside, 5.0);
@@ -432,6 +437,8 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
         label(title).font(theme::display()).size(27.0)
     } else if f == Face::Cinema {
         label(title.to_uppercase()).font(theme::display()).size(32.0)
+    } else if f == Face::Dither {
+        label(title).font(theme::display()).size(31.0)
     } else if f == Face::Blueprint {
         label(title).font(theme::display()).size(22.0)
     } else if f == Face::Cards {

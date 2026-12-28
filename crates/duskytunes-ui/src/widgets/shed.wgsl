@@ -28,6 +28,15 @@ fn noise(x: f32, row: f32) -> f32 {
     return mix(hash(vec2(i, row)), hash(vec2(i + 1.0, row)), f * f * (3.0 - 2.0 * f));
 }
 
+// From 0 to 1, when the dot at this place goes.
+fn order(i: vec2<f32>) -> f32 {
+    let x = u32(i32(i.x) & 7);
+    let y = u32(i32(i.y) & 7);
+    let a = x ^ y;
+    let v = ((a & 1u) << 5u) | ((y & 1u) << 4u) | ((a & 2u) << 2u) | ((y & 2u) << 1u) | ((a & 4u) >> 1u) | ((y & 4u) >> 2u);
+    return (f32(v) + 0.5) / 64.0;
+}
+
 // How far outside the window lies that grows from the place pressed to all of the screen.
 fn apart(at: vec2<f32>, size: vec2<f32>, t: f32) -> f32 {
     let low = round(mix(s.a.xy, vec2(0.0), t)) - at;
@@ -151,6 +160,15 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let hole = abs(fract(at.x / 34.0) - 0.5) * 34.0;
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
+        }
+        // Dither: it falls apart in square dots, first where it was pressed.
+        case 18: {
+            let cell = 6.0;
+            let i = floor(at / cell);
+            let away = length((i + 0.5) * cell - s.a.xy) / far;
+            let gone = clamp(t * 1.7 - 0.7 * away, 0.0, 1.0);
+            d = select(9.0, -9.0, gone * 1.01 > order(i));
+            fade = 1.0;
         }
         // Blueprint: the sheet is taken away square by square, each along one of its sides.
         case 17: {
