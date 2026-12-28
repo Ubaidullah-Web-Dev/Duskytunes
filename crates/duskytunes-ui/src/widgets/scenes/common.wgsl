@@ -47,6 +47,15 @@ fn band(i: i32) -> f32 {
     let j = u32(clamp(i, 0, 31));
     return s.level[j / 4u][j % 4u];
 }
+/// The same without a crease or a flat place anywhere, for lines that are drawn through the sound.
+fn flows(t: f32) -> f32 {
+    let x = clamp(t * 32.0 - 0.5, 0.0, 31.0);
+    let i = i32(x);
+    let f = x - f32(i);
+    let g = 1.0 - f;
+    return (band(i - 1) * g * g * g + band(i) * (3.0 * f * f * f - 6.0 * f * f + 4.0)
+        + band(i + 1) * (3.0 * g * g * g - 6.0 * g * g + 4.0) + band(i + 2) * f * f * f) / 6.0;
+}
 fn bass() -> f32 {
     return (s.level[0].x + s.level[0].y + s.level[0].z + s.level[0].w) * 0.25;
 }

@@ -621,10 +621,12 @@ fn cookie_at(q: vec2<f32>, r: f32, n: f32, by: f32) -> f32 {
 /// How high the line of a lap is at `x`. It is slow in the corners and fast where the music is loud.
 fn lap(x: f32, w: f32, h: f32, t: f32, before: bool) -> f32 {
     let z = clamp(x / w, 0.0, 1.0);
-    let far = select(abs(z - 0.5) * 1.5, abs(z - 0.38) * 1.3, before);
-    let loud = heard(0.02 + far);
+    // Round where both halves meet.
+    let v = z - select(0.5, 0.38, before);
+    let far = (sqrt(v * v + 0.0009) - 0.03) * select(1.5, 1.3, before);
+    let loud = 1.12 * flows(0.02 + far);
     let bend = 0.5 + 0.5 * sin(z * 21.0 + select(0.0, 1.3, before)) * sin(z * 8.0 + 1.0);
-    let fine = 0.07 * (noise(x / 19.0 + t * 1.4, select(1.0, 2.0, before)) - 0.5);
+    let fine = 0.02 * sin(x / 23.0 + t * 1.7 + select(0.0, 2.0, before)) * sin(x / 61.0 - t * 0.9);
     return h - 3.0 - h * 0.86 * clamp(0.05 + loud * (0.45 + 0.55 * bend) + fine * loud * 2.0, 0.0, 1.0);
 }
 /// `x`: how much of the song has played, `k`: how strong. ink[0] and ink[1]: the two colours.

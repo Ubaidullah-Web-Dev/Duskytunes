@@ -215,6 +215,12 @@ impl Kind {
     }
 }
 
+/// Whether the pattern of an interface follows every sound, so that it needs every frame.
+pub fn jumps(f: Face) -> bool {
+    use Face::*;
+    matches!(f, Magazine | Comic | Deco | Desktop | Cinema | Chrono | Prix | Cards)
+}
+
 /// How long a large picture that moves can stay as it is, in seconds. Nobody sees the difference
 /// in what is slow, but working it out is most of what the graphics card has to do.
 fn stays(kind: Kind) -> f32 {
@@ -224,7 +230,9 @@ fn stays(kind: Kind) -> f32 {
         Kind::Sky => 0.066,
         // Clouds and washes.
         Kind::Floor if matches!(face::now(), Face::Ink | Face::Cosmos) => 0.066,
-        Kind::Hills | Kind::Land | Kind::Light | Kind::Floor => 0.032,
+        // A little less than the time between two frames, or some would be shown twice and it jerks.
+        Kind::Floor if jumps(face::now()) => 0.012,
+        Kind::Hills | Kind::Land | Kind::Light | Kind::Floor => 0.024,
         _ => 0.0,
     }
 }
@@ -352,7 +360,7 @@ impl Scene {
         if let Some(all) = &self.more {
             f[48..80].copy_from_slice(&all[..]);
         } else if self.live {
-            let levels = crate::ui::viz::levels();
+            let levels = crate::ui::viz::flowing();
             if !levels.is_empty() {
                 for (i, slot) in f[48..80].iter_mut().enumerate() {
                     *slot = levels[i * levels.len() / 32].clamp(0.0, 1.0);

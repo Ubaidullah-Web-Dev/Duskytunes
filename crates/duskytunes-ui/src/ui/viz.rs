@@ -51,6 +51,8 @@ struct Feed {
     past: VecDeque<Vec<f32>>,
     at: Option<Instant>,
     loud: (f32, u32),
+    /// The same, but it never jumps, and when it was worked out.
+    soft: (Vec<f32>, Option<Instant>),
 }
 
 static FEED: Mutex<Feed> = Mutex::new(Feed {
@@ -60,6 +62,7 @@ static FEED: Mutex<Feed> = Mutex::new(Feed {
     past: VecDeque::new(),
     at: None,
     loud: (0.0, 0),
+    soft: (Vec::new(), None),
 });
 
 fn feed() -> std::sync::MutexGuard<'static, Feed> {
@@ -73,6 +76,12 @@ pub fn hear(v: Vec<f32>) {
 pub fn loudness() -> Option<f32> {
     let (sum, n) = std::mem::take(&mut feed().loud);
     (n > 3).then(|| sum / n as f32)
+}
+
+/// For pictures in the background: up quickly, down slowly, and smooth between two readings even
+/// when these come late.
+pub fn flowing() -> Vec<f32> {
+    feed().flows(Instant::now())
 }
 
 pub fn levels() -> Vec<f32> {
@@ -125,6 +134,20 @@ impl Feed {
         let Some(at) = self.at else { return 0.0 };
         let idle = now.saturating_duration_since(at).as_secs_f32() - 0.15;
         (1.0 - idle.max(0.0) / 0.6).clamp(0.0, 1.0).powi(2)
+    }
+    fn flows(&mut self, now: Instant) -> Vec<f32> {
+        let to = self.levels_at(now);
+        let (soft, at) = &mut self.soft;
+        let dt = at.map_or(1.0, |t| now.saturating_duration_since(t).as_secs_f32());
+        *at = Some(now);
+        if soft.len() != to.len() || dt > 0.4 {
+            soft.clone_from(&to);
+        }
+        for (s, v) in soft.iter_mut().zip(&to) {
+            let quick = if v > s { 26.0 } else { 9.0 };
+            *s += (v - *s) * (1.0 - (-quick * dt).exp());
+        }
+        soft.clone()
     }
     /// Move the bars evenly between two readings, so it looks smooth on any display.
     fn levels_at(&self, now: Instant) -> Vec<f32> {
@@ -913,6 +936,7 @@ mod tests {
             past: VecDeque::new(),
             at: None,
             loud: (0.0, 0),
+            soft: (Vec::new(), None),
         };
         let t = Instant::now();
         f.hear(vec![1.0, 0.0], t);
@@ -932,6 +956,7 @@ mod tests {
             past: VecDeque::new(),
             at: None,
             loud: (0.0, 0),
+            soft: (Vec::new(), None),
         };
         assert_eq!(f.loudness(t), 0.0);
         f.hear(vec![0.0], t);
@@ -943,6 +968,33 @@ mod tests {
         let sinking = f.levels_at(ms(400))[0];
         assert!(sinking > 0.0 && sinking < 1.0);
         assert_eq!(f.levels_at(ms(900)), [0.0]);
+    }
+    #[test]
+    fn a_background_never_jumps() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut f = Feed {
+            levels: vec![],
+            last: vec![],
+            peaks: vec![],
+            past: VecDeque::new(),
+            at: None,
+            loud: (0.0, 0),
+            soft: (Vec::new(), None),
+        };
+        f.hear(vec![0.0], t);
+        f.flows(t);
+        let mut was = 0.0;
+        // The readings come late and all at once.
+        for i in 1..60u64 {
+            if [3, 11, 12, 13, 30].contains(&i) {
+                f.hear(vec![if i % 2 == 1 { 1.0 } else { 0.0 }], ms(i * 16));
+            }
+            let v = f.flows(ms(i * 16))[0];
+            assert!((v - was).abs() < 0.36, "{was} {v}");
+            was = v;
+        }
+        assert!(was > 0.0);
     }
     #[test]
     fn every_band_has_one_line_on_the_sun() {

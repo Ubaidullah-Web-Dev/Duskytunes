@@ -1007,6 +1007,7 @@ impl App {
             }
         }
         let bars = face::now() == Face::Lithic || self.viz.hero.is_some();
+        let bars = bars || self.theatre && crate::widgets::scene::jumps(face::now());
         ui::viz::pace(bars, self.theatre || self.focus);
         self.sync_wear();
         self.sync_strand();
