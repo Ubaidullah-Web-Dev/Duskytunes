@@ -872,7 +872,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
 pub fn dates(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);
-    let up = if app.stage && app.poster { 0.0 } else { foot() };
+    let up = foot();
     let [_, light, print] = dial(l);
     flourish::dates(song, plain(&t.title), t.by, up, [steel(l)[0], light, print])
 }

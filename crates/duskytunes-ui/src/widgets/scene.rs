@@ -263,6 +263,7 @@ pub struct Scene {
     height: Length,
     live: bool,
     more: Option<Box<[f32; 32]>>,
+    lengths: Option<Box<[f32; 32]>>,
 }
 
 pub fn scene(kind: Kind, p: &[f32], inks: &[Color]) -> Scene {
@@ -275,6 +276,7 @@ pub fn scene(kind: Kind, p: &[f32], inks: &[Color]) -> Scene {
         height: Length::Fill,
         live: false,
         more: None,
+        lengths: None,
     };
     s.p[..p.len()].copy_from_slice(p);
     s.inks[..inks.len()].copy_from_slice(inks);
@@ -318,6 +320,11 @@ impl Scene {
         self.more = Some(Box::new(all));
         self
     }
+    /// Even more of them, which can be there together with the sound.
+    pub fn lengths(mut self, all: [f32; 32]) -> Self {
+        self.lengths = Some(Box::new(all));
+        self
+    }
     pub fn live(mut self, on: bool) -> Self {
         self.live = on;
         self
@@ -343,14 +350,17 @@ impl Scene {
             f[16 + i * 4..20 + i * 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
         }
         if let Some(all) = &self.more {
-            f[48..].copy_from_slice(&all[..]);
+            f[48..80].copy_from_slice(&all[..]);
         } else if self.live {
             let levels = crate::ui::viz::levels();
             if !levels.is_empty() {
-                for (i, slot) in f[48..].iter_mut().enumerate() {
+                for (i, slot) in f[48..80].iter_mut().enumerate() {
                     *slot = levels[i * levels.len() / 32].clamp(0.0, 1.0);
                 }
             }
+        }
+        if let Some(all) = &self.lengths {
+            f[80..].copy_from_slice(&all[..]);
         }
         let stays = if self.live { stays(self.kind) } else { f32::INFINITY };
         let (slot, kept) = (AtomicU32::new(0), AtomicU64::new(0));
@@ -414,7 +424,7 @@ impl<'a> From<Scene> for Element<'a, Message> {
     }
 }
 
-const FLOATS: usize = 80;
+const FLOATS: usize = 112;
 const BYTES: u64 = (FLOATS * 4) as u64;
 
 #[derive(Debug)]
@@ -435,7 +445,7 @@ impl Sheet {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.book, f[4] as u32).hash(&mut h);
-        let place = [f[0].fract(), f[1].fract()];
+        let place = [f[0] - f[0].floor(), f[1] - f[1].floor()];
         // The ground of a bar also gets how far the song is, which is another kind of time.
         let past = if self.book == BOOKS - 2 { 9 } else { usize::MAX };
         for v in place.iter().chain(&f[2..4]).chain(&f[5..6]) {
@@ -456,8 +466,10 @@ impl Sheet {
 const LARGE: f32 = 300_000.0;
 /// A circuit takes much more work, so a small one is kept as well.
 fn large(book: usize, f: &[f32; FLOATS]) -> bool {
-    let circuit = book == 8 && f[4] as u32 == 4;
-    f[2] * f[3] >= if circuit { 30_000.0 } else { LARGE }
+    f[2] * f[3] >= if circuit(book, f) { 12_000.0 } else { LARGE }
+}
+fn circuit(book: usize, f: &[f32; FLOATS]) -> bool {
+    book == 8 && f[4] as u32 == 4
 }
 /// How many frames a copy waits for somebody to need it again.
 const FORGOTTEN: u32 = 20;
@@ -679,10 +691,11 @@ impl Press {
             return 0;
         }
         let half = if sheet.store == Store::Whole { 1.0 } else { 0.5 };
-        let long = |at: f32, wide: f32| ((at.fract() + wide) * half).ceil() as u32;
+        // Measured from the whole pixel before, also above the upper edge.
+        let part = |at: f32| at - at.floor();
+        let long = |at: f32, wide: f32| ((part(at) + wide) * half).ceil() as u32;
         let size = (long(f[0], f[2]), long(f[1], f[3]));
-        if f[0] < 0.0 || f[1] < 0.0 || size.0.max(size.1) > device.limits().max_texture_dimension_2d
-        {
+        if size.0.max(size.1) > device.limits().max_texture_dimension_2d {
             return 0;
         }
         let name = sheet.name(f);
@@ -714,7 +727,7 @@ impl Press {
             }
         };
         let mut own = *f;
-        (own[0], own[1]) = (f[0].fract() * half, f[1].fract() * half);
+        (own[0], own[1]) = (part(f[0]) * half, part(f[1]) * half);
         (own[2], own[3], own[5]) = (f[2] * half, f[3] * half, f[5] * half);
         own[4] = f[4].floor() + 0.5;
         let at = self.note(device, queue, &own) as u64 * self.step;
@@ -849,6 +862,10 @@ impl Primitive for Sheet {
         let mut f = *self.floats;
         f[..4].copy_from_slice(&[bounds.x * k, bounds.y * k, bounds.width * k, bounds.height * k]);
         f[5] = k;
+        if circuit(self.book, &f) {
+            // Always on whole pixels, so that one picture is enough while the page slides.
+            (f[0], f[1]) = (f[0].round(), f[1].round());
+        }
         let kept = press.keep(self, device, queue, &f);
         if kept != 0 {
             // The copy does not need the time, but how it is stored.
@@ -893,7 +910,7 @@ mod tests {
         for k in (0..Kind::Heart as u8).filter(|k| *k != Kind::Sign as u8) {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
-        assert_eq!(FLOATS, 4 * (4 + 8 + 8));
+        assert_eq!(FLOATS, 4 * (4 + 8 + 8 + 8));
         assert_eq!(Face::Ink as usize, FIRST - 1);
     }
     /// A shader mistake would otherwise only show by crashing the window.

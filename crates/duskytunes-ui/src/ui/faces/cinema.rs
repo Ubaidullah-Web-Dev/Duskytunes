@@ -75,7 +75,7 @@ pub fn hall(app: &App) -> El<'_> {
 pub fn claps(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);
-    let up = if app.stage && app.poster { 0.0 } else { foot() };
+    let up = foot();
     let (white, _) = screen(l);
     flourish::claps(song, plain(&t.title).to_uppercase(), t.by, up, [celluloid(l), white, white])
 }

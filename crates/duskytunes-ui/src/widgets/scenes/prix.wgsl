@@ -117,6 +117,9 @@ struct Road {
     all: f32,
     /// How tight the corner is there: one through its radius.
     bend: f32,
+    /// Which part of the road it is, and how far along that part.
+    part: i32,
+    t: f32,
 }
 
 fn point(i: i32) -> vec2<f32> {
@@ -126,13 +129,15 @@ fn point(i: i32) -> vec2<f32> {
     let x = floor(v / 4096.0);
     return vec2(x, v - x * 4096.0) / 4095.0 * 108.0 - 4.0;
 }
+/// How far the start of a part of the road is from the start of the lap. After the last one comes the
+/// length of all.
+fn before(i: i32) -> f32 {
+    let j = u32(i);
+    return s.far[j / 4u][j % 4u];
+}
+const K = 0.55;
 /// The same curve as in `circuit.rs`.
-fn curve(i: i32) -> array<vec2<f32>, 4> {
-    let a = point(i - 1);
-    let b = point(i);
-    let c = point(i + 1);
-    let d = point(i + 2);
-    const K = 0.55;
+fn curve(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>) -> array<vec2<f32>, 4> {
     let third = 3.0 * b - a - 3.0 * c + d;
     return array<vec2<f32>, 4>(
         mix(b, (a + 4.0 * b + c) / 6.0, K),
@@ -141,55 +146,89 @@ fn curve(i: i32) -> array<vec2<f32>, 4> {
         mix(third * 0.5, third / 6.0, K)
     );
 }
-fn road(v: vec2<f32>) -> Road {
+/// The place on the road next to `v`. What is further away than `most` is not looked for, and only
+/// the parts of the lap that can be near enough are walked, which saves nearly all of the work.
+fn road(v: vec2<f32>, most: f32) -> Road {
     var out: Road;
-    var best = 1.0e9;
-    var part = 0;
-    var t = 0.0;
-    var all = 0.0;
-    var begin = vec2(0.0);
     let n = i32(s.p.x);
+    out.all = before(n);
+    out.off = 1.0e4;
+    var best = most * most;
+    var part = -1;
+    var t = 0.0;
+    var a = point(n - 1);
+    var b = point(0);
+    var c = point(1);
     for (var i = 0; i < n; i++) {
-        let c = curve(i);
-        var a = c[0];
+        let d = point(i + 2);
+        let w = curve(a, b, c, d);
+        a = b;
+        b = c;
+        c = d;
+        // The curve never leaves the shape of its four handles.
+        let h1 = w[0] + w[1] / 3.0;
+        let h2 = h1 + (w[1] + w[2]) / 3.0;
+        let h3 = w[0] + w[1] + w[2] + w[3];
+        let low = min(min(w[0], h1), min(h2, h3));
+        let high = max(max(w[0], h1), max(h2, h3));
+        let away = max(max(low - v, v - high), vec2(0.0));
+        if (dot(away, away) >= best) { continue; }
+        var from_ = w[0];
+        var gone = 0.0;
         for (var k = 1; k <= 8; k++) {
             let q = f32(k) / 8.0;
-            let b = c[0] + (c[1] + (c[2] + c[3] * q) * q) * q;
-            let e = b - a;
+            let to = w[0] + (w[1] + (w[2] + w[3] * q) * q) * q;
+            let e = to - from_;
             let long = length(e);
-            let f = clamp(dot(v - a, e) / max(long * long, 1.0e-6), 0.0, 1.0);
-            let w = v - a - e * f;
-            let d = dot(w, w);
-            if (d < best) {
-                best = d;
+            let f = clamp(dot(v - from_, e) / max(long * long, 1.0e-6), 0.0, 1.0);
+            let g = v - from_ - e * f;
+            let d2 = dot(g, g);
+            if (d2 < best) {
+                best = d2;
                 part = i;
                 t = (f32(k) - 1.0 + f) / 8.0;
-                out.along = all + f * long;
+                out.along = before(i) + gone + f * long;
             }
-            all += long;
-            a = b;
+            gone += long;
+            from_ = to;
         }
     }
-    out.all = all;
+    out.part = part;
+    if (part < 0) { return out; }
     // The steps are straight. From there to the curve itself it is not far.
-    let c = curve(part);
+    let w = curve(point(part - 1), point(part), point(part + 1), point(part + 2));
     var one = vec2(0.0);
     var two = vec2(0.0);
     var p = vec2(0.0);
     for (var i = 0; i < 3; i++) {
-        p = c[0] + (c[1] + (c[2] + c[3] * t) * t) * t;
-        one = c[1] + (2.0 * c[2] + 3.0 * c[3] * t) * t;
-        two = 2.0 * c[2] + 6.0 * c[3] * t;
-        let w = p - v;
-        let slope = dot(one, one) + dot(w, two);
-        if (i < 2 && slope > 1.0e-4) { t = clamp(t - dot(w, one) / slope, 0.0, 1.0); }
+        p = w[0] + (w[1] + (w[2] + w[3] * t) * t) * t;
+        one = w[1] + (2.0 * w[2] + 3.0 * w[3] * t) * t;
+        two = 2.0 * w[2] + 6.0 * w[3] * t;
+        let g = p - v;
+        let slope = dot(one, one) + dot(g, two);
+        if (i < 2 && slope > 1.0e-4) { t = clamp(t - dot(g, one) / slope, 0.0, 1.0); }
     }
-    let w = v - p;
+    let g = v - p;
     let long = max(length(one), 1.0e-4);
-    let side = one.x * w.y - one.y * w.x;
-    out.off = length(w) * select(-1.0, 1.0, side >= 0.0);
+    let side = one.x * g.y - one.y * g.x;
+    out.off = length(g) * select(-1.0, 1.0, side >= 0.0);
     out.bend = (one.x * two.y - one.y * two.x) / (long * long * long);
+    out.t = t;
     return out;
+}
+/// How tight the road is at one end of a part.
+fn tight_at(i: i32, end: bool) -> f32 {
+    let w = curve(point(i - 1), point(i), point(i + 1), point(i + 2));
+    let t = select(0.0, 1.0, end);
+    let one = w[1] + (2.0 * w[2] + 3.0 * w[3] * t) * t;
+    let two = 2.0 * w[2] + 6.0 * w[3] * t;
+    return (one.x * two.y - one.y * two.x) / pow(max(length(one), 1.0e-4), 3.0);
+}
+/// It changes in a jump where two parts meet, and the kerbs would break off there.
+fn smooth_bend(r: Road) -> f32 {
+    let a = (tight_at(r.part - 1, true) - tight_at(r.part, false)) * 0.5;
+    let b = (tight_at(r.part + 1, false) - tight_at(r.part, true)) * 0.5;
+    return r.bend + a * (1.0 - r.t) * (1.0 - r.t) + b * r.t * r.t;
 }
 
 /// p: how many points, how much has been driven, how wide the road is, where the pointer is or
@@ -199,19 +238,24 @@ fn circuit(at: vec2<f32>) -> vec4<f32> {
     let u = s.q.x;
     let v = (at - s.q.yz) / u;
     let half = s.p.z * 0.5;
-    let r = road(v);
+    let r = road(v, (half * 1.6 + 2.0) / u);
     let d = abs(r.off) * u;
     let part = r.along / r.all;
     if (s.q.w > 0.5) {
         return over(vec4(0.0), select(s.ink[0], s.ink[1], part <= s.p.y), edge(d - half));
     }
     // What it throws on the page.
-    let fall = abs(road(v - vec2(0.0, s.p.z * 0.24 / u)).off) * u;
-    let soft = 1.0 - smoothstep(half * 0.55, half * 1.9, fall);
-    var c = vec4(0.0, 0.0, 0.0, 0.26 * soft * soft);
+    var c = vec4(0.0);
+    if (d > half) {
+        let fall = abs(road(v - vec2(0.0, s.p.z * 0.24 / u), half * 1.9 / u).off) * u;
+        let soft = 1.0 - smoothstep(half * 0.55, half * 1.9, fall);
+        c = vec4(0.0, 0.0, 0.0, 0.26 * soft * soft);
+        if (d > half * 1.6 + 1.0) { return c; }
+    }
     // Kerbs lie on the inside of tight corners.
-    let tight = abs(r.bend) - 0.062;
-    let inside = r.off * r.bend > 0.0;
+    let bend = smooth_bend(r);
+    let tight = abs(bend) - 0.062;
+    let inside = r.off * bend > 0.0;
     let pieces = floor(r.all * u / (s.p.z * 0.42) * 0.5) * 2.0;
     let red = fract(part * pieces * 0.5) < 0.5;
     let kerb = half * (1.13 + select(0.0, 0.31, inside) * smoothstep(0.006, 0.045, tight));
@@ -222,12 +266,13 @@ fn circuit(at: vec2<f32>) -> vec4<f32> {
     let ground = select(vec4(s.ink[0].rgb * grain, s.ink[0].a), s.ink[1], driven);
     c = over(c, ground, edge(d - half));
     // The line the cars take: darker from rubber, and nearer to the inside of a corner.
-    let ideal = clamp(r.bend * 9.0, -1.0, 1.0) * half * 0.42;
+    let ideal = clamp(bend * 9.0, -1.0, 1.0) * half * 0.42;
     let worn = 1.0 - smoothstep(half * 0.16, half * 0.62, abs(r.off * u - ideal));
     c = over(c, vec4(0.0, 0.0, 0.0, select(0.22, 0.09, driven)), worn * edge(d - half));
     // Two more lines where a new part of the lap begins.
     for (var i = 1; i < 3; i++) {
-        let far = abs(part - f32(i) / 3.0) * r.all * u;
+        // Measured where the pixel is, or the line would be a wedge in a corner.
+        let far = abs(part - f32(i) / 3.0) * r.all * u * max(1.0 - r.off * r.bend, 0.2);
         c = over(c, s.ink[4], edge(far - max(half * 0.09, 1.0)) * edge(d - half));
     }
     // Start and finish.
@@ -239,7 +284,7 @@ fn circuit(at: vec2<f32>) -> vec4<f32> {
         c = over(c, mix(s.ink[2], s.ink[5], dark), edge(line) * edge(d - half));
     }
     if (s.p.w >= 0.0) {
-        let far = abs(part - s.p.w) * r.all * u;
+        let far = abs(part - s.p.w) * r.all * u * max(1.0 - r.off * r.bend, 0.2);
         c = over(c, s.ink[2], edge(far - max(half * 0.13, 1.5)) * edge(d - half * 1.13));
     }
     return c;
@@ -250,6 +295,7 @@ fn circuit(at: vec2<f32>) -> vec4<f32> {
 fn car(under: vec4<f32>, q: vec2<f32>, u: f32) -> vec4<f32> {
     let v = vec2(q.x, abs(q.y));
     var c = under;
+    if (abs(v.x) > 23.0 || v.y > 13.0) { return c; }
     let dark = s.ink[2];
     // The arms that hold the wheels.
     var arm = min(reach(v, vec2(9.0, 1.5), vec2(12.0, 7.5)), reach(v, vec2(14.0, 1.2), vec2(11.6, 7.5)));
@@ -299,8 +345,8 @@ fn shadow(q: vec2<f32>, u: f32) -> f32 {
 /// the corner lies, which way the car goes. ink[4]: driven, ink[6].r: how loud it is.
 fn racer(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let u = s.q.x;
-    let r = road((at - s.q.yz) / u);
     let half = s.p.z * 0.5;
+    let r = road((at - s.q.yz) / u, (half + 1.0) / u);
     let part = r.along / r.all;
     var c = vec4(0.0);
     let d = abs(r.off) * u;

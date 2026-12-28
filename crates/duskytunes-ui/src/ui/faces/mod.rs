@@ -434,6 +434,11 @@ fn called(app: &App) -> Option<flourish::Flourish> {
     let l = &app.look;
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
     let c = face::chord(&l.t, l.accent);
+    // The player page says it large enough already, and they would lie on its timeline.
+    let said = matches!(face::now(), Face::Cinema | Face::Chrono | Face::Prix | Face::Cards);
+    if said && app.stage && app.poster {
+        return None;
+    }
     Some(match face::now() {
         Face::Comic => {
             let ink = if l.paper_dark() { l.p.paper } else { l.p.ink };

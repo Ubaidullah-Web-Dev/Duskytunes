@@ -154,6 +154,14 @@ impl Track {
         }
         all
     }
+    /// How far the start of every part is from the start of the lap, then the length of all.
+    fn lengths(&self) -> [f32; 32] {
+        let mut all = [0.0; 32];
+        for (slot, w) in all.iter_mut().zip(self.way.iter().step_by(STEPS)) {
+            *slot = w.1;
+        }
+        all
+    }
 }
 
 /// How a circuit lies in a room: how large one unit is, and where its corner lies.
@@ -174,7 +182,10 @@ fn laid(room: Size, spare: f32) -> Laid {
 pub fn outline(track: &Track, size: Size, thick: f32, at: f32, inks: [Color; 2]) -> Scene {
     let l = laid(size, 2.0 + thick * 60.0 / size.width.max(1.0));
     let p = [track.points.len() as f32, at, thick, -1.0, l.unit, l.from.x, l.from.y, 1.0];
-    scene(Kind::Circuit, &p, &[inks[0], inks[1]]).more(track.packed()).size(size.width, size.height)
+    scene(Kind::Circuit, &p, &[inks[0], inks[1]])
+        .more(track.packed())
+        .lengths(track.lengths())
+        .size(size.width, size.height)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -337,7 +348,7 @@ impl Widget<Message, Theme, Renderer> for Circuit {
         let known = self.max > 0.0;
         let at = if known { (s.glide.at / self.max).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let wide = l.unit * ROAD;
-        let more = self.track.packed();
+        let (more, far) = (self.track.packed(), self.track.lengths());
         // The large picture is only worked out again for every new piece of road. What the car has
         // driven since then is in its own small picture.
         const PIECES: f32 = 240.0;
@@ -345,7 +356,7 @@ impl Widget<Message, Theme, Renderer> for Circuit {
         let near = if s.near.at > 0.3 && !s.held { s.at } else { -1.0 };
         let p = [n, from, wide, near, l.unit, l.from.x, l.from.y, 0.0];
         let inks = [c.road, c.driven, c.line, c.kerb, c.sector, c.dark];
-        scene(Kind::Circuit, &p, &inks).more(more).paint(r, b);
+        scene(Kind::Circuit, &p, &inks).more(more).lengths(far).paint(r, b);
         let place = |part: f32| {
             let (p, way) = self.track.at(part);
             (b.position() + l.from + (p - Point::ORIGIN) * l.unit, way)
@@ -363,7 +374,7 @@ impl Widget<Message, Theme, Renderer> for Circuit {
         let loud = Color { r: low.min(1.0), ..Color::TRANSPARENT };
         let inks = [c.car, c.trim, c.dark, c.helmet, c.driven, c.line, loud];
         r.with_layer(clip, |r| {
-            scene(Kind::Racer, &p, &inks).more(more).paint(r, area);
+            scene(Kind::Racer, &p, &inks).more(more).lengths(far).paint(r, area);
         });
         let k = s.near.at;
         if k > 0.02 && known {
@@ -439,7 +450,8 @@ mod tests {
     #[test]
     fn no_road_touches_itself_or_leaves_its_room() {
         for (i, t) in many().enumerate() {
-            assert!(t.points.len() <= 32);
+            // The last length is that of the whole lap.
+            assert!(t.points.len() < 32 && t.lengths()[t.points.len()] == t.all);
             for (n, (p, from)) in t.way.iter().enumerate() {
                 let room = ROOM - ROAD * 0.5;
                 assert!(p.x > -room && p.x < BOX.width + room, "{i}: {p:?}");

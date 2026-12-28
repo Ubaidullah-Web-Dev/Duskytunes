@@ -955,7 +955,7 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
 pub fn leads(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);
-    let up = if app.stage && app.poster { 34.0 } else { foot() + 26.0 };
+    let up = foot() + 26.0;
     let n = app.pb.current_index + 1;
     flourish::leads(song, n, plain(&t.title), t.by, up, [l.accent, tar(l), chalk(l)])
 }

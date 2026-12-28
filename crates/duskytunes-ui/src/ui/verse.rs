@@ -932,7 +932,10 @@ impl Verse {
                 if clear < 0.004 {
                     return;
                 }
-                let area = self.around(b, (top, s.slab.1.at, wide)).expand([0.0, 10.0]);
+                // It stays inside, or its slanted ends would be cut off.
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let room = b.x + b.width - area.x;
+                let area = Rectangle { width: (area.width + 10.0).min(room), ..area };
                 let lean = (area.height * 0.2).min(20.0);
                 let back = alpha(self.ink, 0.07 * clear);
                 scene(Kind::Slant, &[lean], &[back]).paint(r, area);

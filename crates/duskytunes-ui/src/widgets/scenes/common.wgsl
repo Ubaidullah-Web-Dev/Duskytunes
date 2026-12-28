@@ -11,6 +11,7 @@ struct S {
     q: vec4<f32>,
     ink: array<vec4<f32>, 8>,
     level: array<vec4<f32>, 8>,
+    far: array<vec4<f32>, 8>,      // more numbers
 }
 @group(0) @binding(0) var<uniform> s: S;
 

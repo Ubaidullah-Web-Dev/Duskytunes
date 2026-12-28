@@ -11,7 +11,8 @@ use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Renderer as _, Shell};
 use iced::widget::image::{FilterMethod, Handle};
 use iced::{
-    window, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector,
+    window, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Transformation,
+    Vector,
 };
 use iced_wgpu::tilting;
 use std::time::{Duration, Instant};
@@ -111,6 +112,13 @@ impl Leaf {
     }
 }
 
+/// Where something has to be drawn that was placed at `from`, so that it lies on a card.
+fn carried(from: Rectangle, mid: Point, size: Size) -> Transformation {
+    let k = (size.width / from.width.max(1.0)).min(size.height / from.height.max(1.0));
+    let c = from.center();
+    Transformation::translate(mid.x - c.x * k, mid.y - c.y * k) * Transformation::scale(k)
+}
+
 /// A single card with its picture, wherever it is.
 pub fn one(
     r: &mut Renderer,
@@ -158,6 +166,11 @@ pub fn width_in(room: Size) -> f32 {
 /// How large a film may be in the same room.
 pub fn film_in(room: Size) -> f32 {
     (room.width * 0.72).min(room.height * 1.26).floor()
+}
+
+/// The card below a film.
+fn film_card(f: Size) -> Size {
+    Size::new(f.width + f.height * 0.36, f.height * 1.16)
 }
 
 const REST: f32 = -3.0;
@@ -273,7 +286,7 @@ impl Hand<'_> {
         let mut angle = a;
         if let (true, Some(f)) = (film, self.film) {
             // A film is not turned, and its card is wider than it is high.
-            let wide = Size::new(f.width + f.height * 0.36, f.height * 1.16);
+            let wide = film_card(f);
             angle *= 1.0 - near;
             let mix = |a: f32, b: f32| a + (b - a) * near;
             size = Size::new(mix(size.width, wide.width), mix(size.height, wide.height));
@@ -447,17 +460,31 @@ impl Widget<Message, Theme, Renderer> for Hand<'_> {
             let film = front && self.film.is_some();
             let card = self.card(i);
             let which = dealt(i.max(0) as usize);
-            let px = l.size.width * PICTURE;
+            let px = (l.size.width * PICTURE).min(l.size.height * 0.86);
             // Nothing is on the card yet that will be dealt later.
             let look = if film { Look::Plain } else { Look::Pips };
             r.with_layer(clip, |r| {
                 l.draw(r, which, look, &self.inks);
-                let rests = front && s.rests() && l.lift == 0.0;
-                let child = film || rests && card.is_some_and(|c| c.art.is_some());
+                let rests = front && s.rests() && card.is_some_and(|c| c.art.is_some());
+                let child = film && l.over < 0.001 || rests;
                 if let (true, Some(at)) = (child, layout.children().next()) {
                     let c = self.front.as_widget();
-                    tilting::tilted(l.angle, l.mid, || {
-                        c.draw(&tree.children[0], r, theme, style, at, cursor, &clip);
+                    // Its card may be pushed aside, lifted, or still on its way.
+                    let (from, card) = (at.bounds(), l.size);
+                    let room = match self.film.filter(|_| film) {
+                        Some(f) => {
+                            let wide = film_card(f);
+                            let k = (card.width / wide.width).min(card.height / wide.height);
+                            f * k
+                        }
+                        None => Size::new(px, px),
+                    };
+                    let to = carried(from, l.mid, room);
+                    let see = clip * to.inverse();
+                    r.with_transformation(to, |r| {
+                        tilting::tilted(l.angle, from.center(), || {
+                            c.draw(&tree.children[0], r, theme, style, at, cursor, &see);
+                        });
                     });
                 } else if let Some(h) = card.and_then(|c| c.art.as_ref()) {
                     l.picture(r, h, px);
@@ -691,6 +718,14 @@ mod tests {
             was = s.at;
         }
         assert!(s.rests());
+    }
+    #[test]
+    fn a_picture_stays_on_its_card() {
+        let from = Rectangle::new(Point::new(130.0, 90.0), Size::new(240.0, 240.0));
+        // Pushed aside by the card next to it, and picked up.
+        let to = from * carried(from, Point::new(275.0, 206.0), Size::new(252.0, 252.0));
+        assert!(to.center().distance(Point::new(275.0, 206.0)) < 0.01);
+        assert!((to.width - 252.0).abs() < 0.01 && (to.height - 252.0).abs() < 0.01);
     }
     #[test]
     fn a_fan_stays_in_its_room() {

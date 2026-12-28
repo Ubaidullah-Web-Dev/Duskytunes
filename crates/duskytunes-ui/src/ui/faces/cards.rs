@@ -924,7 +924,7 @@ fn mini_px(s: Size) -> f32 {
 pub fn deals(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);
-    let up = if app.stage && app.poster { 34.0 } else { foot() + 22.0 };
+    let up = foot() + 22.0;
     let art = app.art.get(&cover_key(app, &t.art, 62.0)).map(|a| a.handle.clone());
     let card = flourish::Dealt {
         card: now_card(app),

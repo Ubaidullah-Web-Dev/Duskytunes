@@ -74,8 +74,10 @@ fn front(f: Side) -> vec4<f32> {
     // Both ends of a card are the same.
     let m = select(f.v, -f.v, f.v.y > 0.0) + f.half;
     if (m.x < w * 0.17) {
-        if (m.y < w * 0.19) { return over(c, ink, edge(rank(m - vec2(0.088, 0.112) * w, f.rank, w * 0.098))); }
+        if (m.y < w * 0.171) { return over(c, ink, edge(rank(m - vec2(0.088, 0.112) * w, f.rank, w * 0.098))); }
         c = over(c, ink, edge(suit(m - vec2(0.088, 0.228) * w, f.suit, w * 0.046)));
+        // The frame begins below it.
+        if (m.y < w * 0.30) { return c; }
     }
     if (f.look == 2) { return c; }
     let lines = box(f.v, f.half - vec2(0.139, 0.092) * w, w * 0.008);
