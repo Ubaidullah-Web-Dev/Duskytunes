@@ -200,6 +200,18 @@ impl Look {
                     }
                 }
             }
+            Face::Mercury => {
+                // Glasses filled to the brim: with metal where it is loud, with shade elsewhere.
+                let w = of(0.6, 34.0);
+                let h = h.max(w.min(8.0));
+                let [dark, bright] = face::metal(self.accent);
+                if loud || hot {
+                    scene(Kind::Column, &[w / 2.0], &[dark, bright]).paint(r, up(w));
+                } else {
+                    let c = mix(self.paper, self.ink, 0.16);
+                    quad(r, rect(mid - w / 2.0, foot - h, w, h), w / 2.0, c);
+                }
+            }
             Face::Dither => {
                 // Dense at its top, and thinner further down.
                 let w = of(0.66, 44.0);

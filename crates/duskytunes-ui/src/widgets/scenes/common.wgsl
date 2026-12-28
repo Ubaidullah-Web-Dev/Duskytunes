@@ -12,15 +12,29 @@ struct S {
     ink: array<vec4<f32>, 8>,
     level: array<vec4<f32>, 8>,
     far: array<vec4<f32>, 8>,      // more numbers
+    // Where a picture that stands in space is, for the box that is drawn. 1 at the end of the first
+    // row says that it does, at the end of the second one is the scale of the screen.
+    pose: array<vec4<f32>, 3>,
 }
 @group(0) @binding(0) var<uniform> s: S;
 
 const PI = 3.14159265;
 
+struct Seen {
+    @builtin(position) pos: vec4<f32>,
+    /// The place in the picture, if it stands in space.
+    @location(0) at: vec2<f32>,
+}
 @vertex
-fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+fn vs(@builtin(vertex_index) i: u32) -> Seen {
     let c = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4(c * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+    if (s.pose[0].w > 0.5) {
+        let p = vec3((c - 0.5) * s.rect.zw, 1.0);
+        let w = dot(s.pose[2].xyz, p);
+        let at = vec2(dot(s.pose[0].xyz, p), dot(s.pose[1].xyz, p));
+        return Seen(vec4(at.x * 2.0 - w, w - at.y * 2.0, 0.0, w), c * s.rect.zw);
+    }
+    return Seen(vec4(c * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0), vec2(0.0));
 }
 
 fn hash(p: vec2<f32>) -> f32 {
@@ -169,9 +183,11 @@ fn broken(p: vec2<f32>, u: f32, gap: f32, tilt: f32, fell: f32) -> f32 {
 }
 
 @fragment
-fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let scale = s.a.y;
-    let at = (pos.xy - s.rect.xy) / scale;
+fn fs(seen: Seen) -> @location(0) vec4<f32> {
+    let there = s.pose[0].w > 0.5;
+    if (there && any(seen.at > s.rect.zw)) { discard; }
+    let scale = select(s.a.y, s.pose[1].w, there);
+    let at = select(seen.pos.xy - s.rect.xy, seen.at, there) / scale;
     let size = s.rect.zw / scale;
     let kind = i32(s.a.x);
     var c = draw(kind, at, size);

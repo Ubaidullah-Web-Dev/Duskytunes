@@ -26,6 +26,8 @@ pub struct Moment {
     pub turned: f32,
     /// How loud it is, 0 while nothing moves.
     pub loud: f32,
+    /// How much it moves: it gathers speed, and takes a moment to stand still.
+    pub pace: f32,
 }
 
 pub struct Word {
@@ -55,6 +57,8 @@ pub struct Drawn<'a> {
     room: f32,
     turns: bool,
     runs: bool,
+    /// Large enough for every frame to be seen.
+    flows: bool,
     /// As wide as these words are.
     fits: Option<(String, f32, Font)>,
     less: f32,
@@ -75,6 +79,7 @@ pub fn drawn<'a>(kind: Kind, paint: impl Fn(Moment, &[Size]) -> Scene + 'a) -> D
         room: 0.0,
         turns: false,
         runs: false,
+        flows: false,
         fits: None,
         less: 0.0,
     }
@@ -115,6 +120,11 @@ impl<'a> Drawn<'a> {
         (self.turns, self.runs) = (true, on);
         self
     }
+    /// The same for what is large: it follows the music in every frame.
+    pub fn flows(mut self, on: bool) -> Self {
+        (self.turns, self.runs, self.flows) = (true, on, true);
+        self
+    }
     /// `less`: the empty room beside the letters.
     pub fn wide_like(mut self, s: String, size: f32, font: Font, less: f32) -> Self {
         self.fits = Some((s, size, font));
@@ -144,7 +154,7 @@ fn spec(s: &str, size: f32, font: Font, wide: f32) -> text::Text<String, Font> {
         size: size.into(),
         line_height: text::LineHeight::Relative(1.2),
         font,
-        align_x: text::Alignment::Left,
+        align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::Advanced,
         wrapping: if wide.is_finite() { text::Wrapping::Word } else { text::Wrapping::None },
@@ -271,8 +281,12 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
                     }
                     s.turned = (s.turned + dt * s.rate) % 3600.0;
                     s.last = (s.rate > 0.0 || goes).then_some(*now);
-                    if !more {
-                        shell.request_redraw_at(*now + Duration::from_millis(32));
+                    match crate::ui::viz::beat(true, event).filter(|_| self.flows) {
+                        Some(a) => shell.request_redraw_at(a.into_inner().1),
+                        None if !more => {
+                            shell.request_redraw_at(*now + Duration::from_millis(32));
+                        }
+                        None => {}
                     }
                 }
                 if more {
@@ -314,7 +328,7 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
         } else {
             0.0
         };
-        let now = Moment { drawn: s.drawn, hot: s.hot.at, turned: s.turned, loud };
+        let now = Moment { drawn: s.drawn, hot: s.hot.at, turned: s.turned, loud, pace: s.rate };
         let area = b.expand(self.room);
         let paint = |r: &mut Renderer| (self.paint)(now, &s.sizes()).paint(r, area);
         match self.inside.is_some().then(|| area.intersection(viewport)).flatten() {

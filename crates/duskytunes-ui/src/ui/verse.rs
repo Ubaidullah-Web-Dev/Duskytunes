@@ -390,7 +390,7 @@ pub struct Verse {
     pub(super) song: Arc<Song>,
     pos: f64,
     /// Playback speed.
-    pace: f64,
+    pub(super) pace: f64,
     at: Instant,
     pub(super) live: bool,
     held: bool,
@@ -521,7 +521,7 @@ fn spec(s: &str, size: f32, font: Font, w: f32) -> text::Text<String, Font> {
         size: Pixels(size),
         line_height: text::LineHeight::Relative(1.2),
         font,
-        align_x: text::Alignment::Left,
+        align_x: text::Alignment::Default,
         align_y: Vertical::Top,
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::WordOrGlyph,
@@ -899,6 +899,27 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Mercury => {
+                // Metal runs along below the line, as far as it is sung.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let foot = Rectangle {
+                    x: area.x - 6.0,
+                    y: area.y + area.height - 13.0,
+                    height: 26.0,
+                    ..area
+                };
+                let long = if self.song.guess { 1.0 } else { done };
+                let loud = if fade::still() { 0.0 } else { bass.min(1.0) };
+                let p = [14.0 + (foot.width - 28.0) * long, loud, -1.0, 6.0, 14.0, 0.0, 0.0, 1.8];
+                let inks = face::metal(self.accent).map(|c| alpha(c, clear));
+                scene(Kind::Stream, &p, &[inks[0], inks[1], alpha(Color::BLACK, 0.16 * clear)])
+                    .paint(r, foot);
+                return;
+            }
             Face::Dither => {
                 // Dots lie behind the line, and the voice draws them together below it.
                 use crate::widgets::scene::{scene, Kind};
@@ -1034,7 +1055,9 @@ impl Verse {
             width: b.width - 8.0,
             height: s.slab.1.at + 2.0 * pad,
         };
-        let light = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
+        // Brightest where the line begins.
+        let turn = std::f32::consts::FRAC_PI_2 * if line.rtl { -1.0 } else { 1.0 };
+        let light = gradient::Linear::new(Radians(turn))
             .add_stop(0.0, alpha(self.accent, a))
             .add_stop(0.55, alpha(self.accent, a * 0.35))
             .add_stop(1.0, alpha(self.accent, 0.0));
@@ -1347,6 +1370,7 @@ impl Verse {
                     | Face::Cards
                     | Face::Blueprint
                     | Face::Dither
+                    | Face::Mercury
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1423,6 +1447,8 @@ pub enum Voice {
     Drafted(Color),
     /// Made of dots until it is sung. The colour is the paper that shows between them.
     Develops(Color),
+    /// Filled with metal as it is sung: the darkest and the brightest tone of the letters.
+    Pours(Color, Color),
     /// A suit hops from word to word, and is another one every time.
     Hops(Color),
     /// Every word comes with the air a car leaves behind.
@@ -2201,6 +2227,37 @@ impl Sung {
                     put(r, wait, 1.0, clip);
                 }
                 put(r, ink, 1.0, if done >= 1.0 { clip } else { part });
+            }
+            Voice::Pours(dark, bright) => {
+                let full = Rectangle { width: at.x + p.size.width * done - clip.x, ..clip };
+                if done < 1.0 {
+                    put(r, wait, 1.0, clip);
+                }
+                if full.width <= 0.0 {
+                    return;
+                }
+                if size < 26.0 {
+                    return put(r, mix(dark, bright, 0.45), 1.0, full);
+                }
+                // The letters mirror a room: a bright sky, a dark horizon, and light from below.
+                let (top, tall) = (at.y + size * (self.leading * 0.5 - 0.42), size * 0.84);
+                let n = (size / 5.0).clamp(7.0, 14.0) as usize;
+                for i in 0..n {
+                    let y = |i: usize| match i {
+                        0 => clip.y,
+                        i if i >= n => clip.y + clip.height,
+                        i => (top + tall * i as f32 / n as f32).round(),
+                    };
+                    let band = Rectangle { y: y(i), height: y(i + 1) - y(i), ..full };
+                    let Some(band) = band.intersection(&clip) else { continue };
+                    let x = (i as f32 + 0.5) / n as f32;
+                    let tone = match x {
+                        x if x < 0.5 => 1.0 - 0.75 * x,
+                        x if x < 0.62 => 0.625 * (0.62 - x) / 0.12,
+                        x => 0.12 + 0.9 * (x - 0.62) / 0.38,
+                    };
+                    put(r, mix(dark, bright, tone.clamp(0.0, 1.0)), 1.0, band);
+                }
             }
             Voice::Drafted(paper) => {
                 let part =

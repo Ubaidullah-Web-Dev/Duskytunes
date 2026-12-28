@@ -258,6 +258,10 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Mercury => {
+                super::print::stream(p, (M, M - 34.0, w - 2.0 * M), 0.36, s.accent);
+                Dress { num: face::SHADE_BOLD, ..plain(face::CHROME_LIGHT, face::SHADE) }
+            }
             Face::Dither => {
                 // The sheet starts in colour and runs out into dots before the first words.
                 super::print::dotted(p, (0.0, 0.0, w, M), 6, s.accent, |x, y| {
@@ -385,7 +389,7 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     let empty = mix(s.paper, s.ink, 0.14);
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
-        Face::Ink => p.picture(pic, empty, at, disc(cx, cy, r), 0),
+        Face::Ink | Face::Mercury => p.picture(pic, empty, at, disc(cx, cy, r), 0),
         Face::Dither => {
             let cell = if n > 260.0 {
                 6

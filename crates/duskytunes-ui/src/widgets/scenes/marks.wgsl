@@ -14,6 +14,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 16: { return cards(at, size); }
         case 17: { return blueprint(at, size); }
         case 18: { return dither(at, size); }
+        case 19: { return mercury(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -41,6 +42,36 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+fn melt(a: f32, b: f32, k: f32) -> f32 {
+    let h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+fn mercury_d(v: vec2<f32>) -> f32 {
+    let a = atan2(v.y, v.x);
+    let w = 0.5 + 0.5 * (0.55 * sin(a + 1.1) + 0.45 * sin(a * 2.0 - 0.7));
+    let th = 3.6 + 5.4 * w * w;
+    var d = abs(length(v) - 22.0 - th * 0.4) - th;
+    d = melt(d, length(v - vec2(38.0, 20.0)) - 5.0, 9.0);
+    d = melt(d, length(v - vec2(-42.0, -16.0)) - 4.0, 9.0);
+    return min(d, length(v - vec2(47.0, -20.0)) - 3.0);
+}
+/// A ring of liquid metal. ink: paper, its dark and its bright side.
+fn mercury(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * 0.5) / u;
+    let d = mercury_d(v);
+    let shade = 1.0 - clamp(mercury_d(v - vec2(1.5, 6.0)) / 9.0, 0.0, 1.0);
+    let c = over(s.ink[0], vec4(0.0, 0.0, 0.0, 1.0), shade * shade * 0.18);
+    let g = vec2(mercury_d(v + vec2(0.3, 0.0)) - d, mercury_d(v + vec2(0.0, 0.3)) - d);
+    let n = g / max(length(g), 0.001) * clamp(1.0 + d / 5.0, 0.0, 1.0);
+    let nz = sqrt(max(1.0 - dot(n, n), 0.0));
+    let q = 2.0 * nz * n.y + 0.44 * nz * n.x + 0.1 * sin(v.x * 0.12 + 1.0);
+    var m = 1.0 - smoothstep(-0.06, 0.06, q) * 0.9;
+    m += 0.85 * smoothstep(0.16, 0.6, q);
+    m += pow(max(dot(vec3(n, nz), vec3(-0.42, -0.62, 0.66)), 0.0), 30.0);
+    return over(c, mix(s.ink[1], s.ink[2], clamp(m, 0.0, 1.0)), edge(d * u));
 }
 
 /// A lit ball over a floor, in dots. ink: paper, dots, the light.

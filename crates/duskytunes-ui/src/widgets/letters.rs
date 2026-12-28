@@ -59,7 +59,7 @@ impl Letters {
             size: Pixels(size),
             line_height: text::LineHeight::Relative(LINE),
             font: self.font,
-            align_x: text::Alignment::Left,
+            align_x: text::Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::Advanced,
             wrapping: text::Wrapping::None,

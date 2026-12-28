@@ -9,6 +9,7 @@ use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{mouse, renderer, Clipboard, Shell};
 use iced::{window, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme};
 use iced_wgpu::graphics::Viewport;
+use iced_wgpu::posing;
 use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -124,15 +125,31 @@ pub enum Kind {
     Veil,
     Crowd,
     Swell,
+    Ring,
+    Stream,
+    Rim,
+    Strand,
+    Blob,
+    Bead,
+    Joins,
+    Wet,
+    Spreads,
+    Splash,
+    Column,
+    Flow,
+    Slab,
+    Shine,
+    Shaft,
+    Hoop,
     Floor,
     Mark,
 }
 
 /// The interfaces that share the first book.
 const FIRST: usize = 8;
-/// The last two have the signs of all interfaces, and small pictures of the later ones for the
-/// settings.
-const BOOKS: usize = Face::ALL.len() - FIRST + 3;
+/// The last three have the room of the moving lyrics, the signs of all interfaces, and small pictures
+/// of the later ones for the settings.
+const BOOKS: usize = Face::ALL.len() - FIRST + 4;
 fn book(i: usize) -> &'static str {
     macro_rules! bound {
         ($f:literal) => {
@@ -152,6 +169,8 @@ fn book(i: usize) -> &'static str {
         9 => bound!("cards.wgsl"),
         10 => bound!("blueprint.wgsl"),
         11 => bound!("dither.wgsl"),
+        12 => bound!("mercury.wgsl"),
+        i if i == BOOKS - 3 => bound!("stage.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -249,6 +268,22 @@ impl Kind {
             Kind::Veil => (11, 9),
             Kind::Crowd => (11, 10),
             Kind::Swell => (11, 11),
+            Kind::Ring => (12, 4),
+            Kind::Stream => (12, 5),
+            Kind::Rim => (12, 6),
+            Kind::Strand => (12, 7),
+            Kind::Blob => (12, 8),
+            Kind::Bead => (12, 9),
+            Kind::Joins => (12, 10),
+            Kind::Wet => (12, 11),
+            Kind::Spreads => (12, 12),
+            Kind::Splash => (12, 13),
+            Kind::Column => (12, 14),
+            Kind::Flow => (12, 15),
+            Kind::Slab => (BOOKS - 3, 4),
+            Kind::Shine => (BOOKS - 3, 5),
+            Kind::Shaft => (BOOKS - 3, 6),
+            Kind::Hoop => (BOOKS - 3, 7),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -260,7 +295,17 @@ pub fn jumps(f: Face) -> bool {
     use Face::*;
     matches!(
         f,
-        Magazine | Comic | Deco | Desktop | Cinema | Chrono | Prix | Cards | Blueprint | Dither
+        Magazine
+            | Comic
+            | Deco
+            | Desktop
+            | Cinema
+            | Chrono
+            | Prix
+            | Cards
+            | Blueprint
+            | Dither
+            | Mercury
     )
 }
 
@@ -411,9 +456,32 @@ impl Scene {
             }
         }
         if let Some(all) = &self.lengths {
-            f[80..].copy_from_slice(&all[..]);
+            f[80..112].copy_from_slice(&all[..]);
         }
-        let stays = if self.live { stays(self.kind) } else { f32::INFINITY };
+        let mut bounds = bounds;
+        let mut stays = if self.live { stays(self.kind) } else { f32::INFINITY };
+        if let Some(p) = posing::now() {
+            // The box it is drawn into, and the picture in there. How large the picture itself is
+            // stands where the place of the others does.
+            let half = (bounds.width / 2.0, bounds.height / 2.0);
+            let Some(b) = p.around(half).and_then(|b| b.intersection(&posing::screen())) else {
+                return;
+            };
+            if b.width < 1.0 || b.height < 1.0 {
+                return;
+            }
+            let mid = p.rows[2][2].max(0.02);
+            for i in 0..3 {
+                let w = p.rows[2][i];
+                f[112 + i] = (p.rows[0][i] - b.x * w) / b.width;
+                f[116 + i] = (p.rows[1][i] - b.y * w) / b.height;
+                f[120 + i] = w;
+            }
+            (f[115], f[0], f[1]) = (1.0, bounds.width, bounds.height);
+            // How much larger it is seen, so that its edges stay sharp.
+            f[5] = p.rows[0][0].hypot(p.rows[1][0]) / mid;
+            (bounds, stays) = (b, 0.0);
+        }
         let (slot, kept) = (AtomicU32::new(0), AtomicU64::new(0));
         r.draw_primitive(
             bounds,
@@ -475,7 +543,7 @@ impl<'a> From<Scene> for Element<'a, Message> {
     }
 }
 
-const FLOATS: usize = 112;
+const FLOATS: usize = 124;
 const BYTES: u64 = (FLOATS * 4) as u64;
 
 #[derive(Debug)]
@@ -858,7 +926,7 @@ impl Pipeline for Press {
             label: Some("duskytunes scenes"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
@@ -912,7 +980,16 @@ impl Primitive for Sheet {
         let k = viewport.scale_factor();
         let mut f = *self.floats;
         f[..4].copy_from_slice(&[bounds.x * k, bounds.y * k, bounds.width * k, bounds.height * k]);
-        f[5] = k;
+        if f[115] > 0.5 {
+            // Its numbers count in points, the shader in pixels.
+            (f[2], f[3], f[119]) = (self.floats[0] * k, self.floats[1] * k, k);
+            for i in [112, 113, 116, 117, 120, 121] {
+                f[i] /= k;
+            }
+            f[5] = k * self.floats[5];
+        } else {
+            f[5] = k;
+        }
         if circuit(self.book, &f) {
             // Always on whole pixels, so that one picture is enough while the page slides.
             (f[0], f[1]) = (f[0].round(), f[1].round());
@@ -961,7 +1038,7 @@ mod tests {
         for k in (0..Kind::Heart as u8).filter(|k| *k != Kind::Sign as u8) {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
-        assert_eq!(FLOATS, 4 * (4 + 8 + 8 + 8));
+        assert_eq!(FLOATS, 4 * (4 + 8 + 8 + 8 + 3));
         assert_eq!(Face::Ink as usize, FIRST - 1);
     }
     /// A shader mistake would otherwise only show by crashing the window.

@@ -102,7 +102,7 @@ fn spec<'a, F: Copy>(content: &'a str, size: f32, font: F, lh: f32) -> text::Tex
         size: Pixels(size),
         line_height: text::LineHeight::Relative(lh),
         font,
-        align_x: text::Alignment::Left,
+        align_x: text::Alignment::Default,
         align_y: Vertical::Top,
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::None,

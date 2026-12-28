@@ -297,7 +297,7 @@ pub fn nav(app: &App) -> El<'_> {
     for (i, (name, _, page)) in PAGES.into_iter().enumerate() {
         let on = here(app, page);
         let ink = if on { l.p.ink } else { quiet(app) };
-        let word = link(label(name).size(size), ink, l.p.ink, { go(app, page) });
+        let word = link(label(name).size(size), ink, l.p.ink, go(app, page));
         let word = container(word).padding([7, if slim(app) { 6 } else { 12 }]);
         let word: El = if on {
             stack![word].push_under(swipe(marker(l), i as f32 * 5.0)).into()

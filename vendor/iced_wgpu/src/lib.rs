@@ -25,6 +25,7 @@
 pub mod fading;
 pub mod shining;
 pub mod dotting;
+pub mod posing;
 pub mod slicing;
 pub mod tilting;
 pub mod toning;
@@ -912,12 +913,17 @@ impl core::image::Renderer for Renderer {
         mut clip_bounds: Rectangle,
     ) {
         image.opacity *= fading::seen();
-        let angle = tilting::turned(&mut bounds, &mut clip_bounds);
-        if angle.is_some() || slicing::is_cut(&image.border_radius) {
-            image.rotation = crate::core::Radians(angle.unwrap_or(tilting::FLAG));
+        let (layer, transformation) = self.layers.current_mut();
+        if let Some(place) = posing::noted(transformation) {
+            image.rotation = crate::core::Radians(place);
+            image.snap = false;
+            layer.draw_raster(image, bounds, clip_bounds, Transformation::IDENTITY);
+            return;
+        }
+        if let Some(angle) = tilting::turned(&mut bounds, &mut clip_bounds) {
+            image.rotation = crate::core::Radians(angle);
             image.snap = false;
         }
-        let (layer, transformation) = self.layers.current_mut();
         layer.draw_raster(image, bounds, clip_bounds, transformation);
     }
 }

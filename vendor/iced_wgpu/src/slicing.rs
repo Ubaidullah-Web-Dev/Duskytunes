@@ -1,6 +1,7 @@
 //! Shows only a part of a picture, cut at any angle, or bends it. Like in `toning.rs` the numbers
-//! travel in the corners, so nothing else has to know. Lengths are parts of a unit the caller
-//! chooses, from the middle of the box of the picture.
+//! travel in the corners, so nothing else has to know. Only pictures that stand in space
+//! (`posing.rs`) can do it. Lengths are parts of a unit the caller chooses, from the middle of the
+//! box of the picture.
 
 use crate::core::border::Radius;
 
@@ -31,6 +32,32 @@ pub enum Cut {
     Ripple { amount: f32, length: f32, phase: f32 },
     /// Strips that are pushed to the sides.
     Strips { pitch: f32, amount: f32, seed: f32 },
+    /// Splinters that fly off. `part`: how much is there, `seed`: a whole number.
+    Shatter { cell: f32, far: f32, seed: f32, part: f32 },
+    /// Burns away, with a glowing edge in the colour of the tint.
+    Burn { part: f32, seed: f32 },
+    /// Drifts away like smoke.
+    Smoke { part: f32, far: f32, seed: f32 },
+    /// Soaks in from its middle, like ink into paper. `half`: how far that is.
+    Bleed { part: f32, seed: f32, half: f32 },
+    /// Turned around its middle, less and less further out.
+    Swirl { turn: f32, radius: f32 },
+    /// Tiles that grow one after the other.
+    Tiles { cell: f32, part: f32, lean: f32 },
+    /// Swept over by the hand of a clock.
+    Clock { angle: f32, part: f32 },
+    /// Larger under a round glass.
+    Lens { at: f32, radius: f32, power: f32 },
+    /// Every second strip from the other side.
+    Weave { pitch: f32, amount: f32, seed: f32 },
+    /// Runs down in drips.
+    Melt { far: f32, pitch: f32, seed: f32 },
+    /// As a flag in the wind.
+    Flag { amount: f32, length: f32, phase: f32 },
+    /// Every grain flies by itself. `part` and `seed` as in `Shatter`.
+    Dust { cell: f32, far: f32, seed: f32, part: f32 },
+    /// All of it.
+    Whole,
 }
 
 impl Cut {
@@ -48,12 +75,25 @@ impl Cut {
             Cut::Pixels { cell } => (7.0, cell * k, 0.0, 0.0),
             Cut::Ripple { amount, length, phase } => (8.0, amount * k, length * k, phase),
             Cut::Strips { pitch, amount, seed } => (9.0, pitch * k, amount * k, seed),
+            Cut::Shatter { cell, far, seed, part } => (10.0, cell * k, far * k, both(seed, part)),
+            Cut::Burn { part, seed } => (11.0, part, seed, k),
+            Cut::Smoke { part, far, seed } => (12.0, part, far * k, seed),
+            Cut::Bleed { part, seed, half } => (13.0, part, seed, half * k),
+            Cut::Swirl { turn, radius } => (14.0, turn, radius * k, 0.0),
+            Cut::Tiles { cell, part, lean } => (15.0, cell * k, part, lean),
+            Cut::Clock { angle, part } => (16.0, angle, part, 0.0),
+            Cut::Lens { at, radius, power } => (17.0, at * k, radius * k, power),
+            Cut::Weave { pitch, amount, seed } => (18.0, pitch * k, amount * k, seed),
+            Cut::Melt { far, pitch, seed } => (19.0, far * k, pitch * k, seed),
+            Cut::Flag { amount, length, phase } => (20.0, amount * k, length * k, phase),
+            Cut::Dust { cell, far, seed, part } => (21.0, cell * k, far * k, both(seed, part)),
+            Cut::Whole => (22.0, 0.0, 0.0, 0.0),
         };
         Radius { top_left: FLAG + kind * STEP, top_right: a, bottom_right: b, bottom_left: c }
     }
 }
 
-/// Only the shader for turned pictures can do it.
-pub(crate) fn is_cut(r: &Radius) -> bool {
-    r.top_left >= FLAG
+/// A whole number and a part from 0 to 1 in one.
+fn both(whole: f32, part: f32) -> f32 {
+    whole.floor() + part.clamp(0.0, 0.999)
 }

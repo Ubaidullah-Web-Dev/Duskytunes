@@ -33,7 +33,7 @@ pub fn shout(words: impl Into<String>, size: f32, fill: Color, line: Color) -> S
         line,
         thick: (size * 0.045).max(2.0),
         shadow: 0.0,
-        align: text::Alignment::Left,
+        align: text::Alignment::Default,
         lines: None,
         width: Length::Shrink,
     }
@@ -117,6 +117,11 @@ impl<M> Widget<M, Theme, Renderer> for Shout {
         let sizes = [room, self.size, self.leading].map(f32::to_bits);
         let key = (self.words.clone(), sizes, look);
         if s.key != key || s.size == 0.0 {
+            // A single centred line from right to left would be set outside its box.
+            let from_right = self
+                .words
+                .chars()
+                .any(|c| matches!(u32::from(c), 0x0590..=0x08ff | 0xfb1d..=0xfefc));
             let mut size = self.size;
             loop {
                 let bounds = Size::new(
@@ -136,7 +141,7 @@ impl<M> Widget<M, Theme, Renderer> for Shout {
                     size: Pixels(size),
                     line_height: text::LineHeight::Relative(self.leading),
                     font: self.font,
-                    align_x: self.align,
+                    align_x: if from_right { text::Alignment::Default } else { self.align },
                     align_y: Vertical::Top,
                     shaping: text::Shaping::Advanced,
                     wrapping: text::Wrapping::Word,

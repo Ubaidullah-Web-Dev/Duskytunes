@@ -31,6 +31,7 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        Face::Mercury => (l.p.ink, l.p.paper),
         Face::Dither => (l.p.ink, l.p.paper),
         // Gone over with the coloured pencil.
         Face::Blueprint => (l.accent, l.on_accent(l.accent)),

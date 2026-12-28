@@ -43,6 +43,8 @@ enum Manner {
     Pens,
     /// Dots gather until they are a sheet, and the rest comes out of it.
     Gathers,
+    /// A drop falls and spreads out until it is a sheet.
+    Spreads,
     /// A bar races across, and the rest follows behind it.
     Races { bar: f32 },
 }
@@ -62,6 +64,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Mercury => (Manner::Spreads, 420),
         Face::Dither => (Manner::Gathers, 360),
         Face::Blueprint => (Manner::Pens, 340),
         Face::Cards => (Manner::Grow { small: 0.72, past: 1.0, rise: -34.0 }, 320),
@@ -246,7 +249,7 @@ fn uncovered(
                 (c.width, c.height) = (0.0, 0.0);
             }
         }
-        Manner::Grow { .. } | Manner::Tower | Manner::Gathers => {}
+        Manner::Grow { .. } | Manner::Tower | Manner::Gathers | Manner::Spreads => {}
     }
     if c.width >= b.width {
         c.width += SHADOW;
@@ -452,6 +455,23 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                     scene(Kind::Shade, &p, &[ground]).paint(r, b);
                 });
                 iced_wgpu::fading::faded((k - 0.42) / 0.58, || {
+                    r.with_layer(*viewport, |r| {
+                        c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
+                    });
+                });
+                return;
+            }
+            Manner::Spreads => {
+                let (ground, round) = self.veil.map_or((self.edge, 26.0), |v| (v.0, v.1.top_left));
+                let ground = Color { a: 1.0, ..ground };
+                let [dark, bright] = face::metal(self.edge);
+                let e = back(k, 0.9).clamp(0.0, 1.0);
+                r.with_layer(*viewport, |r| {
+                    use super::scene::{scene, Kind};
+                    let p = [e, round, self.from.0, self.from.1];
+                    scene(Kind::Spreads, &p, &[dark, bright, ground]).paint(r, b);
+                });
+                iced_wgpu::fading::faded((k - 0.5) / 0.5, || {
                     r.with_layer(*viewport, |r| {
                         c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
                     });

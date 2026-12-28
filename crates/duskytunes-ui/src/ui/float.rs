@@ -22,6 +22,8 @@ pub fn corner(l: &Look, large: bool) -> f32 {
     match face::now() {
         Face::Material if large => 32.0,
         Face::Material => 22.0,
+        Face::Mercury if large => 30.0,
+        Face::Mercury => 20.0,
         Face::Glass if large => 34.0,
         Face::Glass => 22.0,
         Face::Deco if large => l.slab(),
@@ -57,6 +59,10 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Cinema => {
             let dark = if l.paper_dark() { 0.55 } else { 0.24 };
             (edge(alpha(l.p.ink, 0.2), 1.0), soft(dark, 14.0, 40.0))
+        }
+        Face::Mercury => {
+            let (dark, line) = if l.paper_dark() { (0.6, 0.12) } else { (0.26, 0.0) };
+            (edge(alpha(l.p.ink, line), 1.0), soft(dark, 16.0, 48.0))
         }
         Face::Dither => {
             let dark = if l.paper_dark() { 0.6 } else { 0.22 };
@@ -172,6 +178,7 @@ pub fn opening<'a>(
         | Face::Cards
         | Face::Blueprint
         | Face::Dither
+        | Face::Mercury
         | Face::Prix => l.accent,
         _ => l.p.ink,
     };
@@ -221,6 +228,10 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
         Face::Desktop => bar(l, words, None),
         Face::Cinema => loud(face::TITLE, 36.0, l.p.ink).fill().into(),
+        Face::Mercury => {
+            let drop = super::faces::mercury::drop(l, 2, 30.0);
+            row![drop, set(face::CHROME, 23.0)].spacing(12).align_y(Center).into()
+        }
         Face::Dither => {
             let ball = super::faces::dither::ball(24.0, l.accent);
             row![ball, set(face::GRAIN, 34.0)].spacing(12).align_y(Center).into()
@@ -314,6 +325,7 @@ pub fn menu_pad() -> f32 {
         Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
         Face::Cinema => 34.0,
+        Face::Mercury => 24.0,
         Face::Dither => 24.0,
         Face::Blueprint => 26.0,
         Face::Cards => 25.0,
@@ -341,6 +353,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Desktop => icon("check", fs::LG).color(on).into(),
         // The dot in the corner of a film that calls for the next reel.
         Face::Cinema => dot(9.0, 9.0, l.accent, 4.5),
+        Face::Mercury => super::faces::mercury::drop(l, 0, 20.0),
         Face::Dither => super::faces::dither::ball(14.0, l.accent),
         Face::Blueprint => super::faces::blueprint::tick(15.0, l.accent),
         Face::Cards => super::faces::cards::pip(1, 14.0, l.accent),
@@ -444,6 +457,7 @@ pub fn extra() -> f32 {
         Face::Desktop => 8.0,
         Face::Cosmos | Face::Deco => 12.0,
         Face::Cinema => 18.0,
+        Face::Mercury => 13.0,
         Face::Dither => 11.0,
         Face::Blueprint => 12.0,
         Face::Cards => 14.0,
@@ -478,6 +492,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
         Face::Desktop => Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
         Face::Cinema => Border { radius: 2.0.into(), ..Border::default() },
+        Face::Mercury => Border { radius: 14.0.into(), ..Border::default() },
         Face::Dither => Border::default(),
         Face::Blueprint => Border { color: l.p.paper, width: 1.0, radius: 0.0.into() },
         Face::Cards => Border { radius: 6.0.into(), ..Border::default() },
@@ -586,6 +601,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(if hot { accent } else { alpha(t.p.ink, 0.3) }, 1.0, 2.0),
                     Shadow::default(),
                 ),
+                Face::Mercury => (
+                    if hot { mix(t.p.paper_lift, accent, 0.14) } else { alpha(t.p.ink, 0.07) },
+                    edge(Color::TRANSPARENT, 0.0, 18.0),
+                    Shadow::default(),
+                ),
                 Face::Dither => (
                     if hot { mix(t.p.paper_lift, accent, 0.12) } else { t.p.paper_lift },
                     edge(if hot { accent } else { alpha(t.p.ink, 0.42) }, 1.0, 0.0),
@@ -653,6 +673,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         }
         Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
         Face::Cinema => (l.accent, edge(Color::TRANSPARENT, 0.0, 2.0), None),
+        Face::Mercury => (l.accent, edge(Color::TRANSPARENT, 0.0, 16.0), None),
         Face::Dither => (l.accent, none, Some(3.0)),
         Face::Blueprint => (l.p.ink, none, None),
         Face::Cards => (super::faces::cards::paper(l), edge(Color::TRANSPARENT, 0.0, 5.0), None),

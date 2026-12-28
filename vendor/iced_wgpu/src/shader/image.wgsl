@@ -19,6 +19,13 @@ struct VertexInput {
     @location(7) atlas_scale: vec2<f32>,
     @location(8) layer: i32,
     @location(9) snap: u32,
+    // Duskytunes: for a picture that stands in space (`posing.rs`).
+    @location(10) row_x: vec4<f32>,
+    @location(11) row_y: vec4<f32>,
+    @location(12) row_w: vec4<f32>,
+    @location(13) turned: vec4<f32>,
+    @location(14) tint: vec4<f32>,
+    @location(15) shine: vec4<f32>,
 }
 
 struct VertexOutput {
@@ -37,6 +44,12 @@ struct VertexOutput {
     @location(9) @interpolate(flat) light: vec4<f32>,
     // Duskytunes: how far one pixel is in the picture.
     @location(10) @interpolate(flat) pixel: vec2<f32>,
+    // Duskytunes: how far it moved (and more to the sides), where its gleam is, its colours, a tint,
+    // and how strong and wide the gleam is.
+    @location(11) @interpolate(flat) way: vec4<f32>,
+    @location(12) @interpolate(flat) turned: vec4<f32>,
+    @location(13) @interpolate(flat) tint: vec4<f32>,
+    @location(14) @interpolate(flat) shine: vec4<f32>,
 }
 
 fn unpacked(c: f32) -> vec3<f32> {
@@ -64,8 +77,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     let center = input.center;
 
     var corners4 = input.border_radius;
-    let sliced = corners4.x > 5.0e7;
-    let dotted = corners4.x > 3.3e7 && !sliced;
+    let dotted = corners4.x > 3.3e7 && corners4.x < 5.0e7;
     out.pixel = input.atlas_scale / (tile.zw * globals.scale_factor);
     if (dotted) {
         // How much of it is clear, and how large a dot is (`dotting.rs`).
@@ -73,10 +85,33 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         out.light = vec4(unpacked(corners4.z), max(round(floor((corners4.x - 3.5e7) / 8000.0) / 4.0 * globals.scale_factor), 1.0));
         corners4 = vec4(0.0);
     }
-    if (corners4.x > 1.9e7 && !sliced) {
+    if (corners4.x > 1.9e7) {
         out.dark = vec4(unpacked(corners4.y), (corners4.w % 100.0) / 99.0);
         out.light = vec4(unpacked(corners4.z), 1.0);
         corners4 = vec4(floor(corners4.w / 100.0) / 4.0);
+    }
+
+    if (input.rotation >= 20000.0) {
+        let k = globals.scale_factor;
+        let half = input.clip_bounds.zw / 2.0;
+        let place = input.clip_bounds.xy + half + (corner * 2.0 - 1.0) * (half + 1.0);
+        let flat_ = vec3(place, 1.0);
+        let at = vec3(dot(input.row_x.xyz, flat_), dot(input.row_y.xyz, flat_), dot(input.row_w.xyz, flat_));
+        out.position = globals.transform * vec4(k * at.xy, 0.0, at.z);
+        out.uv = input.atlas_pos + (place - tile.xy) / tile.zw * input.atlas_scale;
+        out.clip_bounds = k * input.clip_bounds;
+        out.border_radius = input.border_radius;
+        out.atlas = vec4(input.atlas_pos, input.atlas_pos + input.atlas_scale);
+        out.layer = input.layer;
+        out.opacity = input.opacity;
+        out.tilted = 9.0;
+        out.local = k * (place - input.clip_bounds.xy - half);
+        out.light = vec4(input.atlas_scale / (tile.zw * k), k * half.y, f32(input.snap));
+        out.way = vec4(input.row_x.w, input.row_y.w, input.row_w.w, input.shine.z) * k;
+        out.turned = input.turned;
+        out.tint = input.tint;
+        out.shine = vec4(input.shine.x, input.shine.y * k, 0.0, input.shine.w);
+        return out;
     }
 
     // Duskytunes: the box is turned around its own middle, by the same angle as the picture.
@@ -98,11 +133,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         // Only the parts of a picture too large for one page are snapped here.
         out.tilted = 1.0 + f32(input.snap);
         out.local = globals.scale_factor * local;
-        if (sliced) {
-            // Which part of the picture shows (`slicing.rs`), and how far one pixel is in it.
-            out.border_radius = input.border_radius;
-            out.light = vec4(input.atlas_scale / (tile.zw * globals.scale_factor), globals.scale_factor * half.y, 1.0);
-        }
         if (dotted) { out.border_radius = input.border_radius; }
         return out;
     }
@@ -176,7 +206,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return out;
 }
 
-// Duskytunes: a picture of which only a part shows, or which is bent (`slicing.rs`).
+// Duskytunes: a picture that stands in space (`posing.rs`), of which only a part may show, or which is
+// bent (`slicing.rs`).
 fn chance(p: vec2<f32>) -> f32 {
     var q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -187,17 +218,30 @@ fn rough(x: f32) -> f32 {
     let f = x - i;
     return mix(chance(vec2(i, 3.0)), chance(vec2(i + 1.0, 3.0)), f) - 0.5;
 }
-fn sliced(input: VertexOutput) -> vec4<f32> {
+fn cloud(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let low = mix(chance(i + 90.0), chance(i + vec2(91.0, 90.0)), u.x);
+    let high = mix(chance(i + vec2(90.0, 91.0)), chance(i + 91.0), u.x);
+    return mix(low, high, u.y);
+}
+fn clouds(p: vec2<f32>) -> f32 {
+    return cloud(p) * 0.6 + cloud(p * 2.3 + 7.0) * 0.28 + cloud(p * 5.1 + 3.0) * 0.12;
+}
+/// What is seen at one place of the box, already multiplied with how much of it there is.
+fn part_at(input: VertexOutput, p: vec2<f32>) -> vec4<f32> {
     let kind = i32(round((input.border_radius.x - 6.0e7) / 1.0e6));
     let a = input.border_radius.y;
     let b = input.border_radius.z;
     let c = input.border_radius.w;
     let h = input.light.z;
     let half = input.clip_bounds.zw / 2.0;
-    let q = input.local / h;
+    let q = p / h;
     let along = vec2(cos(a), sin(a));
     var by = vec2(0.0);
     var see = 1.0;
+    var heat = 0.0;
     switch kind {
         case 0: {
             let d = dot(q, along);
@@ -205,7 +249,7 @@ fn sliced(input: VertexOutput) -> vec4<f32> {
         }
         case 1, 6: {
             // How much is there at this place.
-            let x = 0.5 + 0.5 * sign(c) * input.local.x / half.x;
+            let x = 0.5 + 0.5 * sign(c) * p.x / half.x;
             let there = b * (1.0 + abs(c)) - abs(c) * x;
             if (kind == 1) {
                 see = clamp((there - chance(floor(q / a) + 40.0)) * 9.0, 0.0, 1.0);
@@ -230,17 +274,151 @@ fn sliced(input: VertexOutput) -> vec4<f32> {
         case 8: {
             by = a * vec2(sin(q.y * 6.2832 / b + c), 0.45 * cos(q.x * 6.2832 / b + c * 1.3));
         }
-        default: { by.x = b * (chance(vec2(floor(q.y / a) + 60.0, c)) * 2.0 - 1.0); }
+        case 9: { by.x = b * (chance(vec2(floor(q.y / a) + 60.0, c)) * 2.0 - 1.0); }
+        case 10: {
+            // The splinter this place belongs to.
+            let seed = floor(c);
+            let i = floor(q / a);
+            var near = 9.0;
+            var own = vec2(0.0);
+            var mid = vec2(0.0);
+            for (var n = 0; n < 9; n++) {
+                let g = i + vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0);
+                let m = (g + vec2(chance(g + 50.0 + seed), chance(g + vec2(150.0, 50.0) + seed))) * a;
+                let d = length(q - m);
+                if (d < near) { near = d; own = g; mid = m; }
+            }
+            let r = chance(own + 77.0 + seed);
+            let out = mid / max(length(mid), 0.2);
+            by = -(out * 0.8 + (vec2(r, chance(own + 33.0 + seed)) - 0.5) * 1.3) * b * (0.4 + 0.9 * r);
+            see = clamp((fract(c) * 1.3 - r) * 6.0 + 0.3, 0.0, 1.0);
+        }
+        case 11: {
+            let e = a * 1.24 - clouds(q * 3.4 / max(c, 0.01) + b);
+            see = smoothstep(0.0, 0.035, e);
+            heat = (1.0 - smoothstep(0.03, 0.2, e)) * step(a, 0.999);
+        }
+        case 12: {
+            let v = vec2(clouds(q * 1.3 + c), clouds(q * 1.3 + c + 30.0)) - 0.5;
+            by = (v * 1.8 + vec2(0.0, 0.6)) * b;
+            see = smoothstep(0.0, 0.42, a * 1.45 - clouds(q * 1.9 + v * 1.5 + c));
+        }
+        case 13: {
+            let d = length(q * vec2(0.55, 1.0)) / max(c, 0.01) + (clouds(q * 3.0 + b) - 0.5) * 0.7;
+            see = 1.0 - smoothstep(a * 1.5 - 0.22, a * 1.5, d);
+        }
+        case 14: {
+            let turn = a * exp(-dot(q, q) / (b * b));
+            by = vec2(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn)) - q;
+        }
+        case 15: {
+            let g = floor(q / a);
+            let x = 0.5 + 0.35 * sign(c) * (g.x + 0.5) * a * h / half.x + 0.15 * (g.y + 0.5) * a * h / half.y;
+            let there = clamp(b * (1.0 + abs(c)) - abs(c) * x, 0.0, 1.0);
+            let t = there * there * (3.0 - 2.0 * there);
+            let f = fract(q / a) - 0.5;
+            see = clamp((t * 0.5 - max(abs(f.x), abs(f.y))) * a * h + 0.5, 0.0, 1.0);
+            see = max(see, step(0.998, t)) * step(0.01, t);
+            by = f * a * (1.0 / max(t, 0.05) - 1.0);
+        }
+        case 16: {
+            let x = fract((atan2(q.y, q.x) - a) / 6.2831853);
+            see = clamp((b - x) * 6.2831853 * length(q) * h + 0.5, 0.0, 1.0);
+            see = max(see, step(0.999, b)) * step(0.001, b);
+        }
+        case 17: {
+            let v = q - vec2(a, 0.0);
+            by = -v * c * exp(-dot(v, v) / (b * b));
+        }
+        case 18: {
+            let row = floor(q.y / a);
+            by.x = b * select(-1.0, 1.0, fract(row * 0.5) > 0.25) * (0.6 + 0.8 * chance(vec2(row + 60.0, c)));
+        }
+        case 19: {
+            let x = q.x / b;
+            let drip = cloud(vec2(x + c, 4.0)) * 0.75 + cloud(vec2(x * 2.7 + c, 9.0)) * 0.25;
+            by.y = -a * drip * drip * 2.0 * smoothstep(-0.9, 0.9, q.y);
+        }
+        case 20: {
+            let w = q.x * 6.2831853 / b + c;
+            by = a * vec2(0.35 * cos(w), sin(w));
+        }
+        case 21: {
+            let seed = floor(c);
+            let g = floor(q / a);
+            let r = chance(g + 20.0 + seed);
+            let turn = 6.2831853 * chance(g + 70.0 + seed);
+            by = -vec2(cos(turn), sin(turn)) * b * (0.2 + 0.9 * r);
+            see = clamp((fract(c) * 1.2 - r) * 7.0 + 0.2, 0.0, 1.0);
+        }
+        default: {}
     }
-    if (see <= 0.0) { discard; }
-    let uv = input.uv + by * h * input.light.xy;
+    if (see <= 0.0) { return vec4(0.0); }
+    let uv = input.uv + (p - input.local + by * h) * input.light.xy;
+    // Of a picture in parts the next part shows what is here.
+    let next = i32(input.light.w);
+    if (((next & 1) == 1 && uv.x >= input.atlas.z) || ((next & 2) == 2 && uv.y >= input.atlas.w)) { return vec4(0.0, 0.0, 0.0, -1.0); }
+    // The picture may end before its box does.
+    if (any(uv < input.atlas.xy) || any(uv > input.atlas.zw)) { return vec4(0.0); }
     let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));
     let there = clamp(uv, input.atlas.xy + texel, input.atlas.zw - texel);
-    // The picture may end before its box does.
-    let own = all(uv >= input.atlas.xy) && all(uv <= input.atlas.zw);
-    let off = max(abs(input.local.x) - half.x, abs(input.local.y) - half.y);
-    let colour = textureSampleLevel(u_texture, u_sampler, there, input.layer, 0.0);
-    return colour * vec4<f32>(1.0, 1.0, 1.0, see * clamp(0.5 - off, 0.0, 1.0) * input.opacity * f32(own));
+    let off = max(abs(p.x) - half.x, abs(p.y) - half.y);
+    var colour = textureSampleLevel(u_texture, u_sampler, there, input.layer, 0.0);
+    colour.a *= see * clamp(0.5 - off, 0.0, 1.0);
+    if (heat > 0.0) {
+        let hot = input.tint.rgb;
+        colour = vec4(mix(colour.rgb, mix(hot, vec3(1.0), 0.6 * heat), min(heat * 1.5, 1.0)), colour.a);
+    }
+    return vec4(colour.rgb * colour.a, colour.a);
+}
+fn in_space(input: VertexOutput) -> vec4<f32> {
+    let p = input.local;
+    let way = input.way.xy + input.turned.xy * p.x + input.turned.zw * p.y;
+    let far = length(way);
+    let fine = input.shine.w;
+    // One look for what rests, more for what moves or is much smaller than it was made.
+    var n = 1;
+    if (far > 0.9 * fine) { n = i32(clamp(far / (3.2 * fine), 3.0, 10.0)); }
+    if (fine > 1.6) { n = max(n, 4); }
+    var sum = vec4(0.0);
+    var lost = 0;
+    if (n == 1) {
+        sum = max(part_at(input, p), vec4(0.0));
+    } else {
+        // Every pixel begins at another place, so no copies can be told apart.
+        let from_ = fract(52.9829189 * fract(dot(floor(input.position.xy), vec2(0.06711056, 0.00583715))));
+        let spread = select(0.0, fine, fine > 1.6);
+        for (var i = 0; i < n; i++) {
+            let k = (f32(i) + from_) / f32(n) - 0.5;
+            let side = vec2(k, fract(f32(i) * 0.618 + from_) - 0.5) * spread;
+            let one = part_at(input, p + way * k + side);
+            if (one.a >= 0.0) { sum += one; } else { lost += 1; }
+        }
+        // The next part is laid over this one, so where they meet this one has to be whole.
+        sum /= f32(max(n - lost, 1));
+    }
+    let parts = input.way.w;
+    // Of a picture in parts everyone does this only on its own ground.
+    let side = i32(input.light.w);
+    let own = !(((side & 1) == 1 && input.uv.x >= input.atlas.z) || ((side & 2) == 2 && input.uv.y >= input.atlas.w)
+        || ((side & 4) == 4 && input.uv.x < input.atlas.x) || ((side & 8) == 8 && input.uv.y < input.atlas.y));
+    if (parts > 0.3 && own) {
+        // The colours beside it only show where the picture is not.
+        let one = max(part_at(input, p + vec2(parts, 0.0)).a, 0.0);
+        let two = max(part_at(input, p - vec2(parts, parts * 0.2)).a, 0.0);
+        let a = input.tint.rgb;
+        let left = 1.0 - sum.a;
+        sum += vec4(a * one, one) * left * 0.8;
+        sum += vec4(a.brg * two, two) * (1.0 - sum.a) * 0.8;
+    }
+    if (sum.a <= 0.002) { discard; }
+    var c = sum.rgb / sum.a;
+    if (input.shine.x > 0.0) {
+        let d = (p.x + p.y * 0.35 - input.way.z) / input.shine.y;
+        c = mix(c, vec3(1.0), clamp(input.shine.x * exp(-d * d), 0.0, 1.0));
+    }
+    c = mix(c, input.tint.rgb, input.tint.a);
+    return vec4(c, sum.a * input.opacity);
 }
 
 // Duskytunes: a picture in square dots (`dotting.rs`). When a dot appears depends on its place among
@@ -309,8 +487,8 @@ fn dots(input: VertexOutput, q: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    if (input.border_radius.x > 5.0e7) {
-        return sliced(input);
+    if (input.tilted > 5.0) {
+        return in_space(input);
     }
     if (input.border_radius.x > 3.3e7) {
         if (input.tilted > 0.5) {

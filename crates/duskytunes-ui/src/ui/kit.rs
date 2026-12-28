@@ -773,6 +773,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Mercury => (f::SHADE_BOLD, 16.5),
         Face::Dither => (f::SHADE_BOLD, 16.5),
         Face::Blueprint => (f::PLAN_BOLD, 17.0),
         Face::Cards => (f::CARD, 17.0),

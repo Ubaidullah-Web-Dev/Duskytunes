@@ -1317,6 +1317,7 @@ impl App {
                             | Face::Cards
                             | Face::Blueprint
                             | Face::Dither
+                            | Face::Mercury
                     );
                 self.lyrics.held = false;
             }

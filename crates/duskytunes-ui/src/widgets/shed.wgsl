@@ -59,6 +59,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var wide = 0.0;
     var push = 0.0;
     var fade = 1.2;
+    var rim = s.rim.rgb;
     switch kind {
         // Minimal: two edges part from where it was pressed.
         case 1: {
@@ -161,6 +162,25 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Mercury: a puddle runs out from the place, and drops ahead of it run into it.
+        case 19: {
+            let r = far * 1.16 * t * t * (2.2 - 1.2 * t);
+            d = length(v) - r * (1.0 + 0.05 * sin(turn * 3.0 + t * 4.0) + 0.035 * sin(turn * 7.0 - t * 6.0));
+            for (var i = 0; i < 9; i++) {
+                let n = f32(i);
+                let a = n * 0.698 + 0.4 * hash(vec2(n, 1.0));
+                let m = vec2(cos(a), sin(a)) * (r * 1.14 + 60.0 * hash(vec2(n, 2.0)) * smoothstep(0.0, 0.2, t));
+                let e = length(v - m) - (r * 0.05 + 16.0 * hash(vec2(n, 4.0))) * smoothstep(0.02, 0.2, t);
+                let h = max(90.0 - abs(d - e), 0.0) / 90.0;
+                d = min(d, e) - h * h * 22.5;
+            }
+            // Its edge is round and mirrors the room.
+            wide = 20.0 * (1.0 - t * t);
+            push = 26.0 * exp(-max(d, 0.0) / 24.0) * (1.0 - t);
+            let q = clamp(d / max(wide, 0.1) * 2.0 - 1.0, -1.0, 1.0);
+            let up = q * v.y / max(length(v), 1.0) + 0.2 * q * v.x / max(length(v), 1.0) + 0.1 * sin(turn * 3.0);
+            rim = mix(vec3(0.05, 0.055, 0.085), vec3(1.0), clamp(1.0 - smoothstep(-0.12, 0.02, up) + 0.9 * smoothstep(0.14, 0.7, up), 0.0, 1.0));
+        }
         // Dither: it falls apart in square dots, first where it was pressed.
         case 18: {
             let cell = 6.0;
@@ -237,6 +257,6 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (wide > 0.0) {
         line = clamp((wide - d) * k + 0.5, 0.0, 1.0) * s.rim.a;
     }
-    let c = mix(was, s.rim.rgb, line);
+    let c = mix(was, rim, line);
     return vec4(c * stays, stays);
 }

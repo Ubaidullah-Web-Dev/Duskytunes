@@ -101,6 +101,7 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![edge(), sheet, edge()].into()
         }
+        Face::Mercury => container(all).height(Fill).style(plate_bare(l.p.paper_lift, 30.0)).into(),
         Face::Dither => {
             let all = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             dither::based(l, all)
@@ -162,6 +163,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Cosmos => (21.0, l.accent),
         Face::Scrapbook => (33.0, l.p.ink),
         Face::Cinema => (25.0, l.p.ink),
+        Face::Mercury => (16.0, l.p.ink),
         Face::Dither => (27.0, l.p.ink),
         Face::Blueprint => (19.0, l.p.ink),
         Face::Cards => (22.0, l.p.ink),
@@ -194,6 +196,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Deco => (l.p.ink, 23.0),
         Face::Desktop => (Color::WHITE, 17.0),
         Face::Cinema => (l.p.ink, 26.0),
+        Face::Mercury => (l.p.ink, 19.0),
         Face::Dither => (l.p.ink, 25.0),
         Face::Blueprint => (l.p.ink, 19.0),
         Face::Cards => (l.p.ink, 21.0),
@@ -245,6 +248,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         Face::Scrapbook => card(art(66.0, 0.0)).into(),
         Face::Deco => card(deco::framed(l, art(56.0, 0.0), 56.0).into()).into(),
+        Face::Mercury => card(art(58.0, 29.0)).into(),
         Face::Dither => card(art(60.0, 0.0)).into(),
         Face::Blueprint => {
             let pic = blueprint::cover(app, &t.thumbnail(), 62.0, "music");
@@ -300,6 +304,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Scrapbook | Face::Deco => art(46.0, 0.0),
         Face::Desktop => art(40.0, 0.0),
         Face::Cinema => cinema::still(app, &t.thumbnail(), (76.0, 43.0), 2.0, "music"),
+        Face::Mercury => art(44.0, 22.0),
         Face::Dither => dither::place(app, &t.thumbnail(), n),
         Face::Blueprint => blueprint::place(app, &t.thumbnail(), n),
         Face::Cards => cards::place(l, art(40.0, 1.5), n, app.pb.current_index),

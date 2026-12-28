@@ -84,7 +84,7 @@ fn words(s: &str, size: f32, font: iced::Font) -> Para {
         size: Pixels(size),
         line_height: text::LineHeight::Relative(1.25),
         font,
-        align_x: text::Alignment::Left,
+        align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::None,

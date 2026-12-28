@@ -368,8 +368,8 @@ fn racer(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 }
 
 /// A straight with the car on it. p: how far the song is, touched 0 to 1, where the pointer is or
-/// below 0, how many minutes it has; q: how wide the road is, where it begins and ends from the
-/// edges. ink: body, trim, dark, helmet, driven, road, lines, kerbs.
+/// minus how much of it all is seen, how many minutes it has; q: how wide the road is, where it
+/// begins and ends from the edges. ink: body, trim, dark, helmet, driven, road, lines, kerbs.
 fn straight(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let h = s.q.x + s.p.y;
     let y = at.y - size.y * 0.5;
@@ -415,7 +415,8 @@ fn straight(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let u = h * (1.62 + 0.16 * s.p.y) / 22.0;
     let q = vec2(x - front, y) / u;
     c = over(c, vec4(0.0, 0.0, 0.0, 1.0), shadow(q - vec2(0.0, 1.6), u));
-    return car(c, q, u);
+    c = car(c, q, u);
+    return vec4(c.rgb, c.a * select(1.0, min(-s.p.z, 1.0), s.p.z < 0.0));
 }
 
 // ---- parts ----

@@ -156,6 +156,13 @@ impl Pipeline {
                             8 => Sint32,
                             // Snap
                             9 => Uint32,
+                            // Duskytunes: see `posing.rs`.
+                            10 => Float32x4,
+                            11 => Float32x4,
+                            12 => Float32x4,
+                            13 => Float32x4,
+                            14 => Float32x4,
+                            15 => Float32x4,
                         ),
                     }],
                     compilation_options:
@@ -631,6 +638,7 @@ struct Instance {
     _size_in_atlas: [f32; 2],
     _layer: u32,
     _snap: u32,
+    _posed: [[f32; 4]; 6],
 }
 
 impl Instance {
@@ -680,7 +688,8 @@ fn add_instances(
                 [bounds.x, bounds.y, bounds.width, bounds.height],
                 rotation,
                 opacity,
-                snap,
+                // A picture in space that is whole has no parts beside it.
+                u32::from(snap && rotation < 20_000.0),
                 allocation,
                 instances,
             );
@@ -707,6 +716,16 @@ fn add_instances(
                     fragment_height as f32 * scaling_y,
                 ];
 
+                // In space it has to know on which sides other parts are.
+                let snap = if rotation >= 20_000.0 {
+                    u32::from(fragment_x + fragment_width < size.width)
+                        + 2 * u32::from(fragment_y + fragment_height < size.height)
+                        + 4 * u32::from(fragment_x > 0)
+                        + 8 * u32::from(fragment_y > 0)
+                } else {
+                    u32::from(snap)
+                };
+
                 add_instance(
                     center,
                     clip_bounds,
@@ -731,7 +750,7 @@ fn add_instance(
     tile: [f32; 4],
     rotation: f32,
     opacity: f32,
-    snap: bool,
+    snap: u32,
     allocation: &atlas::Allocation,
     instances: &mut Vec<Instance>,
 ) {
@@ -756,7 +775,8 @@ fn add_instance(
             height as f32 / atlas_size as f32,
         ],
         _layer: layer as u32,
-        _snap: snap as u32,
+        _snap: snap,
+        _posed: crate::posing::numbers(rotation),
     };
 
     instances.push(instance);

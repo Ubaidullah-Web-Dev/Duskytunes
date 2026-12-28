@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Mercury => (320.0, 2.0),
             Face::Dither => (300.0, 2.0),
             Face::Blueprint => (640.0, 2.0),
             Face::Cards => (520.0, 1.7),
@@ -351,6 +352,16 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Mercury => {
+                // A drop runs along the left edge, from row to row.
+                use super::scene::{scene, Kind};
+                let radius = 14.0f32.min(b.height / 2.0);
+                quad(r, b, plain(radius), clear(self.accent, 0.085 * k));
+                let at = Rectangle { x: b.x - 7.0, width: 22.0, ..b };
+                let inks = crate::face::metal(self.accent).map(|c| clear(c, 1.0));
+                scene(Kind::Wet, &[(g.edges[1].at + g.edges[3].at) / 2.0 - b.y, k], &inks)
+                    .paint(r, at);
             }
             Face::Dither => {
                 // Dots gather where the pointer is. They stay faint, so that everything can be read.

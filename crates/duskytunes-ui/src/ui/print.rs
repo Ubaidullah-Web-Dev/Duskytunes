@@ -176,10 +176,16 @@ impl Print<'_> {
         };
         b.set_text(self.fonts, s, &attrs.style(style), ct::Shaping::Advanced, align);
         b.shape_until_scroll(self.fonts, false);
-        let (mut tall, mut wide) = (0.0f32, 0.0f32);
+        let (mut tall, mut wide, mut rtl) = (0.0f32, 0.0f32, false);
         for r in b.layout_runs() {
             tall = tall.max(r.line_top + r.line_height);
             wide = wide.max(r.line_w);
+            rtl |= r.rtl;
+        }
+        // Words from right to left begin at the right edge, so there has to be one.
+        if rtl && w > 1.0e6 {
+            b.set_size(self.fonts, Some(wide.ceil() + 1.0), None);
+            b.shape_until_scroll(self.fonts, false);
         }
         (Block { buffer: b, tall }, wide)
     }
@@ -267,6 +273,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Mercury => mercury(p, s),
         Face::Dither => dither(p, s),
         Face::Blueprint => drawing(p, s),
         Face::Cards => playing_card(p, s),
@@ -1105,6 +1112,118 @@ fn dither(p: &mut Print<'_>, s: &Spec) {
     let (b, _) =
         p.fit(&words(s), face::GRAIN, room, if tall { 190.0 } else { 150.0 }, 0.98, Side::Left);
     p.put(&b, M, top + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
+}
+
+/// Metal in any shape, as in `scenes/mercury.wgsl`. `round`: how far from its edge it is bent.
+fn poured(
+    p: &mut Print<'_>,
+    (x, y, w, h): Rect,
+    round: f32,
+    accent: Color,
+    d: impl Fn(f32, f32) -> f32,
+) {
+    let [dark, bright] = face::metal(accent);
+    for j in 0..h as i32 {
+        for i in 0..w as i32 {
+            let (px, py) = (x + i as f32 + 0.5, y + j as f32 + 0.5);
+            let far = d(px, py);
+            if far >= 0.5 {
+                continue;
+            }
+            let (gx, gy) = (d(px + 1.0, py) - far, d(px, py + 1.0) - far);
+            let l = gx.hypot(gy).max(0.001);
+            let u = (1.0 + far / round).clamp(0.0, 1.0);
+            let (nx, ny, nz) = (gx / l * u, gy / l * u, (1.0 - u * u).max(0.0).sqrt());
+            let (rx, ry) = (2.0 * nz * nx, 2.0 * nz * ny);
+            let waves = 0.07 * (px * 0.008 + py * 0.011 + nx * 2.5).sin()
+                + 0.05 * (px * 0.02 - py * 0.014 + ny * 2.0).sin();
+            let q = ry + 0.22 * rx + waves;
+            let step = |a: f32, b: f32| {
+                let t = ((q - a) / (b - a)).clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            };
+            let v = match q {
+                q if q < -0.55 => 0.97 - 0.25 * (q + 1.0).powi(2),
+                q if q < -0.02 => 0.74 + 0.26 * ((-0.02 - q) / 0.53).powf(0.6),
+                q if q < 0.16 => 0.74 - 0.62 * step(-0.02, 0.05) + 0.25 * q.max(0.0),
+                q if q < 0.6 => 0.17 + 0.8 * ((q - 0.16) / 0.44).powf(1.3),
+                q => 0.97 - 0.7 * (q - 0.6),
+            };
+            let v = v + 0.9 * (nz * 0.66 - nx * 0.42 - ny * 0.62).max(0.0).powi(46);
+            let oil = 0.05 * (q * 7.0 + rx * 3.0).sin();
+            let c = |a: f32, b: f32, k: f32| a + (b - a) * k.clamp(0.0, 1.0);
+            let ink = Color::from_rgb(
+                c(dark.r, bright.r, v + 0.7 * oil),
+                c(dark.g, bright.g, v + 0.1 * oil + 0.006),
+                c(dark.b, bright.b, v - oil + 0.03),
+            );
+            blend(&mut p.img, px as i32, py as i32, ink, (0.5 - far).clamp(0.0, 1.0));
+        }
+    }
+}
+fn melt(a: f32, b: f32, k: f32) -> f32 {
+    let h = (k - (a - b).abs()).max(0.0) / k;
+    a.min(b) - h * h * k * 0.25
+}
+/// A line of metal with its head at `at` (0 to 1), and drops behind it.
+pub fn stream(p: &mut Print<'_>, (x, y, w): (f32, f32, f32), at: f32, accent: Color) {
+    let head = x + w * at;
+    let shape = move |px: f32, py: f32| {
+        let near = px.clamp(x, head);
+        let line = (px - near).hypot(py - y) - 4.6 - 1.2 * (near * 0.024).sin();
+        let mut d = melt(line, ((px - head) * 0.9).hypot(py - y) - 15.0, 30.0);
+        let i = ((px - x) / 30.0).round();
+        let m = x + i * 30.0;
+        if m > head + 26.0 && m <= x + w {
+            d = d.min((px - m).hypot(py - y) - (6.4 - 3.8 * (m - x) / w));
+        }
+        d
+    };
+    poured(p, (x - 20.0, y - 22.0, w + 40.0, 44.0), 11.0, accent, shape);
+}
+/// The cover with metal running around it.
+fn ringed(p: &mut Print<'_>, s: &Spec, (cx, cy, c): (f32, f32, f32)) {
+    p.cover(s, (cx - c, cy - c, 2.0 * c, 2.0 * c), disc(cx, cy, c), 0);
+    let shape = move |px: f32, py: f32| {
+        let (vx, vy) = (px - cx, py - cy);
+        let a = vy.atan2(vx);
+        let w = 0.45 * (a + 1.1).sin() + 0.35 * (a * 2.0 - 0.7).sin() + 0.2 * (a * 3.0 + 2.0).sin();
+        let w = 0.5 + 0.5 * w;
+        let th = c * (0.1 + 0.2 * w * w);
+        let mut d = (vx.hypot(vy) - (c * 1.05 + th * 0.55)).abs() - th;
+        for i in 0..4 {
+            let n = i as f32;
+            let (sin, cos) = (n * 1.62 + 0.5).sin_cos();
+            let far = c * (1.52 + 0.12 * (n * 2.1).sin());
+            let r = c * (0.06 + 0.02 * n);
+            d = melt(d, (vx - cos * far).hypot(vy - sin * far) - r, c * 0.24);
+        }
+        d
+    };
+    let far = c * 1.75;
+    poured(p, (cx - far, cy - far, 2.0 * far, 2.0 * far), c * 0.13, s.accent, shape);
+}
+/// A cover in liquid metal, and the words below it.
+fn mercury(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let c = if tall { 250.0 } else { h * 0.145 };
+    let high = if tall { 560.0 } else { h * 0.262 };
+    ringed(p, s, (w - M - c * 1.5, high, c));
+    let foot = h - M - 84.0;
+    let long = w - 2.0 * M;
+    stream(p, (M, foot - 34.0, long), 0.42, s.accent);
+    let own = p.one("Duskytunes", face::CHROME_LIGHT, 26.0, 240.0, Side::Right);
+    p.put(&own, w - M - 240.0, foot + 42.0, mix(s.ink, s.paper, 0.35));
+    let title = p.one(&s.title, face::CHROME_LIGHT, 38.0, long - 270.0, Side::Left);
+    p.put(&title, M, foot, s.ink);
+    let by = p.one(&s.artists, face::SHADE, 28.0, long - 270.0, Side::Left);
+    p.put(&by, M, foot + 50.0, mix(s.ink, s.paper, 0.35));
+    let top = high + c * 1.75;
+    let room = (long, foot - 90.0 - top);
+    let most = if tall { 124.0 } else { 96.0 };
+    let (b, _) = p.fit(&words(s), face::CHROME, room, most, 1.04, Side::Left);
+    p.put(&b, M, top + (room.1 - b.tall).max(0.0), s.ink);
 }
 
 /// Paper with squares, and the double edge of a drawing. Gives the room inside it.
@@ -2024,6 +2143,35 @@ fn ink(p: &mut Print<'_>, s: &Spec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The interfaces' own fonts have Latin letters only. For all others an installed font steps in,
+    /// for bold ones too, and words from right to left do not end up outside.
+    #[test]
+    fn songs_in_every_script_can_be_read() {
+        if let Ok(mut fonts) = font_system().write() {
+            for b in Face::ALL.iter().flat_map(|f| f.fonts()) {
+                fonts.load_font(std::borrow::Cow::Borrowed(b));
+            }
+        }
+        let ink = |text: &str, font: Font| {
+            let img = RgbaImage::from_pixel(900, 160, image::Rgba([0, 0, 0, 255]));
+            let img = draw(img, |p| {
+                let (b, _) = p.set(text, font, 80.0, 1.0, f32::MAX, Side::Left);
+                p.put(&b, 20.0, 20.0, Color::WHITE);
+            });
+            img.unwrap().pixels().filter(|p| p.0[0] > 60).count()
+        };
+        for text in ["نسّم علينا", "हवाएं", "夜に駆ける", "שלום", "사랑", "Привет"]
+        {
+            // Not every machine that runs this has a font for it.
+            if ink(text, Font::DEFAULT) == 0 {
+                continue;
+            }
+            for font in [face::BANG, face::MARQUEE, face::SIGNS_BOLD, face::SYSTEM_BOLD] {
+                assert!(ink(text, font) > 500, "{text} {font:?}");
+            }
+        }
+    }
 
     #[test]
     fn every_interface_has_a_card_of_its_own() {

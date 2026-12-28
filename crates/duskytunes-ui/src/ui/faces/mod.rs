@@ -17,6 +17,7 @@ mod glass;
 mod ink;
 mod magazine;
 mod material;
+pub mod mercury;
 mod metro;
 mod minimal;
 pub mod prix;
@@ -66,6 +67,7 @@ pub fn top() -> f32 {
         Face::Scrapbook => 92.0,
         Face::Deco => 100.0,
         Face::Cinema => 84.0,
+        Face::Mercury => 92.0,
         Face::Dither => 90.0,
         // So that the squares of a page lie on those behind it.
         Face::Blueprint => 100.0,
@@ -88,6 +90,7 @@ pub fn foot() -> f32 {
         Face::Deco => 112.0,
         Face::Desktop => 62.0,
         Face::Cinema => 104.0,
+        Face::Mercury => 118.0,
         Face::Dither => 100.0,
         Face::Blueprint => 90.0,
         Face::Cards => 132.0,
@@ -125,7 +128,8 @@ pub fn side(w: f32) -> f32 {
         | Face::Prix
         | Face::Cards
         | Face::Blueprint
-        | Face::Dither => 80.0,
+        | Face::Dither
+        | Face::Mercury => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -142,6 +146,7 @@ fn nav_on_page(app: &App) -> bool {
         Face::Arcade => staged || matches!(page, Page::Home | Page::Playlist | Page::Album),
         Face::Ink => staged || page == Page::Home,
         Face::Comic => staged && app.poster,
+        Face::Mercury => staged && app.poster || !staged && page == Page::Home,
         Face::Dither => staged && app.poster || !staged && page == Page::Home,
         _ => false,
     }
@@ -269,6 +274,10 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Mercury => {
+            let [dark, bright] = face::metal(a);
+            scene(Pic::Mark, &[f as u8 as f32], &[p.paper, dark, bright]).into()
+        }
         Face::Dither => scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, a]).into(),
         Face::Blueprint => scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, a]).into(),
         Face::Cards => {
@@ -334,6 +343,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Mercury => mercury::player(app),
             Face::Dither => dither::player(app),
             Face::Blueprint => blueprint::player(app),
             Face::Cards => cards::player(app),
@@ -355,6 +365,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Mercury => mercury::lyrics(app),
             Face::Dither => dither::lyrics(app),
             Face::Blueprint => blueprint::lyrics(app),
             Face::Cards => cards::lyrics(app),
@@ -483,6 +494,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Mercury => mercury::splashes(app, &song),
         Face::Dither => dither::swells(app, &song),
         Face::Blueprint => blueprint::signs(app, &song),
         Face::Cards => cards::deals(app, &song),
@@ -505,6 +517,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Mercury => mercury::nav(app),
         Face::Dither => dither::nav(app),
         Face::Blueprint => blueprint::nav(app),
         Face::Cards => cards::nav(app),
@@ -527,6 +540,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Mercury => mercury::bar(app),
         Face::Dither => dither::bar(app),
         Face::Blueprint => blueprint::bar(app),
         Face::Cards => cards::bar(app),
@@ -550,6 +564,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Mercury => mercury::home(app, &day),
         Face::Dither => dither::home(app, &day),
         Face::Blueprint => blueprint::home(app, &day),
         Face::Cards => cards::home(app, &day),
@@ -578,6 +593,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Mercury => mercury::list(app, list),
         Face::Dither => dither::list(app, list),
         Face::Blueprint => blueprint::list(app, list),
         Face::Cards => cards::list(app, list),
@@ -600,6 +616,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Mercury => mercury::search(app),
         Face::Dither => dither::search(app),
         Face::Blueprint => blueprint::search(app),
         Face::Cards => cards::search(app),
@@ -624,6 +641,7 @@ fn widest(app: &App) -> f32 {
             | Face::Cards
             | Face::Blueprint
             | Face::Dither
+            | Face::Mercury
     );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
@@ -677,6 +695,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Mercury => Some(mercury::line(app, height)),
         Face::Dither => Some(dither::line(app, height)),
         Face::Blueprint => Some(blueprint::line(app, height)),
         Face::Cards => Some(cards::line(app, height)),

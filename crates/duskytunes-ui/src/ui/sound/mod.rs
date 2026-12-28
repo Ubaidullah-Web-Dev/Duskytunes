@@ -1163,6 +1163,14 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // A bright edge on a dark body, so that it looks round.
+        Face::Mercury => {
+            let [dark, bright] = face::metal(pic.accent);
+            moved(0.0, 2.6, pen(alpha(Color::BLACK, 0.2 * c.a), 5.0));
+            moved(0.0, 0.0, pen(alpha(dark, c.a), 5.4));
+            moved(0.0, -0.5, pen(alpha(mix(dark, bright, 0.55), c.a), 3.6));
+            moved(0.0, -1.1, pen(alpha(bright, c.a), 1.5));
+        }
         // Square dots, and fainter ones below them.
         Face::Dither => {
             let row = |offset: usize, k: f32| Stroke {
@@ -1309,6 +1317,20 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        Face::Mercury => {
+            let [dark, bright] = face::metal(pic.accent);
+            let r = if chosen { 9.5 } else { 7.5 };
+            f.fill(&Path::circle(Point::new(at.x, at.y + 2.0), r + 1.0), alpha(Color::BLACK, 0.2));
+            f.fill(&Path::circle(at, r), dark);
+            f.fill(
+                &Path::circle(Point::new(at.x, at.y - r * 0.1), r * 0.84),
+                mix(dark, bright, 0.5),
+            );
+            f.fill(&Path::circle(Point::new(at.x, at.y - r * 0.24), r * 0.6), bright);
+            if chosen {
+                f.fill(&Path::circle(Point::new(at.x, at.y), 3.0), c);
+            }
         }
         Face::Dither => {
             let block = |r: f32| {

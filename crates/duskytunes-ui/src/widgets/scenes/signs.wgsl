@@ -82,6 +82,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 16: { return facet(v, k); }
         case 17: { return drafted(v, k); }
         case 18: { return strips(v, k); }
+        case 19: { return drops(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -108,6 +109,21 @@ fn order(i: vec2<f32>) -> f32 {
     let a = x ^ y;
     let v = ((a & 1u) << 5u) | ((y & 1u) << 4u) | ((a & 2u) << 2u) | ((y & 2u) << 1u) | ((a & 4u) >> 1u) | ((y & 4u) >> 2u);
     return (f32(v) + 0.5) / 64.0;
+}
+/// Two drops that run together when they are nearer than `k`.
+fn melt(a: f32, b: f32, k: f32) -> f32 {
+    let h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+/// A soft triangle that parts into two long drops.
+fn drops(v: vec2<f32>, k: f32) -> f32 {
+    let y = sqrt((v.y - 12.0) * (v.y - 12.0) + 1.2) - 1.0;
+    let slant = dot(vec2(v.x - 18.8, y), normalize(vec2(6.6, 10.0)));
+    let play = -melt(v.x - 6.2, -slant, 3.6);
+    let pause = min(reach(v, vec2(8.4, 7.2), vec2(8.4, 16.8)), reach(v, vec2(15.6, 7.2), vec2(15.6, 16.8))) - 2.35;
+    // Halfway they hang together.
+    let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
+    return e(d - 0.6 * sin(PI * k));
 }
 /// Six strips that get shorter to the right. For pause they close up into two bars.
 fn strips(v: vec2<f32>, k: f32) -> f32 {
@@ -541,6 +557,25 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 19: {
+            // A drop that is never still: metal at its edge, and calm in its middle.
+            let a = atan2(q.y, q.x);
+            let loud = k * bass();
+            let wob = 0.34 * sin(a * 2.0 + t * 1.1) + 0.24 * sin(a * 3.0 - t * 1.7) + loud * 0.75 * sin(a * 4.0 + t * 2.3);
+            var d = length(q) - 9.5 - 0.35 * h + 0.6 * down - wob * (0.6 + 0.5 * k + 0.5 * h);
+            // Under the pointer a small one comes out of it.
+            let o = vec2(cos(-0.8 + 0.5 * h), sin(-0.8 + 0.5 * h)) * (7.5 + 3.4 * h);
+            d = melt(d, length(q - o) - 1.5 * h, 2.6);
+            let inside = over(none, ground, e(d));
+            let n = q / max(length(q), 0.01);
+            let r = clamp(-d / 2.5, 0.0, 1.0);
+            let bend = 1.0 - 2.0 * r;
+            let m = n.y * bend + 0.25 * n.x * bend + 0.12 * sin(a * 2.0 + t * 0.5);
+            var v_ = smoothstep(-0.05, -0.45, m) + 0.85 * smoothstep(0.12, 0.7, m);
+            v_ = clamp(v_, 0.0, 1.0);
+            let ring = e(d) * e(-d - 2.5);
+            return over(inside, vec4(mix(vec3(0.04, 0.045, 0.07), vec3(0.97, 0.98, 1.0), v_), 1.0), ring * ground.a);
+        }
         case 18: {
             // A sun: full in its middle, and dots around it that go out with the bass.
             let c = max(round(u * 0.62), 1.0) / u;
@@ -864,6 +899,22 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 19: {
+            // A pool, and the sound moves its surface.
+            let far = abs(at.x / w - 0.5) * 2.0;
+            let x0 = at.x / w;
+            let up = 0.07 + 0.62 * flows(0.02 + 0.94 * far);
+            let wave_ = 0.02 * sin(at.x * 0.011 + t * 0.7) + 0.013 * sin(at.x * 0.027 - t * 1.1);
+            let y = h * (1.0 - up * 0.8 - wave_);
+            let d = y - at.y;
+            let deep = clamp(-d / max(h - y, 1.0), 0.0, 1.0);
+            // The skin of the metal mirrors the room, below it there is only shade.
+            let skin = clamp(-d / clamp(h * 0.09, 5.0, 30.0), 0.0, 1.0);
+            let m = 0.5 + 0.5 * cos(skin * 6.2);
+            let done = select(0.55, 1.0, x0 < x);
+            let body_ = over(c, a, edge(d) * (0.1 + 0.1 * deep) * k * done);
+            return over(body_, mix(b, a, m), edge(d) * (1.0 - skin) * 0.5 * k * done);
+        }
         case 18: {
             // The sound as light from below, in dots.
             let cell = max(round(3.0 * s.a.y), 1.0) / s.a.y;
@@ -1138,6 +1189,13 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 19: {
+            // Two drops go round each other, run together and part.
+            let a = t * 2.6;
+            let far = 4.4 + 3.0 * sin(t * 2.1);
+            let o = vec2(cos(a), sin(a)) * far;
+            return e(melt(length(q - o) - 3.5, length(q + o * 0.9) - 2.7, 6.5));
+        }
         case 18: {
             // Sixteen squares, one after the other in the order of the dots, and out again.
             let i = floor((v - 12.0) / 4.6 + 2.0);
@@ -1239,6 +1297,16 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 19: {
+            // Three drops rise out of one pool, as high as it is loud.
+            var d = box(v - vec2(12.0, 21.0), vec2(8.6, 0.7), 0.7);
+            for (var j = 0; j < 3; j++) {
+                let l = heard(0.06 + 0.28 * f32(j));
+                let x_ = 5.4 + 6.6 * f32(j);
+                d = melt(d, reach(v, vec2(x_, 20.0), vec2(x_, 19.0 - 13.0 * l)) - 1.75, 4.0);
+            }
+            return e(d);
         }
         case 18: {
             // Four columns of squares, as many as the music is loud.

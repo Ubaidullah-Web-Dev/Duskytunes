@@ -62,6 +62,11 @@ enum Act {
     Swells {
         up: f32,
     },
+    /// A ring of metal runs out from the player and breaks into drops. `up`: how far its middle is
+    /// from the lower edge.
+    Splashes {
+        up: f32,
+    },
     /// The plate of a timing screen: a number races in, and the name opens up behind it.
     Leads {
         n: usize,
@@ -190,6 +195,10 @@ pub fn swells(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Swells { up }, inks }
 }
 
+pub fn splashes(key: impl Hash, up: f32, [dark, bright]: [Color; 2]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Splashes { up }, inks: [dark, bright, bright] }
+}
+
 pub fn dates(
     key: impl Hash,
     title: impl Into<String>,
@@ -222,6 +231,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Mercury => 760,
                 Face::Dither => 720,
                 Face::Blueprint => 780,
                 Face::Cards => 820,
@@ -241,6 +251,7 @@ impl Flourish {
             Act::Claps { .. } => 1900,
             Act::Deals(_) => 2900,
             Act::Swells { .. } => 1700,
+            Act::Splashes { .. } => 1500,
             Act::Signs(_) => 3000,
             Act::Leads { .. } => 2600,
             Act::Dates { .. } => 2300,
@@ -458,7 +469,7 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                             let slip = -24.0 * (1.0 - open);
                             let mut put = |s: &str, size: f32, font, y: f32, c| {
                                 let mut t = words(s, size, font);
-                                t.align_x = text::Alignment::Left;
+                                t.align_x = text::Alignment::Default;
                                 r.fill_text(t, Point::new(left + slip, name.y + y), c, cut);
                             };
                             put(&d.title, 23.0, face::CARD, 25.0, ink);
@@ -479,6 +490,11 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         scene(Kind::Swell, &p, &[fade(ink, a)]).paint(r, b);
                     }
                 }
+            }
+            Act::Splashes { up } => {
+                let side = super::super::ui::faces::side(b.width) + 32.0;
+                let p = [s.t, side, b.height - up];
+                scene(Kind::Splash, &p, &self.inks).paint(r, b);
             }
             Act::Signs(d) => {
                 let [ground, ink, line] = self.inks;
@@ -526,7 +542,7 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                     };
                     r.with_layer(cut, |r| {
                         let mut t = words(s_, size, font);
-                        t.align_x = text::Alignment::Left;
+                        t.align_x = text::Alignment::Default;
                         r.fill_text(t, Point::new(at.x + x, at.y + y), ink, cut);
                     });
                 };
@@ -582,7 +598,7 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 r.with_layer(cut, |r| {
                     let mut put = |s: &str, size: f32, font, y: f32, dx: f32, c| {
                         let mut t = words(s, size, font);
-                        t.align_x = text::Alignment::Left;
+                        t.align_x = text::Alignment::Default;
                         r.fill_text(t, Point::new(name.x + lean + 16.0 + dx, name.y + y), c, cut);
                     };
                     let slip = -26.0 * (1.0 - open);
@@ -642,7 +658,7 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         let mut t = words(s, size, face::DIAL);
                         let mut to = Point::new(inside.center_x(), y);
                         if chars(s) * size > inside.width - 8.0 {
-                            t.align_x = text::Alignment::Left;
+                            t.align_x = text::Alignment::Default;
                             to.x = inside.x + 8.0;
                         }
                         r.fill_text(t, to, c, cut);
@@ -700,7 +716,7 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         let mut t = words(s, size, font);
                         let mut at = Point::new(inside.center_x(), area.y + y * u);
                         if left {
-                            t.align_x = text::Alignment::Left;
+                            t.align_x = text::Alignment::Default;
                             at.x = inside.x;
                         }
                         r.fill_text(t, at, c, cut);

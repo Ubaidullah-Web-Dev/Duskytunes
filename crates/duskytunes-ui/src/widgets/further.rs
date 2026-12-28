@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Mercury, People) => "Meet them all",
+        (Face::Mercury, Lists) => "Let them flow",
+        (Face::Mercury, _) => "Show more",
         (Face::Dither, People) => "All faces",
         (Face::Dither, Lists) => "Every playlist",
         (Face::Dither, _) => "See all of them",
@@ -109,6 +112,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Mercury => (8.0, 17.0, 15.0),
         Face::Dither => (8.0, 2.0, 2.0),
         Face::Blueprint => (9.0, 3.0, 3.0),
         Face::Cards => (8.0, 17.0, 15.0),
@@ -122,6 +126,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Mercury => (10.0, 0.0),
         Face::Dither => (12.0, 0.0),
         Face::Blueprint => (12.0, 0.0),
         Face::Cards => (11.0, 0.0),
@@ -304,6 +309,17 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
+            // A bubble that metal closes around.
+            Face::Mercury => {
+                let radius = b.height / 2.0;
+                quad(r, b, alpha(c.ink, 0.07 + 0.04 * k), edge(none, 0.0, radius));
+                if k > 0.002 {
+                    let [dark, bright] = face::metal(c.accent);
+                    let p = [6.0, radius, k, 1.6 * k];
+                    scene(Kind::Rim, &p, &[dark, bright]).paint(r, b.expand(6.0));
+                }
+                [c.ink; 2]
+            }
             // A line of dots that closes under the pointer.
             Face::Dither => {
                 let area = foot(0.0, b.width, 3.0, 4.0);
@@ -463,6 +479,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Mercury => waits(Kind::Rim),
                     Face::Dither => waits(Kind::Shade),
                     Face::Blueprint => waits(Kind::Dim),
                     Face::Cards => waits(Kind::Lattice),

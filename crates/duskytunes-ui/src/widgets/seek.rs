@@ -38,6 +38,8 @@ pub enum Rail {
     Ridge {
         seed: f32,
     },
+    /// Metal that flows, and takes up the drops that lie before it.
+    Stream,
     /// A whole deck in one row, open as far as the song is.
     Ribbon {
         back: Color,
@@ -85,6 +87,7 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
+            Rail::Stream => (15.0, 15.0),
             Rail::Straight { .. } => (26.0, 14.0),
             _ => (0.0, 0.0),
         }
@@ -221,10 +224,11 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Ribbon { .. }) && waits(Kind::Spread)
                     || matches!(self.rail, Rail::Minutes { .. }) && waits(Kind::Rule)
                     || matches!(self.rail, Rail::Ridge { .. }) && waits(Kind::Ridge)
+                    || self.rail == Rail::Stream && waits(Kind::Stream)
                 {
                     shell.request_redraw();
                 }
-                if matches!(self.rail, Rail::Ridge { .. }) && self.run > 0.0 {
+                if matches!(self.rail, Rail::Ridge { .. } | Rail::Stream) && self.run > 0.0 {
                     if let Some(a) = crate::ui::viz::beat(true, event) {
                         shell.request_redraw_at(a.into_inner().1);
                     }
@@ -263,6 +267,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 | Rail::Straight { .. }
                 | Rail::Ribbon { .. }
                 | Rail::Ridge { .. }
+                | Rail::Stream
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -388,6 +393,13 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let p = [at, k, near, cell, seed, live, 4.0];
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
+            }
+            Rail::Stream => {
+                let near = if k > 0.0 && !s.held { 15.0 + (b.width - 30.0) * s.at } else { -1.0 };
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                let big = (b.height * 0.27).clamp(5.5, 14.0);
+                let p = [at, k, near, big, 15.0, live, 1.0, big * 0.3];
+                scene(Kind::Stream, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
             }
             Rail::Minutes { ground } => {
                 let (y, long, numbers) = ruled(b.height);

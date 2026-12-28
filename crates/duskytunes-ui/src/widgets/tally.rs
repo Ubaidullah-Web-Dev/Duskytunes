@@ -54,7 +54,7 @@ impl Tally {
             // Digits have nothing above or below them, so the line can be tight.
             line_height: text::LineHeight::Relative(1.0),
             font: self.font,
-            align_x: text::Alignment::Left,
+            align_x: text::Alignment::Default,
             align_y: Vertical::Top,
             shaping: text::Shaping::Advanced,
             wrapping: text::Wrapping::None,

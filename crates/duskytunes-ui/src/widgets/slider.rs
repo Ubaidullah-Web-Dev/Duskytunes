@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Mercury => 11.0,
         Face::Dither => 8.0,
         Face::Blueprint => 9.0,
         Face::Cards => 10.0,
@@ -63,7 +64,8 @@ pub fn height() -> f32 {
         | Face::Prix
         | Face::Cards
         | Face::Blueprint
-        | Face::Dither => 26.0,
+        | Face::Dither
+        | Face::Mercury => 26.0,
         _ => 20.0,
     }
 }
@@ -74,6 +76,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Mercury => Kind::Bead,
         Face::Dither => Kind::Sift,
         Face::Blueprint => Kind::Caliper,
         Face::Cards => Kind::Stack,
@@ -416,6 +419,13 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Mercury => {
+            let touched = k.max(f32::from(held));
+            let p = [11.0, long - 11.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
+            let [dark, bright] = face::metal(c.accent);
+            let inks = [dark, bright, alpha(c.ink, 0.28), alpha(Color::BLACK, 0.3)];
+            super::scene::scene(Kind::Bead, &p, &inks).paint(h.r, h.b);
         }
         Face::Dither => {
             // The dots stand closer the further it is pushed.

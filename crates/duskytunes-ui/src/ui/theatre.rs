@@ -64,6 +64,8 @@ fn moving(app: &App, film: bool) -> super::kinetic::Kinetic {
 const SMALL: f32 = 76.0;
 /// The keys of the player next to each other, with what stands between them and the name.
 const KEYS: f32 = 600.0;
+/// The same in a low window, which only has the most important ones.
+const FEW_KEYS: f32 = 512.0;
 
 /// The corners of the large cover.
 pub fn round(px: f32) -> iced::border::Radius {
@@ -279,8 +281,11 @@ pub fn view(app: &App) -> El<'_> {
     // The words need the room, so the song is only named in a corner. The keys come up to the right
     // of it, or below it where the window is narrow.
     let across = w - 2.0 * edge;
-    let beside = across - KEYS >= 260.0;
-    let named = if beside { across - KEYS } else { across } - SMALL - 18.0;
+    // A low window has no height to spare for a second row.
+    let low = moves && h < 640.0 && across - KEYS < 260.0 && across - FEW_KEYS >= 170.0;
+    let keys = if low { FEW_KEYS } else { KEYS };
+    let beside = low || across - keys >= 260.0;
+    let named = if beside { across - keys } else { across } - SMALL - 18.0;
     let small = row![
         playing_cover(app, cover::FRONT, &t.thumbnail(), SMALL, round(SMALL)),
         column![
@@ -297,7 +302,10 @@ pub fn view(app: &App) -> El<'_> {
     let words: El = if moves {
         let side = if stone { 0.0 } else { (w * 0.05).min(90.0) };
         container(moving(app, false))
-            .padding(pad(0.0, side, if face::now() == Face::Comic { 88.0 } else { 52.0 }, side))
+            .padding({
+                let foot = if face::now() == Face::Comic { 88.0 } else { 52.0 };
+                pad(0.0, side, foot * (h / 800.0).clamp(0.3, 1.0), side)
+            })
             .width(if stone { w * 0.56 } else { across })
             .height(Fill)
             .into()
@@ -318,7 +326,7 @@ pub fn view(app: &App) -> El<'_> {
 
     let call = |m: &'static str| Some(Message::Call(m, json!({})));
     // A narrow window keeps what is needed most.
-    let (slim, few) = (across < 620.0, across < 480.0);
+    let (slim, few) = (low || across < 620.0, low || across < 480.0);
     let figure: El = if face::now() == Face::Lithic && !few {
         ib("statue")
             .dia(42.0)
@@ -403,7 +411,8 @@ pub fn view(app: &App) -> El<'_> {
     // The words fly below the name of the song, never over it.
     let (words, front): (El, El) = if moves {
         let room = container(column![words, space().height(foot_h)].spacing(24));
-        (room.padding(pad(48.0, edge, 32.0, edge)).into(), space().height(Fill).into())
+        let top = (h * 0.06).clamp(20.0, 48.0);
+        (room.padding(pad(top, edge, 32.0, edge)).into(), space().height(Fill).into())
     } else {
         (space().into(), words)
     };

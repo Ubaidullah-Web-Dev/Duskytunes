@@ -29,6 +29,7 @@ pub enum Face {
     Cards,
     Blueprint,
     Dither,
+    Mercury,
 }
 use Face::*;
 
@@ -90,6 +91,16 @@ pub const TABLE: Font = face("Dt Table", Weight::Normal);
 /// Written with a stencil, as on technical drawings.
 pub const PLAN: Font = Font::with_name("Dt Plan");
 pub const PLAN_BOLD: Font = Font::with_name("Dt Plan Bold");
+/// Wide and heavy, for names, and a little lighter for headings.
+pub const CHROME: Font = face("Dt Chrome", Weight::ExtraBold);
+pub const CHROME_LIGHT: Font = face("Dt Chrome", Weight::Bold);
+/// The dark and the bright side of polished metal. It takes on a little of the colour around it.
+pub fn metal(accent: Color) -> [Color; 2] {
+    let (r, g, b) = (accent.r, accent.g, accent.b);
+    let strong = r.max(g).max(b) - r.min(g).min(b);
+    let dark = crate::theme::mix(Color::from_rgb8(8, 9, 14), accent, 0.42 * strong);
+    [dark, crate::theme::mix(Color::WHITE, accent, 0.3 * strong)]
+}
 /// Large titles with fine ends, and quiet words beside them.
 pub const GRAIN: Font = Font::with_name("Dt Grain");
 pub const SHADE: Font = face("Dt Shade", Weight::Medium);
@@ -113,9 +124,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 19] = [
+    pub const ALL: [Face; 20] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither,
+        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury,
     ];
 
     pub fn key(self) -> &'static str {
@@ -139,6 +150,7 @@ impl Face {
             Cards => "cards",
             Blueprint => "blueprint",
             Dither => "dither",
+            Mercury => "mercury",
         }
     }
     pub fn name(self) -> &'static str {
@@ -162,6 +174,7 @@ impl Face {
             Cards => "Cards",
             Blueprint => "Blueprint",
             Dither => "Dither",
+            Mercury => "Mercury",
         }
     }
     /// What it draws to the sound on its home page.
@@ -186,6 +199,7 @@ impl Face {
             Cards => "the pattern of the deck",
             Blueprint => "the plotted sound",
             Dither => "the dots",
+            Mercury => "the liquid metal",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -213,6 +227,7 @@ impl Face {
             Cards => "A deck on a blue table, and your queue is the hand",
             Blueprint => "Your music as a technical drawing",
             Dither => "Covers in two colours, until you point at them",
+            Mercury => "Liquid metal that flows around your music",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -245,6 +260,9 @@ impl Face {
             Cards => cut!("DtCard-Regular", "DtTable-Regular"),
             Blueprint => cut!("DtPlan-Regular", "DtPlan-Bold"),
             Dither => cut!("DtGrain-Regular", "DtShade-Medium", "DtShade-SemiBold"),
+            Mercury => {
+                cut!("DtChrome-ExtraBold", "DtChrome-Bold", "DtShade-Medium", "DtShade-SemiBold")
+            }
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -268,6 +286,7 @@ impl Face {
             Cards => TABLE,
             Blueprint => PLAN,
             Dither => SHADE,
+            Mercury => SHADE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -291,6 +310,7 @@ impl Face {
             Cards => CARD,
             Blueprint => PLAN_BOLD,
             Dither => SHADE_BOLD,
+            Mercury => SHADE_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -314,6 +334,7 @@ impl Face {
             Cards => CARD,
             Blueprint => PLAN_BOLD,
             Dither => GRAIN,
+            Mercury => CHROME,
         })
     }
 
@@ -322,6 +343,7 @@ impl Face {
     pub fn corners(self) -> Option<(f32, f32)> {
         Some(match self {
             Lithic => return None,
+            Mercury => (14.0, 26.0),
             Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
@@ -433,6 +455,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // A bright studio, and the same one with its lamps off.
+            Mercury => (
+                ["#e4e6ea", "#f1f2f5", "#14161b", "#5a5e69", "#34437a", "#ffffff", "#34437a"],
+                ["#0c0d11", "#181a20", "#eceef3", "#9a9fab", "#b9c6f0", "#0c0f1c", "#b9c6f0"],
             ),
             // Newsprint, and a dark screen with warm dots.
             Dither => (
@@ -569,6 +596,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // What thin oil shines like.
+            Mercury if t.paper_dark() => {
+                ["#b9c6f0", "#9fd3d6", "#e3c49a", "#d5a9c8", "#a9b6c9", "#c4b5ee"]
+            }
+            Mercury => ["#34437a", "#2c6a70", "#7d5a24", "#82426d", "#4b5970", "#5b4a94"],
             // The inks of a small press.
             Dither if t.paper_dark() => {
                 ["#ef6a4c", "#e8c26a", "#7fb3c9", "#9fc08a", "#c79ad0", "#ece6d8"]
