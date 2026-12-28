@@ -47,6 +47,11 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Blueprint => {
+            let (rail, [on, off, _]) = blueprint::ruler(&app.look, ground);
+            let on = if hot == app.look.accent { on } else { hot };
+            (rail, [on, if ink == app.look.p.ink { off } else { ink }, on])
+        }
         Face::Cards => cards::rail(&app.look),
         Face::Prix => {
             let (rail, [on, car, dark]) = prix::rail(&app.look);
@@ -126,8 +131,10 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
         )
     } else {
         // The gold of Deco brings its own shades, and cards are white.
-        let own = (!matches!(face::now(), Face::Deco | Face::Cards))
+        let own = (!matches!(face::now(), Face::Deco | Face::Cards | Face::Blueprint))
             .then(|| (hot, app.look.on_accent(hot)));
+        // Its marks reach further out than a button does.
+        let big = if face::now() == Face::Blueprint { big * 0.92 } else { big };
         sealed(&app.look, name, big, own, toggle_play())
     };
     row![
@@ -259,6 +266,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Deco => deco::house(app, s, app.playing()).into(),
         Face::Desktop => desktop::mini_ground(app),
         Face::Chrono => chrono::desk(app, true),
+        Face::Blueprint => blueprint::mini_ground(app),
         _ => space().width(Fill).height(Fill).into(),
     }
 }
@@ -276,6 +284,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Blueprint => blueprint::mini(app, s, tools),
         Face::Cards => cards::mini(app, s, tools),
         Face::Prix => prix::mini(app, s, tools),
         Face::Chrono => chrono::mini(app, s, tools),
@@ -299,6 +308,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else if m.view == View::Now {
         let w = match face::now() {
             Face::Desktop => desktop::mini_tools(app, s),
+            Face::Blueprint => blueprint::mini_tools(s),
             Face::Cards => cards::mini_tools(s),
             Face::Prix => prix::mini_tools(s),
             _ => s.width - 20.0,

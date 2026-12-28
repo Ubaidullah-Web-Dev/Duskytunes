@@ -30,6 +30,10 @@ pub enum Rail {
     Squiggle,
     /// The minutes of a watch, laid out straight, with its hand on them.
     Scale,
+    /// A ruler with the minutes on it, and a pointer that stands on its tip. `ground`: what is behind.
+    Minutes {
+        ground: Color,
+    },
     /// A whole deck in one row, open as far as the song is.
     Ribbon {
         back: Color,
@@ -75,6 +79,7 @@ impl Rail {
             Rail::Squiggle => (8.0, 8.0),
             Rail::Gems { .. } => (14.0, 14.0),
             Rail::Groove | Rail::Scale => (7.0, 7.0),
+            Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Straight { .. } => (26.0, 14.0),
             _ => (0.0, 0.0),
         }
@@ -104,6 +109,16 @@ struct State {
     at: f32,
 }
 
+/// The room at both ends of a ruler, so that its pointer is never cut off.
+const ENDS: f32 = 10.0;
+/// Where the line of a ruler lies, how long its longest marks are, and whether numbers fit below.
+fn ruled(h: f32) -> (f32, f32, bool) {
+    let long = (h * 0.26).clamp(3.5, 17.0);
+    let up = (long / 18.0).clamp(0.42, 1.15) * 25.0;
+    let numbers = h >= 60.0;
+    let low = long * 1.25 + if numbers { 17.0 } else { 0.0 };
+    ((up + (h - up - low) / 2.0).max(up).min(h - long - 1.0).round() + 0.5, long, numbers)
+}
 /// How the deck lies in this much room: where it begins, how far one card is from the next, how many
 /// there are, and how wide each is.
 fn laid(b: Size) -> [f32; 4] {
@@ -199,6 +214,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || self.rail == Rail::Scale && waits(Kind::Scale)
                     || matches!(self.rail, Rail::Straight { .. }) && waits(Kind::Straight)
                     || matches!(self.rail, Rail::Ribbon { .. }) && waits(Kind::Spread)
+                    || matches!(self.rail, Rail::Minutes { .. }) && waits(Kind::Rule)
                 {
                     shell.request_redraw();
                 }
@@ -229,7 +245,10 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             _ => {}
         }
         let moved = matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
-        let shows = matches!(self.rail, Rail::Scale | Rail::Straight { .. } | Rail::Ribbon { .. });
+        let shows = matches!(
+            self.rail,
+            Rail::Scale | Rail::Minutes { .. } | Rail::Straight { .. } | Rail::Ribbon { .. }
+        );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
         }
@@ -347,6 +366,32 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let minutes = (self.max / 60.0) as f32;
                 let p = [at, minutes, k, near, y, marks, (b.height * 0.1).min(5.0)];
                 scene(Kind::Scale, &p, &[off, on, third, Color::BLACK]).paint(r, b);
+            }
+            Rail::Minutes { ground } => {
+                let (y, long, numbers) = ruled(b.height);
+                let wide = b.width - 2.0 * ENDS;
+                let near = if k > 0.0 && !s.held { ENDS + wide * s.at } else { -99.0 };
+                let minutes = (self.max / 60.0) as f32;
+                let thick = (long * 0.24).clamp(2.0, 4.0);
+                let p = [at, minutes, k, near, y, long, thick, ENDS];
+                scene(Kind::Rule, &p, &[off, on, third, ground]).paint(r, b);
+                if !numbers || self.max < 1.0 {
+                    return;
+                }
+                let one = wide / minutes;
+                let step = [1, 2, 5, 10, 30, 60].into_iter().find(|n| one * *n as f32 >= 34.0);
+                let step = step.unwrap_or(120);
+                for i in (step..=minutes as usize).step_by(step) {
+                    let x = one * i as f32;
+                    // The last one may be too close to the end.
+                    if x > wide - 2.0 {
+                        break;
+                    }
+                    let word = super::flourish::words(&i.to_string(), 13.5, crate::face::PLAN);
+                    let spot = iced::Point::new(b.x + ENDS + x, b.y + y + long * 1.25 + 9.0);
+                    let ink = if x <= wide * at { on } else { alpha(off, 0.8 * off.a) };
+                    iced::advanced::text::Renderer::fill_text(r, word, spot, ink, b);
+                }
             }
             Rail::Ribbon { back, lines } => {
                 let [from, step, n, wide] = laid(b.size());

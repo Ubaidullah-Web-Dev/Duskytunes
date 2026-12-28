@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Blueprint, People) => "Everyone",
+        (Face::Blueprint, Lists) => "All sheets",
+        (Face::Blueprint, _) => "The full set",
         (Face::Cards, People) => "The full court",
         (Face::Cards, Lists) => "Every hand",
         (Face::Cards, _) => "The whole deck",
@@ -103,6 +106,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Blueprint => (9.0, 3.0, 3.0),
         Face::Cards => (8.0, 17.0, 15.0),
         Face::Prix => (7.0, 20.0, 16.0),
         Face::Chrono => (8.0, 4.0, 9.0),
@@ -114,6 +118,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Blueprint => (12.0, 0.0),
         Face::Cards => (11.0, 0.0),
         Face::Prix => (10.0, 0.0),
         Face::Chrono => (17.0, 0.0),
@@ -294,6 +299,15 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
+            // A line that is measured from its middle to both ends.
+            Face::Blueprint => {
+                quad(r, foot(0.0, b.width, 5.5, 1.0), alpha(c.ink, 0.5 * (1.0 - k)), flat);
+                if k > 0.002 {
+                    let area = foot(0.0, b.width, 13.0, 16.0);
+                    scene(Kind::Dim, &[0.0, k], &[c.accent]).paint(r, area);
+                }
+                [mix(c.ink, c.accent, k); 2]
+            }
             // The edge of a card. Under the pointer it is turned over to its back.
             Face::Cards => {
                 quad(r, b, alpha(c.ink, 0.05), edge(alpha(c.ink, 0.42 * (1.0 - k)), 1.0, 7.0));
@@ -433,6 +447,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Blueprint => waits(Kind::Dim),
                     Face::Cards => waits(Kind::Lattice),
                     Face::Prix => waits(Kind::Slant),
                     _ => false,

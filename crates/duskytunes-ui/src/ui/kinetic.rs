@@ -275,6 +275,9 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Blueprint => {
+            Way { side: Side::Left, leading: 1.3, gap: 0.32, most: 0.28, lead: 270.0, ..base }
+        }
         Face::Cards => Way { leading: 1.32, gap: 0.36, most: 0.32, lead: 300.0, ..base },
         Face::Prix => Way { leading: 1.02, gap: 0.24, most: 0.4, lead: 230.0, ..base },
         Face::Chrono => Way { leading: 1.18, gap: 0.3, most: 0.32, lead: 230.0, ..base },
@@ -319,6 +322,7 @@ fn lens() -> Lens {
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
         Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
         Face::Cinema => l(4.4, 1.4, 0.0, 0.05, 0.0),
+        Face::Blueprint => l(5.0, 1.5, 0.0, 0.0, 0.0),
         Face::Cards => l(5.6, 1.45, 4.0, 0.0, 0.0),
         Face::Prix => l(8.2, 1.5, 3.2, 0.0, 1.0),
         Face::Chrono => l(5.2, 1.45, 5.0, 0.0, 0.0),
@@ -344,6 +348,8 @@ fn onward(i: usize) -> Vector {
         Face::Deco => v(0.0, -1.1),
         // Like windows that were opened one after the other.
         Face::Desktop => v(0.72, 0.86),
+        // From sheet to sheet, always along a ruler.
+        Face::Blueprint => [v(1.15, 0.0), v(0.0, 1.1), v(1.15, 0.0), v(0.0, -1.1)][i % 4],
         // Around the table, from one player to the next.
         Face::Cards => {
             [v(1.0, 0.35), v(0.3, 1.1), v(-0.8, 0.8), v(-1.0, -0.35), v(-0.3, -1.1), v(0.8, -0.8)]
@@ -476,6 +482,7 @@ fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Blueprint => face::PLAN_BOLD,
         Face::Cards => face::CARD,
         Face::Prix => face::RACE_LOUD,
         Face::Chrono => face::DIAL,
@@ -1032,6 +1039,13 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Pushed into its place along one ruler, then along the other.
+        Face::Blueprint => {
+            let far = 1.0 - lands(t(330.0));
+            let low = 1.0 - lands(((ms - 190.0) / 330.0).clamp(0.0, 1.0));
+            let by = Vector::new(if strong { 1.5 } else { -1.1 } * far, 0.42 * low);
+            Pose { by, see: seen(130.0), ..REST }
+        }
         // Dealt from the corner of the table, spinning until it lies still.
         Face::Cards => {
             let far = 1.0 - lands(t(if strong { 560.0 } else { 480.0 }));
@@ -1119,6 +1133,10 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        // Rubbed out from its beginning.
+        Face::Blueprint => {
+            Pose { part: [soft(u), 0.0, 1.0, 1.0], see: 1.0 - soft((u - 0.8) / 0.2), ..REST }
+        }
         // Swept off the table.
         Face::Cards => {
             let by = Vector::new(-3.4 * u.powi(3), 0.5 * heavy);
@@ -1975,6 +1993,41 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Blueprint, _) => {
+                // The lines that letters are written between, and the length of the strong word.
+                let since = (ms - shot.from() + shot.lead) as f32;
+                for row in 0..=set.places.last().map_or(0, |p| p.row) {
+                    let Some(p) = set.places.iter().find(|p| p.row == row) else { continue };
+                    let k = if calm { 1.0 } else { lands((since - 90.0 * row as f32) / 700.0) };
+                    let (at, room) = (self.spot(*p, eye), eye.room.width * eye.view.zoom);
+                    let x = eye.sees(Point::ORIGIN).x;
+                    for (y, a) in [(0.145, 0.3), (0.855, 0.5)] {
+                        let y = at.y + at.height * y;
+                        let line = Rectangle { x, y, width: room * k, height: 1.0 };
+                        slab(r, line, 0.0, alpha(c.plain, a * see * eye.clears(y)), None);
+                    }
+                }
+                let Some((at, since, _)) = strong else { return };
+                let k = lands((since - shot.lead as f32 * 0.6) / 520.0);
+                let area = Rectangle { y: at.y + at.height * 0.93, height: 24.0, ..at };
+                let a = see * eye.clears(area.y + area.height);
+                let long = shot.strong.map_or(0.0, |i| shot.words[i].to - shot.words[i].from);
+                let said = format!("{:.2} s", long / 1000.0);
+                let gap = said.chars().count() as f32 * 4.6 + 8.0;
+                if k <= 0.0 || area.width < 2.0 * gap + 26.0 {
+                    return;
+                }
+                scene(Kind::Dim, &[gap, k], &[alpha(c.hot, a)]).paint(r, area);
+                let word = crate::widgets::flourish::words(&said, 15.5, face::PLAN);
+                let ink = alpha(c.hot, a * soft((k - 0.6) / 0.4));
+                iced::advanced::text::Renderer::fill_text(
+                    r,
+                    word,
+                    area.center(),
+                    ink,
+                    area.expand(9.0),
+                );
             }
             (Face::Cards, _) => {
                 // A large suit lies behind the line, and is turned over when the next one comes.

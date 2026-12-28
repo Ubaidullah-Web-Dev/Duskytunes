@@ -200,6 +200,23 @@ impl Look {
                     }
                 }
             }
+            Face::Blueprint => {
+                // An outline with hatching. The best one is filled, and its height is marked.
+                let w = of(0.62, 40.0);
+                let bold = loud || hot;
+                let c = if bold { c } else { mix(self.paper, self.ink, 0.72) };
+                line(r, up(w), 0.0, alpha(c, if loud { 0.92 } else { 0.08 }), 1.3, c);
+                if !loud && w > 7.0 && h > 5.0 {
+                    let ink = alpha(c, if hot { 0.8 } else { 0.5 });
+                    let p = [if w > 16.0 { 7.0 } else { 5.0 }, 1.0, 1.0];
+                    scene(Kind::Section, &p, &[Color::TRANSPARENT, ink]).paint(r, up(w));
+                }
+                if bold {
+                    let out = (slot.width - w).clamp(4.0, 16.0) / 2.0 + 2.0;
+                    let top = rect(mid - w / 2.0 - out, foot - h - 0.6, w + 2.0 * out, 1.3);
+                    quad(r, top, 0.0, c);
+                }
+            }
             Face::Cards => {
                 // Piles of chips. The best one has another colour on top.
                 let w = of(0.62, 46.0);

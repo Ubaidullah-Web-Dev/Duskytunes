@@ -27,6 +27,7 @@ pub enum Face {
     Chrono,
     Prix,
     Cards,
+    Blueprint,
 }
 use Face::*;
 
@@ -85,6 +86,9 @@ pub const DIAL: Font = Font::with_name("Dt Dial");
 /// Fine hairlines and heavy stems, for titles and the ranks of cards, and what is read below them.
 pub const CARD: Font = face("Dt Card", Weight::Normal);
 pub const TABLE: Font = face("Dt Table", Weight::Normal);
+/// Written with a stencil, as on technical drawings.
+pub const PLAN: Font = Font::with_name("Dt Plan");
+pub const PLAN_BOLD: Font = Font::with_name("Dt Plan Bold");
 /// The narrow letters of start numbers and timing screens.
 pub const RACE: Font = face("Dt Race", Weight::Medium);
 pub const RACE_BOLD: Font = face("Dt Race", Weight::Semibold);
@@ -104,9 +108,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 17] = [
+    pub const ALL: [Face; 18] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono, Prix, Cards,
+        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint,
     ];
 
     pub fn key(self) -> &'static str {
@@ -128,6 +132,7 @@ impl Face {
             Chrono => "chrono",
             Prix => "prix",
             Cards => "cards",
+            Blueprint => "blueprint",
         }
     }
     pub fn name(self) -> &'static str {
@@ -149,6 +154,7 @@ impl Face {
             Chrono => "Chrono",
             Prix => "Grand Prix",
             Cards => "Cards",
+            Blueprint => "Blueprint",
         }
     }
     /// What it draws to the sound on its home page.
@@ -171,6 +177,7 @@ impl Face {
             Chrono => "the marks of the watch",
             Prix => "the speed of the car",
             Cards => "the pattern of the deck",
+            Blueprint => "the plotted sound",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -196,6 +203,7 @@ impl Face {
             Chrono => "A fine watch, and its large hand is your song",
             Prix => "A race, and your song is one lap of it",
             Cards => "A deck on a blue table, and your queue is the hand",
+            Blueprint => "Your music as a technical drawing",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -226,6 +234,7 @@ impl Face {
             Chrono => cut!("DtDial-Regular"),
             Prix => cut!("DtRace-Medium", "DtRace-SemiBold", "DtRace-ExtraBoldItalic"),
             Cards => cut!("DtCard-Regular", "DtTable-Regular"),
+            Blueprint => cut!("DtPlan-Regular", "DtPlan-Bold"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -247,6 +256,7 @@ impl Face {
             Chrono => DIAL,
             Prix => RACE,
             Cards => TABLE,
+            Blueprint => PLAN,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -268,6 +278,7 @@ impl Face {
             Chrono => DIAL,
             Prix => RACE_BOLD,
             Cards => CARD,
+            Blueprint => PLAN_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -289,6 +300,7 @@ impl Face {
             Chrono => DIAL,
             Prix => RACE_LOUD,
             Cards => CARD,
+            Blueprint => PLAN_BOLD,
         })
     }
 
@@ -297,7 +309,7 @@ impl Face {
     pub fn corners(self) -> Option<(f32, f32)> {
         Some(match self {
             Lithic => return None,
-            Minimal | Magazine | Arcade | Comic => (0.0, 0.0),
+            Minimal | Magazine | Arcade | Comic | Blueprint => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
             Ink => (5.0, 8.0),
@@ -403,6 +415,11 @@ impl Face {
             Cards => (
                 ["#dde4ef", "#f8fafd", "#17203a", "#56607a", "#b51f2e", "#ffffff", "#b51f2e"],
                 ["#1a2a56", "#243870", "#f6f0e3", "#b4bacb", "#f25d68", "#1c0b14", "#f25d68"],
+            ),
+            // Drawing paper and a red pencil, and white lines on blue in the evening.
+            Blueprint => (
+                ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
+                ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -529,6 +546,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#f25d68", "#e8c57c", "#8fb4f6", "#7fcfae", "#d7a2e8", "#c9cedb"]
             }
             Cards => ["#b51f2e", "#8a6414", "#2a55ab", "#1f7355", "#7a3c94", "#4d566e"],
+            // Coloured pencils that can be seen on blue, and those for white paper.
+            Blueprint if t.paper_dark() => {
+                ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
+            }
+            Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
             // The colours of the teams.
             Prix if t.paper_dark() => {
                 ["#ff6a24", "#5b93f5", "#2bb8a4", "#f0525e", "#f3b61f", "#a98bf0"]

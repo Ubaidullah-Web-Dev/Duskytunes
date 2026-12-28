@@ -39,6 +39,8 @@ enum Manner {
     Masks { bar: f32 },
     /// Uncovered in this many ticks. Each is quick, then it stands for a moment.
     Ticks { n: f32, bar: f32 },
+    /// Two pens draw the frame from the corner it hangs on, then it is filled from there.
+    Pens,
     /// A bar races across, and the rest follows behind it.
     Races { bar: f32 },
 }
@@ -58,6 +60,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Blueprint => (Manner::Pens, 340),
         Face::Cards => (Manner::Grow { small: 0.72, past: 1.0, rise: -34.0 }, 320),
         Face::Prix => (Manner::Races { bar: 7.0 }, 300),
         Face::Chrono => (Manner::Ticks { n: 5.0, bar: 2.0 }, 340),
@@ -229,6 +232,11 @@ fn uncovered(
             c.x = b.x + (b.width - c.width) * from.0.round();
             c.y = b.y + (b.height - c.height) * from.1.round();
         }
+        Manner::Pens => {
+            let t = ((k - 0.42) / 0.58).clamp(0.0, 1.0);
+            c.height = b.height * t;
+            c.y = b.y + (b.height - c.height) * from.1.round();
+        }
         Manner::Frames => {
             // It is only the outlines until the first of them has arrived.
             if k < 0.72 {
@@ -290,6 +298,25 @@ impl<M> Pop<'_, M> {
             let q = renderer::Quad { bounds, border, ..renderer::Quad::default() };
             r.fill_quad(q, Color::TRANSPARENT);
         }
+    }
+    /// Every line runs on a little after its corner, and the ends go back in once all is there.
+    fn pens(&self, r: &mut Renderer, b: Rectangle, k: f32) {
+        const THICK: f32 = 1.6;
+        let t = 1.0 - (1.0 - (k / 0.62).min(1.0)).powi(2);
+        let out = 9.0 * (1.0 - ((k - 0.72) / 0.28).clamp(0.0, 1.0));
+        let (right, low) = (self.from.0 > 0.5, self.from.1 > 0.5);
+        let mut line = |x: f32, y: f32, width: f32, height: f32| {
+            let bounds = Rectangle { x, y, width, height };
+            let q = renderer::Quad { bounds, snap: false, ..renderer::Quad::default() };
+            r.fill_quad(q, self.edge);
+        };
+        let (w, h) = ((b.width + 2.0 * out) * t, (b.height + 2.0 * out) * t);
+        let x = if right { b.x + b.width + out - w } else { b.x - out };
+        let y = if low { b.y + b.height + out - h } else { b.y - out };
+        line(x, b.y, w, THICK);
+        line(x, b.y + b.height - THICK, w, THICK);
+        line(b.x, y, THICK, h);
+        line(b.x + b.width - THICK, y, THICK, h);
     }
     fn corners(&self, r: &mut Renderer, c: Rectangle, k: f32) {
         use super::scene::{scene, Kind};
@@ -424,6 +451,9 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                     }
                     if m == Manner::Frames {
                         self.outlines(r, b, k);
+                    }
+                    if m == Manner::Pens {
+                        self.pens(r, b, k);
                     }
                     if m == Manner::Chart {
                         self.corners(r, uncovered(b, self.from, k.min(0.999), m).0, k);

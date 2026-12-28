@@ -152,6 +152,20 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Blueprint: the sheet is taken away square by square, each along one of its sides.
+        case 17: {
+            let cell = 100.0;
+            let i = floor(at / cell);
+            let q = at - i * cell;
+            let late = 0.72 * length((i + 0.5) * cell - s.a.xy) / far + 0.28 * hash(i);
+            let e = clamp((t - late * 0.62) / 0.38, 0.0, 1.0);
+            let gone = e * e * (3.0 - 2.0 * e) * cell;
+            d = select(q.x, q.y, hash(i + 7.0) > 0.5) - gone;
+            if (e <= 0.0) { d = 9.0; }
+            if (e >= 1.0) { d = -9.0; }
+            wide = select(0.0, 2.0, e > 0.0 && e < 1.0);
+            fade = 1.0;
+        }
         // Cards: the page lies in cards on the table, and they are turned over in a wave.
         case 16: {
             let n = max(round(size.x / 150.0), 3.0);

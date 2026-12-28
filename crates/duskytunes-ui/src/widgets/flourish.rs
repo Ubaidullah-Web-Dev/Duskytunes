@@ -56,6 +56,8 @@ enum Act {
     },
     /// A card is dealt, turned over, and the name comes out from below it.
     Deals(Box<Dealt>),
+    /// The title block of a drawing is ruled and filled in.
+    Signs(Box<Block>),
     /// The plate of a timing screen: a number races in, and the name opens up behind it.
     Leads {
         n: usize,
@@ -167,6 +169,19 @@ pub fn deals(key: impl Hash, card: Dealt, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Deals(Box::new(card)), inks }
 }
 
+#[derive(Debug, Clone)]
+pub struct Block {
+    pub title: String,
+    pub by: String,
+    pub scale: String,
+    pub sheet: usize,
+    pub up: f32,
+}
+/// `inks`: the paper, the words and the lines.
+pub fn signs(key: impl Hash, block: Block, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Signs(Box::new(block)), inks }
+}
+
 pub fn dates(
     key: impl Hash,
     title: impl Into<String>,
@@ -199,6 +214,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Blueprint => 780,
                 Face::Cards => 820,
                 Face::Prix => 700,
                 Face::Chrono => 760,
@@ -215,6 +231,7 @@ impl Flourish {
             Act::Crossed => 1900,
             Act::Claps { .. } => 1900,
             Act::Deals(_) => 2900,
+            Act::Signs(_) => 3000,
             Act::Leads { .. } => 2600,
             Act::Dates { .. } => 2300,
             Act::Lands { .. } => 560,
@@ -443,6 +460,64 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                     super::deck::one(r, (mid, size, angle), over, d.card, d.art.as_ref(), &d.inks);
                 });
             }
+            Act::Signs(d) => {
+                let [ground, ink, line] = self.inks;
+                let chars = |s: &str| s.chars().count() as f32;
+                let out = |t: f32| 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
+                let gone = 1.0 - swing((s.t - 0.88) / 0.12);
+                let side = super::super::ui::faces::side(b.width).max(20.0);
+                let most = (b.width - 2.0 * side).clamp(200.0, 560.0);
+                let small = most < 400.0;
+                // The length and the number of the sheet have boxes of their own.
+                let boxes = if small { 0.0 } else { 216.0 };
+                let long = (chars(&d.title) * 13.2).max(chars(&d.by) * 8.2 + boxes) + 44.0;
+                let size = Size::new(long.clamp(230.0f32.max(boxes + 120.0).min(most), most), 84.0);
+                let at = Point::new(
+                    b.x + b.width - side - size.width,
+                    b.y + b.height - d.up - size.height,
+                );
+                let plate = Rectangle::new(at, size);
+                const ROOM: f32 = 12.0;
+                let p = [ROOM, 7.0, out(s.t / 0.16) * gone, 1.6];
+                scene(Kind::Crossed, &p, &[ink, ground]).paint(r, plate.expand(ROOM));
+                let rule = out((s.t - 0.09) / 0.12) * gone;
+                r.with_layer(clip, |r| {
+                    let mut thin = |x: f32, y: f32, width: f32, height: f32| {
+                        let bounds = Rectangle { x: at.x + x, y: at.y + y, width, height };
+                        r.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, line);
+                    };
+                    thin(0.0, 48.0, size.width * rule, 1.0);
+                    if !small {
+                        thin(size.width - boxes, 48.0, 1.0, 36.0 * rule);
+                        thin(size.width - 92.0, 48.0, 1.0, 36.0 * rule);
+                    }
+                });
+                // Written from left to right, the name first.
+                let mut put = |s_: &str, x: f32, y: f32, wide: f32, size: f32, font, late: f32| {
+                    let k = out((s.t - late) / 0.14) * gone;
+                    let cut = Rectangle {
+                        x: at.x + x - 1.0,
+                        y: at.y + y - 24.0,
+                        width: wide * k,
+                        height: 48.0,
+                    };
+                    let Some(cut) = cut.intersection(&clip).filter(|c| c.width >= 1.0) else {
+                        return;
+                    };
+                    r.with_layer(cut, |r| {
+                        let mut t = words(s_, size, font);
+                        t.align_x = text::Alignment::Left;
+                        r.fill_text(t, Point::new(at.x + x, at.y + y), ink, cut);
+                    });
+                };
+                let (w, plain) = (size.width, face::PLAN);
+                put(&d.title, 14.0, 25.0, w - 24.0, 23.0, face::PLAN_BOLD, 0.16);
+                put(&d.by, 14.0, 66.0, w - boxes - 22.0, 15.5, plain, 0.21);
+                if !small {
+                    put(&d.scale, w - boxes + 12.0, 66.0, 110.0, 15.5, plain, 0.25);
+                    put(&format!("Sheet {}", d.sheet), w - 80.0, 66.0, 78.0, 15.5, plain, 0.29);
+                }
+            }
             Act::Leads { n, title, by, up } => {
                 let [accent, dark, light] = self.inks;
                 let chars = |s: &str| s.chars().count() as f32;
@@ -656,7 +731,7 @@ fn pop(t: f32) -> f32 {
     ((k * 16.0).round() / 16.0).max(0.06)
 }
 
-fn words(s: &str, size: f32, font: Font) -> text::Text<String, Font> {
+pub fn words(s: &str, size: f32, font: Font) -> text::Text<String, Font> {
     text::Text {
         content: s.to_string(),
         bounds: Size::new(4000.0, 600.0),

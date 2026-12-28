@@ -207,7 +207,9 @@ pub fn view(app: &App) -> El<'_> {
         .extend(places)
         .spacing(4)
         .padding(pad(14.0, 12.0, 12.0, 12.0));
-    row![container(rail).width(236), page].height(Fill).into()
+    // Wide letters.
+    let wide = if face::now() == Face::Blueprint { 262 } else { 236 };
+    row![container(rail).width(wide), page].height(Fill).into()
 }
 
 fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
@@ -218,6 +220,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Scrapbook => 72.0,
         Face::Desktop => 32.0,
         Face::Cinema => 48.0,
+        Face::Blueprint => 42.0,
         Face::Cards => 44.0,
         Face::Prix => 50.0,
         Face::Chrono => 42.0,
@@ -253,6 +256,7 @@ fn place<'a>(
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
         Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Cinema => (ink, l.p.paper, border(ink, 0.0, 2.0), false),
+        Face::Blueprint => (ink, l.p.paper, border(ink, 0.0, 0.0), false),
         Face::Cards => {
             use crate::ui::faces::cards::{black, paper};
             (paper(l), black(l), border(accent, 0.0, 6.0), false)
@@ -347,6 +351,11 @@ pub fn surface<'a>(
             .into(),
         Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
         Face::Metro => body.style(plate_bare(lift, 6.0)).into(),
+        Face::Blueprint => {
+            let inside = body.style(plate_bare(Color::TRANSPARENT, 0.0));
+            let framed = crate::ui::faces::blueprint::margin(l, inside, 5.0);
+            container(framed).style(plate(alpha(lift, 0.8), alpha(ink, 0.7), 0.0)).into()
+        }
         Face::Cards => {
             let inside = body.style(plate_bare(Color::TRANSPARENT, 0.0));
             let framed = crate::ui::faces::cards::corners(l, 1, inside, 7.0);
@@ -423,6 +432,8 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
         label(title).font(theme::display()).size(27.0)
     } else if f == Face::Cinema {
         label(title.to_uppercase()).font(theme::display()).size(32.0)
+    } else if f == Face::Blueprint {
+        label(title).font(theme::display()).size(22.0)
     } else if f == Face::Cards {
         label(title).font(theme::display()).size(26.0)
     } else if f == Face::Prix {

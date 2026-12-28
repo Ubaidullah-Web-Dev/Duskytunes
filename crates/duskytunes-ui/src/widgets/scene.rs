@@ -105,6 +105,17 @@ pub enum Kind {
     Stack,
     Chip,
     Lattice,
+    Paper,
+    Draft,
+    Edges,
+    Dim,
+    Rule,
+    Caliper,
+    Hub,
+    Section,
+    Round,
+    Crossed,
+    Contact,
     Floor,
     Mark,
 }
@@ -131,6 +142,7 @@ fn book(i: usize) -> &'static str {
         7 => bound!("chrono.wgsl"),
         8 => bound!("prix.wgsl"),
         9 => bound!("cards.wgsl"),
+        10 => bound!("blueprint.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -209,6 +221,17 @@ impl Kind {
             Kind::Stack => (9, 8),
             Kind::Chip => (9, 9),
             Kind::Lattice => (9, 10),
+            Kind::Paper => (10, 4),
+            Kind::Draft => (10, 5),
+            Kind::Edges => (10, 6),
+            Kind::Dim => (10, 7),
+            Kind::Rule => (10, 8),
+            Kind::Caliper => (10, 9),
+            Kind::Hub => (10, 10),
+            Kind::Section => (10, 11),
+            Kind::Round => (10, 12),
+            Kind::Crossed => (10, 13),
+            Kind::Contact => (10, 14),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -218,7 +241,7 @@ impl Kind {
 /// Whether the pattern of an interface follows every sound, so that it needs every frame.
 pub fn jumps(f: Face) -> bool {
     use Face::*;
-    matches!(f, Magazine | Comic | Deco | Desktop | Cinema | Chrono | Prix | Cards)
+    matches!(f, Magazine | Comic | Deco | Desktop | Cinema | Chrono | Prix | Cards | Blueprint)
 }
 
 /// How long a large picture that moves can stay as it is, in seconds. Nobody sees the difference

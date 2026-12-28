@@ -1,6 +1,7 @@
 //! Wayland windows cannot place themselves or stay on top. On Hyprland we ask its control socket to
 //! do that for the mini player. Elsewhere it is a normal floating window.
 
+use crate::face::{self, Face};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -57,12 +58,34 @@ fn corner(win: Rect, mon: Rect, right: f64, bottom: f64) -> (i64, i64) {
     (x.round() as i64, y.round() as i64)
 }
 
+/// How round the corners of the mini player are. A sheet of paper and an old window have none.
+fn rounding(f: Face) -> u8 {
+    match f {
+        Face::Blueprint => 2,
+        Face::Desktop => 0,
+        _ => 16,
+    }
+}
+async fn dress(prop: &str, v: &str) {
+    let w = format!("class:^({MINI})$");
+    act(
+        &format!("hl.dsp.window.set_prop({{ prop = '{prop}', value = '{v}', window = '{w}' }})"),
+        &format!("setprop {w} {prop} {v}"),
+    )
+    .await;
+}
+/// The interface changes while the mini player is there.
+pub async fn round_for(f: Face) {
+    dress("rounding", &rounding(f).to_string()).await;
+}
+
 /// Tells Hyprland to float the mini player before it opens, or it would be tiled first and flash up
 /// at full size. Lasts for this session only.
 pub async fn prepare() {
     let _ = ask(&format!(
         "eval hl.window_rule({{ name = '{MINI}', match = {{ class = '^({MINI})$' }}, \
-         float = true, pin = true, rounding = 16, border_size = 0 }})"
+         float = true, pin = true, rounding = {}, border_size = 0 }})",
+        rounding(face::now())
     ))
     .await;
 }
@@ -116,15 +139,8 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
                 &format!("pin {w}"),
             )
             .await;
-            for (prop, v) in [("rounding", "16"), ("border_size", "0")] {
-                act(
-                    &format!(
-                        "hl.dsp.window.set_prop({{ prop = '{prop}', value = '{v}', window = '{w}' }})"
-                    ),
-                    &format!("setprop {w} {prop} {v}"),
-                )
-                .await;
-            }
+            round_for(face::now()).await;
+            dress("border_size", "0").await;
         }
         tokio::time::sleep(Duration::from_millis(80)).await;
     }

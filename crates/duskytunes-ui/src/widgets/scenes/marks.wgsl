@@ -12,8 +12,34 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 14: { return chrono(at, size); }
         case 15: { return prix(at, size); }
         case 16: { return cards(at, size); }
+        case 17: { return blueprint(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// A record player on squared paper, with a measure. ink: paper, line, pencil.
+fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * 0.5) / u - vec2(0.0, -5.0);
+    let g = abs(fract(v / 8.0 + 0.5) - 0.5) * 8.0;
+    var c = over(s.ink[0], s.ink[1], edge(min(g.x, g.y) * u - 0.5) * 0.17);
+    let m = v - vec2(-8.0, 0.0);
+    let r = length(m);
+    var d = abs(box(v, vec2(39.0, 27.0), 3.0)) - 0.55;
+    d = min(d, min(abs(r - 21.5), min(abs(r - 7.0), abs(r - 1.3))) - 0.55);
+    d = min(d, abs(length(v - vec2(27.0, -16.0)) - 4.2) - 0.5);
+    d = min(d, min(reach(v, vec2(27.0, -16.0), vec2(27.0, 6.0)), reach(v, vec2(27.0, 6.0), vec2(13.0, 13.0))) - 0.8);
+    c = over(c, s.ink[1], edge(d * u));
+    c = over(c, s.ink[1], edge((min(abs(r - 17.6), min(abs(r - 14.0), abs(r - 10.6))) - 0.25) * u) * 0.65);
+    let axis = max(min(abs(m.x), abs(m.y)) - 0.25, r - 25.0);
+    c = over(c, s.ink[1], edge(axis * u) * 0.5);
+    // How wide it is.
+    let p = vec2(abs(v.x), v.y - 38.0);
+    let tip = 39.0 - p.x;
+    let head = max(max(-tip, tip - 6.0), abs(p.y) - tip * 0.32);
+    let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
+    d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
+    return over(c, s.ink[2], edge(d * u));
 }
 
 /// Four cards in a hand. ink: paper, black, red, the back and its lines.

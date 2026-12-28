@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Blueprint => (62.0, 28.0),
         Face::Cards => (56.0, 32.0),
         Face::Prix => (62.0, 28.0),
         Face::Chrono => (58.0, 30.0),
@@ -225,6 +226,12 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // The sign for a switch on a circuit diagram: a lever that closes the line.
+        Face::Blueprint => {
+            use super::scene::{scene, Kind};
+            let p = [k, hot, f32::from(held)];
+            scene(Kind::Contact, &p, &[c.ink, c.accent, c.paper]).paint(r, b);
         }
         // A card that is turned over on its way, with a heart on its face.
         Face::Cards => {

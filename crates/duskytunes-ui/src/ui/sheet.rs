@@ -258,6 +258,15 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Blueprint => {
+                let (x, y, w, h) = super::print::squared(p, s);
+                Dress {
+                    area: (x + 44.0, y + 40.0, w - 88.0, h - 80.0),
+                    quiet: mix(s.ink, s.paper, 0.24),
+                    num: face::PLAN_BOLD,
+                    ..plain(face::PLAN_BOLD, face::PLAN)
+                }
+            }
             Face::Cards => {
                 let (x, y, w, h) = super::print::card_on_cloth(p, s, "A", 1);
                 let paper = if s.light { Color::WHITE } else { mix(s.ink, Color::WHITE, 0.32) };

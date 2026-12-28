@@ -143,6 +143,14 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // Uncovered along one ruler, then pushed into place along the other.
+        Face::Blueprint => {
+            let first = 1.0 - (1.0 - (t / 0.62).min(1.0)).powi(3);
+            let then = ((t - 0.5) / 0.5).clamp(0.0, 1.0);
+            let then = then * then * (3.0 - 2.0 * then);
+            let open = Rectangle { width: room.width * first, ..room.expand(14.0) };
+            (open, Transformation::translate(0.0, 13.0 * (1.0 - then)))
+        }
         // Dealt across the table.
         Face::Cards => {
             let by = Transformation::translate(64.0 * (1.0 - past), -34.0 * (1.0 - k));

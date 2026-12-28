@@ -1315,6 +1315,7 @@ impl App {
                             | Face::Chrono
                             | Face::Prix
                             | Face::Cards
+                            | Face::Blueprint
                     );
                 self.lyrics.held = false;
             }
@@ -2230,7 +2231,9 @@ impl App {
         let new = if self.faces_read & bit == 0 { f.fonts() } else { &[] };
         self.faces_read |= bit;
         let read = new.iter().map(|b| iced::font::load(*b).discard());
-        Task::batch(read).chain(Task::done(Message::FaceReady(f)))
+        let mini = self.mini.is_some().then(|| Task::future(crate::hypr::round_for(f)).discard());
+        let ready = Task::batch(read).chain(Task::done(Message::FaceReady(f)));
+        Task::batch([ready, mini.unwrap_or_else(Task::none)])
     }
     fn wear_face(&mut self, f: Face) {
         face::put_on(f);
@@ -4014,7 +4017,8 @@ impl App {
                 _ => None,
             }));
         }
-        let hero = open && !covered && self.hero_live();
+        // The bar has a pattern on every page that moves with the music, except in Lithic.
+        let hero = open && !covered && (self.hero_live() || face::now() != Face::Lithic);
         let equal = open && self.sound.is_some();
         let small = self.mini.is_some() && matches!(face::now(), Face::Arcade | Face::Ink);
         if (small || lab || wave || hero || equal) && self.playing() {

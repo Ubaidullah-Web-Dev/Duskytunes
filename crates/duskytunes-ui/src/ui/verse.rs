@@ -899,6 +899,29 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Blueprint => {
+                // The line has a box whose lines cross, and the voice is measured on its lower edge.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                const ROOM: f32 = 10.0;
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let area = Rectangle { x: area.x + 6.0, width: area.width - 6.0, ..area };
+                let inks = [alpha(self.ink, 0.6 * clear), alpha(self.ink, 0.06)];
+                scene(Kind::Crossed, &[ROOM, 7.0, clear, 1.3], &inks).paint(r, area.expand(ROOM));
+                if !self.song.guess {
+                    let quad = |r: &mut Renderer, bounds| {
+                        let q = renderer::Quad { bounds, snap: false, ..Default::default() };
+                        r.fill_quad(q, alpha(self.accent, clear));
+                    };
+                    let (foot, long) = (area.y + area.height, area.width * done);
+                    quad(r, Rectangle { y: foot - 1.5, width: long, height: 3.0, ..area });
+                    let x = area.x + long;
+                    quad(r, Rectangle { x: x - 0.8, y: foot - 7.0, width: 1.6, height: 14.0 });
+                }
+                return;
+            }
             Face::Cards => {
                 // A card lies behind the line. Its suit runs along the lower edge with the voice.
                 use crate::widgets::scene::{scene, Kind};
@@ -1306,6 +1329,7 @@ impl Verse {
                     | Face::Chrono
                     | Face::Prix
                     | Face::Cards
+                    | Face::Blueprint
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1377,6 +1401,9 @@ pub enum Voice {
     /// The minutes of a watch run below the words, with its hand where the voice is: the colour of
     /// what is sung, and that of the hand.
     Time(Color, Color),
+    /// Only the outlines of the words, which are filled in as they are sung. How long the line takes
+    /// is measured below. The colour is what lies behind.
+    Drafted(Color),
     /// A suit hops from word to word, and is another one every time.
     Hops(Color),
     /// Every word comes with the air a car leaves behind.
@@ -1673,6 +1700,9 @@ impl Widget<Message, Theme, Renderer> for Sung {
                 let inks = [alpha(self.inks.1, 0.55 * self.inks.1.a), hot, hand];
                 minutes(r, (b.x + from, foot, to - from), s.size, done, come, inks);
             }
+        }
+        if let (Voice::Drafted(_), Some(i)) = (self.voice, s.line) {
+            self.draw_length(r, b, s, &self.verse.song.lines[i].words, come);
         }
         if let (Voice::Hops(hot), Some(i), false) = (self.voice, s.line, fade::still()) {
             let words = &self.verse.song.lines[i].words;
@@ -1995,13 +2025,44 @@ impl Sung {
     fn below(&self) -> f32 {
         if matches!(self.voice, Voice::Stars(_)) && self.step == 0 {
             self.size * 1.06
+        } else if matches!(self.voice, Voice::Drafted(_)) && self.step == 0 {
+            30.0
         } else {
             0.0
         }
     }
+    /// The measure below a line: how long it is, and how far the voice is.
+    fn draw_length(&self, r: &mut Renderer, b: Rectangle, s: &Shown, words: &[Word], come: f32) {
+        use crate::widgets::scene::{scene, Kind};
+        let (Some(a), Some(z)) = (words.first(), words.last()) else { return };
+        let wide = s.pieces.iter().map(|p| p.at.x + p.size.width).fold(0.0, f32::max);
+        let last = s.pieces.last().map_or(0.0, |p| p.at.y + s.size * self.leading);
+        let area = Rectangle { x: b.x, y: b.y + last + 4.0, width: wide.max(120.0), height: 22.0 };
+        let (hot, ink) = self.inks;
+        let said = format!("{:.1} s", (z.to - a.from).max(0.0) / 1000.0);
+        let gap = said.chars().count() as f32 * 4.3 + 8.0;
+        let k = if fade::still() { 1.0 } else { come };
+        scene(Kind::Dim, &[gap, k], &[alpha(ink, 0.7 * k)]).paint(r, area);
+        let done = ((s.ms - a.from) / (z.to - a.from).max(1.0)).clamp(0.0, 1.0) as f32;
+        if done > 0.0 && !self.verse.song.guess {
+            let (y, half) = (area.center_y(), area.width / 2.0);
+            // Not over the number in its middle.
+            for (from, to) in [(0.0, half - gap), (half + gap, area.width)] {
+                let to = (area.width * done).min(to);
+                let bounds =
+                    Rectangle { x: area.x + from, y: y - 1.5, width: to - from, height: 3.0 };
+                if to > from {
+                    let q = renderer::Quad { bounds, snap: false, ..renderer::Quad::default() };
+                    r.fill_quad(q, alpha(hot, k));
+                }
+            }
+        }
+        let word = crate::widgets::flourish::words(&said, 14.5, face::PLAN);
+        r.fill_text(word, area.center(), alpha(ink, k), area.expand(10.0));
+    }
     fn draws_on(&self, l: &Line, ms: f64) -> bool {
         let span = l.words.first().zip(l.words.last());
-        matches!(self.voice, Voice::Stars(_) | Voice::Write(..))
+        matches!(self.voice, Voice::Stars(_) | Voice::Write(..) | Voice::Drafted(_))
             && span.is_some_and(|(a, z)| (a.from..z.to + AFTER).contains(&ms))
     }
     /// The constellation of a line, below its words. `(n, i)`: how many stars, and which line it is.
@@ -2040,6 +2101,30 @@ impl Sung {
         matches!(self.voice, Voice::Type(_) | Voice::Select(_))
     }
 
+    /// Only the edge of a word.
+    #[allow(clippy::too_many_arguments)]
+    fn hollow(
+        &self,
+        r: &mut Renderer,
+        p: &Piece,
+        at: Point,
+        size: f32,
+        (line, paper): (Color, Color),
+        come: f32,
+        clip: Rectangle,
+    ) {
+        // Small letters are too thin to have an outline.
+        if size < 30.0 {
+            return r.fill_paragraph(p.para.raw(), at, alpha(line, 0.72 * line.a * come), clip);
+        }
+        let px = (size * 0.02).clamp(0.8, 1.5);
+        for i in 0..8 {
+            let (sin, cos) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            let at = Point::new(at.x + cos * px, at.y + sin * px);
+            r.fill_paragraph(p.para.raw(), at, alpha(line, come), clip);
+        }
+        r.fill_paragraph(p.para.raw(), at, alpha(paper, come), clip);
+    }
     #[allow(clippy::too_many_arguments)]
     fn draw_word(
         &self,
@@ -2059,6 +2144,9 @@ impl Sung {
         };
         let since = ms - w.from;
         if since < 0.0 {
+            if let Voice::Drafted(paper) = self.voice {
+                return self.hollow(r, p, at, size, (wait, paper), come, clip);
+            }
             return put(r, wait, 1.0, clip);
         }
         let done = (since / (w.to - w.from).max(1.0)).clamp(0.0, 1.0) as f32;
@@ -2070,6 +2158,19 @@ impl Sung {
         };
         let foot = at.y + size * self.leading * 0.5 + size * 0.43;
         match self.voice {
+            Voice::Drafted(paper) => {
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                if done < 1.0 {
+                    let rest = Rectangle {
+                        x: clip.x + part.width,
+                        width: clip.width - part.width,
+                        ..clip
+                    };
+                    self.hollow(r, p, at, size, (wait, paper), come, rest);
+                }
+                put(r, ink, 1.0, if done >= 1.0 { clip } else { part });
+            }
             Voice::Speed(hot) => {
                 let front = at.x + p.size.width * done;
                 let part = Rectangle { width: (front - clip.x).max(0.0), ..clip };

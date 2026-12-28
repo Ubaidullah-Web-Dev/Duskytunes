@@ -243,6 +243,8 @@ pub fn view(app: &App) -> El<'_> {
                 super::faces::scrapbook::large(app, &t.thumbnail(), (px * 0.9).round())
             } else if face::now() == Face::Chrono {
                 super::faces::chrono::watch(app, cover::FRONT, px, app.playing())
+            } else if face::now() == Face::Blueprint {
+                super::faces::blueprint::held(app, cover::FRONT, px)
             } else if face::now() == Face::Cards {
                 super::faces::cards::held(app, cover::FRONT, px)
             } else {

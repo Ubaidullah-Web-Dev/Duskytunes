@@ -35,6 +35,7 @@ pub mod circuit;
 pub mod cover;
 pub mod deck;
 pub mod dim;
+pub mod drawn;
 pub mod drift;
 pub mod film;
 pub mod flourish;

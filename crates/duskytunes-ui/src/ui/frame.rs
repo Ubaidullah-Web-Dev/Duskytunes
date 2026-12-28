@@ -1055,6 +1055,7 @@ fn scroller() -> (f32, f32) {
         Face::Scrapbook => (4.0, 2.0),
         Face::Deco => (3.0, 0.0),
         Face::Cinema => (5.0, 1.5),
+        Face::Blueprint => (7.0, 0.0),
         Face::Cards => (4.0, 2.0),
         Face::Prix => (6.0, 0.0),
         Face::Chrono => (3.5, 1.0),
@@ -1091,15 +1092,17 @@ fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollabl
             _ if held(&st) => hot,
             _ => quiet,
         };
-        // Only the comic has a line around everything.
-        let line = if face == Face::Comic && shown { 2.0 } else { f32::from(old) };
+        // Only the comic has a line around everything. On a drawing it is nothing but a line.
+        let plan = face == Face::Blueprint && shown;
+        let line = if face == Face::Comic && shown { 2.0 } else { f32::from(old || plan) };
+        let color = if plan && !held(&st) { alpha(ink, 0.16) } else { color };
         let color = if face == Face::Comic && held(&st) { hot } else { color };
         let rail = scrollable::Rail {
             background: old.then(|| track.into()),
             border: Border::default(),
             scroller: scrollable::Scroller {
                 background: if shown { color } else { Color::TRANSPARENT }.into(),
-                border: border(ink, line, scroller().1),
+                border: border(if plan { alpha(ink, 0.8) } else { ink }, line, scroller().1),
             },
         };
         scrollable::Style {

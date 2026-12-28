@@ -64,6 +64,8 @@ pub fn natural_line(f: Font) -> f32 {
         1.0
     } else if f.family == face::DECO.family {
         1.1
+    } else if f.family == face::PLAN.family || f.family == face::PLAN_BOLD.family {
+        1.183
     } else if f.family == face::CARD.family {
         1.2
     } else if f.family == face::TABLE.family {
@@ -97,6 +99,8 @@ pub fn letter(f: Font) -> f32 {
         0.57
     } else if f.family == face::TITLE.family {
         0.35
+    } else if f.family == face::PLAN.family || f.family == face::PLAN_BOLD.family {
+        0.51
     } else if f.family == face::CARD.family || f.family == face::TABLE.family {
         0.455
     } else if f.family == face::RACE.family {

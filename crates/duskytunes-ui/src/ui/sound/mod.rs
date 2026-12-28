@@ -1163,6 +1163,17 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // The line of the drawing, and where its middle would be: long, short, long.
+        Face::Blueprint => {
+            let line_dash = LineDash { segments: &[12.0, 4.0, 3.0, 4.0], offset: 0 };
+            let thin = Stroke {
+                line_cap: LineCap::Butt,
+                line_dash,
+                ..pen(alpha(pic.p.ink, 0.5 * c.a), 1.0)
+            };
+            moved(0.0, 8.0, thin);
+            moved(0.0, 0.0, pen(c, 2.0));
+        }
         // The double line around the picture of a card.
         Face::Cards => {
             moved(0.0, -2.0, pen(c, 1.5));
@@ -1287,6 +1298,16 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // A hole with the lines through its middle.
+        Face::Blueprint => {
+            f.fill(&round(r + 1.0), if chosen { pic.accent } else { back });
+            f.stroke(&round(r + 1.0), line(c, 1.5));
+            let out = r + 5.5;
+            for (x, y) in [(out, 0.0), (0.0, out)] {
+                let one = Point::new(at.x - x, at.y - y);
+                f.stroke(&Path::line(one, Point::new(at.x + x, at.y + y)), line(c, 1.0));
+            }
         }
         // A small card.
         Face::Cards => {

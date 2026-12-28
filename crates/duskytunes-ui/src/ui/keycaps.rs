@@ -3,7 +3,7 @@
 use super::float;
 use super::kit::*;
 use crate::app::{App, Message, Page};
-use crate::face::{self, Face, BANG, DIDONE_IT, PRESS};
+use crate::face::{self, Face, BANG, DIDONE_IT, PLAN_BOLD, PRESS};
 use crate::keys::SHEET;
 use crate::theme::{self, alpha, fs};
 use crate::widgets::label;
@@ -53,6 +53,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
         Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
+        Face::Blueprint => (PLAN_BOLD, 14.5, l.p.ink),
         Face::Cards => (theme::display(), 15.0, super::faces::cards::black(l)),
         Face::Prix => (theme::bold(), 15.0, super::faces::prix::chalk(l)),
         Face::Chrono => (theme::ui(), 15.0, super::faces::chrono::printed(l)),
@@ -85,6 +86,10 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // Seen from the side, so that its edge shows.
+        Face::Blueprint => {
+            (l.p.paper_lift, edge(alpha(l.p.ink, 0.85), 1.2, 0.0), 3.0, alpha(l.p.ink, 0.45))
+        }
         // Little cards.
         Face::Cards => {
             use super::faces::cards::{back, paper};
@@ -186,6 +191,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Blueprint => title(PLAN_BOLD, 20.0, l.p.ink).into(),
         Face::Cards => title(theme::display(), 23.0, l.p.ink).into(),
         Face::Prix => title(theme::display(), 27.0, l.p.ink).into(),
         Face::Chrono => title(theme::display(), 24.0, l.p.ink).into(),
@@ -204,6 +210,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             | Face::Chrono
             | Face::Prix
             | Face::Cards
+            | Face::Blueprint
     );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {

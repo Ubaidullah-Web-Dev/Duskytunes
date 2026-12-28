@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Blueprint => (640.0, 2.0),
             Face::Cards => (520.0, 1.7),
             Face::Prix => (760.0, 1.3),
             Face::Chrono => (460.0, 1.5),
@@ -349,6 +350,27 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Blueprint => {
+                // The cross of a drawing table: marks in the corners, and a hair where the pointer is.
+                quad(r, b, plain(0.0), clear(self.accent, 0.09 * k));
+                let (c, long) = (clear(self.accent, k), 15.0 * k.clamp(0.0, 1.0));
+                let mut line = |x: f32, y: f32, width: f32, height: f32, c: Color| {
+                    quad(r, Rectangle { x, y, width, height }, plain(0.0), c);
+                };
+                let (right, low) = (b.x + b.width, b.y + b.height);
+                for (x, way) in [(b.x + 3.5, -1.0), (right - 4.5, 1.0)] {
+                    let from = if way < 0.0 { b.x } else { right - long };
+                    line(from, b.y + 3.5, long, 1.2, c);
+                    line(from, low - 4.7, long, 1.2, c);
+                    line(x, b.y, 1.2, long, c);
+                    line(x, low - long, 1.2, long, c);
+                }
+                let x = g.x.at.clamp(b.x + 18.0, (right - 18.0).max(b.x + 18.0));
+                line(x - 0.5, b.y, 1.0, b.height, clear(self.accent, 0.42 * k));
+                for y in [b.y, low - 6.0] {
+                    line(x - 1.1, y, 2.2, 6.0, c);
+                }
             }
             Face::Cards => {
                 // The outline of a card: a line inside its edge, and a pip in two corners.

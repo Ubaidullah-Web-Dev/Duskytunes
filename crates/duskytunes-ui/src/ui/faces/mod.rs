@@ -4,6 +4,7 @@
 
 mod arcade;
 pub use arcade::{sky, wood};
+pub mod blueprint;
 pub mod cards;
 pub mod chrono;
 pub mod cinema;
@@ -64,6 +65,8 @@ pub fn top() -> f32 {
         Face::Scrapbook => 92.0,
         Face::Deco => 100.0,
         Face::Cinema => 84.0,
+        // So that the squares of a page lie on those behind it.
+        Face::Blueprint => 100.0,
         Face::Cards => 88.0,
         Face::Prix => 82.0,
         Face::Chrono => 88.0,
@@ -83,6 +86,7 @@ pub fn foot() -> f32 {
         Face::Deco => 112.0,
         Face::Desktop => 62.0,
         Face::Cinema => 104.0,
+        Face::Blueprint => 90.0,
         Face::Cards => 132.0,
         Face::Prix => 104.0,
         Face::Chrono => 108.0,
@@ -116,7 +120,8 @@ pub fn side(w: f32) -> f32 {
         | Face::Cinema
         | Face::Chrono
         | Face::Prix
-        | Face::Cards => 80.0,
+        | Face::Cards
+        | Face::Blueprint => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -173,6 +178,7 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Desktop => desktop::empty(app),
         Face::Cinema => cinema::hall(app),
         Face::Cards => cards::cloth(app),
+        Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
         Face::Chrono => chrono::desk(app, true),
         _ => space().into(),
     }
@@ -258,6 +264,7 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Blueprint => scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, a]).into(),
         Face::Cards => {
             let dark = theme::luma(p.paper) < 0.3;
             let paper = if dark { mix(p.ink, Color::WHITE, 0.32) } else { Color::WHITE };
@@ -321,6 +328,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Blueprint => blueprint::player(app),
             Face::Cards => cards::player(app),
             Face::Prix => prix::player(app),
             Face::Chrono => chrono::player(app),
@@ -340,6 +348,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Blueprint => blueprint::lyrics(app),
             Face::Cards => cards::lyrics(app),
             Face::Prix => prix::lyrics(app),
             Face::Chrono => chrono::lyrics(app),
@@ -421,6 +430,7 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         Face::Cosmos => stack![ground(l.p.paper), cosmos::sky(app, app.hero_live())].into(),
         Face::Scrapbook => scrapbook::page(app),
         Face::Cards => cards::cloth(app),
+        Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
         Face::Desktop => desktop::back(app, app.hero_live()),
         Face::Material if app.stage && app.pb.now.is_some() => {
             ground(face::containers(&l.t, l.accent)[0]).into()
@@ -435,7 +445,10 @@ fn called(app: &App) -> Option<flourish::Flourish> {
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
     let c = face::chord(&l.t, l.accent);
     // The player page says it large enough already, and they would lie on its timeline.
-    let said = matches!(face::now(), Face::Cinema | Face::Chrono | Face::Prix | Face::Cards);
+    let said = matches!(
+        face::now(),
+        Face::Cinema | Face::Chrono | Face::Prix | Face::Cards | Face::Blueprint
+    );
     if said && app.stage && app.poster {
         return None;
     }
@@ -462,6 +475,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Blueprint => blueprint::signs(app, &song),
         Face::Cards => cards::deals(app, &song),
         Face::Prix => prix::leads(app, &song),
         Face::Chrono => chrono::dates(app, &song),
@@ -482,6 +496,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Blueprint => blueprint::nav(app),
         Face::Cards => cards::nav(app),
         Face::Prix => prix::nav(app),
         Face::Chrono => chrono::nav(app),
@@ -502,6 +517,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Blueprint => blueprint::bar(app),
         Face::Cards => cards::bar(app),
         Face::Prix => prix::bar(app),
         Face::Chrono => chrono::bar(app),
@@ -523,6 +539,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Blueprint => blueprint::home(app, &day),
         Face::Cards => cards::home(app, &day),
         Face::Prix => prix::home(app, &day),
         Face::Chrono => chrono::home(app, &day),
@@ -549,6 +566,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Blueprint => blueprint::list(app, list),
         Face::Cards => cards::list(app, list),
         Face::Prix => prix::list(app, list),
         Face::Chrono => chrono::list(app, list),
@@ -569,6 +587,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Blueprint => blueprint::search(app),
         Face::Cards => cards::search(app),
         Face::Prix => prix::search(app),
         Face::Chrono => chrono::search(app),
@@ -589,6 +608,7 @@ fn widest(app: &App) -> f32 {
             | Face::Chrono
             | Face::Prix
             | Face::Cards
+            | Face::Blueprint
     );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
@@ -642,6 +662,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Blueprint => Some(blueprint::line(app, height)),
         Face::Cards => Some(cards::line(app, height)),
         Face::Prix => Some(prix::line(app, height)),
         Face::Chrono => Some(chrono::line(app, height)),
@@ -1314,6 +1335,8 @@ pub fn sealed<'a>(
     let (hot, on) = (l.accent, l.on_accent(l.accent));
     let (ground, ink) = look.unwrap_or(match f {
         Face::Metro if !playing => (l.p.ink, l.p.paper),
+        // Nothing is filled in on a drawing.
+        Face::Blueprint => (l.p.ink, l.p.ink),
         Face::Cards => (cards::paper(l), cards::red(l)),
         // By day the gold is lighter than the one for words, with dark signs on it.
         Face::Deco if !l.paper_dark() => (mix(theme::metal(hot)[0], hot, 0.2), l.p.ink),
@@ -1323,6 +1346,7 @@ pub fn sealed<'a>(
     // How much of it the sign takes. What has rays or spikes has less room inside.
     let k = match f {
         Face::Cosmos | Face::Deco => 0.5,
+        Face::Blueprint => 0.5,
         Face::Cards => 0.46,
         Face::Comic => 0.52,
         Face::Lithic | Face::Arcade | Face::Magazine => 0.54,

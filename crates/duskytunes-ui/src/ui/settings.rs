@@ -850,7 +850,9 @@ pub fn face_card<'a>(app: &App, f: Face, on: bool, tall: f32) -> El<'a> {
     if on {
         head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
-    let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(36);
+    // Wide letters need another line.
+    let room = if face::now() == Face::Blueprint { 54 } else { 36 };
+    let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(room);
     let pic = container(super::faces::preview(f, &p)).width(Fill).clip(true);
     let pic = pic.height(tall);
     let mut all = column![pic.style(bg(p.paper)), head].spacing(8);

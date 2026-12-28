@@ -227,6 +227,16 @@ fn set() -> Set {
                 &[Quiet, Through2, Throb],
             )
         },
+        // Put together, measured, cut open and rubbed out. The sheet is turned by a quarter.
+        Face::Blueprint => Set {
+            turns: &[0, 90, 0, 0, -90, 0],
+            sizes: &[1.0, 1.0, 0.5, 1.0],
+            ..set(
+                &[Own, Letters(Gather), Blinds, Letters(Type), Slash, Stretch],
+                &[Own, Slash, Grain, Letters(Gather), Blinds],
+                &[Quiet, Ring, Through2],
+            )
+        },
         // Everybody at the table sees it from their own side.
         Face::Cards => Set {
             turns: &[0, 90, 0, 45, -90, 0, -45],

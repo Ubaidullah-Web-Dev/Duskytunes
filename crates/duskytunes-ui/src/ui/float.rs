@@ -58,6 +58,10 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
             let dark = if l.paper_dark() { 0.55 } else { 0.24 };
             (edge(alpha(l.p.ink, 0.2), 1.0), soft(dark, 14.0, 40.0))
         }
+        Face::Blueprint => {
+            let dark = if l.paper_dark() { 0.42 } else { 0.2 };
+            (edge(alpha(l.p.ink, 0.9), 1.5), soft(dark, 10.0, 28.0))
+        }
         Face::Cards => {
             let dark = if l.paper_dark() { 0.5 } else { 0.24 };
             (edge(alpha(l.p.ink, 0.12), 1.0), soft(dark, 12.0, 34.0))
@@ -116,6 +120,8 @@ pub fn frame<'a>(
             let edge = || super::faces::cinema::holes(l, 9.0);
             column![edge(), content, edge()].into()
         }
+        // The second line inside the edge of a sheet.
+        Face::Blueprint => super::faces::blueprint::margin(l, content, 5.0),
         // The frame of a card, with its suit in two corners.
         Face::Cards => super::faces::cards::corners(l, 1, content, 6.0),
         // The colour of the team along the top, and the flag at its end.
@@ -158,6 +164,7 @@ pub fn opening<'a>(
         | Face::Cinema
         | Face::Chrono
         | Face::Cards
+        | Face::Blueprint
         | Face::Prix => l.accent,
         _ => l.p.ink,
     };
@@ -207,6 +214,10 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
         Face::Desktop => bar(l, words, None),
         Face::Cinema => loud(face::TITLE, 36.0, l.p.ink).fill().into(),
+        Face::Blueprint => {
+            let mark = super::faces::blueprint::centre(24.0, l.accent);
+            row![mark, set(face::PLAN_BOLD, 27.0)].spacing(12).align_y(Center).into()
+        }
         Face::Cards => {
             let suit = super::faces::cards::pip(1, 19.0, l.accent);
             row![suit, set(face::CARD, 29.0)].spacing(11).align_y(Center).into()
@@ -292,6 +303,7 @@ pub fn menu_pad() -> f32 {
         Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
         Face::Cinema => 34.0,
+        Face::Blueprint => 26.0,
         Face::Cards => 25.0,
         Face::Prix => 26.0,
         Face::Chrono => 26.0,
@@ -317,6 +329,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Desktop => icon("check", fs::LG).color(on).into(),
         // The dot in the corner of a film that calls for the next reel.
         Face::Cinema => dot(9.0, 9.0, l.accent, 4.5),
+        Face::Blueprint => super::faces::blueprint::tick(15.0, l.accent),
         Face::Cards => super::faces::cards::pip(1, 14.0, l.accent),
         Face::Prix => super::faces::prix::plate_of(4.0, on).size(12.0, 14.0).into(),
         // An hour mark.
@@ -418,6 +431,7 @@ pub fn extra() -> f32 {
         Face::Desktop => 8.0,
         Face::Cosmos | Face::Deco => 12.0,
         Face::Cinema => 18.0,
+        Face::Blueprint => 12.0,
         Face::Cards => 14.0,
         Face::Prix => 6.0,
         Face::Chrono => 10.0,
@@ -450,6 +464,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
         Face::Desktop => Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
         Face::Cinema => Border { radius: 2.0.into(), ..Border::default() },
+        Face::Blueprint => Border { color: l.p.paper, width: 1.0, radius: 0.0.into() },
         Face::Cards => Border { radius: 6.0.into(), ..Border::default() },
         Face::Prix => Border { radius: 2.0.into(), ..Border::default() },
         Face::Chrono => Border { radius: 6.0.into(), ..Border::default() },
@@ -556,6 +571,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(if hot { accent } else { alpha(t.p.ink, 0.3) }, 1.0, 2.0),
                     Shadow::default(),
                 ),
+                Face::Blueprint => (
+                    if hot { mix(t.p.paper_lift, accent, 0.14) } else { t.p.paper_lift },
+                    edge(if hot { accent } else { alpha(t.p.ink, 0.66) }, 1.3, 0.0),
+                    Shadow::default(),
+                ),
                 Face::Cards => (
                     if hot { mix(t.p.paper_lift, accent, 0.1) } else { t.p.paper_lift },
                     edge(if hot { accent } else { alpha(t.p.ink, 0.34) }, 1.0, 7.0),
@@ -613,6 +633,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         }
         Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
         Face::Cinema => (l.accent, edge(Color::TRANSPARENT, 0.0, 2.0), None),
+        Face::Blueprint => (l.p.ink, none, None),
         Face::Cards => (super::faces::cards::paper(l), edge(Color::TRANSPARENT, 0.0, 5.0), None),
         Face::Prix => (l.accent, edge(Color::TRANSPARENT, 0.0, 1.0), None),
         Face::Chrono => (l.accent, edge(Color::TRANSPARENT, 0.0, 7.0), None),
@@ -627,6 +648,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Scrapbook | Face::Desktop => l.p.ink,
         Face::Cosmos => l.accent,
         Face::Cards => super::faces::cards::black(l),
+        Face::Blueprint => l.p.paper,
         _ => l.on_accent(l.accent),
     };
     let dim = l.ink_muted();
@@ -668,6 +690,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Glass => r.padding(2).style(plate(alpha(l.p.ink, 0.1), alpha(l.p.ink, 0.2), 18.0)),
         Face::Cosmos => r.padding(2).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.34), 18.0)),
         Face::Cinema => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.24), 3.0)),
+        Face::Blueprint => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.62), 0.0)),
         Face::Cards => r.padding(3).style(plate(alpha(l.p.paper, 0.6), alpha(l.p.ink, 0.28), 8.0)),
         Face::Prix => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.28), 2.0)),
         Face::Chrono => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.3), 10.0)),

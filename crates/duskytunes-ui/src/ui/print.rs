@@ -267,6 +267,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Blueprint => drawing(p, s),
         Face::Cards => playing_card(p, s),
         Face::Prix => prix(p, s),
         Face::Chrono => chrono(p, s),
@@ -1007,6 +1008,137 @@ fn chrono(p: &mut Print<'_>, s: &Spec) {
     let most = if tall { 150.0 } else { 104.0 };
     let (b, _) = p.fit(&words(s), face::DIAL, room, most, 1.1, Side::Middle);
     p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
+}
+
+/// Paper with squares, and the double edge of a drawing. Gives the room inside it.
+pub fn squared(p: &mut Print<'_>, s: &Spec) -> Rect {
+    let (w, h) = (p.w, p.h);
+    let line = alpha(s.ink, if s.light { 0.11 } else { 0.13 });
+    let near = |v: f32, cell: f32| ((v / cell + 0.5).rem_euclid(1.0) - 0.5).abs() * cell;
+    p.all(|x, y| {
+        let fine = near(x - w / 2.0, 27.0).min(near(y - h / 2.0, 27.0)) < 0.7;
+        let wide = near(x - w / 2.0, 135.0).min(near(y - h / 2.0, 135.0)) < 1.2;
+        (s.ink, line.a * if wide { 1.5 } else { 0.62 * f32::from(fine) })
+    });
+    let edge = |p: &mut Print<'_>, m: f32, thick: f32, c: Color| {
+        let d = boxed((m, m, w - 2.0 * m, h - 2.0 * m), 0.0);
+        p.fill((0.0, 0.0, w, h), move |x, y| d(x, y).abs() - thick / 2.0, c);
+    };
+    edge(p, 40.0, 4.0, s.ink);
+    edge(p, 54.0, 1.6, alpha(s.ink, 0.7));
+    // The marks in the middle of every side.
+    for (x, y, a, b) in [
+        (w / 2.0, 47.0, 1.5, 22.0),
+        (w / 2.0, h - 47.0, 1.5, 22.0),
+        (47.0, h / 2.0, 22.0, 1.5),
+        (w - 47.0, h / 2.0, 22.0, 1.5),
+    ] {
+        p.rect((x - a, y - b, 2.0 * a, 2.0 * b), s.ink);
+    }
+    (54.0, 54.0, w - 108.0, h - 108.0)
+}
+/// A measure from `x` to `x + long`, or down from `y`, with its word in the middle.
+fn measured(p: &mut Print<'_>, s: &Spec, (x, y, long): (f32, f32, f32), down: bool, word: &str) {
+    let t = p.one(word, face::PLAN, 26.0, 300.0, Side::Left);
+    let half = if down {
+        24.0
+    } else {
+        p.set(word, face::PLAN, 26.0, 1.2, 1e4, Side::Left).1 / 2.0 + 14.0
+    };
+    let shape = move |px: f32, py: f32| {
+        let (a, b) = if down { (py - y, px - x) } else { (px - x, py - y) };
+        let far = (a - long / 2.0).abs();
+        let line = (b.abs() - 1.1).max(half - far).max(far - long / 2.0);
+        let tip = long / 2.0 - far;
+        let head = (b.abs() - tip * 0.3).max(tip - 22.0).max(-tip);
+        let stop = ((far - long / 2.0).abs() - 1.1).max(b.abs() - 13.0);
+        line.min(head).min(stop)
+    };
+    let area = if down {
+        (x - 16.0, y - 4.0, 32.0, long + 8.0)
+    } else {
+        (x - 4.0, y - 16.0, long + 8.0, 32.0)
+    };
+    p.fill(area, shape, s.ink);
+    let (cx, cy) = if down { (x, y + long / 2.0) } else { (x + long / 2.0, y) };
+    let wide = p.set(word, face::PLAN, 26.0, 1.2, 1e4, Side::Left).1;
+    p.put(&t, cx - wide / 2.0, cy - t.tall / 2.0, s.ink);
+}
+/// The cover with its frame and measures, and the record behind it, half pulled out.
+fn drawing(p: &mut Print<'_>, s: &Spec) {
+    let (x, y, w, h) = squared(p, s);
+    let tall = p.h > 1500.0;
+    let (cx, cy) = (x + 46.0, y + 46.0);
+    let block = 132.0;
+    let top = y + h - block;
+    let most = if tall { 112.0 } else { 80.0 };
+    // A few words leave more room for the cover, but the record beside it has to fit too.
+    let room = |px: f32| {
+        let from = cy + px + 88.0;
+        (from, (w - 92.0, top - 34.0 - from))
+    };
+    let (mut px, mut said) = (0.0, None);
+    for size in [570.0f32, 510.0, 440.0, 366.0] {
+        let (from, room) = room(size);
+        if room.1 < 90.0 {
+            continue;
+        }
+        let (b, em) = p.fit(&words(s), face::PLAN_BOLD, room, most, 1.16, Side::Left);
+        let fine = em >= most * 0.8;
+        (px, said) = (size, Some((b, from, room.1)));
+        if fine {
+            break;
+        }
+    }
+    let at = (cx, cy, px, px);
+    // The record, drawn in rings.
+    let (mx, my, r) = (cx + px, cy + px / 2.0, px * 0.475);
+    let right = move |x: f32| cx + px + 3.0 - x;
+    for (k, thick, a) in [
+        (1.0, 3.0, 1.0),
+        (0.93, 1.2, 0.6),
+        (0.84, 1.2, 0.6),
+        (0.75, 1.2, 0.6),
+        (0.66, 1.2, 0.6),
+        (0.57, 1.2, 0.6),
+        (0.36, 3.0, 1.0),
+        (0.05, 3.0, 1.0),
+    ] {
+        let ring = move |x: f32, y: f32| {
+            (((x - mx).hypot(y - my) - r * k).abs() - thick / 2.0).max(right(x))
+        };
+        p.fill((mx, my - r - 4.0, r + 6.0, 2.0 * r + 8.0), ring, alpha(s.ink, a));
+    }
+    let dash = |v: f32| {
+        let t = v.rem_euclid(44.0);
+        t < 26.0 || (32.0..38.0).contains(&t)
+    };
+    let long = r + 34.0;
+    let axis =
+        move |x: f32, y: f32| if dash(x) { ((y - my).abs() - 0.8).max(right(x)) } else { 9.0 };
+    p.fill((mx, my - 3.0, long, 6.0), axis, alpha(s.ink, 0.8));
+    p.cover(s, at, boxed(at, 0.0), 0);
+    let line = boxed((cx - 9.0, cy - 9.0, px + 18.0, px + 18.0), 0.0);
+    let all = (cx - 14.0, cy - 14.0, px + 28.0, px + 28.0);
+    p.fill(all, move |x, y| line(x, y).abs() - 1.6, s.ink);
+    measured(p, s, (cx, cy + px + 44.0, px), false, "12 in");
+    // What belongs to the song stands in the block at the lower edge.
+    p.rect((x, top, w, 3.0), s.ink);
+    let part = (w * 0.3).round();
+    p.rect((x + w - part, top, 3.0, block), s.ink);
+    let title = p.one(&s.title, face::PLAN_BOLD, 40.0, w - part - 60.0, Side::Left);
+    p.put(&title, x + 30.0, top + 20.0, s.ink);
+    let by = p.one(&s.artists, face::PLAN, 28.0, w - part - 60.0, Side::Left);
+    p.put(&by, x + 30.0, top + 74.0, mix(s.ink, s.paper, 0.24));
+    let own = p.one("Duskytunes", face::PLAN, 28.0, part - 40.0, Side::Left);
+    p.put(&own, x + w - part + 28.0, top + 22.0, s.ink);
+    let n = s.lines.len();
+    let what = format!("{n} line{}", if n == 1 { "" } else { "s" });
+    let what = p.one(&what, face::PLAN, 28.0, part - 40.0, Side::Left);
+    p.put(&what, x + w - part + 28.0, top + 74.0, mix(s.ink, s.paper, 0.24));
+    if let Some((b, from, high)) = said {
+        p.put(&b, cx, from + (high - b.tall).max(0.0) / 2.0, s.accent);
+    }
 }
 
 /// One of the four suits, as far from its edge as in the shader. `r`: half its height.
