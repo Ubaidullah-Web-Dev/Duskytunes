@@ -12,6 +12,7 @@ use iced::{
     gradient, window, Background, Border, Color, Element, Event, Length, Radians, Rectangle,
     Renderer, Size, Theme, Vector,
 };
+use iced_wgpu::shining;
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -229,6 +230,25 @@ fn beam(b: Rectangle, x: f32, c: Color, edge: Color) -> Background {
 }
 
 impl Look {
+    /// The light of the projector in Cinema. Its colour is the one that words take on in it.
+    fn projected(&self, g: &Glide) -> shining::Light {
+        let all = g.shape();
+        let dark = crate::theme::luma(self.ground) < 0.3;
+        let color = if dark {
+            crate::theme::mix(self.accent, Color::from_rgb8(255, 250, 238), 0.86)
+        } else {
+            crate::theme::deep(self.accent, 5.0)
+        };
+        shining::Light {
+            at: iced::Point::new(all.x + 5.0, all.center_y()),
+            // Words it does not reach stand a little in the dark.
+            dim: if dark { 0.22 } else { 0.08 } * g.clear.at,
+            wide: 5.0,
+            spread: all.height * 0.0022,
+            reach: (g.x.at - all.x + 150.0).max(210.0).min(all.width.max(1.0) * 1.2),
+            color: clear(color, g.clear.at),
+        }
+    }
     /// The part of the highlight that lies on the row `row`.
     fn draw(&self, r: &mut Renderer, row: Rectangle, g: &Glide) {
         let (all, k) = (g.shape(), g.clear.at);
@@ -328,20 +348,25 @@ impl Look {
                 });
             }
             Face::Cinema => {
-                // The projector stands at the left end of the row.
+                // The projector stands at the left end of the row and shines behind the words, as
+                // far as the pointer is.
                 use super::scene::{scene, Kind};
+                let dark = crate::theme::luma(self.ground) < 0.3;
                 let far = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
-                    .add_stop(0.0, clear(self.accent, 0.13 * k))
-                    .add_stop(1.0, clear(self.accent, 0.03 * k));
+                    .add_stop(0.0, clear(self.accent, if dark { 0.12 } else { 0.2 } * k))
+                    .add_stop(1.0, clear(self.accent, if dark { 0.03 } else { 0.09 } * k));
                 quad(r, b, plain(round(2.0)), Background::from(far));
-                let mid = all.y + all.height / 2.0 - b.y;
-                let p = [2.0, mid, all.height * 0.0016, (all.width * 0.8).min(760.0), 0.62, 5.0];
-                r.with_layer(b, |r| {
-                    let light = [clear(crate::theme::mix(self.accent, self.ink, 0.35), k)];
-                    scene(Kind::Ray, &p, &light).live(!still()).paint(r, b);
-                });
+                let l = self.projected(g);
+                let p = [l.at.x - b.x, l.at.y - b.y, l.spread, l.reach, 1.0, l.wide];
+                let white = Color::from_rgb8(255, 250, 240);
+                let (light, dust) = if dark {
+                    (clear(crate::theme::mix(self.accent, self.ink, 0.25), 0.42 * k), self.ink)
+                } else {
+                    (clear(white, 0.95 * k), self.accent)
+                };
+                scene(Kind::Ray, &p, &[light, clear(dust, 0.8 * k)]).live(!still()).paint(r, b);
                 let tall = 14.0f32.min(b.height);
-                let lens = Rectangle { y: b.y + mid - tall / 2.0, height: tall, ..bar(4.0) };
+                let lens = Rectangle { y: l.at.y - tall / 2.0, height: tall, ..bar(4.0) };
                 if let Some(lens) = lens.intersection(&b) {
                     quad(r, lens, plain(1.5), clear(self.accent, k));
                 }
@@ -456,11 +481,21 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             });
             if more && b.intersects(viewport) {
                 shell.request_redraw();
+            } else if s.over && worn() == Face::Cinema && !still() {
+                // The dust floats on.
+                shell.request_redraw_at(*now + Duration::from_millis(33));
             }
         } else if here.is_some() != s.over
             || here.is_some_and(|p| {
-                matches!(worn(), Face::Glass | Face::Ink | Face::Metro | Face::Cosmos | Face::Deco)
-                    && (p.x - s.x).abs() > 3.0
+                matches!(
+                    worn(),
+                    Face::Glass
+                        | Face::Ink
+                        | Face::Metro
+                        | Face::Cosmos
+                        | Face::Deco
+                        | Face::Cinema
+                ) && (p.x - s.x).abs() > 3.0
             })
         {
             shell.request_redraw();
@@ -526,14 +561,24 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
         if !solid {
             light(r);
         }
+        let bulb = GLIDE.with_borrow(|g| {
+            let on = worn() == Face::Cinema && g.clear.at > 0.0;
+            (on && g.shape().intersects(&layout.bounds())).then(|| self.look.projected(g))
+        });
+        let shine = |draw: &mut dyn FnMut()| match bulb {
+            Some(light) => shining::lit(light, draw),
+            None => draw(),
+        };
         lit(k, || {
             let aside = if self.firm { 0.0 } else { self.look.aside() * k };
             let aside = Vector::new(aside, 0.0);
             if aside.x == 0.0 {
-                return c.draw(t, r, theme, style, layout, cursor, viewport);
+                return shine(&mut || c.draw(t, r, theme, style, layout, cursor, viewport));
             }
-            r.with_translation(aside, |r| {
-                c.draw(t, r, theme, style, layout, cursor, &(*viewport - aside));
+            shine(&mut || {
+                r.with_translation(aside, |r| {
+                    c.draw(t, r, theme, style, layout, cursor, &(*viewport - aside));
+                });
             });
         });
         if solid {

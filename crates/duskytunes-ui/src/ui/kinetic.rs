@@ -19,15 +19,25 @@ use iced::{
     window, Border, Color, Element, Event, Fill, Font, Length, Point, Rectangle, Renderer, Size,
     Theme, Vector,
 };
+use iced_wgpu::pictures::Pixels;
 use iced_wgpu::tilting::tilted;
 use image::RgbaImage;
+use std::collections::HashMap;
 use std::f32::consts::PI;
-use std::sync::{mpsc, Arc};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How long a line takes to leave (ms), and how long it stays when nobody sings after it.
 const OUT: f64 = 420.0;
 const STAYS: f64 = 2600.0;
+/// How long the way in of the slowest word takes (ms).
+const COMES: f64 = 1200.0;
+/// How long before that the pictures of a line are made (ms).
+const EARLY: f64 = 900.0;
+/// The time between two frames while nothing moves quickly.
+const CALM: Duration = Duration::from_millis(32);
 /// The camera sets off this long before a word comes (ms). A slow one earlier, so that it is there.
 fn ahead() -> f64 {
     (2600.0 / f64::from(lens().quick)).max(400.0) + way().lead
@@ -474,9 +484,87 @@ struct Job {
 }
 
 struct Pic {
-    sharp: Handle,
+    sharp: Print,
     /// The same, out of focus.
-    ghost: Option<Handle>,
+    ghost: Option<Print>,
+}
+struct Print {
+    handle: Handle,
+    key: PathBuf,
+    /// The part of the word's place that it covers. What is empty around the letters is cut off.
+    part: Rectangle,
+}
+impl Print {
+    fn within(&self, all: Rectangle) -> Rectangle {
+        Rectangle {
+            x: all.x + self.part.x * all.width,
+            y: all.y + self.part.y * all.height,
+            width: self.part.width * all.width,
+            height: self.part.height * all.height,
+        }
+    }
+}
+impl Drop for Print {
+    fn drop(&mut self) {
+        known().remove(&self.key);
+    }
+}
+
+/// Every word there is a picture of. The renderer takes the pixels once and nobody else keeps
+/// them. Should it need them again, the word is drawn again.
+struct Known {
+    job: Arc<Job>,
+    soft: bool,
+    px: Option<Pixels>,
+}
+fn known() -> MutexGuard<'static, HashMap<PathBuf, Known>> {
+    static ALL: LazyLock<Mutex<HashMap<PathBuf, Known>>> = LazyLock::new(Mutex::default);
+    ALL.lock().unwrap_or_else(|e| e.into_inner())
+}
+pub fn fresh(key: &Path) -> Option<Pixels> {
+    known().get_mut(key)?.px.take()
+}
+pub fn again(key: &Path) -> Option<Pixels> {
+    let (job, soft) = known().get(key).map(|k| (k.job.clone(), k.soft))?;
+    let (sharp, ghost) = bake(&job)?;
+    Some(cropped(if soft { ghost? } else { sharp }).0)
+}
+
+/// Without the empty edges, and which part of the whole that is.
+fn cropped((w, h, px): Pixels) -> (Pixels, Rectangle) {
+    let (wide, tall) = (w as usize, h as usize);
+    let row = |y: usize| &px[y * wide * 4..(y + 1) * wide * 4];
+    let full = |y: &usize| row(*y).chunks(4).any(|p| p[3] > 0);
+    let (Some(top), Some(foot)) = ((0..tall).find(full), (0..tall).rev().find(full)) else {
+        return ((w, h, px), Rectangle::with_size(Size::new(1.0, 1.0)));
+    };
+    let inside = |x: &usize| (top..=foot).any(|y| px[(y * wide + x) * 4 + 3] > 0);
+    let left = (0..wide).find(inside).unwrap_or(0).saturating_sub(1);
+    let right = ((0..wide).rev().find(inside).unwrap_or(wide - 1) + 2).min(wide);
+    let (top, foot) = (top.saturating_sub(1), (foot + 2).min(tall));
+    let small: Vec<u8> = (top..foot).flat_map(|y| &row(y)[left * 4..right * 4]).copied().collect();
+    let part = Rectangle {
+        x: left as f32 / w as f32,
+        y: top as f32 / h as f32,
+        width: (right - left) as f32 / w as f32,
+        height: (foot - top) as f32 / h as f32,
+    };
+    (((right - left) as u32, (foot - top) as u32, small), part)
+}
+
+fn printed(job: Job) -> Option<Pic> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let (sharp, ghost) = bake(&job)?;
+    let job = Arc::new(job);
+    let name = COUNT.fetch_add(1, Ordering::Relaxed);
+    let print = |px: Pixels, soft: bool| {
+        let (px, part) = cropped(px);
+        let key =
+            PathBuf::from(format!("duskytunes word {name}{}", if soft { " soft" } else { "" }));
+        known().insert(key.clone(), Known { job: job.clone(), soft, px: Some(px) });
+        Print { handle: Handle::from_path(&key), key, part }
+    };
+    Some(Pic { sharp: print(sharp, false), ghost: ghost.map(|g| print(g, true)) })
 }
 
 /// How wide a word is at size 1.
@@ -502,7 +590,7 @@ const GREEN: Color = Color::from_rgb(0.0, 1.0, 0.0);
 const BLUE: Color = Color::from_rgb(0.0, 0.0, 1.0);
 
 /// First every ink gets a colour channel of its own, then the channels become the real colours.
-fn bake(job: &Job) -> Option<Pic> {
+fn bake(job: &Job) -> Option<(Pixels, Option<Pixels>)> {
     let s = job.size;
     let m = (s * ROOM).ceil();
     let wide = (wide_of(&job.text, job.font) * s + 2.0 * m).ceil().max(2.0);
@@ -567,10 +655,10 @@ fn bake(job: &Job) -> Option<Pic> {
         let (w, h) = ((mask.width() / 5).max(2), (mask.height() / 5).max(2));
         in_colour(&blur(&resize(&mask, w, h, Triangle), s * 0.012), job, m / 5.0)
     });
-    Some(Pic { sharp, ghost })
+    Some((sharp, ghost))
 }
 
-fn in_colour(mask: &RgbaImage, job: &Job, m: f32) -> Handle {
+fn in_colour(mask: &RgbaImage, job: &Job, m: f32) -> Pixels {
     let (w, h) = mask.dimensions();
     let tall = (h as f32 - 2.0 * m).max(1.0);
     let mut px = Vec::with_capacity((w * h * 4) as usize);
@@ -592,7 +680,7 @@ fn in_colour(mask: &RgbaImage, job: &Job, m: f32) -> Handle {
         let c = if a > 0.001 { c.map(|v| v / a) } else { [main.r, main.g, main.b] };
         px.extend([one(c[0]), one(c[1]), one(c[2]), one(a)]);
     }
-    Handle::from_rgba(w, h, px)
+    (w, h, px)
 }
 
 /// Draws a line this thick around the red letters, and the same shape again as a shadow.
@@ -940,7 +1028,7 @@ impl Kinetic {
         let job = Job {
             text: spelled(&shot.words[i].text),
             font: font(i + seed, strong),
-            size: (place.size * self.scale * lens().near.min(1.35)).min(SHARP),
+            size: (place.size * self.scale * lens().near.min(1.15)).min(SHARP),
             inks: [ink, none, none],
             down: None,
             ground: Ground::None,
@@ -1190,7 +1278,9 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         let mut waits = false;
         for i in keep {
             let gone = s.ms > s.shots[i].leave + OUT;
-            if gone || s.sets.iter().any(|x| x.shot == i) {
+            // All that is there early takes up memory.
+            let early = Some(i) != at && s.shots[i].from() - ahead() - EARLY > s.ms;
+            if gone || early || s.sets.iter().any(|x| x.shot == i) {
                 continue;
             }
             let shot = &s.shots[i];
@@ -1204,8 +1294,8 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
                 (0..places.len()).map(|k| self.job(shot, k, places[k], i)).collect();
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
-                for (k, job) in jobs.iter().enumerate() {
-                    let sent = bake(job).map(|p| tx.send((k, p)));
+                for (k, job) in jobs.into_iter().enumerate() {
+                    let sent = printed(job).map(|p| tx.send((k, p)));
                     // Nobody wants them any more.
                     if matches!(sent, Some(Err(_))) {
                         return;
@@ -1231,16 +1321,34 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             }
             s.camera.follow(if fade::still() { still } else { to }, lens().quick, dt)
         });
+        // Every frame counts while a word flies or the camera does. When it only drifts, half of
+        // them are enough.
+        let [x, y, zoom, _] = s.camera.speed;
+        let quick = x.hypot(y) > 24.0 || zoom.abs() > 0.05;
         if moves {
-            shell.request_redraw();
+            if quick || !self.verse.live {
+                shell.request_redraw();
+            } else {
+                shell.request_redraw_at(*now + CALM);
+            }
         }
         if !self.verse.live {
             return;
         }
-        if at.is_some_and(|i| s.ms < s.shots[i].leave + OUT) {
-            shell.request_redraw();
+        if let Some(i) = at.filter(|i| s.ms < s.shots[*i].leave + OUT) {
+            let shot = &s.shots[i];
+            let fresh =
+                (0..shot.words.len()).any(|k| (-40.0..COMES).contains(&shot.since(k, s.ms)));
+            if fresh || s.ms > shot.leave - 40.0 {
+                shell.request_redraw();
+            } else {
+                shell.request_redraw_at(*now + CALM);
+            }
         } else if let Some(next) = s.shots.get(at.map_or(0, |i| i + 1)) {
-            let wait = (next.from() - ahead() - s.ms).clamp(8.0, 1000.0);
+            // First its pictures are made, later it comes.
+            let comes = next.from() - ahead() - s.ms;
+            let wait = if comes > EARLY + 8.0 { comes - EARLY } else { comes };
+            let wait = wait.clamp(8.0, 1000.0);
             shell.request_redraw_at(*now + Duration::from_millis(wait as u64));
         }
     }
@@ -1288,6 +1396,14 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
     }
 }
 
+/// Draws a word so faintly that nobody sees it, which keeps it on the graphics card.
+fn unseen(r: &mut Renderer, pic: &Pic, view: Rectangle) {
+    for h in [Some(&pic.sharp), pic.ghost.as_ref()].into_iter().flatten() {
+        let at = Rectangle::new(view.position(), PIXEL);
+        r.draw_image(Image::new(h.handle.clone()).opacity(0.004_f32), at, at);
+    }
+}
+
 /// A box of colour.
 fn slab(r: &mut Renderer, bounds: Rectangle, round: f32, c: Color, line: Option<(f32, Color)>) {
     let (width, color) = line.unwrap_or((0.0, Color::TRANSPARENT));
@@ -1325,12 +1441,7 @@ impl Kinetic {
         let since = |i: usize| shot.since(i, ms);
         if since(0) < 0.0 {
             // Drawn unseen, so the pictures are on the graphics card when they are needed.
-            for (i, pic) in set.pics.iter().enumerate() {
-                for h in pic.iter().flat_map(|p| [Some(&p.sharp), p.ghost.as_ref()]).flatten() {
-                    let at = Rectangle::new(view.position() + Vector::new(i as f32, 0.0), PIXEL);
-                    r.draw_image(Image::new(h.clone()).opacity(0.004_f32), at, at);
-                }
-            }
+            set.pics.iter().flatten().for_each(|pic| unseen(r, pic, view));
             return;
         }
         if let (Some(i), false) = (shot.strong, calm) {
@@ -1339,7 +1450,12 @@ impl Kinetic {
         r.with_layer(view, |r| self.under(r, set, shot, ms, out, eye));
         r.with_layer(view, |r| {
             for (i, p) in set.places.iter().enumerate() {
-                let (Some(pic), true) = (&set.pics[i], since(i) >= 0.0) else { continue };
+                let Some(pic) = &set.pics[i] else { continue };
+                // What is not drawn at all would have to be loaded again.
+                unseen(r, pic, view);
+                if since(i) < 0.0 {
+                    continue;
+                }
                 let n = set.shot * 17 + i;
                 let pose = if calm {
                     Pose { see: 1.0 - soft(out), ..REST }
@@ -1392,7 +1508,8 @@ impl Kinetic {
             half,
         );
         let h = pic.ghost.as_ref().unwrap_or(&pic.sharp);
-        r.with_layer(view, |r| r.draw_image(Image::new(h.clone()).opacity(a), area, area));
+        let area = h.within(area);
+        r.with_layer(view, |r| r.draw_image(Image::new(h.handle.clone()).opacity(a), area, area));
     }
 
     fn draw_word(&self, r: &mut Renderer, pic: &Pic, p: Place, pose: Pose, eye: Eye) {
@@ -1423,11 +1540,12 @@ impl Kinetic {
             width: window.width * (x1 - x0),
             height: window.height * (y1 - y0),
         };
-        let mut put = |h: &Handle, a: f32| {
+        let mut put = |h: &Print, a: f32| {
             if a > 0.004 {
                 let near = matches!(face::now(), Face::Arcade);
                 let how = if near { FilterMethod::Nearest } else { FilterMethod::Linear };
-                let pic = Image::new(h.clone()).opacity(a).filter_method(how);
+                let pic = Image::new(h.handle.clone()).opacity(a).filter_method(how);
+                let at = h.within(at);
                 tilted(pose.turn + eye.view.roll, mid, || r.draw_image(pic, at, cut));
             }
         };
@@ -1840,9 +1958,16 @@ mod tests {
             ground: Ground::Outlined,
             ghost: true,
         };
-        let pic = bake(&job).unwrap();
-        assert!(pic.ghost.is_some());
-        let Handle::Rgba { pixels, .. } = pic.sharp else { panic!("not pixels") };
+        let (whole, ghost) = bake(&job).unwrap();
+        assert!(ghost.is_some());
+        let pic = printed(job).unwrap();
+        let key = pic.sharp.key.clone();
+        let (w, h, pixels) = fresh(&key).unwrap();
+        assert!(w < whole.0 && h < whole.1, "nothing empty is kept");
+        assert!(fresh(&key).is_none(), "the pixels are given away");
+        assert_eq!(again(&key).unwrap(), (w, h, pixels.clone()), "and can be made again");
+        drop(pic);
+        assert!(again(&key).is_none());
         assert!(pixels.chunks(4).any(|p| p[3] == 255), "something is drawn");
         assert!(pixels.chunks(4).any(|p| p[3] == 0), "and the rest is clear");
     }

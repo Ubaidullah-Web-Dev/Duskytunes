@@ -1006,7 +1006,8 @@ impl App {
                 task = Task::batch([task, self.theatre(false)]);
             }
         }
-        ui::viz::close_up(self.theatre || self.focus);
+        let bars = face::now() == Face::Lithic || self.viz.hero.is_some();
+        ui::viz::pace(bars, self.theatre || self.focus);
         self.sync_wear();
         self.sync_strand();
         self.sync_wave();
@@ -1202,9 +1203,17 @@ impl App {
         self.look.t.accent(&self.pb.provider, art, self.pb.now.is_some())
     }
 
+    /// Whether a view is open that stands in the light of the cover.
+    fn has_room(&self) -> bool {
+        match face::now() {
+            _ if self.focus => true,
+            Face::Lithic => self.stage,
+            Face::Cinema => self.theatre,
+            _ => false,
+        }
+    }
     fn refresh_room(&mut self) -> Task<Message> {
-        let hall = self.theatre && face::now() == Face::Cinema;
-        if !self.focus && !hall && (!self.stage || face::now() != Face::Lithic) {
+        if !self.has_room() {
             (self.room, self.room_spec) = (None, None);
             return Task::none();
         }
@@ -1214,7 +1223,7 @@ impl App {
         let t = &self.look.t;
         let dark = t.paper_dark();
         let (strength, focus, veil, glow_strength) = if face::now() == Face::Cinema {
-            (0.62, (0.5, 0.42), 0.0, 0.0)
+            (if dark { 0.5 } else { 0.32 }, (0.5, 0.42), 0.0, 0.0)
         } else if self.focus {
             (0.3, (0.28, 0.36), if dark { 0.28 } else { 0.5 }, 0.0)
         } else {
@@ -1472,7 +1481,7 @@ impl App {
             }
             Message::RoomReady(spec, handle) => {
                 self.room_busy = false;
-                if self.focus || self.stage {
+                if self.has_room() {
                     self.room_spec = Some(spec);
                     self.room = Some(handle);
                 }

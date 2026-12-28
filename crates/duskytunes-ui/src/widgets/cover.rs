@@ -224,7 +224,12 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                         }
                     });
                     // If this size is not loaded yet, use the old one until it is.
-                    let handle = s.shown.clone().or(from.as_ref().and_then(|f| f.handle.clone()));
+                    // It also stays if it comes from a larger place, the small one would be coarse
+                    // there.
+                    let old = from.as_ref().filter(|f| f.place.width > place.width * 1.2);
+                    let old = old.and_then(|f| f.handle.clone());
+                    let any = || from.as_ref().and_then(|f| f.handle.clone());
+                    let handle = old.or_else(|| s.shown.clone()).or_else(any);
                     if let (Some(from), Some(handle)) = (from, handle) {
                         s.shown.get_or_insert(handle.clone());
                         let (end, filter) = (end.clone(), self.filter);
@@ -300,7 +305,9 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                 if let Some(h) = self.handle.as_ref().filter(|_| k > 0.0) {
                     // A turned cover reaches out of its place.
                     let out = b.width * tilting::now().map_or(0.0, |t| t.0.sin().abs());
-                    r.with_layer(b.expand(out), |r| {
+                    // A layer knows nothing of the one around it.
+                    let Some(clip) = b.expand(out).intersection(viewport) else { return };
+                    r.with_layer(clip, |r| {
                         let size = 1.0 + 0.07 * (1.0 - k);
                         let c = b.center();
                         let to = Transformation::translate(c.x, c.y)

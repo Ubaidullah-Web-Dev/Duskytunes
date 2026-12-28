@@ -182,6 +182,25 @@ fn stays(kind: Kind) -> f32 {
     }
 }
 
+/// How a kept picture is stored. Soft things and grain look the same at half the size, which takes
+/// a quarter of the memory and of the work.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Store {
+    Whole,
+    /// Enlarged softly.
+    Half,
+    /// Enlarged in hard steps, so that grain stays grain.
+    Coarse,
+}
+fn store(kind: Kind) -> Store {
+    match kind {
+        Kind::Lens => Store::Coarse,
+        Kind::Light => Store::Half,
+        Kind::Floor if matches!(face::now(), Face::Cinema | Face::Ink | Face::Glass) => Store::Half,
+        _ => Store::Whole,
+    }
+}
+
 /// True while the picture still waits for its shader.
 pub fn waits(kind: Kind) -> bool {
     arrived(kind.place().0) < 1.0
@@ -279,7 +298,10 @@ impl Scene {
         }
         let stays = if self.live { stays(self.kind) } else { f32::INFINITY };
         let (slot, kept) = (AtomicU32::new(0), AtomicU64::new(0));
-        r.draw_primitive(bounds, Sheet { book, floats: Box::new(f), stays, slot, kept });
+        r.draw_primitive(
+            bounds,
+            Sheet { book, floats: Box::new(f), stays, store: store(self.kind), slot, kept },
+        );
     }
 }
 
@@ -345,6 +367,7 @@ struct Sheet {
     floats: Box<[f32; FLOATS]>,
     /// How old a kept copy of it may be.
     stays: f32,
+    store: Store,
     slot: AtomicU32,
     /// Which copy to show instead, 0 for none.
     kept: AtomicU64,
@@ -385,10 +408,15 @@ struct Copy {
 }
 const COPY: &str = "
 @group(1) @binding(0) var kept: texture_2d<f32>;
+@group(1) @binding(1) var soft: sampler;
 @fragment
 fn copied(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let at = vec2<i32>(pos.xy - floor(s.rect.xy));
-    return textureLoad(kept, at, 0) * fract(s.a.x) * 2.0;
+    // How large it is stored. Below 0 the steps stay visible.
+    let k = abs(s.a.z);
+    var at = (pos.xy - floor(s.rect.xy)) * k;
+    if (s.a.z < 0.0) { at = floor(at) + 0.5; }
+    let size = vec2<f32>(textureDimensions(kept));
+    return textureSampleLevel(kept, soft, at / size, 0.0) * fract(s.a.x) * 2.0;
 }
 ";
 /// The part of `common.wgsl` that a copy needs.
@@ -541,16 +569,24 @@ impl Press {
         self.copier.get_or_insert_with(|| {
             let second = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("duskytunes copies"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
             });
             let all = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("duskytunes copies"),
@@ -577,7 +613,9 @@ impl Press {
         if sheet.stays <= 0.0 || f[2] * f[3] < LARGE {
             return 0;
         }
-        let size = ((f[0].fract() + f[2]).ceil() as u32, (f[1].fract() + f[3]).ceil() as u32);
+        let half = if sheet.store == Store::Whole { 1.0 } else { 0.5 };
+        let long = |at: f32, wide: f32| ((at.fract() + wide) * half).ceil() as u32;
+        let size = (long(f[0], f[2]), long(f[1], f[3]));
         if f[0] < 0.0 || f[1] < 0.0 || size.0.max(size.1) > device.limits().max_texture_dimension_2d
         {
             return 0;
@@ -611,7 +649,8 @@ impl Press {
             }
         };
         let mut own = *f;
-        (own[0], own[1]) = (f[0].fract(), f[1].fract());
+        (own[0], own[1]) = (f[0].fract() * half, f[1].fract() * half);
+        (own[2], own[3], own[5]) = (f[2] * half, f[3] * half, f[5] * half);
         own[4] = f[4].floor() + 0.5;
         let at = self.note(device, queue, &own) as u64 * self.step;
         let Some(pipeline) = self.books[sheet.book].as_ref().and_then(|b| b.get()) else {
@@ -661,13 +700,24 @@ impl Press {
                 view_formats: &[],
             })
             .create_view(&Default::default());
+        let soft = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("duskytunes copies"),
             layout: &self.copier(device).1,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&soft),
+                },
+            ],
         });
         (view, group)
     }
@@ -734,7 +784,16 @@ impl Primitive for Sheet {
         let mut f = *self.floats;
         f[..4].copy_from_slice(&[bounds.x * k, bounds.y * k, bounds.width * k, bounds.height * k]);
         f[5] = k;
-        self.kept.store(press.keep(self, device, queue, &f), Ordering::Relaxed);
+        let kept = press.keep(self, device, queue, &f);
+        if kept != 0 {
+            // The copy does not need the time, but how it is stored.
+            f[6] = match self.store {
+                Store::Whole => 1.0,
+                Store::Half => 0.5,
+                Store::Coarse => -0.5,
+            };
+        }
+        self.kept.store(kept, Ordering::Relaxed);
         self.slot.store(press.note(device, queue, &f), Ordering::Relaxed);
     }
 
@@ -790,6 +849,7 @@ mod tests {
         let sheet = |f: &[f32; FLOATS]| Sheet {
             book: 0,
             floats: Box::new(*f),
+            store: Store::Whole,
             stays: 1.0,
             slot: AtomicU32::new(0),
             kept: AtomicU64::new(0),

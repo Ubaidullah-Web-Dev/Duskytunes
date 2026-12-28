@@ -105,19 +105,38 @@ fn frugal() {
     }
 }
 
-/// Now and then, give back the memory that opening windows and pages left behind.
+/// Gives back the memory that opening windows and pages left behind: soon after there is much of
+/// it, and otherwise now and then.
 pub async fn tidy() {
     use duskytunes_protocol::shed;
+    /// Every so many seconds it looks how much there is.
+    const LOOK: u64 = 3;
+    const MUCH: usize = 6 * 1024 * 1024;
     let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
     wait(2).await;
-    for turn in 0u32.. {
-        shed::heap();
-        shed::code();
-        if turn % 20 == 0 {
+    let mut least = usize::MAX;
+    for turn in 0u64.. {
+        let all = turn % 10 == 0 || turn == 2;
+        if all || own_memory() > least.saturating_add(MUCH) {
+            shed::heap();
+            least = own_memory();
+        }
+        if all {
+            shed::code();
+        }
+        if turn % 200 == 0 {
             shed::libraries();
         }
-        wait(if turn == 0 { 5 } else { 30 }).await;
+        wait(LOOK).await;
     }
+}
+
+/// What only this program uses, in bytes.
+fn own_memory() -> usize {
+    let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    let mut pages = text.split(' ').skip(1).map(|n| n.parse::<usize>().unwrap_or(0));
+    let (all, shared) = (pages.next().unwrap_or(0), pages.next().unwrap_or(0));
+    all.saturating_sub(shared) * 4096
 }
 
 /// Two workers are enough for a socket and some pictures. The default is one per core.
@@ -182,13 +201,16 @@ fn prefer_vulkan() {
     if installed && std::env::var_os("WGPU_BACKEND").is_none() {
         std::env::set_var("WGPU_BACKEND", "vulkan");
     }
-    // Mesa can delay the first frame after a pause by up to two seconds. Mailbox shows each frame
-    // at once and does not tear.
+    // Mesa can delay the first frame after a pause by up to two seconds. These two show each frame
+    // at once. Immediate needs one picture of the window less in memory. Only where it cannot tear
+    // unless the user asks for that.
     let vulkan = std::env::var("WGPU_BACKEND").is_ok_and(|b| b == "vulkan");
     if vulkan
         && std::env::var_os("WAYLAND_DISPLAY").is_some()
         && std::env::var_os("ICED_PRESENT_MODE").is_none()
     {
-        std::env::set_var("ICED_PRESENT_MODE", "mailbox");
+        let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some();
+        let mode = if hyprland { "immediate" } else { "mailbox" };
+        std::env::set_var("ICED_PRESENT_MODE", mode);
     }
 }

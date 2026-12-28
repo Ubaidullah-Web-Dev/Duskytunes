@@ -79,23 +79,26 @@ pub fn levels() -> Vec<f32> {
     feed().levels_at(Instant::now())
 }
 
-static CLOSE_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn close_up(on: bool) {
-    CLOSE_UP.store(on, std::sync::atomic::Ordering::Relaxed);
+static PACE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(24);
+/// `bars`: a visualizer is there whose bars jump with the music. `whole`: on the whole screen. What
+/// else moves is slow, and half the frames look the same.
+pub fn pace(bars: bool, whole: bool) {
+    let ms = match (bars, whole) {
+        (true, true) => 14,
+        (true, false) => 24,
+        _ => 32,
+    };
+    PACE.store(ms, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// When the next frame is needed. Full screen runs at the display's speed, a page only as often as
-/// there is new sound (each frame redraws the window), and it slows down and stops in silence.
+/// When the next frame is needed. Every frame redraws the window, so there are only as many as
+/// what moves needs, and in silence none.
 pub fn beat(live: bool, ev: &canvas::Event) -> Option<canvas::Action<Message>> {
     let canvas::Event::Window(iced::window::Event::RedrawRequested(now)) = ev else { return None };
     let f = feed();
     let wait = match f.loudness(*now) {
         k if k > 0.0 && f.levels.iter().chain(&f.last).any(|v| *v > 0.0) => {
-            if CLOSE_UP.load(std::sync::atomic::Ordering::Relaxed) {
-                14
-            } else {
-                24
-            }
+            PACE.load(std::sync::atomic::Ordering::Relaxed)
         }
         _ if live => 120,
         _ => return None,

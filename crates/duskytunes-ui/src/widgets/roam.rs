@@ -96,7 +96,9 @@ impl<M> Widget<M, Theme, Renderer> for Roam<'_, M> {
             * Transformation::translate(-c.x, -c.y);
         r.with_layer(clip, |r| {
             r.with_transformation(to, |r| {
-                pic.draw(&tree.children[0], r, theme, style, layout, cursor, &b);
+                // The same edge, seen from inside.
+                let seen = clip * to.inverse();
+                pic.draw(&tree.children[0], r, theme, style, layout, cursor, &seen);
             });
         });
     }

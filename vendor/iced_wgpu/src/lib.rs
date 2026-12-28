@@ -23,6 +23,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![allow(missing_docs)]
 pub mod fading;
+pub mod shining;
 pub mod tilting;
 pub mod toning;
 pub mod layer;
@@ -741,7 +742,14 @@ impl Renderer {
 
 impl core::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
-        self.layers.push_clip(bounds);
+        // Duskytunes: a layer never reaches out of the one around it. Otherwise what a list draws on
+        // a layer of its own would show above the list when it is scrolled.
+        let transformation = self.layers.transformation();
+        let (around, _) = self.layers.current_mut();
+        let bounds = (bounds * transformation)
+            .intersection(&around.bounds)
+            .unwrap_or(Rectangle::with_size(Size::ZERO));
+        self.layers.push_clip(bounds * transformation.inverse());
     }
 
     fn end_layer(&mut self) {
@@ -818,14 +826,20 @@ impl core::text::Renderer for Renderer {
         clip_bounds: Rectangle,
     ) {
         let (layer, transformation) = self.layers.current_mut();
-
-        layer.draw_paragraph(
-            text,
-            position,
-            fading::tone(color),
-            clip_bounds,
-            transformation,
-        );
+        let mut draw = |clip, color| {
+            layer.draw_paragraph(
+                text,
+                position,
+                fading::tone(color),
+                clip,
+                transformation,
+            );
+        };
+        let size = core::text::Paragraph::min_bounds(text);
+        let words = Rectangle::new(position, size);
+        if !shining::pieces(words, clip_bounds, color, &mut draw) {
+            draw(clip_bounds, color);
+        }
     }
 
     fn fill_editor(

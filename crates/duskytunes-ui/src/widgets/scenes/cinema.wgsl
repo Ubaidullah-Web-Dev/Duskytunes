@@ -168,22 +168,32 @@ fn clap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 
 // ---- light ----
 
+/// Dust that floats in light: soft, of different sizes, each on its own slow way.
+fn dust(at: vec2<f32>, g: f32, t: f32) -> f32 {
+    let p = at - vec2(t * 5.0, 0.0);
+    let i = floor(p / g);
+    let a = hash(i + 3.0);
+    let b = hash(i + 7.0);
+    let way = vec2(sin(t * (0.21 + 0.2 * a) + a * 40.0), cos(t * (0.17 + 0.2 * b) + b * 40.0));
+    let v = p - (i + 0.5 + 0.2 * (vec2(b, hash(i + 13.0)) - 0.5) + 0.2 * way) * g;
+    let r = 0.9 + 1.9 * a * a;
+    let blink = 0.55 + 0.45 * sin(t * (0.5 + b) + a * 30.0);
+    return exp(-dot(v, v) / (r * r)) * blink * step(0.3, b) * (1.15 - 0.7 * a);
+}
+
 /// The light of a projector. It starts at p.xy, spreads by p.z for every pixel, reaches p.w far.
-/// q: how strong, how wide it is at the start. ink: the light.
+/// q: how strong, how wide it is at the start. ink: the light, the dust in it.
 fn beam(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let v = at - s.p.xy;
-    if (v.x < 0.0) { return vec4(0.0); }
+    if (v.x < 0.0 || v.x > s.p.w) { return vec4(0.0); }
     let half = s.q.y + v.x * s.p.z;
     let y = v.y / half;
+    if (abs(y) > 1.3) { return vec4(0.0); }
     let t = s.a.z;
-    let rays = 0.68 + 0.32 * noise(y * 5.0 + 20.0 + t * 0.35, 3.0);
-    let far = 1.0 - smoothstep(s.p.w * 0.25, s.p.w, v.x);
-    var c = vec4(s.ink[0].rgb, s.ink[0].a * (1.0 - smoothstep(0.72, 1.0, abs(y))) * rays * far * s.q.x);
-    let g = 44.0;
-    let p = at + vec2(-t * 6.0, 4.0 * sin(t * 0.5 + at.x * 0.02));
-    let i = floor(p / g);
-    let seed = hash(i + 3.0);
-    let mote = length(p - (i + 0.15 + 0.7 * vec2(hash(i + 7.0), hash(i + 13.0))) * g) - 0.5 - 0.8 * seed;
-    c = over(c, s.ink[0], edge(mote) * c.a * 3.0 * step(0.4, seed));
-    return c;
+    let rays = 0.82 + 0.18 * noise(y * 3.0 + 20.0 + t * 0.3, 3.0);
+    let far = 1.0 - smoothstep(0.55, 1.0, v.x / s.p.w);
+    // Brightest at the lamp, and in the middle.
+    let on = (1.0 - smoothstep(0.55, 1.3, abs(y))) * far * (0.7 + 0.3 * exp(-v.x / 120.0));
+    var c = vec4(s.ink[0].rgb, s.ink[0].a * on * rays * s.q.x);
+    return over(c, s.ink[1], (dust(at, 26.0, t) + dust(at + 71.0, 41.0, t * 0.7)) * on);
 }

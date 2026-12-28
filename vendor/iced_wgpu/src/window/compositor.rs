@@ -159,6 +159,26 @@ impl Compositor {
             "Selected format: {format:?} with alpha mode: {alpha_mode:?}"
         );
 
+        // Duskytunes: a mode that this display does not know would end the program.
+        let present_mode = {
+            let known = compatible_surface.as_ref().map_or(vec![], |surface| {
+                surface.get_capabilities(&adapter).present_modes
+            });
+            match settings.present_mode {
+                wanted @ (wgpu::PresentMode::Immediate
+                | wgpu::PresentMode::Mailbox)
+                    if !known.contains(&wanted) =>
+                {
+                    wgpu::PresentMode::AutoVsync
+                }
+                wanted => wanted,
+            }
+        };
+        let settings = Settings {
+            present_mode,
+            ..settings
+        };
+
         #[cfg(target_arch = "wasm32")]
         let limits = [wgpu::Limits::downlevel_webgl2_defaults()
             .using_resolution(adapter.limits())];

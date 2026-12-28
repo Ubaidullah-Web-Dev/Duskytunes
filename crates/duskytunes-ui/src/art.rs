@@ -276,11 +276,17 @@ fn hand_over(key: &str, px: Pixels) -> Handle {
 pub fn hold_pictures_once() {
     iced_wgpu::pictures::source(iced_wgpu::pictures::Source {
         fresh: |key| {
+            if let Some(word) = crate::ui::kinetic::fresh(key) {
+                return Some(word);
+            }
             let mut f = FRESH.lock().unwrap_or_else(|e| e.into_inner());
             let at = f.iter().position(|(k, _)| k == key)?;
             f.remove(at).map(|(_, px)| px)
         },
         load: |key| {
+            if let Some(word) = crate::ui::kinetic::again(key) {
+                return Some(word);
+            }
             let (url, cap) = parts(key.to_str()?);
             let file = match url.strip_prefix("file://") {
                 Some(p) => PathBuf::from(p),

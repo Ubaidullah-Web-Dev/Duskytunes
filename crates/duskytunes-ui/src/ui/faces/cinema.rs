@@ -66,9 +66,11 @@ pub fn hall(app: &App) -> El<'_> {
         }
         None => space().into(),
     };
-    let glass = scene(Pic::Lens, &[0.1, 0.0, h * 0.4, 0.8, 0.0], &[l.p.paper, l.p.paper]);
-    let ground = container(space()).width(Fill).height(Fill).style(bg(l.p.paper));
-    stack![ground, light, glass.live(app.hero_live())].into()
+    // Darker behind moving words. All of it in one picture, every layer over the whole screen costs.
+    let words = crate::ui::theatre::words(app) == crate::ui::theatre::Words::Moving;
+    let dark = if words { 0.3 } else { 0.0 };
+    let glass = scene(Pic::Lens, &[0.1, 0.0, h * 0.42, 0.8, dark], &[l.p.paper, l.p.paper]);
+    stack![light, glass.live(app.hero_live())].width(Fill).height(Fill).into()
 }
 pub fn claps(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;

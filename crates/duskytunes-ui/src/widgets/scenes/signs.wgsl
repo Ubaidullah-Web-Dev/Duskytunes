@@ -513,6 +513,19 @@ fn cookie_at(q: vec2<f32>, r: f32, n: f32, by: f32) -> f32 {
 }
 
 /// `x`: how much of the song has played, `k`: how strong. ink[0] and ink[1]: the two colours.
+/// Dust that floats in light: soft, of different sizes, each on its own slow way.
+fn motes(at: vec2<f32>, g: f32, t: f32) -> f32 {
+    let p = at - vec2(t * 5.0, 0.0);
+    let i = floor(p / g);
+    let a = hash(i + 3.0);
+    let b = hash(i + 7.0);
+    let way = vec2(sin(t * (0.21 + 0.2 * a) + a * 40.0), cos(t * (0.17 + 0.2 * b) + b * 40.0));
+    let v = p - (i + 0.5 + 0.2 * (vec2(b, hash(i + 13.0)) - 0.5) + 0.2 * way) * g;
+    let r = 1.1 + 3.0 * a * a;
+    let blink = 0.55 + 0.45 * sin(t * (0.5 + b) + a * 30.0);
+    return exp(-dot(v, v) / (r * r)) * blink * step(0.62, b) * (1.15 - 0.7 * a);
+}
+
 fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -> vec4<f32> {
     let a = s.ink[0];
     let b = s.ink[1];
@@ -667,13 +680,9 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let rays = 0.72 + 0.28 * fog(vec2(v.y / (h * 0.16 + v.x * 0.085) * 7.0, t * 0.7));
             c = over(c, a, beam * far * rays * (0.15 + 0.17 * low) * k);
             c = over(c, b, (1.0 - far) * 0.045 * k * (1.0 - abs(at.y / h * 2.0 - 1.0)));
-            let g = 38.0;
-            let p = at + vec2(-t * 5.0, sin(at.x * 0.01 + t * 0.4) * 5.0);
-            let i = floor(p / g);
-            let seed = hash(i + 11.0);
-            let mote = length(p - (i + 0.2 + 0.6 * vec2(hash(i), hash(i + 5.0))) * g) - 0.5 - 0.9 * seed;
-            let blink = 0.5 + 0.5 * sin(t * (0.6 + seed) + seed * 30.0);
-            return over(c, a, edge(mote) * beam * far * blink * step(0.45, seed) * 0.62 * k);
+            let on = beam * far * k;
+            if (on < 0.004) { return c; }
+            return over(c, a, (motes(at, 58.0, t) + motes(at + 71.0, 93.0, t * 0.7)) * on * 0.6);
         }
         default: {
             // Coloured in with two pencils, higher where it is louder.

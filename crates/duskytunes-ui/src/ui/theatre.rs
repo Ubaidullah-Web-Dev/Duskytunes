@@ -384,7 +384,9 @@ pub fn view(app: &App) -> El<'_> {
     } else {
         foot.into()
     };
-    let side: El = if old {
+    // The hall of Cinema has its own dark.
+    let hall = face::now() == Face::Cinema;
+    let side: El = if old || (hall && moves) {
         space().into()
     } else if moves && !stone {
         container(space()).width(Fill).height(h).style(bg(alpha(paper, 0.3))).into()
@@ -407,7 +409,7 @@ pub fn view(app: &App) -> El<'_> {
         .width(Fill)
         .height(Fill);
     let low = if w < 760.0 { 0.62 } else { 0.42 };
-    let low: El = if old { space().into() } else { shade(0.0, 0.96, low).into() };
+    let low: El = if old || hall { space().into() } else { shade(0.0, 0.96, low).into() };
     container(stack![pic, side, statue, low, words, front].width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)

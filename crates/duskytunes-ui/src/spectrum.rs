@@ -78,7 +78,7 @@ impl Spectrum {
         let mut re: Vec<f32> = sound.iter().zip(&self.window).map(|(s, w)| s * w).collect();
         let mut im = vec![0.0; SIZE];
         fft(&mut re, &mut im, &self.turn);
-        re.iter().zip(&im).take(SIZE / 2).map(|(r, i)| r.hypot(*i)).collect()
+        re.iter().zip(&im).take(SIZE / 2).map(|(r, i)| (r * r + i * i).sqrt()).collect()
     }
 
     /// The number of samples has to divide by four.
