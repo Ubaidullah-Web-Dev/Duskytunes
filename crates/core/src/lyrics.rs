@@ -687,10 +687,11 @@ fn plain_from_text(text: Option<&str>, source: &str) -> Option<Lyrics> {
 /// Declaring those synced puts the UI in its synced view, where no line ever highlights (none has
 /// a cue to pass) and clicking one to seek does nothing: lyrics that look broken, rather than
 /// lyrics that read as plain text.
-fn from_parsed(source: &str, lines: Vec<LyricLine>) -> Option<Lyrics> {
+fn from_parsed(source: &str, mut lines: Vec<LyricLine>) -> Option<Lyrics> {
     if lines.is_empty() {
         return None;
     }
+    lines.iter_mut().for_each(part_voices);
     Some(Lyrics {
         source: source.to_owned(),
         // Any cue at all: an LRC with untimed credit or stanza lines is still a synced lyric.
@@ -699,6 +700,27 @@ fn from_parsed(source: &str, lines: Vec<LyricLine>) -> Option<Lyrics> {
         timing: None,
         lines,
     })
+}
+
+/// The second voice stands in brackets, and often comes without a space between it and the first:
+/// `(Baby, we both know)That the nights`.
+fn part_voices(line: &mut LyricLine) {
+    let Some(words) = &mut line.words else { return };
+    let mut apart = false;
+    for i in 1..words.len() {
+        let next = words[i].text.chars().next();
+        let last = words[i - 1].text.chars().next_back();
+        let (Some(last), Some(next)) = (last, next) else { continue };
+        let ends = last == ')' && next.is_alphanumeric();
+        let begins = next == '(' && !last.is_whitespace() && last != '(';
+        if ends || begins {
+            words[i - 1].text.push(' ');
+            apart = true;
+        }
+    }
+    if apart {
+        line.text = words.iter().map(|w| w.text.as_str()).collect::<String>().trim().to_owned();
+    }
 }
 
 // --- LRC parsing ----------------------------------------------------------------------------
@@ -1769,6 +1791,19 @@ mod tests {
         assert!(from_parsed("X", timed).unwrap().synced);
 
         assert!(from_parsed("X", Vec::new()).is_none());
+    }
+
+    #[test]
+    fn two_voices_do_not_run_into_each_other() {
+        let word = |t: &str| LyricWord { text: t.into(), start_ms: 0, end_ms: 9 };
+        let said = |all: &[&str]| {
+            let mut l = LyricLine::simple(Some(0), all.concat());
+            l.words = Some(all.iter().map(|t| word(t)).collect());
+            from_parsed("X", vec![l]).unwrap().lines[0].text.clone()
+        };
+        assert_eq!(said(&["(we ", "know)", "That ", "is"]), "(we know) That is");
+        assert_eq!(said(&["Stay", "(oh", ")", "!"]), "Stay (oh)!");
+        assert_eq!(said(&["a", "sleep ", "(now)"]), "asleep (now)");
     }
 
     /// Real Kugou/Netease search shapes: the original is not first, and a remix sits inside the
