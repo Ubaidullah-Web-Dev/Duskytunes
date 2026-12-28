@@ -110,6 +110,8 @@ pub fn drop<'a>(l: &Look, n: usize, size: f32) -> El<'a> {
 }
 pub fn rail(l: &Look) -> (Rail, [Color; 3]) {
     let [dark, bright] = metal(l.accent);
+    // By day it would be as light as the page.
+    let bright = if l.paper_dark() { bright } else { mix(bright, l.accent, 0.34) };
     (Rail::Stream, [dark, bright, alpha(Color::BLACK, shade(l) * 0.8)])
 }
 fn stream(app: &App, h: f32) -> El<'_> {
@@ -198,7 +200,7 @@ pub fn bar(app: &App) -> El<'_> {
             .align_y(Center)
             .into()
     };
-    let song = container(stream(app, 34.0)).padding([0.0, edge - 15.0]);
+    let song = container(stream(app, 34.0)).padding([0.0, edge - 22.0]);
     let low = container(low).padding([0.0, edge]).height(Fill).align_y(Center);
     let r = column![song, low, space().height(8)].height(foot()).width(Fill);
     floor(app, l.p.paper, 0.0, r)
@@ -683,7 +685,7 @@ pub fn player(app: &App) -> El<'_> {
         ]
     };
     let song = |high: f32| {
-        let line = container(stream(app, high)).padding([0.0, edge - 15.0]);
+        let line = container(stream(app, high)).padding([0.0, edge - 22.0]);
         column![line, container(times()).padding([0.0, edge])]
     };
     let main = |d: f32| {

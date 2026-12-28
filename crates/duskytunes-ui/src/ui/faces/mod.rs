@@ -407,7 +407,11 @@ pub fn view(app: &App) -> El<'_> {
     } else {
         veil.unwrap_or(Color::TRANSPARENT)
     };
-    let loud = if f == Face::Comic { face::chord(&l.t, l.accent)[2] } else { l.accent };
+    let loud = match f {
+        Face::Comic => face::chord(&l.t, l.accent)[2],
+        Face::Mercury => mix(l.accent, l.p.ink, 0.55),
+        _ => l.accent,
+    };
     // The outlines of a window have to show on the wall.
     let line = if f == Face::Desktop { Color::WHITE } else { l.p.ink };
     let page = stack![page, flourish::opened(key, [ground, loud, line])];

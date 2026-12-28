@@ -1557,6 +1557,26 @@ impl Sung {
         self.outline = Some((c, px));
         self
     }
+    /// A pause in Mercury: one drop runs along and takes up those that lie before it.
+    fn draw_drops(
+        &self,
+        r: &mut Renderer,
+        line: &Line,
+        at: Point,
+        (ms, size): (f64, f32),
+        come: f32,
+    ) {
+        use crate::widgets::scene::{scene, Kind};
+        let from = line.at.unwrap_or_default();
+        let done = ((ms - from) / (line.until - from).max(1.0)).clamp(0.0, 1.0) as f32;
+        let big = (size * 0.2).max(4.0);
+        let (end, wide) = (big * 1.6, big * 17.0);
+        let area = Rectangle { x: at.x - end, y: at.y - big * 2.0, width: wide, height: big * 4.0 };
+        let p = [end + (wide - 2.0 * end) * done, 0.0, -1.0, big, end, 0.0, 1.0, big * 0.3];
+        let [dark, bright] = face::metal(self.verse.accent).map(|c| alpha(c, come));
+        scene(Kind::Stream, &p, &[dark, bright, Color::TRANSPARENT]).paint(r, area);
+    }
+
     /// Nothing before the first line or after the last.
     fn line(&self, ms: f64) -> Option<usize> {
         let now = self.verse.song.singing(ms).map_or(-1, |i| i as i32);
@@ -1619,7 +1639,9 @@ impl Widget<Message, Theme, Renderer> for Sung {
             s.size = self.size;
             s.pieces.clear();
             s.stars = s.line.map_or(0, |i| self.verse.song.lines[i].words.len().min(12));
-            let rest = Word { text: "\u{2026}".into(), gap: true, ..Word::default() };
+            // Mercury draws the pause itself, see `draw_drops`.
+            let sign = if face::now() == Face::Mercury { "\u{a0}" } else { "\u{2026}" };
+            let rest = Word { text: sign.into(), gap: true, ..Word::default() };
             let line = s.line.map(|i| &self.verse.song.lines[i]);
             let words = match line {
                 Some(l) if l.words.is_empty() => std::slice::from_ref(&rest),
@@ -1758,6 +1780,14 @@ impl Widget<Message, Theme, Renderer> for Sung {
             self.draw_selection(s, r, b, (&self.verse.song.lines[i], alpha(c, come), up));
         }
         let part = |p: &Piece| Point::new(b.x + p.at.x, b.y + p.at.y + up);
+        if let (Face::Mercury, Some(line)) =
+            (face::now(), s.line.map(|i| &self.verse.song.lines[i]))
+        {
+            if line.words.is_empty() {
+                let at = Point::new(b.x, b.y + up + s.size * self.leading * 0.5);
+                return self.draw_drops(r, line, at, (s.ms, s.size), come);
+            }
+        }
         if let Some((c, px)) = self.outline {
             for p in &s.pieces {
                 let at = part(p);

@@ -72,6 +72,11 @@ pub enum Rail {
     },
 }
 
+/// The room a drop needs at both ends of a line of metal, less on a short one.
+fn flow_end(wide: f32) -> f32 {
+    (wide * 0.12).clamp(8.0, 22.0)
+}
+
 impl Rail {
     /// Where the song begins and ends, from the edges.
     fn ends(self, b: Rectangle) -> (f32, f32) {
@@ -87,7 +92,7 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
-            Rail::Stream => (15.0, 15.0),
+            Rail::Stream => (flow_end(b.width), flow_end(b.width)),
             Rail::Straight { .. } => (26.0, 14.0),
             _ => (0.0, 0.0),
         }
@@ -395,10 +400,13 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
             }
             Rail::Stream => {
-                let near = if k > 0.0 && !s.held { 15.0 + (b.width - 30.0) * s.at } else { -1.0 };
+                let end = flow_end(b.width);
+                let wide = b.width - 2.0 * end;
+                let near = if k > 0.0 && !s.held { end + wide * s.at } else { -1.0 };
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
-                let big = (b.height * 0.27).clamp(5.5, 14.0);
-                let p = [at, k, near, big, 15.0, live, 1.0, big * 0.3];
+                let big = (b.height * 0.27).clamp(5.5, 14.0).min(end * 0.64);
+                let head = end + wide * at;
+                let p = [head, k, near, big, end, live, 1.0, big * 0.3];
                 scene(Kind::Stream, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
             }
             Rail::Minutes { ground } => {

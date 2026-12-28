@@ -73,7 +73,8 @@ fn shadow(d: f32, r: f32, a: f32) -> f32 {
 fn ring_d(v: vec2<f32>, c: f32, t: f32) -> f32 {
     let a = atan2(v.y, v.x) + s.q.x;
     let w = 0.5 + 0.5 * (0.45 * sin(a + 1.1 + t * 0.31) + 0.35 * sin(a * 2.0 - 0.7 - t * 0.23) + 0.2 * sin(a * 3.0 + 2.0 + t * 0.4));
-    let beat = flows(0.03 + 0.8 * abs(atan2(v.x, v.y)) / PI) * s.p.w;
+    // Only a few bands, and without a crease at the top and bottom, or it gets corners.
+    let beat = flows(0.04 + 0.2 * (1.0 - v.y / max(length(v), 1.0))) * s.p.w;
     let th = c * (0.085 + 0.2 * w * w + beat * (0.04 + 0.09 * w) + 0.02 * s.p.z) * s.p.y;
     var d = abs(length(v) - (c * 1.05 + th * 0.55)) - th;
     // The drops around it come and go.
@@ -151,10 +152,17 @@ fn stream(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.a.z;
     let p = vec2(at.x, at.y - size.y * 0.5);
     let d = stream_d(p, size.x, t);
-    var all = vec4(s.ink[2].rgb, shadow(stream_d(p - vec2(1.0, 4.5), size.x, t), s.p.w * 0.85, s.ink[2].a));
+    // The drops before it are too small to mirror a room: they only have a light and a dark side.
+    let small = s.q.z * smoothstep(s.p.x + s.p.w * 1.3, s.p.x + s.p.w * 2.6, p.x);
+    let under = stream_d(p - vec2(1.0, 4.5) * (1.0 - 0.6 * small), size.x, t);
+    var all = vec4(s.ink[2].rgb, shadow(under, s.p.w * mix(0.85, 0.3, small), s.ink[2].a));
     if (d < 1.0) {
         let g = vec2(stream_d(p + vec2(0.5, 0.0), size.x, t) - d, stream_d(p + vec2(0.0, 0.5), size.x, t) - d);
-        all = over(all, metal(d, g, max(s.p.w * 0.7, 3.0), at, t), 1.0);
+        var m = metal(d, g, max(s.p.w * 0.7, 3.0), at, t);
+        let u = clamp(1.0 + d / (s.p.w * 0.36), 0.0, 1.0);
+        let lit = 0.62 - 0.36 * u * dot(g / max(length(g), 0.001), vec2(0.45, 0.89));
+        m = vec4(mix(m.rgb, mix(s.ink[0].rgb, s.ink[1].rgb, lit), small), m.a);
+        all = over(all, m, 1.0);
     }
     return all;
 }
@@ -468,17 +476,30 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, vec4(mix(s.ink[0].rgb, vec3(1.0), 0.7), s.ink[0].a), wet_ * 0.8);
 }
 
-/// The old page runs off downwards.
+fn open_d(at: vec2<f32>, h: f32, t: f32) -> f32 {
+    let low = h * (1.62 * t - 0.03) + 14.0 * sin(at.x * 0.006 + 2.0) + 6.0 * sin(at.x * 0.017);
+    let cell = 150.0;
+    let i = floor(at.x / cell);
+    var d = low - at.y;
+    for (var j = -1; j < 2; j++) {
+        let n = i + f32(j);
+        let a = hash(vec2(n, 3.0));
+        let b = hash(vec2(n, 8.0));
+        let r = cell * (0.07 + 0.2 * b * b);
+        let long = h * (0.03 + 0.42 * a * a) * smoothstep(0.0, 0.5, t);
+        let x = (n + 0.5 + 0.4 * (a - 0.5)) * cell;
+        d = melt(d, capsule(at, vec2(x, low + 90.0), vec2(x, low - long), r), 90.0);
+    }
+    return d;
+}
+/// The old page runs off downwards. Its edge is metal, and it leaves streaks that follow a little later.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
-    let x = at.x;
-    let late = 0.55 * noise(x * 0.012, 3.0) + 0.16 * noise(x * 0.045, 5.0);
-    let front = (t * 1.75 - late) * size.y * 1.02;
-    let d = front - at.y;
+    let d = open_d(at, size.y, t);
+    if (d > 1.0) { return vec4(0.0); }
     let c = s.ink[0];
-    // Its upper edge is thicker, like that of anything that runs.
-    let thick = 1.0 - clamp(-d / 16.0, 0.0, 1.0);
-    let shine = thick * smoothstep(0.0, 0.1, t) * (0.35 + 0.65 * noise(x * 0.03, 9.0));
-    let lit = mix(c.rgb, select(vec3(1.0), vec3(0.0), dot(c.rgb, vec3(0.33)) > 0.5), 0.3 * shine);
-    return vec4(lit, c.a * edge(d));
+    if (d < -26.0) { return c; }
+    let g = vec2(open_d(at + vec2(1.0, 0.0), size.y, t) - d, open_d(at + vec2(0.0, 1.0), size.y, t) - d);
+    let m = metal(d, g, 18.0, at, t * 4.0);
+    return vec4(mix(m.rgb, c.rgb, smoothstep(9.0, 26.0, -d)), m.a);
 }

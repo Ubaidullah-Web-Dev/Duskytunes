@@ -405,7 +405,7 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     let words = room >= 220.0;
     let r = match face::now() {
         Face::Lithic => -8.0,
-        Face::Material | Face::Glass | Face::Metro | Face::Cosmos => 17.0,
+        Face::Material | Face::Glass | Face::Metro | Face::Cosmos | Face::Mercury => 17.0,
         Face::Ink => 5.0,
         Face::Scrapbook => 2.0,
         Face::Deco => -9.0,

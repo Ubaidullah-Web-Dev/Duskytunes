@@ -902,7 +902,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
         case 19: {
             // A pool, and the sound moves its surface.
             let far = abs(at.x / w - 0.5) * 2.0;
-            let x0 = at.x / w;
             let up = 0.07 + 0.62 * flows(0.02 + 0.94 * far);
             let wave_ = 0.02 * sin(at.x * 0.011 + t * 0.7) + 0.013 * sin(at.x * 0.027 - t * 1.1);
             let y = h * (1.0 - up * 0.8 - wave_);
@@ -911,7 +910,7 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             // The skin of the metal mirrors the room, below it there is only shade.
             let skin = clamp(-d / clamp(h * 0.09, 5.0, 30.0), 0.0, 1.0);
             let m = 0.5 + 0.5 * cos(skin * 6.2);
-            let done = select(0.55, 1.0, x0 < x);
+            let done = 1.0 - 0.45 * smoothstep(-90.0, 90.0, at.x - x * w);
             let body_ = over(c, a, edge(d) * (0.1 + 0.1 * deep) * k * done);
             return over(body_, mix(b, a, m), edge(d) * (1.0 - skin) * 0.5 * k * done);
         }

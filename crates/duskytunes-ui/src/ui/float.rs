@@ -230,7 +230,7 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Cinema => loud(face::TITLE, 36.0, l.p.ink).fill().into(),
         Face::Mercury => {
             let drop = super::faces::mercury::drop(l, 2, 30.0);
-            row![drop, set(face::CHROME, 23.0)].spacing(12).align_y(Center).into()
+            row![drop, set(face::CHROME_LIGHT, 24.0)].spacing(12).align_y(Center).into()
         }
         Face::Dither => {
             let ball = super::faces::dither::ball(24.0, l.accent);

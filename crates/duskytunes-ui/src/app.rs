@@ -3928,6 +3928,7 @@ impl App {
                 return self.welcome(arg.parse().map_or(W::Open, W::To));
             }
             "news" => return self.news(None),
+            "close" if self.quick_open() => return self.quick(Q::Close),
             "close" => return self.apply(Message::CloseOverlay),
             "interface" => return self.apply(Message::Interface(Face::parse(arg))),
             "colours" => {
