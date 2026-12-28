@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Cards, People) => "The full court",
+        (Face::Cards, Lists) => "Every hand",
+        (Face::Cards, _) => "The whole deck",
         (Face::Prix, People) => "Every driver",
         (Face::Prix, Lists) => "All pit boards",
         (Face::Prix, _) => "The full grid",
@@ -100,6 +103,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Cards => (8.0, 17.0, 15.0),
         Face::Prix => (7.0, 20.0, 16.0),
         Face::Chrono => (8.0, 4.0, 9.0),
     };
@@ -110,6 +114,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Cards => (11.0, 0.0),
         Face::Prix => (10.0, 0.0),
         Face::Chrono => (17.0, 0.0),
         Face::Arcade | Face::Comic => (9.0, 0.0),
@@ -289,6 +294,26 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
+            // The edge of a card. Under the pointer it is turned over to its back.
+            Face::Cards => {
+                quad(r, b, alpha(c.ink, 0.05), edge(alpha(c.ink, 0.42 * (1.0 - k)), 1.0, 7.0));
+                let light = Color::from_rgb8(252, 248, 238);
+                if k > 0.002 {
+                    let red = crate::ui::faces::cards::rich(c.accent, 6.6);
+                    let wide = b.width * k;
+                    let part = Rectangle { x: b.center_x() - wide / 2.0, width: wide, ..b };
+                    quad(r, part, light, edge(none, 0.0, 7.0));
+                    let part = Rectangle {
+                        x: part.x + 3.0,
+                        y: part.y + 3.0,
+                        width: (part.width - 6.0).max(1.0),
+                        height: part.height - 6.0,
+                    };
+                    let lines = alpha(light, 0.42);
+                    scene(Kind::Lattice, &[11.0, 0.0], &[red, lines]).round(4.0).paint(r, part);
+                }
+                [mix(c.ink, light, k); 2]
+            }
             // A leaning plate. The colour races through it from the left.
             Face::Prix => {
                 let p = |gone: f32| [10.0, 0.0, 0.0, gone];
@@ -408,6 +433,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Cards => waits(Kind::Lattice),
                     Face::Prix => waits(Kind::Slant),
                     _ => false,
                 };

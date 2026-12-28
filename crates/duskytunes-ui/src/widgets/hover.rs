@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Cards => (520.0, 1.7),
             Face::Prix => (760.0, 1.3),
             Face::Chrono => (460.0, 1.5),
             _ => (620.0, 1.8),
@@ -348,6 +349,27 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Cards => {
+                // The outline of a card: a line inside its edge, and a pip in two corners.
+                use super::scene::{scene, Kind};
+                quad(r, b, plain(7.0), clear(self.accent, 0.1 * k));
+                let inner = b.shrink(4.0);
+                let line =
+                    Border { color: clear(self.accent, 0.45 * k), width: 1.0, radius: 4.0.into() };
+                quad(r, inner, line, Color::TRANSPARENT);
+                let size = 13.0 * k.clamp(0.0, 1.0);
+                let ink = clear(self.accent, k);
+                let mut pip = |x: f32, y: f32, turn: f32| {
+                    let at = iced::Point::new(x, y);
+                    let area = Rectangle::new(at, iced::Size::ZERO).expand(size / 2.0);
+                    if size > 2.0 {
+                        scene(Kind::Suit, &[1.0, turn + 2.0 * (1.0 - k)], &[ink]).paint(r, area);
+                    }
+                };
+                pip(inner.x + 1.0, inner.y + 1.0, 0.0);
+                let end = Vector::new(inner.width - 1.0, inner.height - 1.0);
+                pip(inner.x + end.x, inner.y + end.y, std::f32::consts::PI);
             }
             Face::Prix => {
                 // A plate that leans forward, with its front in full colour. It stays narrow at both

@@ -53,6 +53,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
         Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
+        Face::Cards => (theme::display(), 15.0, super::faces::cards::black(l)),
         Face::Prix => (theme::bold(), 15.0, super::faces::prix::chalk(l)),
         Face::Chrono => (theme::ui(), 15.0, super::faces::chrono::printed(l)),
     };
@@ -84,6 +85,11 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // Little cards.
+        Face::Cards => {
+            use super::faces::cards::{back, paper};
+            (paper(l), edge(Color::TRANSPARENT, 0.0, 4.5), 2.5, back(l))
+        }
         // Like the keys on a steering wheel, with the light of the team below.
         Face::Prix => {
             (super::faces::prix::tar(l), edge(Color::TRANSPARENT, 0.0, 2.0), 2.5, l.accent)
@@ -180,6 +186,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Cards => title(theme::display(), 23.0, l.p.ink).into(),
         Face::Prix => title(theme::display(), 27.0, l.p.ink).into(),
         Face::Chrono => title(theme::display(), 24.0, l.p.ink).into(),
         Face::Cinema => {
@@ -196,6 +203,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             | Face::Cinema
             | Face::Chrono
             | Face::Prix
+            | Face::Cards
     );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {

@@ -258,6 +258,7 @@ pub fn focus(app: &App) -> El<'_> {
             films = super::film::switch(app, 400.0);
             super::faces::chrono::watch(app, FRONT, art, app.playing())
         }
+        Face::Cards => super::faces::cards::held(app, FRONT, art),
         _ => playing_cover(app, FRONT, &t.thumbnail(), art, super::theatre::round(art)),
     };
     let cover: El = if app.film.showing() || !square && app.flash.is_empty() {
@@ -377,6 +378,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Cinema
             | Face::Chrono
             | Face::Prix
+            | Face::Cards
     );
     let behind: El = match &app.room {
         _ if own => {

@@ -1313,6 +1313,7 @@ impl App {
                             | Face::Cinema
                             | Face::Chrono
                             | Face::Prix
+                            | Face::Cards
                     );
                 self.lyrics.held = false;
             }

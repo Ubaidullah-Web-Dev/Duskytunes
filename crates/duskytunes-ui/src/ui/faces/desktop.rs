@@ -767,7 +767,7 @@ fn details<'a>(
         head.push(("Length", Length::Fixed(TIME)));
     }
     let body = column![heads(l, &head), column(rows).padding(pad(4.0, 0.0, 0.0, 0.0))];
-    let about = if songs { About::Things } else { About::Things };
+    let about = About::Things;
     let foot = status(app, objects(n), about, way);
     let body = column![field(l, body).height(Fill), foot];
     let pic = if songs { DISC } else { FOLDER };

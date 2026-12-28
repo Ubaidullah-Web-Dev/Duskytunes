@@ -121,6 +121,31 @@ fn body(p: vec2<f32>, u: f32, big: f32) -> f32 {
     return heart(p / big, u) * big - 0.75 * u;
 }
 
+/// The four suits of a deck in the order it is dealt: spade, heart, club, diamond. `r`: half the
+/// height.
+fn suit(p: vec2<f32>, n: i32, r: f32) -> f32 {
+    let q = vec2(abs(p.x), p.y) / r;
+    if (n == 3) {
+        let a = q.x / 0.74;
+        let b = abs(q.y);
+        return (a + b - 1.0 + 0.62 * a * b) * 0.56 * r;
+    }
+    if (n == 1) { return lobes(vec2(q.x, 0.96 - q.y) * 0.57) / 0.57 * r; }
+    // The foot of the black ones.
+    let t = clamp((q.y - 0.2) / 0.78, 0.0, 1.0);
+    let foot = max(max((q.x - 0.055 - 0.36 * t * t * t) * 0.8, q.y - 0.97), 0.1 - q.y);
+    if (n == 0) { return min(lobes(vec2(q.x, q.y + 0.98) * 0.71) / 0.71, foot) * r; }
+    let balls = min(length(q - vec2(0.0, -0.5)) - 0.46, length(q - vec2(0.5, 0.18)) - 0.46);
+    return min(min(balls, length(q - vec2(0.0, 0.0)) - 0.2), foot) * r;
+}
+/// A heart that stands on its point at zero and is a little higher than one.
+fn lobes(p: vec2<f32>) -> f32 {
+    if (p.x + p.y > 1.0) { return length(p - vec2(0.25, 0.75)) - 0.35355; }
+    let a = p - vec2(0.0, 1.0);
+    let b = p - 0.5 * max(p.x + p.y, 0.0);
+    return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
+}
+
 /// Both halves of a broken heart: how far apart, how tilted, how far they fell.
 fn broken(p: vec2<f32>, u: f32, gap: f32, tilt: f32, fell: f32) -> f32 {
     var d = 1.0e6;

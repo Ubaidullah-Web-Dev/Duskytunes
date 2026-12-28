@@ -26,6 +26,7 @@ pub enum Face {
     Cinema,
     Chrono,
     Prix,
+    Cards,
 }
 use Face::*;
 
@@ -81,6 +82,9 @@ pub const DECO: Font = Font::with_name("Dt Deco");
 pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
 /// Cut like the letters on old dials.
 pub const DIAL: Font = Font::with_name("Dt Dial");
+/// Fine hairlines and heavy stems, for titles and the ranks of cards, and what is read below them.
+pub const CARD: Font = face("Dt Card", Weight::Normal);
+pub const TABLE: Font = face("Dt Table", Weight::Normal);
 /// The narrow letters of start numbers and timing screens.
 pub const RACE: Font = face("Dt Race", Weight::Medium);
 pub const RACE_BOLD: Font = face("Dt Race", Weight::Semibold);
@@ -100,9 +104,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 16] = [
+    pub const ALL: [Face; 17] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono, Prix,
+        Deco, Desktop, Cinema, Chrono, Prix, Cards,
     ];
 
     pub fn key(self) -> &'static str {
@@ -123,6 +127,7 @@ impl Face {
             Cinema => "cinema",
             Chrono => "chrono",
             Prix => "prix",
+            Cards => "cards",
         }
     }
     pub fn name(self) -> &'static str {
@@ -143,6 +148,7 @@ impl Face {
             Cinema => "Cinema",
             Chrono => "Chrono",
             Prix => "Grand Prix",
+            Cards => "Cards",
         }
     }
     /// What it draws to the sound on its home page.
@@ -164,6 +170,7 @@ impl Face {
             Cinema => "the light of the projector",
             Chrono => "the marks of the watch",
             Prix => "the speed of the car",
+            Cards => "the pattern of the deck",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -188,6 +195,7 @@ impl Face {
             Cinema => "Your song as a film on the wide screen",
             Chrono => "A fine watch, and its large hand is your song",
             Prix => "A race, and your song is one lap of it",
+            Cards => "A deck on a blue table, and your queue is the hand",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -217,6 +225,7 @@ impl Face {
             Cinema => cut!("DtTitle-Regular", "DtOrbit-Regular", "DtOrbit-SemiBold"),
             Chrono => cut!("DtDial-Regular"),
             Prix => cut!("DtRace-Medium", "DtRace-SemiBold", "DtRace-ExtraBoldItalic"),
+            Cards => cut!("DtCard-Regular", "DtTable-Regular"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -237,6 +246,7 @@ impl Face {
             Cinema => ORBIT,
             Chrono => DIAL,
             Prix => RACE,
+            Cards => TABLE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -257,6 +267,7 @@ impl Face {
             Cinema => ORBIT_BOLD,
             Chrono => DIAL,
             Prix => RACE_BOLD,
+            Cards => CARD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -277,6 +288,7 @@ impl Face {
             Cinema => TITLE,
             Chrono => DIAL,
             Prix => RACE_LOUD,
+            Cards => CARD,
         })
     }
 
@@ -297,6 +309,7 @@ impl Face {
             Cinema => (2.0, 4.0),
             Chrono => (6.0, 10.0),
             Prix => (2.0, 2.0),
+            Cards => (6.0, 12.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -385,6 +398,11 @@ impl Face {
             Prix => (
                 ["#f1efe9", "#fbfaf6", "#15161a", "#5d5f66", "#d8430a", "#ffffff", "#d8430a"],
                 ["#121317", "#1e2026", "#f3f1eb", "#a2a4ab", "#ff6a24", "#14151a", "#ff6a24"],
+            ),
+            // A pale cloth, and a blue one in the evening.
+            Cards => (
+                ["#dde4ef", "#f8fafd", "#17203a", "#56607a", "#b51f2e", "#ffffff", "#b51f2e"],
+                ["#1a2a56", "#243870", "#f6f0e3", "#b4bacb", "#f25d68", "#1c0b14", "#f25d68"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -506,6 +524,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#e0b983", "#6f9be0", "#cf6a68", "#6fae8c", "#d98f62", "#c5ccd4"]
             }
             Chrono => ["#1d4a8c", "#9a6a24", "#8f2f35", "#2f6650", "#a4552c", "#56606b"],
+            // The chips on the table.
+            Cards if t.paper_dark() => {
+                ["#f25d68", "#e8c57c", "#8fb4f6", "#7fcfae", "#d7a2e8", "#c9cedb"]
+            }
+            Cards => ["#b51f2e", "#8a6414", "#2a55ab", "#1f7355", "#7a3c94", "#4d566e"],
             // The colours of the teams.
             Prix if t.paper_dark() => {
                 ["#ff6a24", "#5b93f5", "#2bb8a4", "#f0525e", "#f3b61f", "#a98bf0"]

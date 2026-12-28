@@ -143,6 +143,11 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // Dealt across the table.
+        Face::Cards => {
+            let by = Transformation::translate(64.0 * (1.0 - past), -34.0 * (1.0 - k));
+            (room.expand(70.0), by * scaled(b, 0.93 + 0.07 * k))
+        }
         // Races in from the left and brakes a little late.
         Face::Prix => (room, Transformation::translate(-room.width * 0.7 * (1.0 - past), 0.0)),
         // Rolls down into its window like the date at midnight.

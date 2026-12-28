@@ -258,6 +258,20 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Cards => {
+                let (x, y, w, h) = super::print::card_on_cloth(p, s, "A", 1);
+                let paper = if s.light { Color::WHITE } else { mix(s.ink, Color::WHITE, 0.32) };
+                let black = mix(if s.light { s.ink } else { s.paper }, Color::BLACK, 0.5);
+                Dress {
+                    area: (x + 30.0, y + 28.0, w - 60.0, h - 54.0),
+                    ink: black,
+                    quiet: mix(black, paper, 0.34),
+                    accent: super::faces::cards::rich(s.accent, 5.2),
+                    num: face::CARD,
+                    tall: 1.2,
+                    ..plain(face::CARD, face::TABLE)
+                }
+            }
             Face::Prix => {
                 let top = super::print::programme(p, s);
                 Dress {
@@ -327,6 +341,17 @@ impl Dress {
         let k = if f == self.head && f != self.body { self.tall } else { 1.0 };
         let said = if f == face::TITLE { s.to_uppercase() } else { self.say(s) };
         p.one(&said, f, size * self.k * k, w, side)
+    }
+    /// All of a name: smaller, or on two lines, if it is too long for one.
+    fn snug(&self, p: &mut Print<'_>, s: &str, size: f32, (w, h): (f32, f32)) -> Block {
+        let (f, tall) = (self.head, if self.head != self.body { self.tall } else { 1.0 });
+        let said = if f == face::TITLE { s.to_uppercase() } else { self.say(s) };
+        let most = size * self.k * tall;
+        let (b, got) = p.fit(&said, f, (w, h.max(most * 1.2)), most, 1.1, Side::Left);
+        if got == most && b.tall < most * 1.5 {
+            return self.one(p, s, f, size, w, Side::Left);
+        }
+        b
     }
     /// Lettering in the manner of the interface.
     fn put(&self, p: &mut Print<'_>, b: &Block, x: f32, y: f32, c: Color, thick: f32) {
@@ -427,7 +452,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
 /// "My December 2026" and the name of the app. Returns where the rest begins.
 fn head(p: &mut Print<'_>, d: &Dress, sum: &Sum) -> f32 {
     let (x, y, w, _) = d.area;
-    let t = d.one(p, &sum.over, d.head, 46.0, w * 0.7, Side::Left);
+    let t = d.snug(p, &sum.over, 46.0, (w * 0.7, 0.0));
     // The masthead of Magazine and the strip of Grand Prix say it already.
     let name = if d.num == face::DIDONE || d.num == face::RACE_BOLD { "" } else { "Duskytunes" };
     let brand = d.one(p, name, d.body, 28.0, w * 0.28, Side::Right);
@@ -444,7 +469,7 @@ fn head(p: &mut Print<'_>, d: &Dress, sum: &Sum) -> f32 {
 fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
     let (x, y, w, h) = d.area;
     let foot = y + h;
-    let tall = h > w * 1.4;
+    let tall = h > w * 1.6;
     let facts = 62.0;
     // The statue is the picture of Lithic.
     let bare = s.face == Face::Lithic;
@@ -473,7 +498,7 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
     let most = if tall { 250.0 } else { 210.0 } * d.tall;
     let space = (nw, (nh - 112.0 * d.tall).max(60.0));
     let (big, size) = p.fit(&digits, d.head, space, most, 1.0, Side::Left);
-    let unit = d.one(p, "minutes of music", d.head, 42.0, nw, Side::Left);
+    let unit = d.snug(p, "minutes of music", 42.0, (nw, 0.0));
     let kind = d.one(p, sum.kind, d.head, 42.0, nw, Side::Left);
     let all = big.tall + unit.tall + kind.tall + 12.0;
     let mut at = ny + ((nh - all) / 2.0).max(0.0);
@@ -561,12 +586,16 @@ fn panel(p: &mut Print<'_>, s: &Spec, at: Rect, c: Color) {
 
 fn rows(p: &mut Print<'_>, s: &Spec, d: &Dress, name: &str, lines: &[Line], top: f32) {
     let (x, y, w, h) = d.area;
-    let size = if h > w * 1.4 { 150.0 } else { 108.0 } * d.tall;
+    let size = if h > w * 1.6 { 150.0 } else { 108.0 } * d.tall;
     let (t, _) = p.fit(&d.say(name), d.head, (w, size * 1.3), size, 1.0, Side::Left);
     d.put(p, &t, x, top, d.accent, 8.0);
-    let from = top + t.tall + 34.0;
+    // The sun of Ink stands above the list.
+    let sun = if s.face == Face::Ink && h > w * 1.6 { 78.0 } else { 0.0 };
+    let from = top + t.tall + 34.0 + sun;
     let gap = if d.plate.is_some() { 16.0 } else { 0.0 };
-    let tall = ((y + h - from + gap) / 5.0).min(210.0);
+    let tall = ((y + h - from + gap) / 5.0).min(270.0);
+    // A story has room for larger names.
+    let more = (tall / 210.0).clamp(1.0, 1.2);
     for (i, l) in lines.iter().enumerate() {
         let y = from + i as f32 * tall;
         let row = tall - gap;
@@ -581,16 +610,16 @@ fn rows(p: &mut Print<'_>, s: &Spec, d: &Dress, name: &str, lines: &[Line], top:
         let mid = y + row / 2.0;
         let no = d.one(p, &(i + 1).to_string(), d.num, 52.0, 70.0, Side::Left);
         p.put(&no, x, mid - no.tall / 2.0, if i == 0 { best(d) } else { d.quiet });
-        let n = (row * 0.8).min(170.0);
+        let n = (row * 0.8).min(200.0);
         frame(p, s, l.pic.as_ref(), (x + 62.0, mid - n / 2.0, n));
         let side = 27.0 * d.k * theme::letter(d.body) * l.worth.chars().count() as f32 * 1.16 + 8.0;
         let worth = d.one(p, &l.worth, d.body, 27.0, side, Side::Right);
         p.put(&worth, x + w - side, mid - worth.tall / 2.0, d.quiet);
         let from = x + 62.0 + n + 28.0;
         let room = x + w - side - 16.0 - from;
-        let t = d.one(p, &l.name, d.head, 41.0, room, Side::Left);
-        let by = d.one(p, &l.by, d.body, 28.0, room, Side::Left);
+        let by = d.one(p, &l.by, d.body, 28.0 * more, room, Side::Left);
         let apart = if d.upper { 12.0 } else { 2.0 };
+        let t = d.snug(p, &l.name, 41.0 * more, (room, row - by.tall - apart - 10.0));
         let at = mid - (t.tall + by.tall + apart) / 2.0;
         p.put(&t, from, at, d.ink);
         p.put(&by, from, at + t.tall + apart, d.quiet);

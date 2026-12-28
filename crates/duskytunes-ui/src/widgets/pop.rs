@@ -58,6 +58,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Cards => (Manner::Grow { small: 0.72, past: 1.0, rise: -34.0 }, 320),
         Face::Prix => (Manner::Races { bar: 7.0 }, 300),
         Face::Chrono => (Manner::Ticks { n: 5.0, bar: 2.0 }, 340),
         // Laid down like a note.

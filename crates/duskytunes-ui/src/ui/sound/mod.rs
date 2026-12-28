@@ -1163,6 +1163,11 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // The double line around the picture of a card.
+        Face::Cards => {
+            moved(0.0, -2.0, pen(c, 1.5));
+            moved(0.0, 2.4, pen(c, 1.5));
+        }
         // The speed of this lap, and of the one before.
         Face::Prix => {
             let line_dash = LineDash { segments: &[9.0, 6.0], offset: 0 };
@@ -1282,6 +1287,20 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // A small card.
+        Face::Cards => {
+            let light = Color::from_rgb8(252, 248, 238);
+            let card = |x: f32| {
+                let size = Size::new(r * 1.5 + 2.0 * x, r * 2.1 + 2.0 * x);
+                let from = Point::new(at.x - size.width / 2.0, at.y - size.height / 2.0);
+                Path::rounded_rectangle(from, size, (2.5 + x).into())
+            };
+            f.fill(&card(2.0), back);
+            f.fill(&card(0.0), light);
+            let red = crate::ui::faces::cards::rich(pic.accent, 5.2);
+            let far = |i: usize| if i % 2 == 0 { r * 0.62 } else { r * 0.27 };
+            f.fill(&around(8, 0.0, &far), if chosen { red } else { Color::from_rgb8(24, 26, 36) });
         }
         // A tyre, with the ring that tells how soft it is.
         Face::Prix => {

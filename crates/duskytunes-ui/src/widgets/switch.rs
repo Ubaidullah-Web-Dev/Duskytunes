@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Cards => (56.0, 32.0),
         Face::Prix => (62.0, 28.0),
         Face::Chrono => (58.0, 30.0),
     };
@@ -224,6 +225,30 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // A card that is turned over on its way, with a heart on its face.
+        Face::Cards => {
+            use super::scene::{scene, Kind};
+            let line = mix(alpha(c.ink, 0.36 + 0.3 * hot), c.accent, k);
+            quad(0.0, 3.0, w, h - 6.0, mix(c.tint, alpha(c.accent, 0.3), k), edge(line, 1.0, 7.0));
+            let (cw, ch) =
+                (19.0 + if held { 1.5 } else { 0.0 }, 27.0 + if held { 2.0 } else { 0.0 });
+            let x = b.x + at(6.0 + 9.5, w - 6.0 - 9.5);
+            let mid = iced::Point::new(x, b.y + h / 2.0);
+            let dark = crate::theme::luma(c.paper) < 0.4;
+            let light = Color::from_rgb8(252, 248, 238);
+            let red = crate::ui::faces::cards::rich(c.accent, 5.2);
+            let shadow = alpha(Color::BLACK, if dark { 0.4 } else { 0.24 });
+            let inks = [light, c.ink, red, red, alpha(light, 0.75), shadow];
+            let area = |r: f32| Rectangle::new(mid, iced::Size::ZERO).expand(r);
+            let p = [0.0, cw, ch, 1.0 - k, 0.0, 0.0, 2.0, 0.0];
+            scene(Kind::Leaf, &p, &inks).paint(r, area(26.0));
+            let thin = (std::f32::consts::PI * (1.0 - k)).cos();
+            if thin > 0.05 {
+                r.with_layer(b, |r| {
+                    scene(Kind::Suit, &[1.0, 0.0, 1.0 - thin], &[red]).paint(r, area(7.0));
+                });
+            }
         }
         // A plate races over the line to the other side.
         Face::Prix => {

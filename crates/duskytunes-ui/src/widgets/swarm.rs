@@ -270,7 +270,7 @@ impl<M> Widget<M, Theme, Renderer> for Swarm {
                 let short = w.min(h);
                 let radius = match f {
                     Face::Lithic => -(short * 0.3).min(5.0),
-                    Face::Cinema | Face::Chrono => 1.5,
+                    Face::Cinema | Face::Chrono | Face::Cards => 1.5,
                     Face::Arcade | Face::Magazine | Face::Comic | Face::Desktop | Face::Prix => 0.0,
                     _ => short / 2.0,
                 };

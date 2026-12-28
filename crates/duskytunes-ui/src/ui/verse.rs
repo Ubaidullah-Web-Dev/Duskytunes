@@ -899,6 +899,33 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Cards => {
+                // A card lies behind the line. Its suit runs along the lower edge with the voice.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide)).expand([4.0, 0.0]);
+                let quad = |r: &mut Renderer, bounds, c: Color, line: Color, radius: f32| {
+                    let border = iced::Border { color: line, width: 1.0, radius: radius.into() };
+                    r.fill_quad(renderer::Quad { bounds, border, ..Default::default() }, c);
+                };
+                quad(r, area, alpha(self.ink, 0.075 * clear), Color::TRANSPARENT, 10.0);
+                let inner = area.shrink(6.0);
+                quad(r, inner, Color::TRANSPARENT, alpha(self.ink, 0.26 * clear), 5.0);
+                let foot = inner.y + inner.height;
+                let x =
+                    inner.x + 4.0 + (inner.width - 8.0) * if self.song.guess { 0.0 } else { done };
+                let run = Rectangle { y: foot - 1.0, width: x - inner.x, height: 1.0, ..inner };
+                quad(r, run, alpha(self.accent, clear), Color::TRANSPARENT, 0.0);
+                for (at, turn) in
+                    [(inner.position(), 0.0), (Point::new(x, foot), done * std::f32::consts::TAU)]
+                {
+                    let area = Rectangle::new(at, Size::ZERO).expand(7.0);
+                    scene(Kind::Suit, &[1.0, turn], &[alpha(self.accent, clear)]).paint(r, area);
+                }
+                return;
+            }
             Face::Prix => {
                 // A plate leans behind the line, and the colour drives through it.
                 use crate::widgets::scene::{scene, Kind};
@@ -1275,6 +1302,7 @@ impl Verse {
                     | Face::Cinema
                     | Face::Chrono
                     | Face::Prix
+                    | Face::Cards
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1346,11 +1374,50 @@ pub enum Voice {
     /// The minutes of a watch run below the words, with its hand where the voice is: the colour of
     /// what is sung, and that of the hand.
     Time(Color, Color),
+    /// A suit hops from word to word, and is another one every time.
+    Hops(Color),
     /// Every word comes with the air a car leaves behind.
     Speed(Color),
     /// Selected as it is sung, with the mark of a text field after it.
     Select(Color),
 }
+/// The suit that hops along above the words: spade, heart, club, diamond, and again.
+fn hops(
+    r: &mut Renderer,
+    from: Point,
+    pieces: &[Piece],
+    words: &[Word],
+    (ms, size): (f64, f32),
+    (ink, hot, come): (Color, Color, f32),
+) {
+    use crate::widgets::scene::{scene, Kind};
+    let place = |word: usize| {
+        let p = pieces.iter().find(|p| p.word == word)?;
+        Some(Point::new(from.x + p.at.x + p.size.width / 2.0, from.y + p.at.y + size * 0.02))
+    };
+    let n = words.iter().rposition(|w| w.from <= ms).unwrap_or(0);
+    let Some(a) = place(n) else { return };
+    let next = words.get(n + 1).and_then(|w| Some((w.from, place(n + 1)?)));
+    let (mut at, mut u) = (a, 0.0);
+    if let Some((then, to)) = next {
+        // It leaves in time to be there when the word begins.
+        let start = words[n].from.max(then - 300.0);
+        u = ((ms - start) / (then - start).max(1.0)).clamp(0.0, 1.0) as f32;
+        let k = soft(u);
+        let high = size * 0.3 * (std::f32::consts::PI * u).sin();
+        at = Point::new(a.x + (to.x - a.x) * k, a.y + (to.y - a.y) * k - high);
+    }
+    let last = words.last().map_or(ms, |w| w.to);
+    let gone = 1.0 - soft(((ms - last) / 500.0) as f32);
+    let suit = (n + usize::from(u > 0.5)) % 4;
+    let ink = alpha(if suit % 2 == 1 { hot } else { ink }, come * gone);
+    // It is turned over in the air.
+    let thin = (std::f32::consts::PI * u).sin();
+    let d = (size * 0.27).clamp(9.0, 24.0);
+    let area = Rectangle::new(at, Size::ZERO).expand(d / 2.0);
+    scene(Kind::Suit, &[suit as f32, 0.0, thin * 0.94], &[ink]).paint(r, area);
+}
+
 const OUT: f32 = 0.52;
 const AFTER: f64 = 700.0;
 
@@ -1603,6 +1670,11 @@ impl Widget<Message, Theme, Renderer> for Sung {
                 let inks = [alpha(self.inks.1, 0.55 * self.inks.1.a), hot, hand];
                 minutes(r, (b.x + from, foot, to - from), s.size, done, come, inks);
             }
+        }
+        if let (Voice::Hops(hot), Some(i), false) = (self.voice, s.line, fade::still()) {
+            let words = &self.verse.song.lines[i].words;
+            let from = Point::new(b.x, b.y + up);
+            hops(r, from, &s.pieces, words, (s.ms, s.size), (self.inks.0, hot, come));
         }
         if let (Voice::Select(c), Some(i), false) = (self.voice, s.line, fade::still()) {
             self.draw_selection(s, r, b, (&self.verse.song.lines[i], alpha(c, come), up));
@@ -2015,7 +2087,7 @@ impl Sung {
                     }
                 }
             }
-            Voice::Caption(_) | Voice::Time(..) => {
+            Voice::Caption(_) | Voice::Time(..) | Voice::Hops(_) => {
                 let part =
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
                 put(r, wait, 1.0, clip);

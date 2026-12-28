@@ -152,6 +152,22 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Cards: the page lies in cards on the table, and they are turned over in a wave.
+        case 16: {
+            let n = max(round(size.x / 150.0), 3.0);
+            let cell = vec2(size.x / n, size.x / n * 1.4);
+            let i = floor(at / cell);
+            let mid = (i + 0.5) * cell;
+            let late = length(mid - s.a.xy) / far;
+            let e = clamp((t - late * 0.62) / 0.38, 0.0, 1.0);
+            let p = abs(at - mid);
+            let half = cell * 0.5;
+            // What is left of the old one gets narrower.
+            d = max(p.x - half.x * cos(1.5707963 * e * e * (3.0 - 2.0 * e)), p.y - half.y);
+            d = -d;
+            wide = select(0.0, 2.2, e > 0.0);
+            fade = 1.0;
+        }
         // Grand Prix: a flag is drawn across.
         case 15: {
             let cell = clamp(size.y / 22.0, 16.0, 38.0);

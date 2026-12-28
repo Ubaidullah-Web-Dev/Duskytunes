@@ -47,6 +47,7 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Cards => cards::rail(&app.look),
         Face::Prix => {
             let (rail, [on, car, dark]) = prix::rail(&app.look);
             (rail, [if hot == app.look.accent { on } else { hot }, car, dark])
@@ -124,8 +125,9 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
             toggle_play(),
         )
     } else {
-        // The gold of Deco brings its own shades.
-        let own = (face::now() != Face::Deco).then(|| (hot, app.look.on_accent(hot)));
+        // The gold of Deco brings its own shades, and cards are white.
+        let own = (!matches!(face::now(), Face::Deco | Face::Cards))
+            .then(|| (hot, app.look.on_accent(hot)));
         sealed(&app.look, name, big, own, toggle_play())
     };
     row![
@@ -274,6 +276,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Cards => cards::mini(app, s, tools),
         Face::Prix => prix::mini(app, s, tools),
         Face::Chrono => chrono::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
@@ -296,6 +299,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else if m.view == View::Now {
         let w = match face::now() {
             Face::Desktop => desktop::mini_tools(app, s),
+            Face::Cards => cards::mini_tools(s),
             Face::Prix => prix::mini_tools(s),
             _ => s.width - 20.0,
         };
@@ -448,7 +452,7 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
         c.spacing(4).into()
     } else if h >= 108.0 && space_w < 330.0 {
         // The buttons go down to the timeline, or next to them nothing is left for the title.
-        let big = if face::now() == Face::Cinema { 32.0 } else { 38.0 };
+        let big = if matches!(face::now(), Face::Cinema | Face::Cards) { 32.0 } else { 38.0 };
         let foot = row![keys(app, big), line(app, 16.0)].spacing(8).align_y(Center);
         column![row![name, enlarge(ink, hot)].align_y(Center), space::vertical(), foot]
             .height(h - 2.0 * edge)

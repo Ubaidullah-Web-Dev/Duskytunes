@@ -79,6 +79,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 13: { return film(v, k); }
         case 14: { return index(v, k); }
         case 15: { return race(v, k); }
+        case 16: { return facet(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -96,6 +97,16 @@ fn stone(v: vec2<f32>, k: f32) -> f32 {
     let cut = e(max(abs(q.x) - 0.32, abs(v.y - 12.0) - 5.6)) * g * ease(1.0, 1.6, u) * 0.6;
     let body = max(e(a), e(b) * mix(0.58, 1.0, k)) * (1.0 - cut);
     return max(body, e(ends));
+}
+
+/// Half a diamond, whose sides are hollow like on a card. Pause is two bars cut the same way.
+fn facet(v: vec2<f32>, k: f32) -> f32 {
+    let a = (v.x - 6.6) / 13.4;
+    let b = abs(v.y - 12.0) / 9.0;
+    let one = max((a + b - 1.0 + 0.62 * a * b) * 6.4, 6.6 - v.x);
+    let y = (v.y - 12.0) / 8.0;
+    let two = max(abs(abs(v.x - 12.0) - 4.1) - 1.75 - 0.95 * y * y, abs(v.y - 12.0) - 8.0);
+    return e(mix(one, two, k));
 }
 
 /// It leans forward, with a cut through it like on the side of a car. The two parts become the bars
@@ -481,6 +492,36 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 16: {
+            // A card that stands upright, with the back of the next one behind it. They are fanned
+            // while music plays, and a little further under the pointer.
+            let paper = ground;
+            let red = s.ink[2];
+            var c = none;
+            let half = vec2(6.9, 9.7);
+            for (var i = 1; i >= 0; i--) {
+                let side = f32(i) * 2.0 - 1.0;
+                let open = 0.09 + 0.12 * k + 0.09 * h - 0.05 * down;
+                if (i == 0 && k + h < 0.02) { continue; }
+                let a = side * open * select(min(k + h, 1.0) * 0.8, 1.0, i == 1);
+                let p = turn(q - vec2(0.0, 9.0), a) + vec2(0.0, 9.0);
+                let d = box(p, half - 0.35, 1.5);
+                c = over(c, vec4(0.0, 0.0, 0.0, 0.28 * paper.a), 1.0 - smoothstep(-0.8, 1.2, box(p - vec2(0.0, 0.6), half - 0.35, 1.5)));
+                c = over(c, paper, e(d));
+                c = over(c, red, e(d + 0.95));
+                let z = vec2(p.x + p.y, p.x - p.y) / 3.1;
+                let net = min(abs(fract(z.x) - 0.5), abs(fract(z.y) - 0.5)) * 2.19 - thin(0.12);
+                c = over(c, vec4(paper.rgb, paper.a * 0.6), e(max(net, d + 1.5)));
+            }
+            let p = q - vec2(0.0, 0.35 * down - 0.35 * h);
+            let d = box(p, half, 1.6);
+            c = over(c, vec4(0.0, 0.0, 0.0, 0.34 * paper.a), 1.0 - smoothstep(-1.0, 1.4, box(p - vec2(0.0, 0.7), half, 1.6)));
+            c = over(c, lit(paper, -0.06 * down), e(d));
+            c = over(c, vec4(0.0, 0.0, 0.0, 0.14), e(abs(d + 0.1) - 0.1));
+            // Its suit in both corners, as soon as there is room.
+            let m = select(p, -p, p.y > 0.0) + half;
+            return over(c, red, e(suit(m - vec2(2.1, 2.4), 1, 1.15)) * ease(1.4, 2.0, u));
+        }
         case 15: {
             // A plate that leans forward. Air runs through it under the pointer, and the flag is out
             // at its end while music plays.
@@ -744,6 +785,23 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 16: {
+            // The lattice of a card's back. Its diamonds light up with the music.
+            let cell = 25.0;
+            let z = vec2(at.x + at.y * 0.72, at.x - at.y * 0.72) / cell;
+            let i = floor(z);
+            let g = abs(fract(z) - 0.5) * 2.0;
+            let mid = (i.x + i.y + 1.0) * 0.5 * cell;
+            let n = hash(i);
+            let slow = 0.5 + 0.5 * sin(t * (0.5 + n) + n * 40.0);
+            let loud = heard(0.03 + 0.9 * abs(mid / w - 0.5)) * (0.55 + 0.45 * slow);
+            let on = smoothstep(n * 0.6, n * 0.6 + 0.24, loud);
+            let far = max(g.x, g.y);
+            let ink = select(a, b, n > 0.72);
+            let done = select(0.45, 1.0, mid < x * w);
+            c = over(c, ink, edge((far - 0.76) * cell * 0.5) * on * 0.2 * k * done);
+            return over(c, a, edge((0.94 - far) * cell * 0.5) * 0.09 * k);
+        }
         case 15: {
             // What the engineers see: how fast this lap is, and the one before.
             for (var i = 0; i < 2; i++) {
@@ -963,6 +1021,15 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 16: {
+            // A card is turned over again and again, and shows another suit every time.
+            let go = t * 0.95;
+            let p = q / vec2(max(abs(cos(PI * go)), 0.06), 1.0);
+            let slim = mix(max(abs(cos(PI * go)), 0.06), 1.0, 0.35);
+            let line = abs(box(p, vec2(6.4, 9.0), 1.6)) * slim - thin(0.6);
+            let n = i32(floor(go + 0.5)) % 4;
+            return max(e(line), e(suit(p, n, 4.6) * slim));
+        }
         case 15: {
             // The start: five lights come on one after the other, and then all go out.
             let i = clamp(floor(v.x / 4.8), 0.0, 4.0);
@@ -1032,6 +1099,17 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 16: {
+            // Three cards in a hand, which are pulled up as loud as the music is.
+            var a = 0.0;
+            for (var j = 0; j < 3; j++) {
+                let up = 3.4 * heard(0.06 + 0.26 * f32(j));
+                let p = turn(v - vec2(12.0, 23.0), (f32(j) - 1.0) * 0.42) + vec2(0.0, 11.2 + up);
+                let d = box(p, vec2(4.1, 5.9), 1.1);
+                a = mix(a, max(e(abs(d + 0.5) - thin(0.55)), e(suit(p, 1 + 2 * (j % 2), 2.3))), e(d));
+            }
+            return a;
         }
         case 15: {
             // The flag waves as loud as the music is.

@@ -4,6 +4,7 @@
 
 mod arcade;
 pub use arcade::{sky, wood};
+pub mod cards;
 pub mod chrono;
 pub mod cinema;
 mod comic;
@@ -63,6 +64,7 @@ pub fn top() -> f32 {
         Face::Scrapbook => 92.0,
         Face::Deco => 100.0,
         Face::Cinema => 84.0,
+        Face::Cards => 88.0,
         Face::Prix => 82.0,
         Face::Chrono => 88.0,
     }
@@ -81,6 +83,7 @@ pub fn foot() -> f32 {
         Face::Deco => 112.0,
         Face::Desktop => 62.0,
         Face::Cinema => 104.0,
+        Face::Cards => 132.0,
         Face::Prix => 104.0,
         Face::Chrono => 108.0,
     }
@@ -112,7 +115,8 @@ pub fn side(w: f32) -> f32 {
         | Face::Deco
         | Face::Cinema
         | Face::Chrono
-        | Face::Prix => 80.0,
+        | Face::Prix
+        | Face::Cards => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -168,6 +172,7 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Deco => deco::house(app, app.size, false).into(),
         Face::Desktop => desktop::empty(app),
         Face::Cinema => cinema::hall(app),
+        Face::Cards => cards::cloth(app),
         Face::Chrono => chrono::desk(app, true),
         _ => space().into(),
     }
@@ -253,6 +258,14 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Cards => {
+            let dark = theme::luma(p.paper) < 0.3;
+            let paper = if dark { mix(p.ink, Color::WHITE, 0.32) } else { Color::WHITE };
+            let black = mix(if dark { p.paper } else { p.ink }, Color::BLACK, 0.5);
+            let (red, back) = (cards::rich(a, 5.2), cards::rich(a, 7.4));
+            let lines = alpha(paper, 0.8);
+            scene(Pic::Mark, &[f as u8 as f32], &[paper, black, red, back, lines]).into()
+        }
         Face::Prix => {
             let dark = theme::luma(p.paper) < 0.3;
             let road = if dark { mix(p.paper_lift, p.ink, 0.2) } else { mix(p.ink, p.paper, 0.1) };
@@ -308,6 +321,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Cards => cards::player(app),
             Face::Prix => prix::player(app),
             Face::Chrono => chrono::player(app),
             _ => ink::player(app),
@@ -326,6 +340,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Cards => cards::lyrics(app),
             Face::Prix => prix::lyrics(app),
             Face::Chrono => chrono::lyrics(app),
             _ => ink::lyrics(app),
@@ -405,6 +420,7 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         Face::Glass => glass::light(app).into(),
         Face::Cosmos => stack![ground(l.p.paper), cosmos::sky(app, app.hero_live())].into(),
         Face::Scrapbook => scrapbook::page(app),
+        Face::Cards => cards::cloth(app),
         Face::Desktop => desktop::back(app, app.hero_live()),
         Face::Material if app.stage && app.pb.now.is_some() => {
             ground(face::containers(&l.t, l.accent)[0]).into()
@@ -441,6 +457,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Cards => cards::deals(app, &song),
         Face::Prix => prix::leads(app, &song),
         Face::Chrono => chrono::dates(app, &song),
         _ => return None,
@@ -460,6 +477,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Cards => cards::nav(app),
         Face::Prix => prix::nav(app),
         Face::Chrono => chrono::nav(app),
         _ => space().into(),
@@ -479,6 +497,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Cards => cards::bar(app),
         Face::Prix => prix::bar(app),
         Face::Chrono => chrono::bar(app),
         _ => ink::bar(app),
@@ -499,6 +518,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Cards => cards::home(app, &day),
         Face::Prix => prix::home(app, &day),
         Face::Chrono => chrono::home(app, &day),
         _ => ink::home(app, &day),
@@ -524,6 +544,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Cards => cards::list(app, list),
         Face::Prix => prix::list(app, list),
         Face::Chrono => chrono::list(app, list),
         _ => ink::list(app, list),
@@ -543,6 +564,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Cards => cards::search(app),
         Face::Prix => prix::search(app),
         Face::Chrono => chrono::search(app),
         _ => ink::search(app),
@@ -561,6 +583,7 @@ fn widest(app: &App) -> f32 {
             | Face::Cinema
             | Face::Chrono
             | Face::Prix
+            | Face::Cards
     );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
@@ -614,6 +637,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Cards => Some(cards::line(app, height)),
         Face::Prix => Some(prix::line(app, height)),
         Face::Chrono => Some(chrono::line(app, height)),
         _ => None,
@@ -1285,6 +1309,7 @@ pub fn sealed<'a>(
     let (hot, on) = (l.accent, l.on_accent(l.accent));
     let (ground, ink) = look.unwrap_or(match f {
         Face::Metro if !playing => (l.p.ink, l.p.paper),
+        Face::Cards => (cards::paper(l), cards::red(l)),
         // By day the gold is lighter than the one for words, with dark signs on it.
         Face::Deco if !l.paper_dark() => (mix(theme::metal(hot)[0], hot, 0.2), l.p.ink),
         _ => (hot, on),
@@ -1293,6 +1318,7 @@ pub fn sealed<'a>(
     // How much of it the sign takes. What has rays or spikes has less room inside.
     let k = match f {
         Face::Cosmos | Face::Deco => 0.5,
+        Face::Cards => 0.46,
         Face::Comic => 0.52,
         Face::Lithic | Face::Arcade | Face::Magazine => 0.54,
         _ => 0.58,

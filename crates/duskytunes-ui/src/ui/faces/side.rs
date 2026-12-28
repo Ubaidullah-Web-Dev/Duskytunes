@@ -101,6 +101,10 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![edge(), sheet, edge()].into()
         }
+        Face::Cards => {
+            let all = cards::corners(l, 0, container(all).height(Fill), 7.0);
+            container(all).height(Fill).style(plate_bare(l.p.paper_lift, 14.0)).into()
+        }
         // The wall in the pit lane.
         Face::Prix => {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
@@ -149,6 +153,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Cosmos => (21.0, l.accent),
         Face::Scrapbook => (33.0, l.p.ink),
         Face::Cinema => (25.0, l.p.ink),
+        Face::Cards => (22.0, l.p.ink),
         Face::Prix => (26.0, l.p.ink),
         Face::Chrono => (20.0, l.accent),
         Face::Deco => (22.0, l.accent),
@@ -178,6 +183,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Deco => (l.p.ink, 23.0),
         Face::Desktop => (Color::WHITE, 17.0),
         Face::Cinema => (l.p.ink, 26.0),
+        Face::Cards => (l.p.ink, 21.0),
         Face::Prix => (prix::chalk(l), 25.0),
         Face::Chrono => (l.p.ink, 21.0),
         _ => (l.p.ink, 17.0),
@@ -226,6 +232,10 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         Face::Scrapbook => card(art(66.0, 0.0)).into(),
         Face::Deco => card(deco::framed(l, art(56.0, 0.0), 56.0).into()).into(),
+        Face::Cards => {
+            let pic = plain_art(app, &t.thumbnail(), 50.0, 0.0, "music");
+            card(cards::upright(l, pic, 50.0, cards::now_card(app))).into()
+        }
         Face::Prix => {
             let pic =
                 row![container(space()).width(5).height(56).style(bg(l.accent)), art(56.0, 0.0)];
@@ -272,6 +282,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Scrapbook | Face::Deco => art(46.0, 0.0),
         Face::Desktop => art(40.0, 0.0),
         Face::Cinema => cinema::still(app, &t.thumbnail(), (76.0, 43.0), 2.0, "music"),
+        Face::Cards => cards::place(l, art(40.0, 1.5), n, app.pb.current_index),
         Face::Prix => prix::place(l, art(42.0, 0.0), n),
         Face::Chrono => chrono::little(l, art(38.0, 19.0), 50.0, n, -1.0),
     };

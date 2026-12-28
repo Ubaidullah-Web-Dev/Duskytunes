@@ -267,6 +267,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Cards => playing_card(p, s),
         Face::Prix => prix(p, s),
         Face::Chrono => chrono(p, s),
         _ => ink(p, s),
@@ -1008,6 +1009,147 @@ fn chrono(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 
+/// One of the four suits, as far from its edge as in the shader. `r`: half its height.
+fn suit(x: f32, y: f32, n: usize, r: f32) -> f32 {
+    let (x, y) = (x.abs() / r, y / r);
+    let lobes = |x: f32, y: f32| {
+        if x + y > 1.0 {
+            return (x - 0.25).hypot(y - 0.75) - 0.35355;
+        }
+        let k = 0.5 * (x + y).max(0.0);
+        let d = x.hypot(y - 1.0).min((x - k).hypot(y - k));
+        if x > y {
+            d
+        } else {
+            -d
+        }
+    };
+    if n == 3 {
+        let (a, b) = (x / 0.74, y.abs());
+        return (a + b - 1.0 + 0.62 * a * b) * 0.56 * r;
+    }
+    if n == 1 {
+        return lobes(x * 0.57, (0.96 - y) * 0.57) / 0.57 * r;
+    }
+    let t = ((y - 0.2) / 0.78).clamp(0.0, 1.0);
+    let foot = ((x - 0.055 - 0.36 * t * t * t) * 0.8).max(y - 0.97).max(0.1 - y);
+    if n == 0 {
+        return (lobes(x * 0.71, (y + 0.98) * 0.71) / 0.71).min(foot) * r;
+    }
+    let balls = (x.hypot(y + 0.5) - 0.46).min((x - 0.5).hypot(y - 0.18) - 0.46);
+    balls.min(x.hypot(y) - 0.2).min(foot) * r
+}
+/// What a card is printed with: paper, its two colours, the back and the lines on it.
+fn deck(s: &Spec) -> [Color; 5] {
+    let paper = if s.light { Color::WHITE } else { mix(s.ink, Color::WHITE, 0.32) };
+    let black = mix(if s.light { s.ink } else { s.paper }, Color::BLACK, 0.5);
+    let rich = super::faces::cards::rich;
+    [paper, black, rich(s.accent, 5.2), rich(s.accent, 7.4), alpha(paper, 0.8)]
+}
+/// A large card on the cloth, with its rank and suit in two corners. Gives the room in its frame.
+pub fn card_on_cloth(p: &mut Print<'_>, s: &Spec, rank: &str, n: usize) -> Rect {
+    let (w, h) = (p.w, p.h);
+    let [paper, black, red, back, lines] = deck(s);
+    let dark = mix(s.paper, Color::BLACK, if s.light { 0.05 } else { 0.3 });
+    p.all(|x, y| {
+        (dark, (((x - w * 0.6) / w).hypot((y - h * 0.3) / h) * 1.1 - 0.1).clamp(0.0, 1.0))
+    });
+    let m = 42.0;
+    let at = (m, m, w - 2.0 * m, h - 2.0 * m);
+    let round = 34.0;
+    // The back of the next one looks out behind it.
+    let (sin, cos) = 0.035f32.sin_cos();
+    let turned = move |x: f32, y: f32| {
+        let (dx, dy) = (x - w / 2.0, y - h / 2.0);
+        (w / 2.0 + dx * cos - dy * sin, h / 2.0 + dy * cos + dx * sin)
+    };
+    let whole = (0.0, 0.0, w, h);
+    let below = boxed(at, round);
+    p.fill(
+        whole,
+        |x, y| {
+            let q = turned(x, y - 10.0);
+            below(q.0, q.1) / 18.0
+        },
+        alpha(Color::BLACK, 0.4),
+    );
+    p.fill(
+        whole,
+        |x, y| {
+            let q = turned(x, y);
+            below(q.0, q.1)
+        },
+        paper,
+    );
+    let inner = boxed((m + 16.0, m + 16.0, w - 2.0 * m - 32.0, h - 2.0 * m - 32.0), 20.0);
+    p.fill(
+        whole,
+        |x, y| {
+            let q = turned(x, y);
+            inner(q.0, q.1)
+        },
+        back,
+    );
+    let cell = 46.0;
+    let net = |x: f32, y: f32| {
+        let q = turned(x, y);
+        let near = |v: f32| ((v / cell).rem_euclid(1.0) - 0.5).abs() * cell * 0.707;
+        (near(q.0 + q.1).min(near(q.0 - q.1)) - 1.0).max(inner(q.0, q.1) + 8.0)
+    };
+    p.fill(whole, net, lines);
+    let top = boxed(at, round);
+    p.fill(whole, |x, y| top(x, y - 12.0) / 26.0, alpha(Color::BLACK, 0.42));
+    p.fill(whole, &top, paper);
+    let ink = if n % 2 == 1 { red } else { black };
+    let index = p.one(rank, face::CARD, 92.0, 160.0, Side::Middle);
+    let (cx, y) = (m + 56.0, m + 24.0);
+    p.put(&index, cx - 80.0, y, ink);
+    let foot = y + index.tall + 34.0;
+    p.fill(around(cx, foot, 40.0), |x, y| suit(x - cx, y - foot, n, 31.0), ink);
+    // The other end is the same, turned around.
+    let (iw, ih) = (98, (foot + 46.0 - m) as u32);
+    for y in 0..ih {
+        for x in 0..iw {
+            let from = *p.img.get_pixel(m as u32 + 8 + x, m as u32 + 8 + y);
+            let (tx, ty) = ((w - m) as u32 - 9 - x, (h - m) as u32 - 9 - y);
+            p.img.put_pixel(tx, ty, from);
+        }
+    }
+    // The frame leaves room for both corners.
+    let (fx, fy) = (m + 110.0, m + 52.0);
+    let frame = (fx, fy, w - 2.0 * fx, h - 2.0 * fy);
+    let line = boxed(frame, 6.0);
+    p.fill(whole, move |x, y| (line(x, y) + 1.2).abs() - 1.2, ink);
+    frame
+}
+fn playing_card(p: &mut Print<'_>, s: &Spec) {
+    let tall = p.h > 1500.0;
+    let n = s.title.bytes().map(usize::from).sum::<usize>();
+    let rank = ["A", "K", "Q", "J", "10", "9", "8", "7"][n / 4 % 8];
+    let (x, y, w, h) = card_on_cloth(p, s, rank, n % 4);
+    let [_, black, red, ..] = deck(s);
+    let quiet = mix(black, Color::WHITE, 0.36);
+    // The picture is as wide as the frame, or as high as there is room.
+    let px = if tall { w } else { (h * 0.44).min(w) }.round();
+    let at = (x + (w - px) / 2.0, y, px, px);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    let ink = if n % 2 == 1 { red } else { black };
+    if px < w - 4.0 {
+        let line = boxed(at, 0.0);
+        p.fill(at, move |x, y| (line(x, y) + 1.0).abs() - 1.0, ink);
+    }
+    let inside = w - 56.0;
+    let title = p.one(&s.title, face::CARD, 46.0, inside, Side::Middle);
+    let by = p.one(&s.artists, face::TABLE, 30.0, inside, Side::Middle);
+    let foot = y + h - 26.0 - by.tall;
+    p.put(&by, x + 28.0, foot, quiet);
+    p.put(&title, x + 28.0, foot - title.tall - 2.0, black);
+    let from = y + px + 24.0;
+    let room = (inside, foot - title.tall - 44.0 - from);
+    let most = if tall { 104.0 } else { 74.0 };
+    let (b, _) = p.fit(&words(s), face::CARD, room, most, 1.12, Side::Middle);
+    p.put(&b, x + 28.0, from + (room.1 - b.tall).max(0.0) / 2.0, ink);
+}
 /// A circuit in `at`: for every pixel how far it is from the middle of the road, and which part of
 /// the lap that is.
 struct Lap {

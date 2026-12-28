@@ -11,8 +11,37 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 13: { return cinema(at, size); }
         case 14: { return chrono(at, size); }
         case 15: { return prix(at, size); }
+        case 16: { return cards(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// Four cards in a hand. ink: paper, black, red, the back and its lines.
+fn cards(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * 0.5) / u;
+    let half = vec2(21.0, 29.4);
+    var c = vec4(0.0);
+    for (var i = 3; i >= 0; i--) {
+        let a = (f32(i) * 13.0 - 22.0) / 180.0 * PI;
+        let p = turn(v - vec2(0.0, 58.0), a) + vec2(0.0, 58.0);
+        let d = box(p, half, 3.2);
+        c = over(c, vec4(0.0, 0.0, 0.0, 0.34), 1.0 - smoothstep(-2.0, 5.0, box(p - vec2(0.0, 2.0), half, 3.2)));
+        c = over(c, s.ink[0], edge(d * u));
+        if (i == 3) {
+            c = over(c, s.ink[3], edge((d + 2.4) * u));
+            let z = vec2(p.x + p.y, p.x - p.y) / 7.0;
+            let net = min(abs(fract(z.x) - 0.5), abs(fract(z.y) - 0.5)) * 4.95 - 0.3;
+            c = over(c, s.ink[4], edge(max(net, d + 4.0) * u) * 0.8);
+            continue;
+        }
+        let n = array<i32, 3>(1, 0, 3)[i];
+        let ink = select(s.ink[1], s.ink[2], n != 0);
+        c = over(c, ink, edge(suit(p, n, 11.0) * u));
+        let m = select(p, -p, p.y > 0.0) + half;
+        c = over(c, ink, edge(suit(m - vec2(5.2, 6.0), n, 2.8) * u));
+    }
+    return c;
 }
 
 /// A circuit from above. ink: road, driven, lines, kerbs.

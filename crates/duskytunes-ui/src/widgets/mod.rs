@@ -33,6 +33,7 @@ pub mod blade;
 pub mod chart;
 pub mod circuit;
 pub mod cover;
+pub mod deck;
 pub mod dim;
 pub mod drift;
 pub mod film;

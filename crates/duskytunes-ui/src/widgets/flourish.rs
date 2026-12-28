@@ -54,6 +54,8 @@ enum Act {
         by: String,
         up: f32,
     },
+    /// A card is dealt, turned over, and the name comes out from below it.
+    Deals(Box<Dealt>),
     /// The plate of a timing screen: a number races in, and the name opens up behind it.
     Leads {
         n: usize,
@@ -144,6 +146,27 @@ pub fn leads(
     Flourish { key: key_of(key), act: Act::Leads { n, title, by, up }, inks }
 }
 
+/// Where the middle of the card lies above the lower edge.
+fn up_of(d: &Dealt) -> f32 {
+    d.up + 58.0
+}
+fn swing(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+#[derive(Debug, Clone)]
+pub struct Dealt {
+    pub card: (u8, u8),
+    pub art: Option<iced::widget::image::Handle>,
+    pub inks: super::deck::Inks,
+    pub title: String,
+    pub by: String,
+    pub up: f32,
+}
+pub fn deals(key: impl Hash, card: Dealt, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Deals(Box::new(card)), inks }
+}
+
 pub fn dates(
     key: impl Hash,
     title: impl Into<String>,
@@ -176,6 +199,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Cards => 820,
                 Face::Prix => 700,
                 Face::Chrono => 760,
                 Face::Magazine | Face::Glass => 560,
@@ -190,6 +214,7 @@ impl Flourish {
             Act::Signed => 1500,
             Act::Crossed => 1900,
             Act::Claps { .. } => 1900,
+            Act::Deals(_) => 2900,
             Act::Leads { .. } => 2600,
             Act::Dates { .. } => 2300,
             Act::Lands { .. } => 560,
@@ -363,6 +388,60 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         r.fill_text(words(word, 16.0, *font), at, Color::WHITE, bounds);
                     });
                 }
+            }
+            Act::Deals(d) => {
+                let [ground, ink, line] = self.inks;
+                let chars = |s: &str| s.chars().count() as f32;
+                let size = iced::Size::new(76.0, 106.0);
+                let most = (b.width - 170.0).clamp(140.0, 460.0);
+                let long = (chars(&d.title) * 11.6).max(chars(&d.by) * 7.8) + 74.0;
+                let w = long.clamp(190.0, most);
+                let out = |t: f32| 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4);
+                let come = out(s.t / 0.2);
+                let over = 1.0 - swing((s.t - 0.1) / 0.16);
+                let open = out((s.t - 0.2) / 0.16) * (1.0 - swing((s.t - 0.84) / 0.07));
+                let go = ((s.t - 0.9) / 0.1).clamp(0.0, 1.0).powi(2);
+                let side = super::super::ui::faces::side(b.width).max(20.0);
+                // It comes out of the middle of the table and is pushed away to the side.
+                let rest =
+                    Point::new(b.x + side + size.width / 2.0 + 6.0, b.y + b.height - up_of(d));
+                let far = Vector::new(b.width * 0.34, -b.height * 0.3) * (1.0 - come);
+                let mid = rest + far - Vector::new((side + size.width * 1.6) * go, 0.0);
+                let angle = -0.07 + 1.9 * (1.0 - come) - 0.5 * go;
+                if open > 0.02 {
+                    let name = Rectangle {
+                        x: rest.x,
+                        y: rest.y - 35.0,
+                        width: size.width / 2.0 + w * open,
+                        height: 70.0,
+                    };
+                    let border = iced::Border { color: line, width: 1.0, radius: 9.0.into() };
+                    let shadow = iced::Shadow {
+                        color: d.inks[5],
+                        offset: Vector::new(0.0, 6.0),
+                        blur_radius: 20.0,
+                    };
+                    let q = renderer::Quad { bounds: name, border, shadow, ..Default::default() };
+                    r.fill_quad(q, ground);
+                    let left = name.x + size.width / 2.0 + 18.0;
+                    let cut =
+                        Rectangle { x: left, width: name.width - size.width / 2.0 - 26.0, ..name };
+                    if let Some(cut) = cut.intersection(&clip) {
+                        r.with_layer(cut, |r| {
+                            let slip = -24.0 * (1.0 - open);
+                            let mut put = |s: &str, size: f32, font, y: f32, c| {
+                                let mut t = words(s, size, font);
+                                t.align_x = text::Alignment::Left;
+                                r.fill_text(t, Point::new(left + slip, name.y + y), c, cut);
+                            };
+                            put(&d.title, 23.0, face::CARD, 25.0, ink);
+                            put(&d.by, 16.0, face::TABLE, 49.0, fade(ink, 0.74));
+                        });
+                    }
+                }
+                r.with_layer(clip, |r| {
+                    super::deck::one(r, (mid, size, angle), over, d.card, d.art.as_ref(), &d.inks);
+                });
             }
             Act::Leads { n, title, by, up } => {
                 let [accent, dark, light] = self.inks;

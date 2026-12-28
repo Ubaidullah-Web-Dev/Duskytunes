@@ -30,6 +30,11 @@ pub enum Rail {
     Squiggle,
     /// The minutes of a watch, laid out straight, with its hand on them.
     Scale,
+    /// A whole deck in one row, open as far as the song is.
+    Ribbon {
+        back: Color,
+        lines: Color,
+    },
     /// A straight with kerbs, and a car on it.
     Straight {
         road: Color,
@@ -59,8 +64,12 @@ pub enum Rail {
 
 impl Rail {
     /// Where the song begins and ends, from the edges.
-    fn ends(self) -> (f32, f32) {
+    fn ends(self, b: Rectangle) -> (f32, f32) {
         match self {
+            Rail::Ribbon { .. } => {
+                let [from, step, _, wide] = laid(b.size());
+                (from, wide - step + from)
+            }
             Rail::Train { first, last, .. } => (first, last),
             Rail::Ruler => (14.0, 14.0),
             Rail::Squiggle => (8.0, 8.0),
@@ -95,12 +104,27 @@ struct State {
     at: f32,
 }
 
+/// How the deck lies in this much room: where it begins, how far one card is from the next, how many
+/// there are, and how wide each is.
+fn laid(b: Size) -> [f32; 4] {
+    let tall = b.height * 0.8 - 3.0;
+    let wide = (tall / super::deck::TALL).max(6.0);
+    let room = b.width - 4.0 - wide;
+    // Without room for their ranks they may lie closer.
+    let least = if tall < 16.0 { wide * 1.12 } else { (tall * 0.33).max(15.0) };
+    let n = [52.0, 39.0, 26.0, 13.0].into_iter().find(|n| room / (n - 1.0) >= least);
+    let n = n.unwrap_or(9.0);
+    [2.0, room / (n - 1.0), n, wide]
+}
+/// How long a card takes to be turned over, in seconds.
+const TURNS: f64 = 0.6;
+
 fn part(x: f32, b: Rectangle, (first, last): (f32, f32)) -> f64 {
     ((x - b.x - first) / (b.width - first - last).max(1.0)).clamp(0.0, 1.0) as f64
 }
 /// Whether the pointer is on the part that belongs to the song.
 fn on_it(cursor: mouse::Cursor, b: Rectangle, rail: Rail) -> bool {
-    let end = b.x + b.width - (rail.ends().1 - 24.0).max(0.0);
+    let end = b.x + b.width - (rail.ends(b).1 - 24.0).max(0.0);
     cursor.position_over(b).is_some_and(|p| p.x <= end)
 }
 
@@ -134,7 +158,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
                 s.held = true;
                 if let Some(p) = cursor.position() {
-                    shell.publish((self.moved)(part(p.x, b, self.rail.ends()) * self.max));
+                    shell.publish((self.moved)(part(p.x, b, self.rail.ends(b)) * self.max));
                 }
                 shell.capture_event();
             }
@@ -145,14 +169,14 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if s.held => {
                 if let Some(p) = cursor.land().position() {
-                    shell.publish((self.moved)(part(p.x, b, self.rail.ends()) * self.max));
+                    shell.publish((self.moved)(part(p.x, b, self.rail.ends(b)) * self.max));
                 }
                 shell.capture_event();
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
                 s.over = over || s.held;
                 if let Some(p) = cursor.position().filter(|_| s.over) {
-                    s.at = part(p.x, b, self.rail.ends()) as f32;
+                    s.at = part(p.x, b, self.rail.ends(b)) as f32;
                 }
                 if s.hot.step(s.over, *now, QUICK) {
                     shell.request_redraw();
@@ -174,10 +198,25 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || self.rail == Rail::Strip && waits(Kind::Holes)
                     || self.rail == Rail::Scale && waits(Kind::Scale)
                     || matches!(self.rail, Rail::Straight { .. }) && waits(Kind::Straight)
+                    || matches!(self.rail, Rail::Ribbon { .. }) && waits(Kind::Spread)
                 {
                     shell.request_redraw();
                 }
-                if waves || s.glide.off(self.run) > px * 0.3 {
+                // Nothing moves on it between two cards.
+                let deck = matches!(self.rail, Rail::Ribbon { .. }).then(|| {
+                    let one = self.max / laid(b.size())[2] as f64;
+                    let gone = s.glide.at % one;
+                    (gone < TURNS * self.run.max(0.1), one - gone)
+                });
+                if let Some((false, left)) = deck.filter(|_| s.glide.off(self.run) <= px) {
+                    if self.run > 0.0 {
+                        let next = Duration::from_secs_f64((left / self.run).clamp(0.012, 1.0));
+                        shell.request_redraw_at(*now + next);
+                    }
+                } else if waves
+                    || self.run > 0.0 && deck.is_some()
+                    || s.glide.off(self.run) > px * 0.3
+                {
                     match s.glide.next() {
                         Some(wait) => shell.request_redraw_at(*now + wait),
                         None => shell.request_redraw(),
@@ -190,7 +229,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             _ => {}
         }
         let moved = matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
-        let shows = matches!(self.rail, Rail::Scale | Rail::Straight { .. });
+        let shows = matches!(self.rail, Rail::Scale | Rail::Straight { .. } | Rail::Ribbon { .. });
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
         }
@@ -309,9 +348,18 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let p = [at, minutes, k, near, y, marks, (b.height * 0.1).min(5.0)];
                 scene(Kind::Scale, &p, &[off, on, third, Color::BLACK]).paint(r, b);
             }
+            Rail::Ribbon { back, lines } => {
+                let [from, step, n, wide] = laid(b.size());
+                let (first, last) = self.rail.ends(b);
+                let near = first + (b.width - first - last) * s.at;
+                let share = (TURNS * n as f64 / self.max).clamp(0.02, 1.0) as f32;
+                let share = if s.held || super::fade::still() { 0.02 } else { share };
+                let p = [at, k, near, share, from, step, n, wide];
+                scene(Kind::Spread, &p, &[on, off, third, back, lines]).paint(r, b);
+            }
             Rail::Straight { road, line, kerb, helmet } => {
                 let near = if k > 0.0 && !s.held { s.at } else { -1.0 };
-                let (first, last) = self.rail.ends();
+                let (first, last) = self.rail.ends(b);
                 let wide = (b.height * 0.44).clamp(9.0, 21.0);
                 let runs = f32::from(s.glide.alive > 0.0);
                 let p = [at, k, near, (self.max / 60.0) as f32, wide, first, last, runs];

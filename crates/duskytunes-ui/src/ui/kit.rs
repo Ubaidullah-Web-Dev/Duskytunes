@@ -157,7 +157,7 @@ impl IconBtn {
         if let (true, Some(msg)) =
             (plays && crate::face::now() != crate::face::Face::Minimal, msg.clone())
         {
-            let look = Some((bone, on_bone));
+            let look = self.fill.map(|c| (c, on_bone));
             let b = super::faces::sealed(l, self.icon, self.diameter, look, msg);
             return if tip.is_empty() { b } else { tipped(l, b, tip) };
         }
@@ -620,7 +620,9 @@ pub fn bare_cover<'a>(
     let pic = crate::widgets::cover::Cover {
         name,
         base: match crate::face::now() {
-            crate::face::Face::Scrapbook => plain_art(app, url, px, radius, "music"),
+            crate::face::Face::Scrapbook | crate::face::Face::Cards => {
+                plain_art(app, url, px, radius, "music")
+            }
             _ => artwork(app, url, px, radius, "music"),
         },
         handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
@@ -672,6 +674,13 @@ pub fn artwork<'a>(
     if crate::face::now() == crate::face::Face::Scrapbook && px >= 30.0 {
         let round = radius.top_left >= px / 2.0 - 1.0;
         return super::faces::scrapbook::print(app, url, px, round, placeholder);
+    }
+    // Every larger cover has the edge of a card, except for people.
+    if crate::face::now() == crate::face::Face::Cards
+        && px >= 90.0
+        && radius.top_left < px / 2.0 - 1.0
+    {
+        return super::faces::cards::cover(app, url, px, placeholder);
     }
     let deco = crate::face::now() == crate::face::Face::Deco;
     let (radius, line) = match deco && px >= 30.0 && radius.top_left.abs() < 1.0e5 {
@@ -755,6 +764,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Cards => (f::CARD, 17.0),
         Face::Prix => (f::RACE_BOLD, 18.5),
         Face::Chrono => (f::DIAL, 19.0),
     };

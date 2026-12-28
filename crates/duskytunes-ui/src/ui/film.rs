@@ -410,6 +410,7 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
         Face::Scrapbook => 2.0,
         Face::Deco => -9.0,
         Face::Cinema => 2.0,
+        Face::Cards => 8.0,
         Face::Prix => 1.0,
         Face::Chrono => 9.0,
         Face::Desktop => face::RAISED,

@@ -210,6 +210,7 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Cards => Way { leading: 1.32, gap: 0.36, most: 0.32, lead: 300.0, ..base },
         Face::Prix => Way { leading: 1.02, gap: 0.24, most: 0.4, lead: 230.0, ..base },
         Face::Chrono => Way { leading: 1.18, gap: 0.3, most: 0.32, lead: 230.0, ..base },
         Face::Cinema => {
@@ -253,6 +254,7 @@ fn lens() -> Lens {
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
         Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
         Face::Cinema => l(4.4, 1.4, 0.0, 0.05, 0.0),
+        Face::Cards => l(5.6, 1.45, 4.0, 0.0, 0.0),
         Face::Prix => l(8.2, 1.5, 3.2, 0.0, 1.0),
         Face::Chrono => l(5.2, 1.45, 5.0, 0.0, 0.0),
     }
@@ -277,6 +279,11 @@ fn onward(i: usize) -> Vector {
         Face::Deco => v(0.0, -1.1),
         // Like windows that were opened one after the other.
         Face::Desktop => v(0.72, 0.86),
+        // Around the table, from one player to the next.
+        Face::Cards => {
+            [v(1.0, 0.35), v(0.3, 1.1), v(-0.8, 0.8), v(-1.0, -0.35), v(-0.3, -1.1), v(0.8, -0.8)]
+                [i % 6]
+        }
         // Once around a circuit: down the straight, through the corners and back.
         Face::Prix => {
             [v(1.25, 0.0), v(1.1, 0.35), v(0.35, 1.05), v(-1.15, 0.3), v(-1.2, -0.2), v(-0.3, 1.1)]
@@ -387,6 +394,7 @@ fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Cards => face::CARD,
         Face::Prix => face::RACE_LOUD,
         Face::Chrono => face::DIAL,
     }
@@ -619,6 +627,7 @@ fn bake(job: &Job) -> Option<(Pixels, Option<Pixels>)> {
         // Low enough for the tails of letters.
         let area = (m * 0.5, m - s * 0.06, wide - m, s * 1.24);
         match job.ground {
+            Ground::Pill if face::now() == Face::Cards => p.plate(area, area.3 * 0.11, GREEN),
             Ground::Pill => p.plate(area, area.3 / 2.0, GREEN),
             Ground::Paper(n) => {
                 let k = f32::from(n);
@@ -904,6 +913,18 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Dealt from the corner of the table, spinning until it lies still.
+        Face::Cards => {
+            let far = 1.0 - lands(t(if strong { 560.0 } else { 480.0 }));
+            let by = Vector::new(2.8, -1.7) * far;
+            Pose {
+                by,
+                turn: lean(2.2) - 1.9 * far,
+                see: seen(110.0),
+                grow: 1.0 + 0.2 * far,
+                ..REST
+            }
+        }
         // Down the straight, and hard on the brakes.
         Face::Prix => {
             let far = 1.0 - lands(t(430.0));
@@ -979,6 +1000,11 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        // Swept off the table.
+        Face::Cards => {
+            let by = Vector::new(-3.4 * u.powi(3), 0.5 * heavy);
+            Pose { by, turn: -0.5 * heavy, see: 1.0 - soft((u - 0.35) / 0.65), ..REST }
+        }
         // Foot down.
         Face::Prix => {
             let by = Vector::new(4.4 * u.powi(3), 0.0);
@@ -1083,6 +1109,15 @@ impl Kinetic {
             }
             Face::Material if strong => {
                 Job { ground: Ground::Pill, inks: [face::on(c.hot), c.hot, none], ..job }
+            }
+            // On a card of its own.
+            Face::Cards if strong => {
+                let light = mix(Color::WHITE, Color::from_rgb8(246, 238, 220), 0.5);
+                Job {
+                    ground: Ground::Pill,
+                    inks: [crate::ui::faces::cards::rich(c.hot, 5.4), light, none],
+                    ..job
+                }
             }
             Face::Glass => Job { down: Some(mix(ink, c.more[0], 0.3)), ..job },
             Face::Arcade => {
@@ -1710,6 +1745,18 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Cards, _) => {
+                // A large suit lies behind the line, and is turned over when the next one comes.
+                let since = (ms - shot.from() + way().lead) as f32;
+                let turned = if calm { 1.0 } else { lands(since / 760.0) } * (1.0 - soft(out));
+                let d = eye.room.height * 0.92 * eye.view.zoom;
+                let mid = eye.sees(Rectangle::with_size(eye.room).center());
+                let area = Rectangle::new(mid, Size::ZERO).expand(d / 2.0);
+                let n = set.shot % 4;
+                let ink = if n % 2 == 1 { c.hot } else { c.plain };
+                let p = [n as f32, 0.0, 1.0 - turned];
+                scene(Kind::Suit, &p, &[alpha(ink, 0.1 * see)]).paint(r, area);
             }
             (Face::Prix, _) => {
                 // The road runs below the words, and the car is where the voice is.

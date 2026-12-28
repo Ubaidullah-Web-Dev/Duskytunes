@@ -200,6 +200,16 @@ impl Look {
                     }
                 }
             }
+            Face::Cards => {
+                // Piles of chips. The best one has another colour on top.
+                let w = of(0.62, 46.0);
+                let one = (w * 0.2).clamp(4.0, 9.0).min(h);
+                let area = rect(mid - w / 2.0, foot - h, w, h);
+                let light = Color::from_rgb8(250, 245, 233);
+                let top = if loud { light } else { c };
+                let p = [one, (i % 97) as f32];
+                scene(Kind::Chips, &p, &[c, mix(light, c, 0.1), top]).paint(r, area);
+            }
             Face::Prix => {
                 // Plates that lean forward. The best one has the flag on top.
                 let w = of(0.7, 38.0);

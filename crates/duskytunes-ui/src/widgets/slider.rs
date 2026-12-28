@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Cards => 10.0,
         Face::Prix => 9.0,
         Face::Chrono => 6.0,
     }
@@ -55,7 +56,7 @@ pub fn height() -> f32 {
     match face::now() {
         Face::Material | Face::Comic => 28.0,
         Face::Glass | Face::Deco | Face::Cosmos | Face::Metro | Face::Cinema | Face::Chrono => 24.0,
-        Face::Scrapbook | Face::Desktop | Face::Prix => 26.0,
+        Face::Scrapbook | Face::Desktop | Face::Prix | Face::Cards => 26.0,
         _ => 20.0,
     }
 }
@@ -66,6 +67,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Cards => Kind::Stack,
         Face::Prix => Kind::Revs,
         _ => return false,
     };
@@ -405,6 +407,19 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Cards => {
+            // The frame line of a card, and a small card on it. Its suit follows the value.
+            let full = ((x - 10.0) / (long - 20.0).max(1.0)).clamp(0.0, 1.0);
+            let on = f32::from(up);
+            let touched = k.max(f32::from(held));
+            let p = [10.0, long - 10.0, x, touched, on, rest.unwrap_or(-1.0), full];
+            let light = Color::from_rgb8(252, 248, 238);
+            let red = crate::ui::faces::cards::rich(c.accent, 5.2);
+            let black = Color::from_rgb8(20, 22, 32);
+            let shadow = Color::from_rgba8(0, 0, 0, 0.4);
+            let inks = [c.accent, alpha(c.ink, 0.36), light, red, black, shadow];
+            super::scene::scene(Kind::Stack, &p, &inks).paint(h.r, h.b);
         }
         Face::Prix => {
             // The lamps on the wheel that tell when to change gear.

@@ -123,7 +123,14 @@ struct State {
     lit: f32,
 }
 
-fn draw(r: &mut Renderer, h: &Handle, f: FilterMethod, b: Rectangle, radius: Radius, a: f32) {
+pub(super) fn draw(
+    r: &mut Renderer,
+    h: &Handle,
+    f: FilterMethod,
+    b: Rectangle,
+    radius: Radius,
+    a: f32,
+) {
     use pic::Renderer as _;
     let Some(size) = r.measure_image(h) else { return };
     let (w, h_) = (size.width as f32, size.height as f32);
