@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Prix => (62.0, 28.0),
         Face::Chrono => (58.0, 30.0),
     };
     Size::new(w, h)
@@ -223,6 +224,31 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // A plate races over the line to the other side.
+        Face::Prix => {
+            use super::scene::{scene, Kind};
+            const LEAN: f32 = 7.0;
+            let line = mix(alpha(c.ink, 0.45 + 0.3 * hot), c.accent, k);
+            let area = |x: f32, y: f32, w: f32, h: f32| Rectangle {
+                x: b.x + x,
+                y: b.y + y,
+                width: w,
+                height: h,
+            };
+            let none = Color::TRANSPARENT;
+            let all = area(0.0, 0.0, w, h);
+            // The flag lies where the plate stood.
+            let dark = [c.tint, none, alpha(c.ink, 0.8), alpha(c.paper, 0.9)];
+            scene(Kind::Slant, &[LEAN, 14.0, 0.0, 0.0, 7.0], &dark).paint(r, all);
+            let gone = k.max(0.001);
+            scene(Kind::Slant, &[LEAN, 0.0, 0.0, gone], &[alpha(c.accent, k.min(0.92))])
+                .paint(r, area(14.0 * k, 0.0, w - 14.0 * k, h));
+            scene(Kind::Slant, &[LEAN, 0.0, 1.6], &[none, line]).paint(r, all);
+            let wide = 25.0 + 6.0 * (k * (1.0 - k) * 4.0) + if held { 2.0 } else { 0.0 };
+            let x = at(3.0, w - wide - 3.0);
+            let knob = mix(c.ink, c.on_accent, k);
+            scene(Kind::Slant, &[LEAN * 0.8], &[knob]).paint(r, area(x, 3.5, wide, h - 7.0));
         }
         // A small dial that rolls to the other side, so its hand turns with it.
         Face::Chrono => {

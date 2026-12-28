@@ -64,7 +64,7 @@ pub fn natural_line(f: Font) -> f32 {
         1.0
     } else if f.family == face::DECO.family {
         1.1
-    } else if f.family == face::TITLE.family {
+    } else if f.family == face::TITLE.family || f.family == face::RACE.family {
         1.2
     } else if f.family == face::DIAL.family {
         1.254
@@ -93,6 +93,8 @@ pub fn letter(f: Font) -> f32 {
         0.57
     } else if f.family == face::TITLE.family {
         0.35
+    } else if f.family == face::RACE.family {
+        0.375
     } else if f.family == face::DIAL.family {
         0.465
     } else if f.family == face::MARQUEE.family {

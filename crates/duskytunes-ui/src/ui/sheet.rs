@@ -258,6 +258,16 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Prix => {
+                let top = super::print::programme(p, s);
+                Dress {
+                    area: (M, top + 40.0, w - 2.0 * M, h - top - 40.0 - M + 20.0),
+                    num: face::RACE_BOLD,
+                    k: 1.0,
+                    tall: 1.2,
+                    ..plain(face::RACE_LOUD, face::RACE)
+                }
+            }
             Face::Chrono => {
                 super::print::waves(p, s, (w * 0.5, h * 0.46), 0.07);
                 super::print::scale(p, s);
@@ -418,8 +428,8 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
 fn head(p: &mut Print<'_>, d: &Dress, sum: &Sum) -> f32 {
     let (x, y, w, _) = d.area;
     let t = d.one(p, &sum.over, d.head, 46.0, w * 0.7, Side::Left);
-    // The masthead of Magazine says it already.
-    let name = if d.num == face::DIDONE { "" } else { "Duskytunes" };
+    // The masthead of Magazine and the strip of Grand Prix say it already.
+    let name = if d.num == face::DIDONE || d.num == face::RACE_BOLD { "" } else { "Duskytunes" };
     let brand = d.one(p, name, d.body, 28.0, w * 0.28, Side::Right);
     if d.line.is_some() {
         d.put(p, &t, x, y, Color::WHITE, 5.0);

@@ -1312,6 +1312,7 @@ impl App {
                             | Face::Desktop
                             | Face::Cinema
                             | Face::Chrono
+                            | Face::Prix
                     );
                 self.lyrics.held = false;
             }

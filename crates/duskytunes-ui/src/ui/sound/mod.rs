@@ -1163,6 +1163,18 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // The speed of this lap, and of the one before.
+        Face::Prix => {
+            let line_dash = LineDash { segments: &[9.0, 6.0], offset: 0 };
+            let sharp = |c: Color, w: f32| Stroke {
+                line_cap: LineCap::Butt,
+                line_join: LineJoin::Miter,
+                ..pen(c, w)
+            };
+            let old = alpha(pic.p.ink, 0.34 * c.a);
+            moved(5.0, 5.0, Stroke { line_dash, ..sharp(old, 1.3) });
+            moved(0.0, 0.0, sharp(c, 2.8));
+        }
         // A mark every few steps, as on the edge of a dial.
         Face::Chrono => {
             let line_dash = LineDash { segments: &[1.2, 6.8], offset: 0 };
@@ -1270,6 +1282,14 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // A tyre, with the ring that tells how soft it is.
+        Face::Prix => {
+            let rubber = Color::from_rgb8(24, 25, 28);
+            f.fill(&round(r + 5.0), back);
+            f.fill(&round(r + 3.8), rubber);
+            f.stroke(&round(r + 1.4), line(c, 1.8));
+            f.fill(&round(r * 0.55), if chosen { pic.accent } else { Color::WHITE });
         }
         // A small dial whose hand points up.
         Face::Chrono => {

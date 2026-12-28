@@ -92,6 +92,12 @@ pub enum Kind {
     Rosette,
     Lap,
     Case,
+    Circuit,
+    Racer,
+    Straight,
+    Slant,
+    Revs,
+    Tyre,
     Floor,
     Mark,
 }
@@ -116,6 +122,7 @@ fn book(i: usize) -> &'static str {
         5 => bound!("desktop.wgsl"),
         6 => bound!("cinema.wgsl"),
         7 => bound!("chrono.wgsl"),
+        8 => bound!("prix.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
     }
@@ -181,6 +188,12 @@ impl Kind {
             Kind::Lap => (7, 10),
             Kind::Case => (7, 11),
             Kind::Tally => (7, 12),
+            Kind::Circuit => (8, 4),
+            Kind::Racer => (8, 5),
+            Kind::Straight => (8, 6),
+            Kind::Slant => (8, 7),
+            Kind::Revs => (8, 8),
+            Kind::Tyre => (8, 9),
             Kind::Mark => (BOOKS - 1, 0),
             _ => (0, self as u8),
         }
@@ -234,6 +247,7 @@ pub struct Scene {
     width: Length,
     height: Length,
     live: bool,
+    more: Option<Box<[f32; 32]>>,
 }
 
 pub fn scene(kind: Kind, p: &[f32], inks: &[Color]) -> Scene {
@@ -245,6 +259,7 @@ pub fn scene(kind: Kind, p: &[f32], inks: &[Color]) -> Scene {
         width: Length::Fill,
         height: Length::Fill,
         live: false,
+        more: None,
     };
     s.p[..p.len()].copy_from_slice(p);
     s.inks[..inks.len()].copy_from_slice(inks);
@@ -283,6 +298,11 @@ impl Scene {
         (self.width, self.height) = (w.into(), h.into());
         self
     }
+    /// More numbers. They take the place of the sound, so such a picture cannot be live.
+    pub fn more(mut self, all: [f32; 32]) -> Self {
+        self.more = Some(Box::new(all));
+        self
+    }
     pub fn live(mut self, on: bool) -> Self {
         self.live = on;
         self
@@ -307,7 +327,9 @@ impl Scene {
         for (i, c) in self.inks.iter().enumerate() {
             f[16 + i * 4..20 + i * 4].copy_from_slice(&[c.r, c.g, c.b, c.a]);
         }
-        if self.live {
+        if let Some(all) = &self.more {
+            f[48..].copy_from_slice(&all[..]);
+        } else if self.live {
             let levels = crate::ui::viz::levels();
             if !levels.is_empty() {
                 for (i, slot) in f[48..].iter_mut().enumerate() {
@@ -407,12 +429,21 @@ impl Sheet {
         for (_, v) in (7..48).zip(&f[7..48]).filter(|(i, _)| *i != past) {
             v.to_bits().hash(&mut h);
         }
+        // Without sound there may be something else in its place.
+        if f[6] == 0.0 {
+            f[48..].iter().for_each(|v| v.to_bits().hash(&mut h));
+        }
         h.finish() | 1
     }
 }
 
 /// From this size on (in real pixels) a picture is kept.
 const LARGE: f32 = 300_000.0;
+/// A circuit takes much more work, so a small one is kept as well.
+fn large(book: usize, f: &[f32; FLOATS]) -> bool {
+    let circuit = book == 8 && f[4] as u32 == 4;
+    f[2] * f[3] >= if circuit { 30_000.0 } else { LARGE }
+}
 /// How many frames a copy waits for somebody to need it again.
 const FORGOTTEN: u32 = 20;
 
@@ -629,7 +660,7 @@ impl Press {
         queue: &wgpu::Queue,
         f: &[f32; FLOATS],
     ) -> u64 {
-        if sheet.stays <= 0.0 || f[2] * f[3] < LARGE {
+        if sheet.stays <= 0.0 || !large(sheet.book, f) {
             return 0;
         }
         let half = if sheet.store == Store::Whole { 1.0 } else { 0.5 };

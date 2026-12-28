@@ -210,6 +210,7 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Prix => Way { leading: 1.02, gap: 0.24, most: 0.4, lead: 230.0, ..base },
         Face::Chrono => Way { leading: 1.18, gap: 0.3, most: 0.32, lead: 230.0, ..base },
         Face::Cinema => {
             Way { capitals: true, leading: 0.98, gap: 0.2, most: 0.48, lead: 240.0, ..base }
@@ -252,6 +253,7 @@ fn lens() -> Lens {
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
         Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
         Face::Cinema => l(4.4, 1.4, 0.0, 0.05, 0.0),
+        Face::Prix => l(8.2, 1.5, 3.2, 0.0, 1.0),
         Face::Chrono => l(5.2, 1.45, 5.0, 0.0, 0.0),
     }
 }
@@ -275,6 +277,11 @@ fn onward(i: usize) -> Vector {
         Face::Deco => v(0.0, -1.1),
         // Like windows that were opened one after the other.
         Face::Desktop => v(0.72, 0.86),
+        // Once around a circuit: down the straight, through the corners and back.
+        Face::Prix => {
+            [v(1.25, 0.0), v(1.1, 0.35), v(0.35, 1.05), v(-1.15, 0.3), v(-1.2, -0.2), v(-0.3, 1.1)]
+                [i % 6]
+        }
         // From hour to hour around a dial.
         Face::Chrono => {
             [v(1.0, 0.6), v(0.0, 1.15), v(-1.0, 0.6), v(-1.0, -0.6), v(0.0, -1.15), v(1.0, -0.6)]
@@ -380,6 +387,7 @@ fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Prix => face::RACE_LOUD,
         Face::Chrono => face::DIAL,
     }
 }
@@ -896,6 +904,13 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Down the straight, and hard on the brakes.
+        Face::Prix => {
+            let far = 1.0 - lands(t(430.0));
+            let dive = (-(ms - 210.0).max(0.0) / 90.0).exp() * f32::from(ms > 210.0);
+            let far = if strong { 3.4 } else { 2.2 } * far - 0.05 * dive;
+            Pose { by: Vector::new(-far, 0.0), see: seen(110.0), ..REST }
+        }
         // Swings in on a hand whose middle lies far below.
         Face::Chrono => {
             let a = -0.4 * (1.0 - springs(t(680.0)));
@@ -964,6 +979,11 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        // Foot down.
+        Face::Prix => {
+            let by = Vector::new(4.4 * u.powi(3), 0.0);
+            Pose { by, see: 1.0 - soft((u - 0.3) / 0.7), ..REST }
+        }
         Face::Chrono => {
             let a = 0.5 * heavy;
             let by = Vector::new(3.0 * a.sin(), 3.0 * (1.0 - a.cos()));
@@ -1690,6 +1710,33 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Prix, _) => {
+                // The road runs below the words, and the car is where the voice is.
+                let (from, to) = (shot.from(), shot.words.last().map_or(ms, |w| w.to));
+                let done = ((ms - from) / (to - from).max(400.0)).clamp(0.0, 1.0) as f32;
+                let foot = set.places.iter().map(|p| p.at.y + p.size * way().leading);
+                let foot = foot.fold(0.0f32, f32::max);
+                let room = eye.room;
+                let tall = (room.height * 0.075).clamp(20.0, 60.0);
+                let y = (foot + tall * 0.7).min(room.height - tall * 0.4);
+                let k = if calm { 1.0 } else { lands((ms - from + way().lead) as f32 / 700.0) };
+                let area = Rectangle { x: 0.0, y, width: room.width * k, height: tall };
+                let area = eye.frame(area);
+                let a = see * eye.clears(area.y + area.height);
+                if a < 0.01 || area.width < 60.0 {
+                    return;
+                }
+                let h = area.height * 0.4;
+                let p = [done, 0.0, -1.0, 0.0, h, h * 1.6, h, 1.0];
+                let road = alpha(mix(c.page, c.plain, 0.24), 0.8 * a);
+                let line = alpha(c.plain, 0.5 * a);
+                let kerb = alpha(mix(c.hot, Color::from_rgb8(214, 32, 47), 0.5), 0.8 * a);
+                let car = [alpha(Color::WHITE, a), alpha(c.hot, a), alpha(c.dark, a)];
+                let helmet = alpha(Color::from_rgb8(255, 210, 63), a);
+                let inks =
+                    [car[0], car[1], car[2], helmet, alpha(c.hot, 0.85 * a), road, line, kerb];
+                scene(Kind::Straight, &p, &inks).paint(r, area);
             }
             (Face::Chrono, _) => {
                 // The ring of a watch. Its marks light up as the line is sung.

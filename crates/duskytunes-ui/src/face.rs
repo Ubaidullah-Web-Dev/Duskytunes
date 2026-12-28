@@ -25,6 +25,7 @@ pub enum Face {
     Desktop,
     Cinema,
     Chrono,
+    Prix,
 }
 use Face::*;
 
@@ -80,6 +81,11 @@ pub const DECO: Font = Font::with_name("Dt Deco");
 pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
 /// Cut like the letters on old dials.
 pub const DIAL: Font = Font::with_name("Dt Dial");
+/// The narrow letters of start numbers and timing screens.
+pub const RACE: Font = face("Dt Race", Weight::Medium);
+pub const RACE_BOLD: Font = face("Dt Race", Weight::Semibold);
+pub const RACE_LOUD: Font =
+    Font { weight: Weight::ExtraBold, style: Style::Italic, ..Font::with_name("Dt Race") };
 /// Tall and narrow, as on film posters.
 pub const TITLE: Font = Font::with_name("Dt Title");
 /// The plain letters every old computer had. The clock of the player has those of the arcade.
@@ -94,9 +100,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 15] = [
+    pub const ALL: [Face; 16] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono,
+        Deco, Desktop, Cinema, Chrono, Prix,
     ];
 
     pub fn key(self) -> &'static str {
@@ -116,6 +122,7 @@ impl Face {
             Desktop => "desktop",
             Cinema => "cinema",
             Chrono => "chrono",
+            Prix => "prix",
         }
     }
     pub fn name(self) -> &'static str {
@@ -135,6 +142,7 @@ impl Face {
             Desktop => "Desktop",
             Cinema => "Cinema",
             Chrono => "Chrono",
+            Prix => "Grand Prix",
         }
     }
     /// What it draws to the sound on its home page.
@@ -155,6 +163,7 @@ impl Face {
             Desktop => "the lamps of the player",
             Cinema => "the light of the projector",
             Chrono => "the marks of the watch",
+            Prix => "the speed of the car",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -178,6 +187,7 @@ impl Face {
             Desktop => "Windows, folders and a taskbar, as in 1995",
             Cinema => "Your song as a film on the wide screen",
             Chrono => "A fine watch, and its large hand is your song",
+            Prix => "A race, and your song is one lap of it",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -206,6 +216,7 @@ impl Face {
             Desktop => cut!("DtSystem-Regular", "DtSystem-Bold", "DtPress-Regular"),
             Cinema => cut!("DtTitle-Regular", "DtOrbit-Regular", "DtOrbit-SemiBold"),
             Chrono => cut!("DtDial-Regular"),
+            Prix => cut!("DtRace-Medium", "DtRace-SemiBold", "DtRace-ExtraBoldItalic"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -225,6 +236,7 @@ impl Face {
             Desktop => SYSTEM,
             Cinema => ORBIT,
             Chrono => DIAL,
+            Prix => RACE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -244,6 +256,7 @@ impl Face {
             Desktop => SYSTEM_BOLD,
             Cinema => ORBIT_BOLD,
             Chrono => DIAL,
+            Prix => RACE_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -263,6 +276,7 @@ impl Face {
             Desktop => SYSTEM_BOLD,
             Cinema => TITLE,
             Chrono => DIAL,
+            Prix => RACE_LOUD,
         })
     }
 
@@ -282,6 +296,7 @@ impl Face {
             Desktop => (RAISED, RAISED),
             Cinema => (2.0, 4.0),
             Chrono => (6.0, 10.0),
+            Prix => (2.0, 2.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -365,6 +380,11 @@ impl Face {
             Chrono => (
                 ["#e9e7e2", "#f6f4ef", "#1d242c", "#5a626b", "#1d4a8c", "#ffffff", "#1d4a8c"],
                 ["#1a2027", "#252d37", "#f2ede2", "#a3a9ae", "#e0b983", "#1a2027", "#e0b983"],
+            ),
+            // The programme of a race, and the track under lamps.
+            Prix => (
+                ["#f1efe9", "#fbfaf6", "#15161a", "#5d5f66", "#d8430a", "#ffffff", "#d8430a"],
+                ["#121317", "#1e2026", "#f3f1eb", "#a2a4ab", "#ff6a24", "#14151a", "#ff6a24"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -486,6 +506,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#e0b983", "#6f9be0", "#cf6a68", "#6fae8c", "#d98f62", "#c5ccd4"]
             }
             Chrono => ["#1d4a8c", "#9a6a24", "#8f2f35", "#2f6650", "#a4552c", "#56606b"],
+            // The colours of the teams.
+            Prix if t.paper_dark() => {
+                ["#ff6a24", "#5b93f5", "#2bb8a4", "#f0525e", "#f3b61f", "#a98bf0"]
+            }
+            Prix => ["#d8430a", "#1d5fd1", "#0d8577", "#c41f2d", "#a87708", "#6b4bb3"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }

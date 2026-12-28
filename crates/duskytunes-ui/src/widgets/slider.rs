@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Prix => 9.0,
         Face::Chrono => 6.0,
     }
 }
@@ -54,7 +55,7 @@ pub fn height() -> f32 {
     match face::now() {
         Face::Material | Face::Comic => 28.0,
         Face::Glass | Face::Deco | Face::Cosmos | Face::Metro | Face::Cinema | Face::Chrono => 24.0,
-        Face::Scrapbook | Face::Desktop => 26.0,
+        Face::Scrapbook | Face::Desktop | Face::Prix => 26.0,
         _ => 20.0,
     }
 }
@@ -65,6 +66,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Prix => Kind::Revs,
         _ => return false,
     };
     super::scene::waits(kind)
@@ -403,6 +405,17 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Prix => {
+            // The lamps on the wheel that tell when to change gear.
+            let hot = mix(c.accent, Color::WHITE, 0.24);
+            // With a middle, both sides are the same. Without one the last lamps are brighter.
+            let last = if rest.is_some() { 2.0 } else { 0.82 };
+            let on = f32::from(up);
+            let p =
+                [lo - 1.0, hi, x, k.max(f32::from(held)), on, 12.0 * u, last, rest.unwrap_or(-1.0)];
+            let inks = [c.accent, alpha(c.ink, 0.22), hot, c.paper, c.ink];
+            super::scene::scene(Kind::Revs, &p, &inks).paint(h.r, h.b);
         }
         Face::Chrono => {
             // The marks of a dial, laid out straight, and a polished baton on them.

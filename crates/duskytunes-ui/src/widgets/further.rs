@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Prix, People) => "Every driver",
+        (Face::Prix, Lists) => "All pit boards",
+        (Face::Prix, _) => "The full grid",
         (Face::Chrono, People) => "Everyone",
         (Face::Chrono, Lists) => "The whole collection",
         (Face::Chrono, _) => "Show the rest",
@@ -97,6 +100,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Prix => (7.0, 20.0, 16.0),
         Face::Chrono => (8.0, 4.0, 9.0),
     };
     Padding { top: y, bottom: y, left, right }
@@ -106,6 +110,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Prix => (10.0, 0.0),
         Face::Chrono => (17.0, 0.0),
         Face::Arcade | Face::Comic => (9.0, 0.0),
         _ => (8.0, 0.0),
@@ -284,6 +289,16 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
+            // A leaning plate. The colour races through it from the left.
+            Face::Prix => {
+                let p = |gone: f32| [10.0, 0.0, 0.0, gone];
+                let line = [alpha(c.ink, 0.07), alpha(c.ink, 0.3)];
+                scene(Kind::Slant, &[10.0, 0.0, 1.2], &line).paint(r, b);
+                if k > 0.002 {
+                    scene(Kind::Slant, &p(k), &[c.accent]).paint(r, b);
+                }
+                [mix(c.ink, c.on_accent, k); 2]
+            }
             // The arrow lies on a small dial. Its marks light up all around.
             Face::Chrono => {
                 let area = disc(6.0);
@@ -393,6 +408,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Prix => waits(Kind::Slant),
                     _ => false,
                 };
                 if hot || down || late {

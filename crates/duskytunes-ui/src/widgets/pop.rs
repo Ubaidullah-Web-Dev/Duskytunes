@@ -39,6 +39,8 @@ enum Manner {
     Masks { bar: f32 },
     /// Uncovered in this many ticks. Each is quick, then it stands for a moment.
     Ticks { n: f32, bar: f32 },
+    /// A bar races across, and the rest follows behind it.
+    Races { bar: f32 },
 }
 
 fn manner(f: Face) -> (Manner, u64) {
@@ -56,6 +58,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Prix => (Manner::Races { bar: 7.0 }, 300),
         Face::Chrono => (Manner::Ticks { n: 5.0, bar: 2.0 }, 340),
         // Laid down like a note.
         Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
@@ -176,6 +179,23 @@ fn uncovered(
             c.y = b.y + (b.height - c.height) / 2.0;
             bars[0] = Some(Rectangle { height: bar.min(c.height), ..c });
             bars[1] = Some(Rectangle { y: c.y + (c.height - bar).max(0.0), height: bar, ..c });
+        }
+        Manner::Races { bar } => {
+            let ahead = (k * 1.5).min(1.0);
+            c.width = b.width * k * k * (3.0 - 2.0 * k);
+            let end = b.x + b.width;
+            let x = (b.x + b.width * ahead - bar).min(end - bar);
+            // It is gone as soon as it is through.
+            let left = (end - x).min(bar) * ((1.0 - k) * 4.0).min(1.0);
+            bars[0] = Some(Rectangle { x, width: left, ..b });
+            bars[1] = Some(Rectangle { x: c.x + c.width, width: (x - c.x - c.width) * 0.6, ..b })
+                .filter(|q| q.width > 0.0)
+                .map(|q| Rectangle {
+                    x: x - q.width,
+                    y: b.y + b.height * 0.5 - 1.0,
+                    height: 2.0,
+                    ..q
+                });
         }
         Manner::Ticks { n, bar } => {
             let part = (k * n).fract() / 0.62;

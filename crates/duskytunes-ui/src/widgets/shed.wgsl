@@ -152,6 +152,19 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Grand Prix: a flag is drawn across.
+        case 15: {
+            let cell = clamp(size.y / 22.0, 16.0, 38.0);
+            let x = at.x + at.y * 0.22;
+            d = x - (size.x + size.y * 0.22 + cell * 6.0) * t;
+            let i = floor(d / cell);
+            let j = floor(at.y / cell);
+            // The squares get rarer ahead of it.
+            let some = hash(vec2(i, j)) < 1.25 - i / 5.0;
+            let odd = (i32(i + j + 400.0) & 1) == 0;
+            wide = select(0.0, d + 2.0, i >= 0.0 && i < 5.0 && odd && some);
+            fade = 0.8;
+        }
         // Chrono: a hand goes once around the place that was pressed.
         case 14: {
             let gone = t * t * (3.0 - 2.0 * t) * 1.02;

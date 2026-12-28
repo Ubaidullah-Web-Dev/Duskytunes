@@ -53,6 +53,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
         Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
+        Face::Prix => (theme::bold(), 15.0, super::faces::prix::chalk(l)),
         Face::Chrono => (theme::ui(), 15.0, super::faces::chrono::printed(l)),
     };
     let word = label(key.to_string()).font(font).size(size).color(ink);
@@ -83,6 +84,10 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // Like the keys on a steering wheel, with the light of the team below.
+        Face::Prix => {
+            (super::faces::prix::tar(l), edge(Color::TRANSPARENT, 0.0, 2.0), 2.5, l.accent)
+        }
         // Little dials in steel.
         Face::Chrono => {
             use super::faces::chrono::{enamel, steel};
@@ -175,6 +180,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Prix => title(theme::display(), 27.0, l.p.ink).into(),
         Face::Chrono => title(theme::display(), 24.0, l.p.ink).into(),
         Face::Cinema => {
             label(name.to_uppercase()).font(theme::display()).size(28.0).color(l.p.ink).into()
@@ -189,6 +195,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             | Face::Deco
             | Face::Cinema
             | Face::Chrono
+            | Face::Prix
     );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {

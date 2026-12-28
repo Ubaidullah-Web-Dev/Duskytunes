@@ -376,6 +376,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Deco
             | Face::Cinema
             | Face::Chrono
+            | Face::Prix
     );
     let behind: El = match &app.room {
         _ if own => {
@@ -386,7 +387,9 @@ pub fn focus(app: &App) -> El<'_> {
                 _ => 0.0,
             };
             let veil = container(space()).width(Fill).height(Fill).style(bg(alpha(l.p.paper, k)));
-            stack![super::faces::backdrop(app), veil].into()
+            // The first one gives the size, and a plain ground has none of its own.
+            let ground = container(super::faces::backdrop(app)).width(Fill).height(Fill);
+            stack![ground, veil].into()
         }
         Some(r) => {
             image(r.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill).into()

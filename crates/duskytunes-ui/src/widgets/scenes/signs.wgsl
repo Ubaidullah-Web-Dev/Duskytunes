@@ -78,6 +78,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 12: { return plain(v, k); }
         case 13: { return film(v, k); }
         case 14: { return index(v, k); }
+        case 15: { return race(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -95,6 +96,20 @@ fn stone(v: vec2<f32>, k: f32) -> f32 {
     let cut = e(max(abs(q.x) - 0.32, abs(v.y - 12.0) - 5.6)) * g * ease(1.0, 1.6, u) * 0.6;
     let body = max(e(a), e(b) * mix(0.58, 1.0, k)) * (1.0 - cut);
     return max(body, e(ends));
+}
+
+/// It leans forward, with a cut through it like on the side of a car. The two parts become the bars
+/// of the pause.
+fn race(v: vec2<f32>, k: f32) -> f32 {
+    let w = vec2(v.x + (v.y - 12.0) * 0.24, v.y);
+    let cut = select(0.7 * ease(0.8, 1.2, u), -0.1, bare);
+    let x = vec2(11.3 - cut, 11.3 + cut);
+    let y = 4.0 + (x - 6.6) * 0.645;
+    let a = four(w, mix(vec2(6.6, 4.0), vec2(6.5, 4.6), k), mix(vec2(x.x, y.x), vec2(10.5, 4.6), k),
+                    mix(vec2(x.x, 24.0 - y.x), vec2(10.5, 19.4), k), mix(vec2(6.6, 20.0), vec2(6.5, 19.4), k));
+    let b = four(w, mix(vec2(x.y, y.y), vec2(13.7, 4.6), k), mix(vec2(19.0, 11.95), vec2(17.7, 4.6), k),
+                    mix(vec2(19.0, 12.05), vec2(17.7, 19.4), k), mix(vec2(x.y, 24.0 - y.y), vec2(13.7, 19.4), k));
+    return e(min(a, b));
 }
 
 /// The mark at twelve, with light in its middle. It folds up into a baton, and that parts into two.
@@ -466,6 +481,28 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 15: {
+            // A plate that leans forward. Air runs through it under the pointer, and the flag is out
+            // at its end while music plays.
+            let x = q.x + q.y * 0.26 - 0.5 * h + 0.5 * down;
+            let d = max((abs(x) - 8.9) * 0.968, abs(q.y) - 8.7 + 0.35 * down);
+            var c = over(none, lit(ground, 0.1 * h), e(d));
+            c = over(c, lit(ground, -0.3), e(max(d, 7.4 - q.y)));
+            let cell = 1.45;
+            let g = vec2(x - 8.9 + cell * 2.0, q.y + 8.7) / cell;
+            let dark = (i32(floor(g.x)) + i32(floor(g.y))) % 2 == 0;
+            if (g.x > 0.0 && q.y < 7.4) {
+                c = over(c, select(vec4(1.0), vec4(0.06, 0.06, 0.07, 1.0), dark), e(d) * k);
+            }
+            for (var i = 0; i < 3; i++) {
+                let y = -4.7 + 4.0 * f32(i);
+                let run = 0.5 + 0.5 * sin(t * 9.0 + f32(i) * 2.1);
+                let long = (2.4 + 1.5 * f32((i + 1) % 2) + 1.2 * run) * h;
+                let air = max(abs(q.y - y) - 0.62, x + 8.9 - long);
+                c = vec4(c.rgb, c.a * (1.0 - e(air) * step(0.01, h)));
+            }
+            return c;
+        }
         case 14: {
             // The crown that winds the watch. It turns while music plays.
             let r = length(q);
@@ -540,6 +577,15 @@ fn cookie_at(q: vec2<f32>, r: f32, n: f32, by: f32) -> f32 {
     return length(q) - r * (1.0 + 0.075 * cos((atan2(q.x, -q.y) + by) * n));
 }
 
+/// How high the line of a lap is at `x`. It is slow in the corners and fast where the music is loud.
+fn lap(x: f32, w: f32, h: f32, t: f32, before: bool) -> f32 {
+    let z = clamp(x / w, 0.0, 1.0);
+    let far = select(abs(z - 0.5) * 1.5, abs(z - 0.38) * 1.3, before);
+    let loud = heard(0.02 + far);
+    let bend = 0.5 + 0.5 * sin(z * 21.0 + select(0.0, 1.3, before)) * sin(z * 8.0 + 1.0);
+    let fine = 0.07 * (noise(x / 19.0 + t * 1.4, select(1.0, 2.0, before)) - 0.5);
+    return h - 3.0 - h * 0.86 * clamp(0.05 + loud * (0.45 + 0.55 * bend) + fine * loud * 2.0, 0.0, 1.0);
+}
 /// `x`: how much of the song has played, `k`: how strong. ink[0] and ink[1]: the two colours.
 /// Dust that floats in light: soft, of different sizes, each on its own slow way.
 fn motes(at: vec2<f32>, g: f32, t: f32) -> f32 {
@@ -697,6 +743,24 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let block = step(q.x, g.x - 2.0) * step(q.y, g.y - 2.0);
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
+        }
+        case 15: {
+            // What the engineers see: how fast this lap is, and the one before.
+            for (var i = 0; i < 2; i++) {
+                let two = i == 0;
+                let g = 1.5;
+                let y0 = lap(at.x - g, w, h, t, two);
+                let y1 = lap(at.x + g, w, h, t, two);
+                let y = (y0 + y1) * 0.5;
+                let slope = (y1 - y0) / (2.0 * g);
+                let d = abs(at.y - y) / sqrt(1.0 + slope * slope);
+                let ink = select(a, b, two);
+                let done = select(0.45, 1.0, at.x < x * w);
+                let deep = clamp((at.y - y) / (h * 0.7), 0.0, 1.0);
+                if (!two) { c = over(c, ink, step(y, at.y) * (1.0 - deep) * 0.16 * k * done); }
+                c = over(c, ink, edge(d - select(0.9, 0.6, two)) * select(0.62, 0.3, two) * k * done);
+            }
+            return c;
         }
         case 14: {
             // Fine waves cut by a machine. Light runs over them from where the song is.
@@ -899,6 +963,15 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 15: {
+            // The start: five lights come on one after the other, and then all go out.
+            let i = clamp(floor(v.x / 4.8), 0.0, 4.0);
+            let p = vec2(v.x - 4.8 * (i + 0.5), q.y);
+            let now = fract(t * 0.42) * 7.4;
+            let on = ease(i + 0.1, i + 0.3, now) * (1.0 - ease(5.9, 6.0, now));
+            let r = length(p);
+            return max(e(abs(r - 1.72) - thin(0.24)) * 0.45, e(r - 1.95) * on);
+        }
         case 14: {
             // The balance of a watch swings to and fro, and its spring breathes with it.
             let swing = sin(t * 5.2);
@@ -959,6 +1032,17 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 15: {
+            // The flag waves as loud as the music is.
+            let pole = reach(v, vec2(3.4, 3.2), vec2(5.6, 21.6)) - thin(0.75);
+            let x = (v.x - 4.6) / 16.4;
+            let w = sin(x * 5.4 - t * 7.0) * (0.5 + 2.4 * bass()) * clamp(x * 1.5, 0.0, 1.0);
+            let y = v.y - 3.6 - w;
+            let d = max(max(-x, x - 1.0) * 16.4, abs(y - 5.4) - 5.4);
+            let cell = vec2(floor(x * 4.0), floor(y / 3.6));
+            let dark = (i32(cell.x) + i32(cell.y)) % 2 == 0;
+            return max(e(pole), e(d) * select(0.26, 1.0, dark));
         }
         case 14: {
             // A gauge whose hand swings with the sound.

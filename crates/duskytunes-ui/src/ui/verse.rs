@@ -899,6 +899,26 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Prix => {
+                // A plate leans behind the line, and the colour drives through it.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide)).expand([0.0, 10.0]);
+                let lean = (area.height * 0.2).min(20.0);
+                let back = alpha(self.ink, 0.07 * clear);
+                scene(Kind::Slant, &[lean], &[back]).paint(r, area);
+                if !self.song.guess && done > 0.002 {
+                    let ink = [alpha(self.accent, 0.2 * clear)];
+                    scene(Kind::Slant, &[lean, 0.0, 0.0, done], &ink).paint(r, area);
+                    let x = area.x + (area.width - lean) * done - 4.0;
+                    let front = Rectangle { x, width: lean + 5.0, ..area };
+                    let ink = [alpha(self.accent, 0.9 * clear)];
+                    scene(Kind::Slant, &[lean], &ink).paint(r, front);
+                }
+                return;
+            }
             Face::Chrono => {
                 let size = self.sing.size(b.width);
                 let foot = top + s.slab.1.at + size * 0.38;
@@ -1254,6 +1274,7 @@ impl Verse {
                     | Face::Desktop
                     | Face::Cinema
                     | Face::Chrono
+                    | Face::Prix
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1325,6 +1346,8 @@ pub enum Voice {
     /// The minutes of a watch run below the words, with its hand where the voice is: the colour of
     /// what is sung, and that of the hand.
     Time(Color, Color),
+    /// Every word comes with the air a car leaves behind.
+    Speed(Color),
     /// Selected as it is sung, with the mark of a text field after it.
     Select(Color),
 }
@@ -1972,6 +1995,26 @@ impl Sung {
         };
         let foot = at.y + size * self.leading * 0.5 + size * 0.43;
         match self.voice {
+            Voice::Speed(hot) => {
+                let front = at.x + p.size.width * done;
+                let part = Rectangle { width: (front - clip.x).max(0.0), ..clip };
+                put(r, wait, 1.0, clip);
+                put(r, mix(ink, hot, glow * 0.9), 1.0, if done >= 1.0 { clip } else { part });
+                // Lines behind the front, which then fly on and get shorter.
+                let gone = 1.0 - glow;
+                let top = foot - size * 0.86;
+                for (i, k) in [0.72f32, 1.0, 0.8, 0.56].into_iter().enumerate() {
+                    let y = top + size * (0.13 + 0.21 * i as f32);
+                    let fly = size * 1.5 * gone * k;
+                    let long = size * k * (0.3 + 0.75 * done) * glow * glow;
+                    // It leans with the letters.
+                    let x = front + size * 0.12 - size * 0.05 * i as f32 + fly;
+                    let c = alpha(hot, 0.8 * glow * come * (1.0 - done * 0.25));
+                    if done < 1.0 || gone > 0.0 {
+                        bar(r, x, y, long * done.min(0.55), (size * 0.035).max(1.5), c);
+                    }
+                }
+            }
             Voice::Caption(_) | Voice::Time(..) => {
                 let part =
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };

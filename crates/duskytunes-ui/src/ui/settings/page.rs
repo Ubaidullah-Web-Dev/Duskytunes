@@ -218,6 +218,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Scrapbook => 72.0,
         Face::Desktop => 32.0,
         Face::Cinema => 48.0,
+        Face::Prix => 50.0,
         Face::Chrono => 42.0,
         _ => 38.0,
     };
@@ -251,6 +252,7 @@ fn place<'a>(
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
         Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Cinema => (ink, l.p.paper, border(ink, 0.0, 2.0), false),
+        Face::Prix => (accent, l.on_accent(accent), border(accent, 0.0, 1.0), false),
         Face::Chrono => (alpha(accent, 0.16), ink, border(alpha(accent, 0.7), 1.2, 9.0), false),
         Face::Cosmos => (alpha(accent, 0.13), accent, border(alpha(accent, 0.7), 1.0, 20.0), false),
         Face::Scrapbook => {
@@ -340,6 +342,10 @@ pub fn surface<'a>(
             .into(),
         Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
         Face::Metro => body.style(plate_bare(lift, 6.0)).into(),
+        Face::Prix => {
+            let band = crate::ui::faces::prix::band(l, 6.0);
+            column![band, body.style(plate_bare(lift, 0.0))].into()
+        }
         Face::Chrono => {
             let track = crate::ui::faces::chrono::minutes(l, 10.0);
             let edge = plate(lift, alpha(ink, 0.2), 10.0);
@@ -407,6 +413,8 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
         label(title).font(theme::display()).size(27.0)
     } else if f == Face::Cinema {
         label(title.to_uppercase()).font(theme::display()).size(32.0)
+    } else if f == Face::Prix {
+        label(title).font(theme::display()).size(30.0)
     } else if f == Face::Scrapbook {
         label(title).font(theme::display()).size(48.0)
     } else {

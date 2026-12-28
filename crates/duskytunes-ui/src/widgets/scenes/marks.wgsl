@@ -10,8 +10,51 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 12: { return desktop(at, size); }
         case 13: { return cinema(at, size); }
         case 14: { return chrono(at, size); }
+        case 15: { return prix(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// A circuit from above. ink: road, driven, lines, kerbs.
+fn prix(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    var way = array<vec2<f32>, 14>(
+        vec2(-30.0, 32.0), vec2(26.0, 32.0), vec2(56.0, 29.0), vec2(60.0, 12.0), vec2(40.0, 4.0),
+        vec2(36.0, -10.0), vec2(56.0, -22.0), vec2(40.0, -34.0), vec2(4.0, -30.0), vec2(-2.0, -8.0),
+        vec2(-20.0, -4.0), vec2(-34.0, -26.0), vec2(-58.0, -16.0), vec2(-58.0, 22.0)
+    );
+    let u = size.y / 100.0;
+    let v = (at - size * 0.5) / u;
+    let half = 6.2;
+    var best = 1.0e6;
+    var part = 0.0;
+    var fall = 1.0e6;
+    var last = (way[13] + 4.0 * way[0] + way[1]) / 6.0;
+    for (var i = 0; i < 14; i++) {
+        let a = way[(i + 13) % 14];
+        let b = way[i];
+        let c = way[(i + 1) % 14];
+        let d = way[(i + 2) % 14];
+        for (var j = 1; j <= 5; j++) {
+            let t = f32(j) / 5.0;
+            let s1 = 1.0 - t;
+            let to = (a * s1 * s1 * s1 + b * (3.0 * t * t * t - 6.0 * t * t + 4.0)
+                + c * (-3.0 * t * t * t + 3.0 * t * t + 3.0 * t + 1.0) + d * t * t * t) / 6.0;
+            let r = reach(v, last, to);
+            if (r < best) { best = r; part = (f32(i) + t) / 14.0; }
+            fall = min(fall, reach(v - vec2(0.0, 2.6), last, to));
+            last = to;
+        }
+    }
+    var c = vec4(0.0, 0.0, 0.0, 0.3 * (1.0 - smoothstep(half - 1.0, half + 5.0, fall)));
+    c = over(c, s.ink[2], edge((best - half - 1.1) * u));
+    c = over(c, select(s.ink[0], s.ink[1], part < 0.46), edge((best - half) * u));
+    let q = (v - vec2(-10.0, 32.0)) / 3.1;
+    let dark = (i32(floor(q.x)) + i32(floor(q.y + 20.0))) % 2 == 0;
+    let line = max(abs(q.x) - 1.0, 0.0) * 3.1;
+    if (line <= 0.0 && v.y > 20.0) {
+        c = over(c, select(vec4(1.0), vec4(0.07, 0.07, 0.08, 1.0), dark), edge((best - half) * u));
+    }
+    return c;
 }
 
 /// Half of a watch, too large for the picture. ink: dark and bright metal, the dial, the ring, what

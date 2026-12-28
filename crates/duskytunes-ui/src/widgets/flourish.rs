@@ -54,6 +54,13 @@ enum Act {
         by: String,
         up: f32,
     },
+    /// The plate of a timing screen: a number races in, and the name opens up behind it.
+    Leads {
+        n: usize,
+        title: String,
+        by: String,
+        up: f32,
+    },
     /// A train runs through, this far above the lower edge.
     Passes {
         up: f32,
@@ -125,6 +132,18 @@ pub fn claps(
     Flourish { key: key_of(key), act: Act::Claps { title: title.into(), by: by.into(), up }, inks }
 }
 
+pub fn leads(
+    key: impl Hash,
+    n: usize,
+    title: impl Into<String>,
+    by: impl Into<String>,
+    up: f32,
+    inks: [Color; 3],
+) -> Flourish {
+    let (title, by) = (title.into(), by.into());
+    Flourish { key: key_of(key), act: Act::Leads { n, title, by, up }, inks }
+}
+
 pub fn dates(
     key: impl Hash,
     title: impl Into<String>,
@@ -157,6 +176,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Prix => 700,
                 Face::Chrono => 760,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
@@ -170,6 +190,7 @@ impl Flourish {
             Act::Signed => 1500,
             Act::Crossed => 1900,
             Act::Claps { .. } => 1900,
+            Act::Leads { .. } => 2600,
             Act::Dates { .. } => 2300,
             Act::Lands { .. } => 560,
         })
@@ -342,6 +363,58 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         r.fill_text(words(word, 16.0, *font), at, Color::WHITE, bounds);
                     });
                 }
+            }
+            Act::Leads { n, title, by, up } => {
+                let [accent, dark, light] = self.inks;
+                let chars = |s: &str| s.chars().count() as f32;
+                let (h, lean) = (64.0, 15.0);
+                let most = (b.width - 150.0).clamp(160.0, 520.0);
+                let long = (chars(title) * 12.0).max(chars(by) * 7.6) + 64.0;
+                let w = long.clamp(190.0, most);
+                let out = |t: f32| 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4);
+                let come = out(s.t / 0.14);
+                let open = out((s.t - 0.09) / 0.16);
+                let shut = ((s.t - 0.86) / 0.07).clamp(0.0, 1.0).powi(2);
+                let go = ((s.t - 0.91) / 0.09).clamp(0.0, 1.0).powi(2);
+                let side = super::super::ui::faces::side(b.width).max(20.0);
+                let x = b.x + side - (side + 110.0) * (1.0 - come) - (side + 110.0) * go;
+                let y = b.y + b.height - up - h;
+                let first = Rectangle { x, y, width: 84.0, height: h };
+                let open = open * (1.0 - shut);
+                let name = Rectangle { x: x + 84.0 - lean, width: w * open + lean, ..first };
+                if open > 0.02 {
+                    scene(Kind::Slant, &[lean], &[dark]).paint(r, name);
+                    // What the front leaves behind while it opens.
+                    let front =
+                        Rectangle { x: name.x + name.width - lean, width: lean + 5.0, ..name };
+                    scene(Kind::Slant, &[lean], &[accent]).paint(r, front);
+                }
+                scene(Kind::Slant, &[lean], &[accent]).paint(r, first);
+                let Some(cut) = Rectangle { width: name.width - lean, ..name }.intersection(&clip)
+                else {
+                    return;
+                };
+                r.with_layer(clip, |r| {
+                    let c = face::on(accent);
+                    let no =
+                        words(&n.to_string(), if *n < 100 { 44.0 } else { 33.0 }, face::RACE_LOUD);
+                    r.fill_text(
+                        no,
+                        Point::new(first.center_x() - 1.0, first.center_y() + 1.0),
+                        c,
+                        clip,
+                    );
+                });
+                r.with_layer(cut, |r| {
+                    let mut put = |s: &str, size: f32, font, y: f32, dx: f32, c| {
+                        let mut t = words(s, size, font);
+                        t.align_x = text::Alignment::Left;
+                        r.fill_text(t, Point::new(name.x + lean + 16.0 + dx, name.y + y), c, cut);
+                    };
+                    let slip = -26.0 * (1.0 - open);
+                    put(title, 28.0, face::RACE_LOUD, 23.0, slip + 4.0, light);
+                    put(by, 18.0, face::RACE_BOLD, 46.0, slip, fade(light, 0.7));
+                });
             }
             Act::Dates { title, by, up } => {
                 let [steel, dial, print] = self.inks;

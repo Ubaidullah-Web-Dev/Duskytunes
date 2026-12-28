@@ -58,6 +58,13 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
             let dark = if l.paper_dark() { 0.55 } else { 0.24 };
             (edge(alpha(l.p.ink, 0.2), 1.0), soft(dark, 14.0, 40.0))
         }
+        Face::Prix => {
+            let dark = if l.paper_dark() { 0.5 } else { 0.24 };
+            (
+                edge(alpha(l.p.ink, if l.paper_dark() { 0.14 } else { 0.1 }), 1.0),
+                soft(dark, 10.0, 32.0),
+            )
+        }
         Face::Chrono => {
             let [dark, bright] = super::faces::chrono::steel(l);
             let rim = if l.paper_dark() { dark } else { mix(dark, bright, 0.45) };
@@ -105,6 +112,8 @@ pub fn frame<'a>(
             let edge = || super::faces::cinema::holes(l, 9.0);
             column![edge(), content, edge()].into()
         }
+        // The colour of the team along the top, and the flag at its end.
+        Face::Prix => column![super::faces::prix::band(l, 6.0), content].into(),
         // The minutes run along the upper edge.
         Face::Chrono => column![super::faces::chrono::minutes(l, 10.0), content].into(),
         // A second thin line inside the first, like a plate in an atlas.
@@ -137,7 +146,9 @@ pub fn opening<'a>(
         Face::Magazine => l.accent,
         Face::Ink => mix(l.p.ink, l.p.paper, 0.25),
         Face::Arcade => face::chord(&l.t, l.accent)[2],
-        Face::Metro | Face::Cosmos | Face::Deco | Face::Cinema | Face::Chrono => l.accent,
+        Face::Metro | Face::Cosmos | Face::Deco | Face::Cinema | Face::Chrono | Face::Prix => {
+            l.accent
+        }
         _ => l.p.ink,
     };
     pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
@@ -186,6 +197,7 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
         Face::Desktop => bar(l, words, None),
         Face::Cinema => loud(face::TITLE, 36.0, l.p.ink).fill().into(),
+        Face::Prix => set(face::RACE_LOUD, 34.0).into(),
         Face::Chrono => set(face::DIAL, 29.0).into(),
         // The round sign of a line, with the first letter.
         Face::Metro => {
@@ -266,6 +278,7 @@ pub fn menu_pad() -> f32 {
         Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
         Face::Cinema => 34.0,
+        Face::Prix => 26.0,
         Face::Chrono => 26.0,
         _ => 16.0,
     }
@@ -289,6 +302,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Desktop => icon("check", fs::LG).color(on).into(),
         // The dot in the corner of a film that calls for the next reel.
         Face::Cinema => dot(9.0, 9.0, l.accent, 4.5),
+        Face::Prix => super::faces::prix::plate_of(4.0, on).size(12.0, 14.0).into(),
         // An hour mark.
         Face::Chrono => dot(4.0, 15.0, l.accent, 1.0),
         Face::Cosmos => super::faces::cosmos::star(8.0, on),
@@ -388,6 +402,7 @@ pub fn extra() -> f32 {
         Face::Desktop => 8.0,
         Face::Cosmos | Face::Deco => 12.0,
         Face::Cinema => 18.0,
+        Face::Prix => 6.0,
         Face::Chrono => 10.0,
         Face::Scrapbook => 10.0,
         _ => 0.0,
@@ -418,6 +433,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
         Face::Desktop => Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
         Face::Cinema => Border { radius: 2.0.into(), ..Border::default() },
+        Face::Prix => Border { radius: 2.0.into(), ..Border::default() },
         Face::Chrono => Border { radius: 6.0.into(), ..Border::default() },
         Face::Ink => Border { color: l.accent, width: 1.0, radius: 2.0.into() },
         Face::Cosmos => Border { color: l.accent, width: 1.0, radius: 14.0.into() },
@@ -522,6 +538,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(if hot { accent } else { alpha(t.p.ink, 0.3) }, 1.0, 2.0),
                     Shadow::default(),
                 ),
+                Face::Prix => (
+                    if hot { accent } else { t.p.paper_lift },
+                    edge(if hot { accent } else { alpha(t.p.ink, 0.5) }, 1.5, 1.0),
+                    Shadow::default(),
+                ),
                 Face::Chrono => (
                     if hot { mix(t.p.paper_lift, accent, 0.14) } else { t.p.paper_lift },
                     edge(if hot { accent } else { alpha(t.p.ink, 0.34) }, 1.2, 8.0),
@@ -569,6 +590,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         }
         Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
         Face::Cinema => (l.accent, edge(Color::TRANSPARENT, 0.0, 2.0), None),
+        Face::Prix => (l.accent, edge(Color::TRANSPARENT, 0.0, 1.0), None),
         Face::Chrono => (l.accent, edge(Color::TRANSPARENT, 0.0, 7.0), None),
         Face::Desktop => {
             let c = mix(super::faces::desktop::grey(l), Color::WHITE, 0.12);
@@ -621,6 +643,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         Face::Glass => r.padding(2).style(plate(alpha(l.p.ink, 0.1), alpha(l.p.ink, 0.2), 18.0)),
         Face::Cosmos => r.padding(2).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.34), 18.0)),
         Face::Cinema => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.24), 3.0)),
+        Face::Prix => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.28), 2.0)),
         Face::Chrono => r.padding(3).style(plate(l.p.paper, alpha(l.p.ink, 0.3), 10.0)),
         Face::Deco => {
             r.padding(3).style(plate(Color::TRANSPARENT, alpha(l.accent, 0.6), face::steps(5.0)))

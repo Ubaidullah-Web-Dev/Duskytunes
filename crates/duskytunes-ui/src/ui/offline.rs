@@ -31,6 +31,11 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        // The yellow flag.
+        Face::Prix => {
+            let c = face::chord(&l.t, l.accent)[4];
+            (c, face::on(c))
+        }
         Face::Chrono => {
             use super::faces::chrono::{enamel, printed};
             (enamel(l), printed(l))

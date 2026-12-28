@@ -143,6 +143,8 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // Races in from the left and brakes a little late.
+        Face::Prix => (room, Transformation::translate(-room.width * 0.7 * (1.0 - past), 0.0)),
         // Rolls down into its window like the date at midnight.
         Face::Chrono => {
             (b.expand(4.0), Transformation::translate(0.0, -(b.height + 4.0) * (1.0 - past)))

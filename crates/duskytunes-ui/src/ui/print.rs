@@ -267,6 +267,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Prix => prix(p, s),
         Face::Chrono => chrono(p, s),
         _ => ink(p, s),
     })
@@ -1004,6 +1005,170 @@ fn chrono(p: &mut Print<'_>, s: &Spec) {
     let room = (across, y - 26.0 - from);
     let most = if tall { 150.0 } else { 104.0 };
     let (b, _) = p.fit(&words(s), face::DIAL, room, most, 1.1, Side::Middle);
+    p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
+}
+
+/// A circuit in `at`: for every pixel how far it is from the middle of the road, and which part of
+/// the lap that is.
+struct Lap {
+    at: Rect,
+    wide: usize,
+    near: Vec<(f32, f32)>,
+}
+impl Lap {
+    fn of(song: &str, at: Rect, room: f32, half: f32) -> Lap {
+        use crate::widgets::circuit::{Track, BOX};
+        let track = Track::of(song);
+        let unit = lap_unit(at, room);
+        let from = ((at.2 - BOX.width * unit) / 2.0, (at.3 - BOX.height * unit) / 2.0);
+        let (wide, high) = (at.2.ceil() as usize + 1, at.3.ceil() as usize + 1);
+        let mut near = vec![(f32::MAX, 0.0); wide * high];
+        const N: usize = 900;
+        let place = |i: usize| {
+            let p = track.at(i as f32 / N as f32).0;
+            (from.0 + p.x * unit, from.1 + p.y * unit)
+        };
+        for i in 0..N {
+            let ((ax, ay), (bx, by)) = (place(i), place(i + 1));
+            let (ex, ey) = (bx - ax, by - ay);
+            let span = |a: f32, b: f32, most: usize| {
+                let from = (a.min(b) - half).max(0.0) as usize;
+                from..((a.max(b) + half) as usize + 1).min(most)
+            };
+            for y in span(ay, by, high) {
+                for x in span(ax, bx, wide) {
+                    let (px, py) = (x as f32 + 0.5 - ax, y as f32 + 0.5 - ay);
+                    let k = ((px * ex + py * ey) / (ex * ex + ey * ey).max(1e-6)).clamp(0.0, 1.0);
+                    let far = (px - ex * k).hypot(py - ey * k);
+                    let slot = &mut near[y * wide + x];
+                    if far < slot.0 {
+                        *slot = (far, (i as f32 + k) / N as f32);
+                    }
+                }
+            }
+        }
+        Lap { at, wide, near }
+    }
+    fn far(&self, x: f32, y: f32) -> (f32, f32) {
+        let (x, y) = (x - self.at.0.floor(), y - self.at.1.floor());
+        if x < 0.0 || y < 0.0 || x as usize >= self.wide {
+            return (f32::MAX, 0.0);
+        }
+        self.near.get(y as usize * self.wide + x as usize).copied().unwrap_or((f32::MAX, 0.0))
+    }
+}
+/// How large the circuit is drawn, with `room` all around it.
+fn lap_unit(at: Rect, room: f32) -> f32 {
+    use crate::widgets::circuit::BOX;
+    ((at.2 - 2.0 * room) / BOX.width).min((at.3 - 2.0 * room) / BOX.height)
+}
+/// The circuit of a song, driven as far as `done`.
+fn circuit(p: &mut Print<'_>, s: &Spec, at: Rect, thick: f32, done: f32) {
+    let half = thick / 2.0;
+    // The road is wider than its middle line.
+    let room = thick * 0.75;
+    let lap = Lap::of(&s.title, at, room, thick * 1.6);
+    let road = if s.light { mix(s.ink, s.paper, 0.1) } else { mix(s.paper, s.ink, 0.24) };
+    let white = if s.light { Color::WHITE } else { s.ink };
+    p.fill(
+        at,
+        |x, y| (lap.far(x, y - thick * 0.22).0 - half) / (thick * 0.5),
+        alpha(Color::BLACK, 0.2),
+    );
+    p.fill(at, |x, y| lap.far(x, y).0 - half - thick * 0.1, white);
+    p.fill(at, |x, y| lap.far(x, y).0 - half, road);
+    p.fill(
+        at,
+        |x, y| {
+            let (d, part) = lap.far(x, y);
+            if part <= done {
+                d - half
+            } else {
+                1.0
+            }
+        },
+        s.accent,
+    );
+    // Where every lap ends.
+    let cell = thick / 5.0;
+    let track = crate::widgets::circuit::Track::of(&s.title);
+    let (q, turn) = track.at(0.0);
+    let unit = lap_unit(at, room);
+    let mid = (
+        at.0 + (at.2 - 100.0 * unit) / 2.0 + q.x * unit,
+        at.1 + (at.3 - 58.0 * unit) / 2.0 + q.y * unit,
+    );
+    let (sin, cos) = turn.sin_cos();
+    let square = move |x: f32, y: f32| {
+        let (dx, dy) = (x - mid.0, y - mid.1);
+        (dx * cos + dy * sin, dy * cos - dx * sin)
+    };
+    let line = move |x: f32, y: f32| {
+        let (u, v) = square(x, y);
+        (u.abs() - cell).max(v.abs() - half)
+    };
+    let near = around(mid.0, mid.1, thick);
+    p.fill(near, line, Color::WHITE);
+    let dark = move |x: f32, y: f32| {
+        let (u, v) = square(x, y);
+        let odd = ((u / cell).floor() + ((v + half) / cell).floor()) as i32 % 2 == 0;
+        if odd {
+            line(x, y)
+        } else {
+            1.0
+        }
+    };
+    p.fill(near, dark, Color::from_rgb8(18, 18, 20));
+}
+/// Black and white squares in two rows.
+pub fn flags(p: &mut Print<'_>, (x, y, w, h): Rect, dark: Color, light: Color) {
+    let cell = h / 2.0;
+    let n = (w / cell).round().max(1.0);
+    p.rect((x, y, w, h), light);
+    for i in 0..n as usize {
+        let row = (i % 2) as f32;
+        p.rect((x + i as f32 * w / n, y + row * cell, w / n, cell), dark);
+    }
+}
+/// The strip along the top of a programme.
+pub fn programme(p: &mut Print<'_>, s: &Spec) -> f32 {
+    let dark = if s.light { mix(s.ink, Color::BLACK, 0.12) } else { mix(s.paper, s.ink, 0.1) };
+    p.rect((0.0, 0.0, p.w, 86.0), dark);
+    p.rect((0.0, 86.0, p.w * 0.63, 10.0), s.accent);
+    let light = if s.light { mix(s.paper, Color::WHITE, 0.3) } else { s.ink };
+    let name = p.one("Duskytunes", face::RACE_LOUD, 46.0, 400.0, Side::Left);
+    p.put(&name, M, 43.0 - name.tall / 2.0, light);
+    let cell = 15.0;
+    flags(p, (p.w - M - cell * 10.0, 28.0, cell * 10.0, 30.0), dark, light);
+    96.0
+}
+fn prix(p: &mut Print<'_>, s: &Spec) {
+    let top = programme(p, s);
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let quiet = mix(s.ink, s.paper, 0.4);
+    let across = w - 2.0 * M;
+    // Below: the cover with the colour of the team, and who drives.
+    let px = if tall { 190.0 } else { 146.0 };
+    let foot = h - M + 14.0 - if tall { 70.0 } else { 0.0 };
+    let at = (M, foot - px, px, px);
+    p.cover(s, at, boxed(at, 0.0), 0);
+    p.rect((M, foot, px, 9.0), s.accent);
+    let x = M + px + 32.0;
+    let title = p.one(&s.title, face::RACE_LOUD, 60.0, w - M - x, Side::Left);
+    let by = p.one(&s.artists, face::RACE_BOLD, 36.0, w - M - x, Side::Left);
+    let y = foot - px / 2.0 - (title.tall + by.tall) / 2.0 + 4.0;
+    p.put(&title, x, y, s.ink);
+    p.put(&by, x, y + title.tall, quiet);
+    // The circuit of the song.
+    let high = if tall { 560.0 } else { h * 0.33 };
+    let from = top + if tall { 80.0 } else { 34.0 };
+    let wide = (high * 1.72).min(across);
+    circuit(p, s, (w - M - wide + 20.0, from, wide, high), high * 0.075, 0.63);
+    let from = from + high + if tall { 50.0 } else { 22.0 };
+    let room = (across, foot - px - 44.0 - from);
+    let most = if tall { 170.0 } else { 124.0 };
+    let (b, _) = p.fit(&words(s), face::RACE_LOUD, room, most, 0.98, Side::Left);
     p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 

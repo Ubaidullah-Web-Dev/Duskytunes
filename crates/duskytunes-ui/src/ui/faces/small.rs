@@ -47,6 +47,10 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Prix => {
+            let (rail, [on, car, dark]) = prix::rail(&app.look);
+            (rail, [if hot == app.look.accent { on } else { hot }, car, dark])
+        }
         Face::Chrono => {
             let [on, off, hand] = chrono::scale_inks(&app.look);
             (Rail::Scale, [if hot == app.look.accent { on } else { hot }, off, hand])
@@ -270,6 +274,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Prix => prix::mini(app, s, tools),
         Face::Chrono => chrono::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
@@ -291,6 +296,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else if m.view == View::Now {
         let w = match face::now() {
             Face::Desktop => desktop::mini_tools(app, s),
+            Face::Prix => prix::mini_tools(s),
             _ => s.width - 20.0,
         };
         front(app, s, tools(app, Some(m.view), w))

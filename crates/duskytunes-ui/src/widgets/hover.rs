@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Prix => (760.0, 1.3),
             Face::Chrono => (460.0, 1.5),
             _ => (620.0, 1.8),
         };
@@ -347,6 +348,23 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Prix => {
+                // A plate that leans forward, with its front in full colour. It stays narrow at both
+                // ends, or it runs into the text of a row.
+                use super::scene::{scene, Kind};
+                let lean = (b.height * 0.24).min(8.0);
+                let back = clear(self.accent, 0.15 * k);
+                scene(Kind::Slant, &[lean], &[back]).paint(r, b);
+                let mut bar = |x: f32, wide: f32, a: f32| {
+                    let area = Rectangle { x: b.x + x, width: wide + lean, ..b };
+                    scene(Kind::Slant, &[lean], &[clear(self.accent, a * k)]).paint(r, area);
+                };
+                // The air behind it catches up while it comes in.
+                let late = 9.0 * (1.0 - k.min(1.0));
+                bar(b.width - lean - 4.0, 4.0, 1.0);
+                bar(late, 2.0, 0.6);
+                bar(late * 2.0 + 4.0, 1.5, 0.35);
             }
             Face::Chrono => {
                 // Minutes along the lower edge, which rise around the hand under the pointer.

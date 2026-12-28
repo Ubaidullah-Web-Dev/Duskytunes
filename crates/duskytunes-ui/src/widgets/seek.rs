@@ -30,6 +30,13 @@ pub enum Rail {
     Squiggle,
     /// The minutes of a watch, laid out straight, with its hand on them.
     Scale,
+    /// A straight with kerbs, and a car on it.
+    Straight {
+        road: Color,
+        line: Color,
+        kerb: Color,
+        helmet: Color,
+    },
     /// A groove with marks below it, and a key that is pushed along.
     Groove,
     /// A strip of film with pictures of the cover, in colour as far as the song is.
@@ -59,6 +66,7 @@ impl Rail {
             Rail::Squiggle => (8.0, 8.0),
             Rail::Gems { .. } => (14.0, 14.0),
             Rail::Groove | Rail::Scale => (7.0, 7.0),
+            Rail::Straight { .. } => (26.0, 14.0),
             _ => (0.0, 0.0),
         }
     }
@@ -165,6 +173,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Gems { .. }) && waits(Kind::Gems)
                     || self.rail == Rail::Strip && waits(Kind::Holes)
                     || self.rail == Rail::Scale && waits(Kind::Scale)
+                    || matches!(self.rail, Rail::Straight { .. }) && waits(Kind::Straight)
                 {
                     shell.request_redraw();
                 }
@@ -181,7 +190,8 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             _ => {}
         }
         let moved = matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
-        if (over || s.held) != s.over || moved && over && self.rail == Rail::Scale {
+        let shows = matches!(self.rail, Rail::Scale | Rail::Straight { .. });
+        if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
         }
     }
@@ -298,6 +308,18 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let minutes = (self.max / 60.0) as f32;
                 let p = [at, minutes, k, near, y, marks, (b.height * 0.1).min(5.0)];
                 scene(Kind::Scale, &p, &[off, on, third, Color::BLACK]).paint(r, b);
+            }
+            Rail::Straight { road, line, kerb, helmet } => {
+                let near = if k > 0.0 && !s.held { s.at } else { -1.0 };
+                let (first, last) = self.rail.ends();
+                let wide = (b.height * 0.44).clamp(9.0, 21.0);
+                let runs = f32::from(s.glide.alive > 0.0);
+                let p = [at, k, near, (self.max / 60.0) as f32, wide, first, last, runs];
+                let live = runs > 0.0 && self.run > 0.0 && !super::fade::still();
+                let trim = mix(on, Color::BLACK, 0.12);
+                scene(Kind::Straight, &p, &[off, trim, third, helmet, on, road, line, kerb])
+                    .live(live)
+                    .paint(r, b);
             }
             Rail::Strip => strip(r, b, self.reel.as_ref(), (at, k, s.held), self.inks),
             Rail::Groove => {

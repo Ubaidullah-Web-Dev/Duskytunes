@@ -200,6 +200,23 @@ impl Look {
                     }
                 }
             }
+            Face::Prix => {
+                // Plates that lean forward. The best one has the flag on top.
+                let w = of(0.7, 38.0);
+                let lean = (w * 0.34).min(h * 0.4);
+                let area = rect(mid - (w + lean) / 2.0, foot - h, w + lean, h);
+                scene(Kind::Slant, &[lean], &[c]).paint(r, area);
+                let cell = (w / 6.0).max(1.5);
+                let top = (cell * 2.0).min(h);
+                if loud && w > 8.0 {
+                    let part = lean * top / h;
+                    let x = area.x + area.width - w - part;
+                    let flag = rect(x, area.y, w + part, top);
+                    let p = [part, 9999.0, 0.0, 0.0, cell];
+                    let dark = Color::from_rgb8(18, 18, 20);
+                    scene(Kind::Slant, &p, &[c, c, dark, Color::WHITE]).paint(r, flag);
+                }
+            }
             Face::Chrono => {
                 // A polished baton: one half in the light, one in the shade.
                 let w = of(0.44, 18.0);
