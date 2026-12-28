@@ -53,6 +53,8 @@ mod image;
 mod image;
 
 #[cfg(feature = "image")]
+pub use image::atlas::reserve;
+#[cfg(feature = "image")]
 pub use image::pictures;
 
 use buffer::Buffer;

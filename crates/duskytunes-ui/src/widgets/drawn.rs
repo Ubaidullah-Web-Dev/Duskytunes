@@ -284,7 +284,7 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
                     match crate::ui::viz::beat(true, event).filter(|_| self.flows) {
                         Some(a) => shell.request_redraw_at(a.into_inner().1),
                         None if !more => {
-                            shell.request_redraw_at(*now + Duration::from_millis(32));
+                            shell.request_redraw_at(*now + crate::ui::viz::PACE);
                         }
                         None => {}
                     }

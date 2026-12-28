@@ -55,6 +55,9 @@ const SHUTTER: f32 = 0.015;
 const MOST: usize = 9;
 /// The largest letters that are drawn (real pixels). Above that they are enlarged.
 const SHARP: f32 = 330.0;
+/// How much of the whole screen the words of a line may cover in a frame, counting every look that
+/// is taken to smear them.
+const WORK: f32 = 3.0;
 /// Empty room around the letters of a picture, in letter sizes.
 const ROOM: f32 = 0.34;
 
@@ -274,6 +277,9 @@ struct Inks {
     more: [Color; 6],
 }
 
+/// How much room on the graphics card the pictures of two or three lines need, in pages of 4 MB.
+pub const PAGES: usize = 6;
+
 pub struct Kinetic {
     verse: Verse,
     inks: Inks,
@@ -416,10 +422,11 @@ struct Set {
 }
 
 impl Set {
-    /// Takes the pictures that are ready. True while some are missing.
-    fn take(&mut self) -> bool {
+    /// Takes the pictures that are ready, but only so many of them: they go to the graphics card in
+    /// the next frame, and all at once would make it late. True while some are missing.
+    fn take(&mut self, most: usize) -> bool {
         let Some(rx) = &self.from else { return false };
-        loop {
+        for _ in 0..most {
             match rx.try_recv() {
                 Ok((i, pic)) if i < self.pics.len() => self.pics[i] = Some(pic),
                 Ok((i, pic)) => {
@@ -433,6 +440,7 @@ impl Set {
                 }
             }
         }
+        true
     }
     /// The letters of all words, as they lie on the wall.
     fn all(&self) -> Rectangle {
@@ -549,6 +557,7 @@ struct State {
     /// Where every line stands, for a room of this size.
     stands: Vec<Stand>,
     room: Size,
+    pace: Pace,
 }
 
 /// How far away the camera stands.
@@ -697,10 +706,15 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         let song = &self.verse.song;
         let face = face::now() as usize;
         if !s.song.as_ref().is_some_and(|o| Arc::ptr_eq(o, song)) {
-            *s = State { song: Some(song.clone()), room: b.size(), ..State::default() };
+            let pace = s.pace;
+            *s = State { song: Some(song.clone()), room: b.size(), pace, ..State::default() };
             s.begin(song, &st);
         }
-        let dt = s.last.map_or(0.016, |t| now.saturating_duration_since(t).as_secs_f64()).min(0.05);
+        let gap = s.last.map(|t| now.saturating_duration_since(t));
+        if let Some(gap) = gap.filter(|_| self.verse.live) {
+            s.pace.note(gap);
+        }
+        let dt = s.pace.even(gap.map_or(0.016, |g| g.as_secs_f64())).min(0.05);
         s.last = Some(*now);
         // Its own clock, which is only led by the one of the player. That one jumps a little
         // whenever the player says where it is.
@@ -765,7 +779,8 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             s.sets.push(self.set(&st, &s.shots[i], i, b.size()));
         }
         for x in &mut s.sets {
-            waits |= x.take();
+            let soon = s.shots[x.shot].begins() - s.ms < 60.0;
+            waits |= x.take(if soon { 4 } else { 1 });
         }
         if waits {
             shell.request_redraw_at(*now + Duration::from_millis(8));
@@ -824,6 +839,7 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             return;
         }
         let eye = self.eye(s, &st, b, *viewport);
+        let tired = s.pace.ease;
         let air = st.air.as_ref().filter(|_| !calm);
         let inks = self.dust();
         // Over a video there is enough to look at already.
@@ -844,13 +860,62 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
                 if t < if calm { 0.0 } else { 1.0 } {
                     let line = s.stands[set.shot];
                     let (out, room, foot) = (t.max(0.0) as f32, b.size(), b.y + b.height);
-                    let all =
-                        Shown { set, shot, line, ms: s.ms, out, st: &st, room, foot, open: s.open };
+                    let all = Shown {
+                        set,
+                        shot,
+                        line,
+                        ms: s.ms,
+                        out,
+                        st: &st,
+                        room,
+                        foot,
+                        open: s.open,
+                        tired,
+                    };
                     self.draw_shot(r, &all, &eye);
                 }
             }
             dust(r, true);
         });
+    }
+}
+
+/// Notices when the computer cannot keep up. Then there is less light around the words and they
+/// smear less, because smooth comes before pretty.
+#[derive(Debug, Default, Clone, Copy)]
+struct Pace {
+    /// Which part of the frames came late lately.
+    late: f32,
+    tired: bool,
+    /// The same from 0 to 1, so that nobody sees it change.
+    ease: f32,
+    /// The usual time between two frames (s).
+    step: f64,
+}
+impl Pace {
+    fn note(&mut self, gap: Duration) {
+        let gap = gap.as_secs_f32();
+        // After a pause between two lines nothing was late.
+        if gap > 0.12 {
+            return;
+        }
+        self.late += (f32::from(gap > 0.022) - self.late) * 0.012;
+        self.tired = self.late > if self.tired { 0.03 } else { 0.22 };
+        self.ease = (self.ease + if self.tired { 0.02 } else { -0.01 }).clamp(0.0, 1.0);
+    }
+    /// The screen shows frames evenly, but they are reported a little early or late. Whoever moves by
+    /// the reported time seems to tremble.
+    fn even(&mut self, gap: f64) -> f64 {
+        if self.step == 0.0 {
+            self.step = gap.clamp(0.004, 0.034);
+        }
+        let usual = (0.6..1.5).contains(&(gap / self.step));
+        self.step += (gap.clamp(0.004, 0.034) - self.step) * if usual { 0.08 } else { 0.02 };
+        if usual {
+            self.step
+        } else {
+            gap
+        }
     }
 }
 
@@ -867,6 +932,8 @@ struct Shown<'a> {
     foot: f32,
     /// How long the shutter is open, as a part of its time.
     open: f32,
+    /// How much the computer has to be spared.
+    tired: f32,
 }
 impl Shown<'_> {
     fn stand(&self, i: usize) -> Stand {
@@ -938,6 +1005,42 @@ fn reach(cut: &Cut) -> f32 {
         Cut::Melt { far, .. } => far * 2.0,
         Cut::Swirl { radius, .. } => radius * 0.4,
         _ => 0.0,
+    }
+}
+
+/// The pose with everything that smears it: the camera, its own way and its line.
+fn moved(mut p: Posed, pose: &Pose, place: &Place, open: f32, slid: Vector) -> Posed {
+    let blur = pose.blur * (place.size * open) + if pose.still { slid } else { Vector::ZERO };
+    p.smear[0] = [p.smear[0][0] + blur.x, p.smear[0][1] + blur.y];
+    p.smear[1][0] += pose.burst * open;
+    p.smear[2][1] += pose.burst * open;
+    p
+}
+
+/// How much larger its picture has to be for what flies out of it, and for how far it smears.
+fn flies(p: &Posed, piece: &Piece, place: &Place) -> Size {
+    if piece.pose.still {
+        return Size::ZERO;
+    }
+    let far = (piece.cut.as_ref().map_or(0.0, reach) + piece.pose.parts) * place.size;
+    let ([m, x, y], all) = (p.smear, boxed(place));
+    let along = |i: usize| {
+        m[i].abs() + x[i].abs() * all.width / 2.0 + y[i].abs() * all.height / 2.0 + 2.0 * far
+    };
+    Size::new(along(0), along(1))
+}
+
+/// How often the shader looks at every pixel of it (`in_space` in image.wgsl).
+fn looks(p: &Posed, cut: Option<&Cut>) -> f32 {
+    let far = p.smear[0][0].hypot(p.smear[0][1]);
+    let costly = matches!(
+        cut,
+        Some(Cut::Shatter { .. } | Cut::Burn { .. } | Cut::Smoke { .. } | Cut::Bleed { .. })
+    );
+    if far > 0.9 * p.fine {
+        (far / (5.0 * p.fine)).clamp(2.0, if costly { 3.0 } else { 6.0 })
+    } else {
+        1.0
     }
 }
 
@@ -1126,9 +1229,27 @@ impl Kinetic {
         }
         // What is further away is drawn first.
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // When many letters fly past at once they smear less, or this frame would come too late.
+        let work: f32 = all
+            .iter()
+            .map(|(_, i, piece, p, slid)| {
+                let place = &a.set.places[*i];
+                let p = moved(*p, &piece.pose, place, a.open, *slid * place.size);
+                let [x0, y0, x1, y1] = piece.pose.part;
+                let part = boxed(place).size();
+                let part = Size::new(part.width * (x1 - x0), part.height * (y1 - y0));
+                let part = part.expand(flies(&p, piece, place));
+                let seen = p.around((part.width / 2.0, part.height / 2.0));
+                let seen = seen.and_then(|b| b.intersection(&eye.screen));
+                seen.map_or(0.0, |b| b.area() * looks(&p, piece.cut.as_ref()))
+            })
+            .sum();
+        let most = eye.screen.area() * WORK * (1.0 - 0.5 * a.tired);
+        let spare = (most / work.max(1.0)).clamp(0.25, 1.0);
         for (deep, i, piece, posed, slid) in all {
             if let Some(pic) = &a.set.pics[i] {
-                self.draw_piece(r, a, i, pic, piece, posed, slid * a.set.places[i].size, deep, eye);
+                let slid = slid * a.set.places[i].size;
+                self.draw_piece(r, a, i, pic, piece, posed, slid, deep, spare, eye);
             }
         }
     }
@@ -1159,7 +1280,7 @@ impl Kinetic {
             * loud
             * (0.62 + 1.1 * hit + 0.55 * bass)
             * if self.dark() { 1.0 } else { 0.5 };
-        let see = (sum(there) * k).min(0.95);
+        let see = (sum(there) * k).min(0.95) * (1.0 - a.tired);
         if see < 0.01 {
             return;
         }
@@ -1199,6 +1320,7 @@ impl Kinetic {
         mut p: Posed,
         slid: Vector,
         deep: f32,
+        spare: f32,
         eye: &Eye,
     ) {
         let Piece { pose, mut cut, .. } = piece;
@@ -1233,16 +1355,14 @@ impl Kinetic {
             // Behind its line the word is hidden closer to the letters than its picture goes.
             at = at + pose.by * size;
             shown = shown.shrink([size * ROOM * 0.45, 0.0]);
-            p.smear[0] = [p.smear[0][0] + slid.x, p.smear[0][1] + slid.y];
             if let Some(Cut::Band { angle, from, to }) = cut {
                 let off = pose.by.y * angle.sin();
                 cut = Some(Cut::Band { angle, from: from + off, to: to + off });
             }
         }
-        let (blur, burst) = (pose.blur * (size * a.open), pose.burst * a.open);
-        p.smear[0] = [p.smear[0][0] + blur.x, p.smear[0][1] + blur.y];
-        p.smear[1][0] += burst;
-        p.smear[2][1] += burst;
+        let spare = spare * (1.0 - 0.65 * a.tired);
+        p = moved(p, &pose, place, a.open, slid);
+        p.smear = p.smear.map(|v| v.map(|v| v * spare));
         let c = &self.inks;
         let light = if self.dark() { mix(c.hot, Color::WHITE, 0.72) } else { c.hot };
         p.tint = [light.r, light.g, light.b, (pose.flash * 0.9).clamp(0.0, 1.0)];
@@ -1250,11 +1370,8 @@ impl Kinetic {
         p.parts = pose.parts * size;
         if !pose.still {
             // Room for what flies out of it, and for how far it smears.
-            let far = cut.as_ref().map_or(0.0, reach) * size + p.parts;
-            let [m, x, y] = p.smear;
-            let wide = m[0].abs() + x[0].abs() * all.width / 2.0 + y[0].abs() * all.height / 2.0;
-            let tall = m[1].abs() + x[1].abs() * all.width / 2.0 + y[1].abs() * all.height / 2.0;
-            shown = shown.expand([far + tall * 0.5, far + wide * 0.5]);
+            let more = flies(&p, &Piece { cut, ..piece }, place);
+            shown = shown.expand([more.height / 2.0, more.width / 2.0]);
         }
         let corners = cut.map(|c| c.corners(size, shown.height / 2.0));
         // Far before or behind what is looked at, nothing is sharp.
@@ -2000,6 +2117,32 @@ mod tests {
     }
 
     /// Coming, being loud and leaving happen at the same time in a quick song. Nothing may be lost.
+    #[test]
+    fn a_slow_computer_is_spared_and_a_single_late_frame_is_not_enough() {
+        let (quick, slow) = (Duration::from_millis(16), Duration::from_millis(33));
+        let mut p = Pace::default();
+        for i in 0..600 {
+            p.note(if i % 40 == 0 { slow } else { quick });
+        }
+        assert_eq!(p.ease, 0.0);
+        (0..200).for_each(|_| p.note(slow));
+        assert_eq!(p.ease, 1.0);
+        (0..900).for_each(|_| p.note(quick));
+        assert_eq!(p.ease, 0.0);
+    }
+    #[test]
+    fn frames_that_are_reported_unevenly_are_shown_evenly() {
+        let mut p = Pace::default();
+        let gaps = [0.0133, 0.0201, 0.0151, 0.0181];
+        let all: Vec<f64> = (0..400).map(|i| p.even(gaps[i % 4])).collect();
+        let last = &all[300..];
+        let (least, most) =
+            (last.iter().cloned().fold(1.0, f64::min), last.iter().cloned().fold(0.0, f64::max));
+        assert!(most - least < 0.001, "{least} {most}");
+        assert!((last.iter().sum::<f64>() / 100.0 - 0.01665).abs() < 0.0002);
+        // One that is missing is not hidden.
+        assert_eq!(p.even(0.0333), 0.0333);
+    }
     #[test]
     fn a_word_is_whole_between_coming_and_going() {
         for face in Face::ALL {

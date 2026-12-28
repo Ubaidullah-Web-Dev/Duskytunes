@@ -376,9 +376,12 @@ fn in_space(input: VertexOutput) -> vec4<f32> {
     let way = input.way.xy + input.turned.xy * p.x + input.turned.zw * p.y;
     let far = length(way);
     let fine = input.shine.w;
-    // One look for what rests, more for what moves or is much smaller than it was made.
+    // One look for what rests, more for what moves or is much smaller than it was made. Every one of
+    // them costs time, most of all in the parts that are made of clouds or splinters.
     var n = 1;
-    if (far > 0.9 * fine) { n = i32(clamp(far / (3.2 * fine), 3.0, 10.0)); }
+    let kind = i32(round((input.border_radius.x - 6.0e7) / 1.0e6));
+    let most = select(6.0, 3.0, kind >= 10 && kind <= 13);
+    if (far > 0.9 * fine) { n = i32(clamp(far / (5.0 * fine), 2.0, most)); }
     if (fine > 1.6) { n = max(n, 4); }
     var sum = vec4(0.0);
     var lost = 0;

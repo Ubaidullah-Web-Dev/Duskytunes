@@ -98,8 +98,9 @@ fn ground(app: &App, h: f32, moves: bool) -> El<'_> {
     }
     let mut pic = pattern(app, 1.7);
     if moves {
-        // Not split where the song is, that would show behind the words.
-        pic = pic.with(1, 1.0);
+        // Not split where the song is, that would show behind the words. The wash of Ink ends in a
+        // torn edge, which has to be outside of the window.
+        pic = pic.with(1, if face::now() == Face::Ink { 1.2 } else { 1.0 });
     }
     let low = container(pic).width(Fill).height((h * tall).round());
     let low = container(low).width(Fill).height(Fill).align_y(iced::Bottom);

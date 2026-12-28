@@ -318,8 +318,11 @@ fn stays(kind: Kind) -> f32 {
         Kind::Sky => 0.066,
         // Clouds and washes.
         Kind::Floor if matches!(face::now(), Face::Ink | Face::Cosmos) => 0.066,
-        // A little less than the time between two frames, or some would be shown twice and it jerks.
-        Kind::Floor if jumps(face::now()) => 0.012,
+        // It needs every frame. Only where half the size is enough a copy still saves time.
+        Kind::Floor if jumps(face::now()) => match store(kind) {
+            Store::Whole => 0.0,
+            _ => 0.012,
+        },
         Kind::Hills | Kind::Land | Kind::Light | Kind::Floor => 0.024,
         _ => 0.0,
     }
@@ -339,7 +342,19 @@ fn store(kind: Kind) -> Store {
     match kind {
         Kind::Lens => Store::Coarse,
         Kind::Light => Store::Half,
-        Kind::Floor if matches!(face::now(), Face::Cinema | Face::Ink | Face::Glass) => Store::Half,
+        Kind::Floor
+            if matches!(
+                face::now(),
+                Face::Cinema
+                    | Face::Ink
+                    | Face::Glass
+                    | Face::Mercury
+                    | Face::Material
+                    | Face::Cosmos
+            ) =>
+        {
+            Store::Half
+        }
         _ => Store::Whole,
     }
 }

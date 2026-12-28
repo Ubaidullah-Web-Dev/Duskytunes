@@ -90,6 +90,20 @@ impl Cache {
         atlas: &mut Atlas,
         on_drop: impl Fn(Arc<wgpu::BindGroup>),
     ) {
+        for id in crate::image::pictures::gone() {
+            let _ = self.hits.remove(&id);
+            let _ = self.only_copy.remove(&id);
+            if let Some(Memory::Device {
+                entry, bind_group, ..
+            }) = self.map.remove(&id)
+            {
+                match bind_group {
+                    Some(bind_group) => on_drop(bind_group),
+                    None => atlas.remove(&entry),
+                }
+            }
+        }
+
         // Only trim if new entries have landed in the `Cache`
         if !self.should_trim {
             return;

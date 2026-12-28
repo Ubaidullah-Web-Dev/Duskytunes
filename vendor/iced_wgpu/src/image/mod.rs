@@ -1,7 +1,7 @@
 pub(crate) mod cache;
 pub(crate) use cache::Cache;
 
-mod atlas;
+pub(crate) mod atlas;
 
 #[cfg(feature = "image")]
 pub mod pictures;

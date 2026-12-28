@@ -602,7 +602,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
                 shell.request_redraw();
             } else if s.over && worn() == Face::Cinema && !still() {
                 // The dust floats on.
-                shell.request_redraw_at(*now + Duration::from_millis(33));
+                shell.request_redraw_at(*now + crate::ui::viz::PACE);
             }
         } else if here.is_some() != s.over
             || here.is_some_and(|p| {

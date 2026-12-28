@@ -88,17 +88,9 @@ pub fn levels() -> Vec<f32> {
     feed().levels_at(Instant::now())
 }
 
-static PACE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(24);
-/// `bars`: a visualizer is there whose bars jump with the music. `whole`: on the whole screen. What
-/// else moves is slow, and half the frames look the same.
-pub fn pace(bars: bool, whole: bool) {
-    let ms = match (bars, whole) {
-        (true, true) => 14,
-        (true, false) => 24,
-        _ => 32,
-    };
-    PACE.store(ms, std::sync::atomic::Ordering::Relaxed);
-}
+/// A little less than the time between two frames of the screen. With every second frame even slow
+/// things are seen to jerk.
+pub const PACE: Duration = Duration::from_millis(14);
 
 /// When the next frame is needed. Every frame redraws the window, so there are only as many as
 /// what moves needs, and in silence none.
@@ -106,13 +98,11 @@ pub fn beat(live: bool, ev: &canvas::Event) -> Option<canvas::Action<Message>> {
     let canvas::Event::Window(iced::window::Event::RedrawRequested(now)) = ev else { return None };
     let f = feed();
     let wait = match f.loudness(*now) {
-        k if k > 0.0 && f.levels.iter().chain(&f.last).any(|v| *v > 0.0) => {
-            PACE.load(std::sync::atomic::Ordering::Relaxed)
-        }
-        _ if live => 120,
+        k if k > 0.0 && f.levels.iter().chain(&f.last).any(|v| *v > 0.0) => PACE,
+        _ if live => Duration::from_millis(120),
         _ => return None,
     };
-    Some(canvas::Action::request_redraw_at(*now + Duration::from_millis(wait)))
+    Some(canvas::Action::request_redraw_at(*now + wait))
 }
 
 impl Feed {

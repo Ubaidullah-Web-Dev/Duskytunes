@@ -1006,9 +1006,8 @@ impl App {
                 task = Task::batch([task, self.theatre(false)]);
             }
         }
-        let bars = face::now() == Face::Lithic || self.viz.hero.is_some();
-        let bars = bars || self.theatre && crate::widgets::scene::jumps(face::now());
-        ui::viz::pace(bars, self.theatre || self.focus);
+        let words = self.theatre && ui::theatre::words(self) == ui::theatre::Words::Moving;
+        iced_wgpu::reserve(if words { ui::kinetic::PAGES } else { 1 });
         self.sync_wear();
         self.sync_strand();
         self.sync_wave();
@@ -4004,7 +4003,7 @@ impl App {
                 || (self.stage && !self.focus && !covered)
                 || (self.focus && self.viz.focus));
         if self.wear.since.is_some() {
-            subs.push(iced::time::every(Duration::from_millis(33)).map(|_| Message::Wearing));
+            subs.push(iced::time::every(ui::viz::PACE).map(|_| Message::Wearing));
         }
         if self.pb.sleep_until.is_some() && open {
             subs.push(iced::time::every(Duration::from_secs(20)).map(|_| Message::Noop));

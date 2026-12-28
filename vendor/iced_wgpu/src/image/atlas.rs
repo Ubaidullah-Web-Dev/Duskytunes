@@ -18,6 +18,17 @@ use crate::core::Size;
 use crate::graphics::color;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Duskytunes: how many layers are kept ready, see [`reserve`].
+static READY: AtomicUsize = AtomicUsize::new(1);
+
+/// Larger texture memory means a new texture and a copy of everything in it, which takes several
+/// frames when the computer is short of memory. Whoever shows many new pictures while something moves
+/// reserves the layers before, and gives them back with 1.
+pub fn reserve(layers: usize) {
+    READY.store(layers.max(1), Ordering::Relaxed);
+}
 
 #[derive(Debug)]
 pub struct Atlas {
@@ -30,6 +41,8 @@ pub struct Atlas {
     layers: Vec<Layer>,
     /// For how many frames layers at the end have been empty.
     spare: u32,
+    /// Not one of those that hold a single large picture.
+    shared: bool,
 }
 
 impl Atlas {
@@ -38,7 +51,8 @@ impl Atlas {
         backend: wgpu::Backend,
         texture_layout: wgpu::BindGroupLayout,
     ) -> Self {
-        Self::with_size(device, backend, texture_layout, DEFAULT_SIZE)
+        let all = Self::with_size(device, backend, texture_layout, DEFAULT_SIZE);
+        Self { shared: true, ..all }
     }
 
     pub fn with_size(
@@ -104,6 +118,7 @@ impl Atlas {
             texture_layout,
             layers,
             spare: 0,
+            shared: false,
         }
     }
 
@@ -448,7 +463,13 @@ impl Atlas {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
     ) {
-        let least = if self.backend == wgpu::Backend::Gl { 2 } else { 1 };
+        let ready = if self.shared { READY.load(Ordering::Relaxed) } else { 1 };
+        if self.layers.len() < ready {
+            let had = self.layers.len();
+            self.layers.resize_with(ready, || Layer::Empty);
+            self.rebuild(had, device, encoder, self.backend);
+        }
+        let least = if self.backend == wgpu::Backend::Gl { 2 } else { ready };
         let used = self
             .layers
             .iter()
@@ -460,7 +481,7 @@ impl Atlas {
             return;
         }
         self.spare += 1;
-        if self.spare < 20 {
+        if self.spare < if ready > 1 { 900 } else { 20 } {
             return;
         }
         self.spare = 0;
@@ -478,7 +499,12 @@ impl Atlas {
         if amount == 0 {
             return;
         }
-        self.rebuild(self.layers.len() - amount, device, encoder, backend);
+        let had = self.layers.len() - amount;
+        if self.shared && READY.load(Ordering::Relaxed) > 1 {
+            // More of them will follow.
+            self.layers.push(Layer::Empty);
+        }
+        self.rebuild(had, device, encoder, backend);
     }
 
     /// A texture for the layers there are now, with the first `amount_to_copy` taken over.

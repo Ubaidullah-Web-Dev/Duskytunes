@@ -91,6 +91,7 @@ impl Print {
 impl Drop for Print {
     fn drop(&mut self) {
         known().remove(&self.key);
+        iced_wgpu::pictures::forget(&self.handle);
     }
 }
 
