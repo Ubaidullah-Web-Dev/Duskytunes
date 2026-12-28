@@ -48,6 +48,8 @@ const MOST: usize = 9;
 const SHARP: f32 = 330.0;
 /// Empty room around the letters of a picture, in letter sizes.
 const ROOM: f32 = 0.34;
+/// In how many steps the front of a brush stroke gets thinner.
+const STROKE: usize = 12;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Token {
@@ -1546,7 +1548,22 @@ impl Kinetic {
                 let how = if near { FilterMethod::Nearest } else { FilterMethod::Linear };
                 let pic = Image::new(h.handle.clone()).opacity(a).filter_method(how);
                 let at = h.within(at);
-                tilted(pose.turn + eye.view.roll, mid, || r.draw_image(pic, at, cut));
+                tilted(pose.turn + eye.view.roll, mid, || {
+                    if x1 >= 1.0 || face::now() != Face::Ink {
+                        return r.draw_image(pic, at, cut);
+                    }
+                    // A brush does not end in a straight line: the ink gets thinner to its front.
+                    let thin = (window.height * 0.5).min(cut.width);
+                    let full = Rectangle { width: cut.width - thin, ..cut };
+                    r.draw_image(pic.clone(), at, full);
+                    let step = thin / STROKE as f32;
+                    for i in 0..STROKE {
+                        let x = full.x + full.width + i as f32 * step;
+                        let k = 1.0 - soft((i as f32 + 0.5) / STROKE as f32);
+                        let part = Rectangle { x, width: step, ..cut };
+                        r.draw_image(pic.clone().opacity(a * k), at, part);
+                    }
+                });
             }
         };
         match &pic.ghost {

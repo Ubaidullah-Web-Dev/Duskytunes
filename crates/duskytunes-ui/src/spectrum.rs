@@ -74,11 +74,22 @@ impl Spectrum {
         }
     }
 
-    fn strengths(&self, sound: &[f32]) -> Vec<f32> {
-        let mut re: Vec<f32> = sound.iter().zip(&self.window).map(|(s, w)| s * w).collect();
-        let mut im = vec![0.0; SIZE];
+    /// How strong each frequency is in both sounds. One goes in as the real part and one as the
+    /// imaginary part, so that one transform does for two. The halves of the result tell them apart.
+    fn strengths(&self) -> (Vec<f32>, Vec<f32>) {
+        let shaped = |sound: &[f32]| -> Vec<f32> {
+            sound.iter().zip(&self.window).map(|(s, w)| s * w).collect()
+        };
+        let (mut re, mut im) = (shaped(&self.near), shaped(&self.far));
         fft(&mut re, &mut im, &self.turn);
-        re.iter().zip(&im).take(SIZE / 2).map(|(r, i)| (r * r + i * i).sqrt()).collect()
+        (0..SIZE / 2)
+            .map(|k| {
+                let other = (SIZE - k) % SIZE;
+                let (a, b, c, d) = (re[k], im[k], re[other], im[other]);
+                let long = |x: f32, y: f32| 0.5 * (x * x + y * y).sqrt();
+                (long(a + c, b - d), long(b + d, c - a))
+            })
+            .unzip()
     }
 
     /// The number of samples has to divide by four.
@@ -90,7 +101,7 @@ impl Spectrum {
         };
         push(&mut self.near, &mut audio.iter().copied());
         push(&mut self.far, &mut audio.chunks(4).map(|c| c.iter().sum::<f32>() / c.len() as f32));
-        let (near, far) = (self.strengths(&self.near), self.strengths(&self.far));
+        let (near, far) = self.strengths();
         let edge = |i: usize| LOW * (HIGH / LOW).powf(i as f32 / BANDS as f32);
         let mut over = false;
         let raw: Vec<f32> = (0..BANDS)

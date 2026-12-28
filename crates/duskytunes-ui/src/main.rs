@@ -114,16 +114,17 @@ pub async fn tidy() {
     const MUCH: usize = 6 * 1024 * 1024;
     let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
     wait(2).await;
-    let mut least = usize::MAX;
+    // What it needs while nothing changes. Taken one look after tidying up, because the code that
+    // is in use comes back at once.
+    let mut usual: Option<usize> = None;
     for turn in 0u64.. {
-        let all = turn % 10 == 0 || turn == 2;
-        if all || own_memory() > least.saturating_add(MUCH) {
+        let now = memory();
+        let grown = usual.is_some_and(|u| now > u + MUCH);
+        if grown || turn % 10 == 0 || turn == 2 {
             shed::heap();
-            least = own_memory();
-        }
-        if all {
             shed::code();
         }
+        usual = if grown || turn < 3 { None } else { Some(usual.map_or(now, |u| u.min(now))) };
         if turn % 200 == 0 {
             shed::libraries();
         }
@@ -131,12 +132,10 @@ pub async fn tidy() {
     }
 }
 
-/// What only this program uses, in bytes.
-fn own_memory() -> usize {
+/// What this program has in memory, in bytes.
+fn memory() -> usize {
     let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
-    let mut pages = text.split(' ').skip(1).map(|n| n.parse::<usize>().unwrap_or(0));
-    let (all, shared) = (pages.next().unwrap_or(0), pages.next().unwrap_or(0));
-    all.saturating_sub(shared) * 4096
+    text.split(' ').nth(1).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0) * 4096
 }
 
 /// Two workers are enough for a socket and some pictures. The default is one per core.
