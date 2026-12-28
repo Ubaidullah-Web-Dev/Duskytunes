@@ -362,7 +362,7 @@ fn strung<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
             .when(0.09 * i as f32, 0.7);
         let name = label(text(a, "title")).font(CHROME_LIGHT).size(16.0).line_height(1.2);
         let name = container(name.color(l.p.ink)).center_x(Fill).padding([0, 8]).clip(true);
-        tap(app, a, column![pic, name].width(pitch))
+        tap_still(app, a, column![pic, name].width(pitch))
     });
     let one = row(cards.collect::<Vec<_>>());
     container(one).center_x(Fill).into()

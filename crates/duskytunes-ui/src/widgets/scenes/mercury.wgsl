@@ -191,15 +191,17 @@ fn rim(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return metal(d, g, s.p.x * 0.5, at, t);
 }
 
-fn strand_d(v: vec2<f32>, t: f32) -> f32 {
+fn strand_d(v: vec2<f32>, t: f32, half: f32) -> f32 {
     let r = s.p.x;
     let a = atan2(v.y, v.x);
     let th = (2.0 + 1.1 * sin(a * 2.0 + t * 0.8 + s.q.z * 2.0) + 4.0 * s.p.y * (0.75 + 0.25 * sin(a * 3.0 - t * 1.3))) * s.p.z;
     let d = abs(length(v) - r - th * 0.4) - th;
+    // At the edge it has to look the same as the string of the next one. It runs in from the left.
     let left = select(-r, -9999.0, s.q.x < 0.5);
-    let right = select(r, 9999.0, s.q.y < 0.5);
-    let x = clamp(v.x, left, right);
-    let line = length(vec2(v.x - x, v.y)) - (1.9 + 0.5 * s.p.y * exp(-abs(abs(v.x) - r) / 9.0)) * s.p.z;
+    let run = select(-half - 4.0 + (2.0 * half + 4.0) * s.p.z, 9999.0, s.p.z >= 1.0);
+    let right = min(select(r, 9999.0, s.q.y < 0.5), run);
+    let x = clamp(v.x, min(left, right), right);
+    let line = length(vec2(v.x - x, v.y)) - 1.9 - 0.5 * s.p.y * exp(-abs(abs(v.x) - r) / 9.0) * smoothstep(half, r, abs(v.x));
     // Not across the picture.
     let out = max(line, r - length(v));
     return melt(d, out, 15.0);
@@ -208,10 +210,12 @@ fn strand_d(v: vec2<f32>, t: f32) -> f32 {
 /// for the last, which one. ink: dark, bright.
 fn strand(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let v = at - size * 0.5;
-    let d = strand_d(v, s.p.w);
+    let half = size.x * 0.5;
+    let d = strand_d(v, s.p.w, half);
     if (d > 1.0) { return vec4(0.0); }
-    let g = vec2(strand_d(v + vec2(0.5, 0.0), s.p.w) - d, strand_d(v + vec2(0.0, 0.5), s.p.w) - d);
-    return metal(d, g, 3.6 + 2.0 * s.p.y, at + vec2(s.q.z * size.x, 0.0), s.p.w);
+    let g = vec2(strand_d(v + vec2(0.5, 0.0), s.p.w, half) - d, strand_d(v + vec2(0.0, 0.5), s.p.w, half) - d);
+    let near = 1.0 - smoothstep(s.p.x + 3.0, half, abs(v.x));
+    return metal(d, g, 3.6 + 2.0 * s.p.y * near, at + vec2(s.q.z * size.x, 0.0), s.p.w * near);
 }
 
 fn blob_d(v: vec2<f32>, t: f32) -> f32 {

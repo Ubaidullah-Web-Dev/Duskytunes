@@ -1433,11 +1433,15 @@ pub fn solid_with<'a>(
 }
 
 pub fn tap<'a>(app: &App, it: &Value, face: impl Into<El<'a>>) -> El<'a> {
+    wave(reveal(tap_still(app, it, face), space()).lift(5.0)).into()
+}
+/// For what hangs together with its neighbours, so that it may not move alone.
+pub fn tap_still<'a>(app: &App, it: &Value, face: impl Into<El<'a>>) -> El<'a> {
     let base = mouse_area(reachable(app, it, face))
         .on_press(Message::OpenCard(it.clone()))
         .on_right_press(Message::OpenMenu(MenuFor::Card(it.clone())))
         .interaction(iced::mouse::Interaction::Pointer);
-    wave(reveal(base, space()).lift(5.0)).into()
+    base.into()
 }
 pub fn tap_song<'a>(
     app: &'a App,
