@@ -123,9 +123,10 @@ struct Spots {
 /// `edge`: around everything.
 fn spots(w: f32, h: f32, edge: f32, sing: bool) -> Spots {
     let at = w * if sing { 0.74 } else { 0.64 };
-    let px = (h * 0.448).min(w * 0.5).round();
-    // Some frames are wider than the cover in them.
-    let left = at - px * 0.53 - 32.0;
+    // Some frames are wider than the cover in them, and a watch has more around it.
+    let (part, half) = if face::now() == Face::Chrono { (0.68, 0.47) } else { (0.448, 0.53) };
+    let px = (h * part).min(w * 0.5).round();
+    let left = at - px * half - 32.0;
     let largest = if h < 700.0 { 64.0 } else { 104.0 };
     if left - edge >= 320.0 {
         let cover = Some((Point::new(at, h * 0.43), px));
@@ -240,6 +241,8 @@ pub fn view(app: &App) -> El<'_> {
                 super::faces::deco::framed_now(app, cover::FRONT, &t.thumbnail(), px)
             } else if face::now() == Face::Scrapbook {
                 super::faces::scrapbook::large(app, &t.thumbnail(), (px * 0.9).round())
+            } else if face::now() == Face::Chrono {
+                super::faces::chrono::watch(app, cover::FRONT, px, app.playing())
             } else {
                 playing_cover(app, cover::FRONT, &t.thumbnail(), px, round(px))
             };
@@ -410,7 +413,10 @@ pub fn view(app: &App) -> El<'_> {
         .height(Fill);
     let low = if w < 760.0 { 0.62 } else { 0.42 };
     let low: El = if old || hall { space().into() } else { shade(0.0, 0.96, low).into() };
-    container(stack![pic, side, statue, low, words, front].width(Fill).height(Fill))
+    // It only fades the foot of a statue. A cover stands in front of it.
+    let (behind, over): (El, El) =
+        if app.statue.is_some() { (space().into(), low) } else { (low, space().into()) };
+    container(stack![pic, side, behind, statue, over, words, front].width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)
         .style(bg(paper))

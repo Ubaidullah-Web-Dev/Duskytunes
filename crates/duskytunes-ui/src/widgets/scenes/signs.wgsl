@@ -77,6 +77,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 11: { return marquee(v, k); }
         case 12: { return plain(v, k); }
         case 13: { return film(v, k); }
+        case 14: { return index(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -94,6 +95,16 @@ fn stone(v: vec2<f32>, k: f32) -> f32 {
     let cut = e(max(abs(q.x) - 0.32, abs(v.y - 12.0) - 5.6)) * g * ease(1.0, 1.6, u) * 0.6;
     let body = max(e(a), e(b) * mix(0.58, 1.0, k)) * (1.0 - cut);
     return max(body, e(ends));
+}
+
+/// The mark at twelve, with light in its middle. It folds up into a baton, and that parts into two.
+fn index(v: vec2<f32>, k: f32) -> f32 {
+    let one = ease(0.0, 0.5, k);
+    var p = v;
+    if (k > 0.5) { p.x = 12.0 + abs(v.x - 12.0) - 4.1 * ease(0.5, 1.0, k); }
+    let d = four(p, mix(vec2(7.2, 4.4), vec2(9.8, 4.8), one), mix(vec2(19.8, 12.0), vec2(14.2, 4.8), one),
+                    mix(vec2(19.8, 12.0), vec2(14.2, 19.2), one), mix(vec2(7.2, 19.6), vec2(9.8, 19.2), one));
+    return e(d) * (1.0 - e(abs(d + 1.34) - 0.32) * ease(0.95, 1.6, u) * 0.85);
 }
 
 /// One line around the triangle. It opens into two.
@@ -455,6 +466,23 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 14: {
+            // The crown that winds the watch. It turns while music plays.
+            let r = length(q);
+            let g = turn(q, t * 0.42 + k * 0.9 + h * 0.16);
+            let big = 9.75 + 0.25 * h - 0.45 * down;
+            let tooth = 0.5 + 0.5 * cos(atan2(g.y, g.x) * 36.0);
+            let a = atan2(q.y, q.x);
+            let light = 0.5 + 0.5 * cos(2.0 * a + 1.9);
+            var c = over(none, lit(ground, -0.34 + 0.24 * tooth), e(r - big + 0.55 * (1.0 - tooth)));
+            c = over(c, lit(ground, 0.42), e(r - big + 0.5) * tooth * light * 0.7);
+            // Its polished face.
+            let sheen = 0.5 + 0.30 * cos(4.0 * a + 0.9) + 0.20 * cos(6.0 * a - 1.7);
+            let low = 7.95 - 0.25 * down;
+            c = over(c, lit(ground, -0.05 + 0.07 * h), e(r - low));
+            c = over(c, lit(ground, 0.34), e(r - low) * clamp(sheen, 0.0, 1.0) * 0.62);
+            return over(c, lit(ground, 0.55), e(abs(r - low) - thin(0.14)) * light);
+        }
         case 13: {
             // A reel of film. It turns while music plays, and winds up a little when it starts.
             let r = length(q);
@@ -670,6 +698,25 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 14: {
+            // Fine waves cut by a machine. Light runs over them from where the song is.
+            let v = at - vec2(x * w, h * 0.5);
+            let r = length(v);
+            let b2 = atan2(v.y, v.x);
+            let line = abs(fract((r + 3.0 * sin(b2 * 16.0 + t * 0.35)) / 9.0 - t * 0.12) - 0.5) * 9.0;
+            let far = exp(-r / (w * 0.17));
+            let lit_ = 0.45 + 0.55 * cos(2.0 * b2 + t * 0.2);
+            let done = select(0.4, 1.0, at.x < x * w);
+            c = over(c, a, far * (0.08 + 0.10 * low) * k);
+            c = over(c, a, edge(line - 0.55) * done * (0.05 + 0.34 * far * (0.5 + 0.9 * low) * lit_) * k);
+            // And a mark at the lower edge for every part of the song, as high as it is loud.
+            let g = w / 120.0;
+            let i = floor(at.x / g);
+            let loud = heard(clamp(0.03 + 0.7 * abs((i + 0.5) / 60.0 - 1.0), 0.0, 1.0));
+            let up = select(3.0, 5.0, i % 5.0 == 0.0) + 15.0 * loud;
+            let mark = max(abs(at.x - (i + 0.5) * g) - 0.55, h - up - at.y);
+            return over(c, select(b, a, (i + 0.5) * g < x * w), edge(mark) * 0.5 * k);
+        }
         case 13: {
             // The light of a projector from the left, as far as the song has come. Dust floats in it.
             let v = at - vec2(-h * 0.35, h * 0.5);
@@ -852,6 +899,23 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 14: {
+            // The balance of a watch swings to and fro, and its spring breathes with it.
+            let swing = sin(t * 5.2);
+            let g = turn(q, swing * 1.9);
+            let r = length(q);
+            var d = abs(r - 9.3) - thin(0.85);
+            for (var i = 0; i < 3; i++) {
+                let w = f32(i) * 2.0944;
+                let to = vec2(sin(w), -cos(w));
+                d = min(d, reach(g, vec2(0.0), to * 9.0) - thin(0.45));
+                d = min(d, length(g - to * 10.5) - 0.95);
+            }
+            let w = atan2(g.y, g.x) / (2.0 * PI);
+            let pitch = 1.75 + 0.16 * swing;
+            let coil = max(abs(fract(r / pitch - w) - 0.5) * pitch - thin(0.22), max(r - 7.0, 1.6 - r));
+            return max(max(e(d), e(coil) * 0.6), e(r - 1.5));
+        }
         case 13: {
             // The clock before a film begins: a hand goes round, and leaves the field darker.
             let head = fract(t * 0.8);
@@ -895,6 +959,18 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 14: {
+            // A gauge whose hand swings with the sound.
+            let p = v - vec2(12.0, 18.6);
+            let r = length(p);
+            let a = atan2(p.x, -p.y);
+            let w = a / 0.36;
+            let i = floor(w + 0.5);
+            let tick = max(abs(w - i) * 0.36 * r - select(0.55, 0.85, i == 0.0), abs(r - 12.4) - 1.6);
+            let to = -1.1 + 2.2 * clamp(bass() * 0.6 + heard(0.25) * 0.55, 0.0, 1.0);
+            let hand = reach(p, vec2(0.0), vec2(sin(to), -cos(to)) * 13.2) - 0.75;
+            return max(e(max(tick, abs(i) - 3.2)) * 0.62, e(min(hand, r - 2.1)));
         }
         case 13: {
             // A lamp and its light, which flickers with the sound.

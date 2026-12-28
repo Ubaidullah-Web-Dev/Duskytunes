@@ -210,6 +210,7 @@ fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Chrono => Way { leading: 1.18, gap: 0.3, most: 0.32, lead: 230.0, ..base },
         Face::Cinema => {
             Way { capitals: true, leading: 0.98, gap: 0.2, most: 0.48, lead: 240.0, ..base }
         }
@@ -251,6 +252,7 @@ fn lens() -> Lens {
         Face::Deco => l(4.4, 1.35, 0.0, 0.05, 0.0),
         Face::Desktop => l(7.2, 1.45, 0.0, 0.0, 0.0),
         Face::Cinema => l(4.4, 1.4, 0.0, 0.05, 0.0),
+        Face::Chrono => l(5.2, 1.45, 5.0, 0.0, 0.0),
     }
 }
 
@@ -273,6 +275,11 @@ fn onward(i: usize) -> Vector {
         Face::Deco => v(0.0, -1.1),
         // Like windows that were opened one after the other.
         Face::Desktop => v(0.72, 0.86),
+        // From hour to hour around a dial.
+        Face::Chrono => {
+            [v(1.0, 0.6), v(0.0, 1.15), v(-1.0, 0.6), v(-1.0, -0.6), v(0.0, -1.15), v(1.0, -0.6)]
+                [i % 6]
+        }
         // On rails to the side, then the crane goes down.
         Face::Cinema => [v(1.15, 0.0), v(0.0, 1.1), v(-1.15, 0.0), v(0.0, 1.1)][i % 4],
     }
@@ -373,6 +380,7 @@ fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Chrono => face::DIAL,
     }
 }
 
@@ -888,6 +896,13 @@ fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Swings in on a hand whose middle lies far below.
+        Face::Chrono => {
+            let a = -0.4 * (1.0 - springs(t(680.0)));
+            let far = if strong { 4.2 } else { 3.0 };
+            let by = Vector::new(far * a.sin(), far * (1.0 - a.cos()));
+            Pose { by, turn: a, see: seen(130.0), ..REST }
+        }
         // The strong word opens like a screen, the others fade in while the camera moves back.
         Face::Cinema if strong => {
             let half = lands(t(560.0)) / 2.0;
@@ -949,6 +964,11 @@ fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        Face::Chrono => {
+            let a = 0.5 * heavy;
+            let by = Vector::new(3.0 * a.sin(), 3.0 * (1.0 - a.cos()));
+            Pose { by, turn: a, see: 1.0 - soft(u), ..REST }
+        }
         Face::Cinema => Pose { grow: 1.0 + 0.06 * u, see: 1.0 - soft(u), ..REST },
         // Deleted again from its end.
         Face::Desktop => {
@@ -1670,6 +1690,19 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Chrono, _) => {
+                // The ring of a watch. Its marks light up as the line is sung.
+                let (from, to) = (shot.from(), shot.words.last().map_or(ms, |w| w.to));
+                let done = ((ms - from) / (to - from).max(400.0)).clamp(-0.01, 1.0) as f32;
+                let since = (ms - from + way().lead) as f32;
+                let k = if calm { 1.0 } else { 0.9 + 0.1 * lands(since / 900.0) };
+                let d = eye.room.height * 1.5 * k * eye.view.zoom;
+                let mid = eye.sees(Rectangle::with_size(eye.room).center());
+                let area = Rectangle::new(mid, Size::ZERO).expand(d / 2.0);
+                let p = [(done * 60.0).floor() / 60.0, 60.0, 5.0, 1.0 - k, 1.0];
+                let inks = [alpha(c.plain, 0.26 * see), alpha(c.hot, 0.8 * see)];
+                scene(Kind::Tally, &p, &inks).paint(r, area);
             }
             (Face::Desktop, Some((at, since, size))) => {
                 // The trail a window leaves when the computer is too slow for it.

@@ -4,6 +4,7 @@
 
 mod arcade;
 pub use arcade::{sky, wood};
+pub mod chrono;
 pub mod cinema;
 mod comic;
 pub mod cosmos;
@@ -61,6 +62,7 @@ pub fn top() -> f32 {
         Face::Scrapbook => 92.0,
         Face::Deco => 100.0,
         Face::Cinema => 84.0,
+        Face::Chrono => 88.0,
     }
 }
 pub fn foot() -> f32 {
@@ -77,6 +79,7 @@ pub fn foot() -> f32 {
         Face::Deco => 112.0,
         Face::Desktop => 62.0,
         Face::Cinema => 104.0,
+        Face::Chrono => 108.0,
     }
 }
 /// What stands beside the pages of a window `w` wide.
@@ -99,9 +102,13 @@ pub fn side(w: f32) -> f32 {
         Face::Glass => 70.0,
         Face::Magazine | Face::Comic => 44.0,
         Face::Arcade => 56.0,
-        Face::Ink | Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco | Face::Cinema => {
-            80.0
-        }
+        Face::Ink
+        | Face::Metro
+        | Face::Cosmos
+        | Face::Scrapbook
+        | Face::Deco
+        | Face::Cinema
+        | Face::Chrono => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -157,6 +164,7 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Deco => deco::house(app, app.size, false).into(),
         Face::Desktop => desktop::empty(app),
         Face::Cinema => cinema::hall(app),
+        Face::Chrono => chrono::desk(app, true),
         _ => space().into(),
     }
 }
@@ -241,6 +249,21 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Chrono => {
+            let dark = theme::luma(p.paper) < 0.3;
+            let face = if dark { mix(p.ink, Color::WHITE, 0.3) } else { Color::WHITE };
+            let blue = theme::deep(if dark { hex("#6f9be0") } else { a }, 6.4);
+            let ring = mix(if dark { p.paper } else { p.ink }, Color::BLACK, 0.3);
+            let inks = [
+                hex("#6c737b"),
+                hex("#f2f5f8"),
+                face,
+                ring,
+                if dark { a } else { hex("#8fb0e0") },
+                blue,
+            ];
+            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
+        }
         Face::Cinema => {
             let dark = theme::luma(p.paper) < 0.3;
             let bars = if dark { mix(p.paper, Color::BLACK, 0.35) } else { p.ink };
@@ -275,6 +298,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Chrono => chrono::player(app),
             _ => ink::player(app),
         }
     } else if staged {
@@ -291,6 +315,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Chrono => chrono::lyrics(app),
             _ => ink::lyrics(app),
         }
     } else {
@@ -404,6 +429,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Chrono => chrono::dates(app, &song),
         _ => return None,
     })
 }
@@ -421,6 +447,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Chrono => chrono::nav(app),
         _ => space().into(),
     }
 }
@@ -438,6 +465,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Chrono => chrono::bar(app),
         _ => ink::bar(app),
     }
 }
@@ -456,6 +484,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Chrono => chrono::home(app, &day),
         _ => ink::home(app, &day),
     };
     scrolled(app, column![page, space().height(under(app))].width(Fill))
@@ -479,6 +508,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Chrono => chrono::list(app, list),
         _ => ink::list(app, list),
     }
 }
@@ -496,6 +526,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Chrono => chrono::search(app),
         _ => ink::search(app),
     }
 }
@@ -504,7 +535,13 @@ fn search(app: &App) -> El<'_> {
 fn widest(app: &App) -> f32 {
     let whole = matches!(
         face::now(),
-        Face::Metro | Face::Cosmos | Face::Scrapbook | Face::Deco | Face::Desktop | Face::Cinema
+        Face::Metro
+            | Face::Cosmos
+            | Face::Scrapbook
+            | Face::Deco
+            | Face::Desktop
+            | Face::Cinema
+            | Face::Chrono
     );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
@@ -558,6 +595,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Chrono => Some(chrono::line(app, height)),
         _ => None,
     }
 }
@@ -1551,7 +1589,7 @@ pub fn chosen_in(app: &App, h: f32, (ink, hot): (Color, Color)) -> Option<El<'_>
 
 pub fn small(app: &App) -> Top {
     let mut t = top_song(app);
-    if app.pb.now.is_none() {
+    if app.pb.now.is_none() && !matches!(t.play, Message::PlayCard(_)) {
         t.title = "Nothing playing".into();
         t.by = "Duskytunes is ready".into();
     }

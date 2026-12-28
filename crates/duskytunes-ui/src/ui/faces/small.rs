@@ -47,6 +47,10 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Chrono => {
+            let [on, off, hand] = chrono::scale_inks(&app.look);
+            (Rail::Scale, [if hot == app.look.accent { on } else { hot }, off, hand])
+        }
         Face::Cinema => {
             use cinema::{celluloid, lamp, screen};
             let l = &app.look;
@@ -134,7 +138,7 @@ fn cut(px: f32) -> iced::border::Radius {
     match face::now() {
         Face::Material => face::lobes(12.0, 2.2),
         Face::Glass => (px * 0.24).into(),
-        Face::Ink | Face::Cosmos => (px / 2.0).into(),
+        Face::Ink | Face::Cosmos | Face::Chrono => (px / 2.0).into(),
         Face::Deco => face::steps((px * 0.07).round().max(3.0)).into(),
         _ => 0.0.into(),
     }
@@ -248,6 +252,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Scrapbook => scrapbook::page(app),
         Face::Deco => deco::house(app, s, app.playing()).into(),
         Face::Desktop => desktop::mini_ground(app),
+        Face::Chrono => chrono::desk(app, true),
         _ => space().width(Fill).height(Fill).into(),
     }
 }
@@ -265,6 +270,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Chrono => chrono::mini(app, s, tools),
         _ => ink::mini(app, s, tools),
     }
 }

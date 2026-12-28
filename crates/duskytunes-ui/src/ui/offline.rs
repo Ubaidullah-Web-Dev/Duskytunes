@@ -31,6 +31,10 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        Face::Chrono => {
+            use super::faces::chrono::{enamel, printed};
+            (enamel(l), printed(l))
+        }
         Face::Cinema => {
             use super::faces::cinema::{celluloid, lamp};
             (celluloid(l), lamp(l))

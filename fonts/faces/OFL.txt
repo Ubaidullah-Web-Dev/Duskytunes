@@ -15,6 +15,7 @@ Copyright (c) 2010 by Sorkin Type Co, with Reserved Font Name "Limelight"
 Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name "Josefin Sans"
 Copyright 2020 The Arimo Project Authors (https://github.com/googlefonts/arimo)
 Copyright 2020 The League Gothic Project Authors (https://github.com/theleagueof/league-gothic)
+Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name "Marcellus"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

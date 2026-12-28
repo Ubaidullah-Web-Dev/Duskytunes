@@ -200,6 +200,12 @@ impl Look {
                     }
                 }
             }
+            Face::Chrono => {
+                // A polished baton: one half in the light, one in the shade.
+                let w = of(0.44, 18.0);
+                quad(r, up(w), 1.0, mix(c, Color::BLACK, 0.16));
+                quad(r, rect(mid - w / 2.0, foot - h, w / 2.0, h), 1.0, mix(c, Color::WHITE, 0.3));
+            }
             Face::Cinema => {
                 // A piece of film, with its holes down both sides.
                 let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.4) };

@@ -37,6 +37,8 @@ enum Manner {
     Frames,
     /// The masks above and below a screen move apart.
     Masks { bar: f32 },
+    /// Uncovered in this many ticks. Each is quick, then it stands for a moment.
+    Ticks { n: f32, bar: f32 },
 }
 
 fn manner(f: Face) -> (Manner, u64) {
@@ -54,6 +56,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Chrono => (Manner::Ticks { n: 5.0, bar: 2.0 }, 340),
         // Laid down like a note.
         Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
     }
@@ -173,6 +176,15 @@ fn uncovered(
             c.y = b.y + (b.height - c.height) / 2.0;
             bars[0] = Some(Rectangle { height: bar.min(c.height), ..c });
             bars[1] = Some(Rectangle { y: c.y + (c.height - bar).max(0.0), height: bar, ..c });
+        }
+        Manner::Ticks { n, bar } => {
+            let part = (k * n).fract() / 0.62;
+            let k = ((k * n).floor() + 1.0 - (1.0 - part.min(1.0)).powi(3)) / n;
+            c.height = b.height * k.min(1.0);
+            c.y = b.y + (b.height - c.height) * from.1;
+            bars[0] =
+                (from.1 < 0.95).then(|| Rectangle { y: c.y + c.height - bar, height: bar, ..b });
+            bars[1] = (from.1 > 0.05).then(|| Rectangle { height: bar, y: c.y, ..b });
         }
         Manner::Chart => {
             (c.width, c.height) = (b.width * k, b.height * k);

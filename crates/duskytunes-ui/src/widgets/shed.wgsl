@@ -152,6 +152,13 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Chrono: a hand goes once around the place that was pressed.
+        case 14: {
+            let gone = t * t * (3.0 - 2.0 * t) * 1.02;
+            let there = fract(turn / 6.2831853 + 1.25);
+            d = (there - gone) * 6.2831853 * length(v);
+            wide = 3.0;
+        }
         // Lithic: a cut stone.
         default: {
             let q = abs(v);

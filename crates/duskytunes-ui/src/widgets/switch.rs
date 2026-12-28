@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Chrono => (58.0, 30.0),
     };
     Size::new(w, h)
 }
@@ -221,6 +222,38 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 let p = [13.0 + hot, 0.0, 0.0];
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
+            });
+        }
+        // A small dial that rolls to the other side, so its hand turns with it.
+        Face::Chrono => {
+            let line = mix(alpha(c.ink, 0.36 + 0.3 * hot), c.accent, k);
+            quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 1.2, h / 2.0));
+            let mark = mix(alpha(c.ink, 0.5), alpha(c.on_accent, 0.75), k);
+            for i in 0..5 {
+                let tall = if i == 2 { 8.0 } else { 5.0 };
+                quad(16.2 + i as f32 * 6.4, (h - tall) / 2.0, 1.2, tall, mark, bare(0.0));
+            }
+            let d = 24.0 + if held { 2.0 } else { 0.0 };
+            let x = at(3.0, w - 27.0) - (d - 24.0) / 2.0;
+            let y = (h - d) / 2.0;
+            let rim = mix(mix(c.ink, c.paper, 0.3), c.on_accent, k);
+            let face = mix(c.paper, c.on_accent, k);
+            quad(x, y, d, d, face, edge(rim, 2.0, d / 2.0));
+            // Its middle lies a little below that of the picture.
+            let size = 25.0;
+            let hand = Rectangle {
+                x: b.x + x + (d - size) / 2.0,
+                y: b.y + h / 2.0 - size * 18.5 / 34.0,
+                width: size,
+                height: size,
+            };
+            let none = Color::TRANSPARENT;
+            let ink = mix(c.ink, c.accent, k);
+            let clip = Rectangle { x: b.x + x, y: b.y + y, width: d, height: d };
+            r.with_layer(clip, |r| {
+                use super::scene::{scene, Kind};
+                scene(Kind::Lap, &[(0.75 + 0.5 * k).fract(), -1.0, 0.5], &[none, none, ink])
+                    .paint(r, hand);
             });
         }
         // One picture on a strip of film is pushed along.

@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Chrono, People) => "Everyone",
+        (Face::Chrono, Lists) => "The whole collection",
+        (Face::Chrono, _) => "Show the rest",
     }
 }
 
@@ -94,6 +97,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Chrono => (8.0, 4.0, 9.0),
     };
     Padding { top: y, bottom: y, left, right }
 }
@@ -102,6 +106,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Chrono => (17.0, 0.0),
         Face::Arcade | Face::Comic => (9.0, 0.0),
         _ => (8.0, 0.0),
     }
@@ -278,6 +283,15 @@ impl<M: Clone> Further<'_, M> {
                 let lit = mix(c.paper, Color::WHITE, 0.16 * k);
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
+            }
+            // The arrow lies on a small dial. Its marks light up all around.
+            Face::Chrono => {
+                let area = disc(6.0);
+                let (marks, far) = (alpha(c.ink, 0.42), k * 1.001 - 0.001);
+                let rim = alpha(mix(c.ink, c.accent, k), 0.5);
+                let inks = [rim, rim, alpha(c.accent, 0.1 + 0.08 * k), marks, c.accent];
+                scene(Kind::Bezel, &[6.0, far, 0.6, 0.0], &inks).paint(r, area);
+                [mix(c.ink, c.accent, k), mix(alpha(c.ink, 0.8), c.accent, k)]
             }
             // The edge of a film. It runs on, and light goes through its holes.
             Face::Cinema => {

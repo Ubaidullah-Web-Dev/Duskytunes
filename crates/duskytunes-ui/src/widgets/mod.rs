@@ -65,6 +65,7 @@ pub mod stroke;
 pub mod tap;
 pub mod thing;
 pub mod unfold;
+pub mod watch;
 pub mod wave;
 pub use keep::keep;
 pub use unfold::unfold;

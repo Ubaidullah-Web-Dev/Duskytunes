@@ -9,8 +9,43 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 11: { return deco(at, size); }
         case 12: { return desktop(at, size); }
         case 13: { return cinema(at, size); }
+        case 14: { return chrono(at, size); }
         default: { return metro(at, size); }
     }
+}
+
+/// Half of a watch, too large for the picture. ink: dark and bright metal, the dial, the ring, what
+/// has been played, the hand.
+fn chrono(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - vec2(size.x * 0.5, size.y * 0.60)) / u;
+    let r = length(v);
+    let a = fract(atan2(v.x, -v.y) / (2.0 * PI) + 1.0);
+    let b = atan2(v.y, v.x);
+    let k = clamp(0.5 + 0.30 * cos(4.0 * b + 0.9) + 0.20 * cos(6.0 * b - 1.7), 0.0, 1.0);
+    let fall = length(v - vec2(0.0, 3.0)) - 53.0;
+    var c = vec4(0.0, 0.0, 0.0, 0.35 * (1.0 - smoothstep(-2.0, 6.0, fall)));
+    c = over(c, mix(s.ink[0], s.ink[1], k), edge((r - 53.0) * u));
+    c = over(c, s.ink[3], edge((r - 50.0) * u));
+    let i = floor(a * 60.0 + 0.5);
+    let bold = i % 5.0 == 0.0;
+    let side = abs(a * 60.0 - i) / 60.0 * 2.0 * PI * r;
+    let mark = max(side - select(0.4, 0.8, bold), abs(r - 45.2) - select(1.7, 2.6, bold));
+    c = over(c, select(s.ink[1], s.ink[4], a < 0.38), edge(mark * u));
+    c = over(c, mix(s.ink[2], mix(s.ink[2], s.ink[0], 0.28), 1.0 - k), edge((r - 40.0) * u));
+    let j = floor(a * 12.0 + 0.5) / 12.0 * 2.0 * PI;
+    let p = turn(v, j) + vec2(0.0, 32.0);
+    let baton = box(p, vec2(1.2, 4.2), 0.3);
+    c = over(c, mix(s.ink[1], s.ink[0], edge(-p.x * u)), edge(baton * u));
+    for (var n = 0; n < 2; n++) {
+        let to = select(0.38, 0.86, n == 0) * 2.0 * PI;
+        let q = turn(v, to);
+        let long = select(36.0, 22.0, n == 0);
+        let y = -q.y / long;
+        let wide = 1.9 * select(mix(0.35, 1.0, clamp((y + 0.16) / 0.78, 0.0, 1.0)), max(1.0 - (y - 0.62) / 0.38, 0.0), y > 0.62);
+        c = over(c, s.ink[5], edge(max(abs(q.x) - wide, max(-y - 0.16, y - 1.0) * long) * u));
+    }
+    return over(c, s.ink[1], edge((r - 2.2) * u));
 }
 
 /// A picture as wide as a screen between two black bars, and film below it. ink: the bars, the light

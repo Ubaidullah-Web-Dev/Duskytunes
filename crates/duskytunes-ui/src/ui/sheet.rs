@@ -258,6 +258,11 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Chrono => {
+                super::print::waves(p, s, (w * 0.5, h * 0.46), 0.07);
+                super::print::scale(p, s);
+                plain(face::DIAL, face::DIAL)
+            }
             Face::Cinema => {
                 let pic = s.sum.as_ref().and_then(|s| s.songs.iter().find_map(|l| l.pic.as_ref()));
                 let rim = 52.0;

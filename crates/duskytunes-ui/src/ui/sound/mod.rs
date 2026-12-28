@@ -1163,6 +1163,14 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // A mark every few steps, as on the edge of a dial.
+        Face::Chrono => {
+            let line_dash = LineDash { segments: &[1.2, 6.8], offset: 0 };
+            let marks =
+                Stroke { line_cap: LineCap::Butt, line_dash, ..pen(alpha(c, 0.62 * c.a), 9.0) };
+            moved(0.0, 0.0, marks);
+            moved(0.0, 0.0, pen(c, 1.8));
+        }
         // With the holes of a film along it.
         Face::Cinema => {
             let line_dash = LineDash { segments: &[4.0, 5.0], offset: 0 };
@@ -1262,6 +1270,14 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // A small dial whose hand points up.
+        Face::Chrono => {
+            f.fill(&round(r + 3.5), back);
+            f.stroke(&round(r + 2.0), line(c, 2.0));
+            f.fill(&round(r + 0.5), if chosen { pic.accent } else { back });
+            let hand = Path::line(at, Point::new(at.x, at.y - r));
+            f.stroke(&hand, line(if chosen { back } else { c }, 1.8));
         }
         // A picture on the film.
         Face::Cinema => {

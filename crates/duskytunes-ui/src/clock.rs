@@ -18,6 +18,12 @@ pub fn hour() -> u32 {
     local(now_ms()).tm_hour as u32
 }
 
+/// The hour and the minute.
+pub fn now() -> (u32, u32) {
+    let t = local(now_ms());
+    (t.tm_hour as u32, t.tm_min as u32)
+}
+
 /// The time of day as `21:47`.
 pub fn of_day() -> String {
     let t = local(now_ms());

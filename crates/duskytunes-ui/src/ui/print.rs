@@ -3,7 +3,7 @@
 
 use super::card::{blend, slab, Spec};
 use crate::face::{self, Face};
-use crate::theme::{alpha, mix};
+use crate::theme::{alpha, deep, hex, mix};
 use iced::advanced::graphics::text::{cosmic_text as ct, font_system};
 use iced::font::{Family, Style, Weight};
 use iced::{Color, Font};
@@ -267,6 +267,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Chrono => chrono(p, s),
         _ => ink(p, s),
     })
 }
@@ -858,6 +859,152 @@ fn deco(p: &mut Print<'_>, s: &Spec) {
     let line = format!("{}, on Duskytunes", s.artists);
     let t = p.one(&line, face::DECO, 29.0, wide, Side::Middle);
     p.put(&t, 116.0, under + if tall { 104.0 } else { 86.0 }, mix(s.ink, s.paper, 0.28));
+}
+
+/// Light on metal or on a dial that was brushed around `mid`.
+fn brushed((cx, cy): (f32, f32), dark: Color, bright: Color) -> impl Fn(f32, f32) -> Color {
+    move |x, y| {
+        let a = (y - cy).atan2(x - cx);
+        let k = 0.5 + 0.30 * (4.0 * a + 0.9).cos() + 0.20 * (6.0 * a - 1.7).cos();
+        mix(dark, bright, k.clamp(0.0, 1.0))
+    }
+}
+/// The hand of a watch from `(cx, cy)` to `long`, thickest in its last third.
+fn hand((cx, cy): (f32, f32), turn: f32, long: f32, wide: f32) -> impl Fn(f32, f32) -> f32 {
+    let (sin, cos) = (turn * TAU).sin_cos();
+    move |x, y| {
+        let (dx, dy) = (x - cx, y - cy);
+        let (across, along) = (dx * cos + dy * sin, (dx * sin - dy * cos) / long);
+        let half = if along > 0.62 {
+            1.0 - (along - 0.62) / 0.38
+        } else {
+            0.35 + 0.65 * ((along + 0.16) / 0.78).clamp(0.0, 1.0)
+        };
+        (across.abs() - wide * half).max((-along - 0.16).max(along - 1.0) * long)
+    }
+}
+/// `n` marks around the middle between two radii.
+fn marks((cx, cy): (f32, f32), n: f32, near: f32, far: f32, wide: f32) -> impl Fn(f32, f32) -> f32 {
+    move |x, y| {
+        let (dx, dy) = (x - cx, y - cy);
+        let d = dx.hypot(dy);
+        let turn = dx.atan2(-dy).rem_euclid(TAU) / TAU * n;
+        let side = (turn - turn.round()).abs() / n * TAU * d - wide / 2.0;
+        side.max((d - (near + far) / 2.0).abs() - (far - near) / 2.0)
+    }
+}
+/// Fine waves around a middle, as they are cut into the back of a dial.
+pub fn waves(p: &mut Print<'_>, s: &Spec, (cx, cy): (f32, f32), k: f32) {
+    let far = p.w.max(p.h) * 0.8;
+    let light = if s.light { mix(s.paper, Color::WHITE, 0.6) } else { mix(s.paper, s.ink, 0.12) };
+    p.all(|x, y| (light, (1.0 - (x - cx).hypot(y - cy) / far).clamp(0.0, 1.0)));
+    let ink = s.ink;
+    p.all(|x, y| {
+        let (d, a) = ((x - cx).hypot(y - cy), (y - cy).atan2(x - cx));
+        let w = d + 7.0 * (a * 24.0).sin() * ((d - 30.0) / 300.0).clamp(0.0, 1.0);
+        let line = ((w / 17.0).rem_euclid(1.0) - 0.5).abs() * 17.0 - 0.7;
+        let lit = 0.35 + 0.65 * (0.5 + 0.5 * (2.0 * a + 0.8).cos());
+        (ink, (0.5 - line).clamp(0.0, 1.0) * k * lit)
+    });
+}
+/// A whole watch with the cover in its middle. `at`: how far its large hand has gone.
+fn watch(p: &mut Print<'_>, s: &Spec, (cx, cy): (f32, f32), r: f32, at: f32) {
+    let mid = (cx, cy);
+    let night = !s.light;
+    let steel = ["#6c737b", "#f2f5f8"].map(|c| mix(hex(c), s.accent, 0.09));
+    let ring =
+        mix(if night { s.paper } else { s.ink }, Color::BLACK, if night { 0.34 } else { 0.1 });
+    let white = if night { s.ink } else { mix(s.paper, Color::WHITE, 0.5) };
+    let gold = if night { s.accent } else { mix(s.accent, Color::WHITE, 0.52) };
+    let print = if night { mix(s.paper, Color::BLACK, 0.25) } else { s.ink };
+    let dial = if night {
+        [mix(s.ink, s.paper, 0.17), mix(s.ink, Color::WHITE, 0.45)]
+    } else {
+        [mix(s.paper, s.ink, 0.1), Color::WHITE]
+    };
+    let blue = deep(if night { s.chord[1] } else { s.accent }, 6.4);
+    let clear = |d: f32| (0.5 - d).clamp(0.0, 1.0);
+    let low = cy + r * 0.05;
+    p.all(|x, y| {
+        let d = (x - cx).hypot(y - low) - r;
+        (Color::BLACK, 0.5 * (1.0 - ((d + r * 0.03) / (r * 0.15)).clamp(0.0, 1.0)).powi(2))
+    });
+    let metal = brushed(mid, steel[0], steel[1]);
+    p.all(|x, y| (metal(x, y), clear((x - cx).hypot(y - cy) - r)));
+    p.fill(around(cx, cy, r), disc(cx, cy, r * 0.965), ring);
+    let every = marks(mid, 60.0, r * 0.880, r * 0.918, 2.4);
+    let bold = marks(mid, 12.0, r * 0.858, r * 0.918, 5.0);
+    p.all(|x, y| {
+        let turn = (x - cx).atan2(cy - y).rem_euclid(TAU) / TAU;
+        (if turn <= at + 0.004 { gold } else { white }, clear(every(x, y).min(bold(x, y))))
+    });
+    p.all(|x, y| (metal(x, y), clear((x - cx).hypot(y - cy) - r * 0.845)));
+    let face = brushed(mid, dial[0], dial[1]);
+    p.all(|x, y| (face(y, x), clear((x - cx).hypot(y - cy) - r * 0.828)));
+    p.fill(around(cx, cy, r), marks(mid, 60.0, r * 0.79, r * 0.815, 1.8), print);
+    for i in 0..12 {
+        let a = i as f32 / 12.0;
+        let wide = r * if i % 3 == 0 { 0.021 } else { 0.013 };
+        let (sin, cos) = (a * TAU).sin_cos();
+        let (bx, by) = (cx + r * 0.700 * sin, cy - r * 0.700 * cos);
+        let long = r * 0.075;
+        let baton = move |x: f32, y: f32| {
+            let (dx, dy) = (x - bx, y - by);
+            ((dx * cos + dy * sin).abs() - wide).max((dx * sin - dy * cos).abs() - long)
+        };
+        let half = move |x: f32, y: f32| baton(x, y).max((x - bx) * cos + (y - by) * sin);
+        p.fill(around(bx, by, long + wide + 2.0), baton, mix(steel[0], Color::BLACK, 0.2));
+        p.fill(around(bx, by, long + wide + 2.0), half, steel[1]);
+    }
+    let seat = r * 0.5;
+    p.all(|x, y| (metal(x, y), clear((x - cx).hypot(y - cy) - seat - r * 0.02)));
+    p.cover(s, around(cx, cy, seat), disc(cx, cy, seat), 0);
+    let wide = r * 0.017;
+    p.fill(
+        around(cx, cy, r),
+        hand((cx, cy + r * 0.014), at, r * 0.86, wide),
+        alpha(Color::BLACK, 0.4),
+    );
+    p.fill(around(cx, cy, r), hand(mid, at, r * 0.86, wide), blue);
+    p.fill(around(cx, cy, r * 0.04), disc(cx, cy, r * 0.034), steel[1]);
+    p.fill(around(cx, cy, r * 0.04), disc(cx, cy, r * 0.014), blue);
+}
+/// The marks of a ring so large that only its sides fit on the page.
+pub fn scale(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let r = w.hypot(h) * 0.5 - 24.0;
+    let mid = (w / 2.0, h / 2.0);
+    let (fine, bold) = (marks(mid, 240.0, r - 46.0, r, 2.0), marks(mid, 48.0, r - 70.0, r, 4.4));
+    let at = 0.37;
+    p.all(|x, y| {
+        let turn = (x - mid.0).atan2(mid.1 - y).rem_euclid(TAU) / TAU;
+        let c = if turn <= at { s.accent } else { s.ink };
+        let a = (0.5 - fine(x, y).min(bold(x, y))).clamp(0.0, 1.0);
+        (c, a * if turn <= at { 0.9 } else { 0.4 })
+    });
+}
+fn chrono(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    // It is so large that the page only has room for a part of it.
+    let r = if tall { w * 0.46 } else { (h * 0.42).min(w * 0.45) };
+    let mid = (w / 2.0, if tall { r + 90.0 } else { r * 0.66 });
+    waves(p, s, mid, 0.09);
+    watch(p, s, mid, r, 0.37);
+    let foot = h - M + 10.0 - if tall { 60.0 } else { 0.0 };
+    let across = w - 2.0 * M;
+    let by =
+        p.one(&format!("{}, on Duskytunes", s.artists), face::DIAL, 30.0, across, Side::Middle);
+    let y = foot - by.tall;
+    p.put(&by, M, y, mix(s.ink, s.paper, 0.32));
+    let title = p.one(&s.title, face::DIAL, 46.0, across, Side::Middle);
+    let y = y - title.tall - 2.0;
+    p.put(&title, M, y, s.accent);
+    let from = mid.1 + r + if tall { 70.0 } else { 26.0 };
+    let room = (across, y - 26.0 - from);
+    let most = if tall { 150.0 } else { 104.0 };
+    let (b, _) = p.fit(&words(s), face::DIAL, room, most, 1.1, Side::Middle);
+    p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 
 /// White as on a screen, the dark of the hall, and the accent on it.

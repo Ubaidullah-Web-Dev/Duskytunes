@@ -28,6 +28,8 @@ pub enum Rail {
     Planet,
     /// Scribbled up and down as far as the song is, with a star at its end.
     Squiggle,
+    /// The minutes of a watch, laid out straight, with its hand on them.
+    Scale,
     /// A groove with marks below it, and a key that is pushed along.
     Groove,
     /// A strip of film with pictures of the cover, in colour as far as the song is.
@@ -56,7 +58,7 @@ impl Rail {
             Rail::Ruler => (14.0, 14.0),
             Rail::Squiggle => (8.0, 8.0),
             Rail::Gems { .. } => (14.0, 14.0),
-            Rail::Groove => (7.0, 7.0),
+            Rail::Groove | Rail::Scale => (7.0, 7.0),
             _ => (0.0, 0.0),
         }
     }
@@ -81,6 +83,8 @@ struct State {
     hot: Fade,
     over: bool,
     glide: Glide,
+    /// Where the pointer is, for rails that show it.
+    at: f32,
 }
 
 fn part(x: f32, b: Rectangle, (first, last): (f32, f32)) -> f64 {
@@ -139,6 +143,9 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
                 s.over = over || s.held;
+                if let Some(p) = cursor.position().filter(|_| s.over) {
+                    s.at = part(p.x, b, self.rail.ends()) as f32;
+                }
                 if s.hot.step(s.over, *now, QUICK) {
                     shell.request_redraw();
                 }
@@ -157,6 +164,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || self.rail == Rail::Squiggle && waits(Kind::Squiggle)
                     || matches!(self.rail, Rail::Gems { .. }) && waits(Kind::Gems)
                     || self.rail == Rail::Strip && waits(Kind::Holes)
+                    || self.rail == Rail::Scale && waits(Kind::Scale)
                 {
                     shell.request_redraw();
                 }
@@ -172,7 +180,8 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
             }
             _ => {}
         }
-        if (over || s.held) != s.over {
+        let moved = matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
+        if (over || s.held) != s.over || moved && over && self.rail == Rail::Scale {
             shell.request_redraw();
         }
     }
@@ -281,6 +290,14 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = s.glide.alive > 0.0 && self.run > 0.0 && !super::fade::still();
                 let inks = [light, on, dark, off, third, ground];
                 scene(Kind::Gems, &p, &inks).live(live).paint(r, b);
+            }
+            Rail::Scale => {
+                let y = (b.height * 0.66).round();
+                let marks = (b.height * 0.34).clamp(6.0, 15.0);
+                let near = if k > 0.0 { s.at } else { -1.0 };
+                let minutes = (self.max / 60.0) as f32;
+                let p = [at, minutes, k, near, y, marks, (b.height * 0.1).min(5.0)];
+                scene(Kind::Scale, &p, &[off, on, third, Color::BLACK]).paint(r, b);
             }
             Rail::Strip => strip(r, b, self.reel.as_ref(), (at, k, s.held), self.inks),
             Rail::Groove => {

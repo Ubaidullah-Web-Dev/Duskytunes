@@ -1311,6 +1311,7 @@ impl App {
                             | Face::Deco
                             | Face::Desktop
                             | Face::Cinema
+                            | Face::Chrono
                     );
                 self.lyrics.held = false;
             }
@@ -1562,7 +1563,15 @@ impl App {
                 self.viz.phase = p;
                 self.save_viz();
             }
-            Message::Call(method, params) => self.request(method, params, Pending::Report),
+            Message::Call(method, params) => {
+                // With nothing loaded, play goes on with the last song.
+                if method == "toggle_pause" && self.pb.now.is_none() {
+                    if let last @ Message::PlayCard(_) = ui::faces::top_song(self).play {
+                        return self.apply(last);
+                    }
+                }
+                self.request(method, params, Pending::Report)
+            }
             Message::SetProvider(p) => {
                 self.request("set_provider", json!({ "provider": p }), Pending::Report);
             }
@@ -4657,6 +4666,18 @@ mod tests {
         let _ = a
             .daemon_event(daemon::Event::Push("auth-changed".into(), json!({ "signedIn": false })));
         assert_eq!(a.personal["recent"].as_object().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn play_goes_on_with_the_last_song_when_nothing_is_loaded() {
+        let (mut a, mut rx) = app();
+        let _ = a.apply(Message::Call("toggle_pause", json!({})));
+        assert_eq!(sent(&mut rx)[0]["method"], "toggle_pause");
+        a.personal = json!({ "recent": { "s": { "id": "s", "kind": "song", "title": "Last" } } });
+        assert_eq!(ui::faces::small(&a).title, "Last");
+        let _ = a.apply(Message::Call("toggle_pause", json!({})));
+        let asked = sent(&mut rx);
+        assert!(!asked.is_empty() && asked.iter().all(|m| m["method"] != "toggle_pause"));
     }
 
     #[test]

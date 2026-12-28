@@ -681,11 +681,17 @@ impl Widget<Message, Theme, Renderer> for Verse {
         if s.key != Some(key) {
             let same = s.song.as_ref().is_some_and(|o| Arc::ptr_eq(o, &self.song));
             let room = (w - 2.0 * self.sing.side()).clamp(60.0, 1160.0);
+            let apart = match face::now() {
+                // The minutes run between the lines.
+                Face::Chrono => 0.66,
+                _ if self.sing.large() => 0.34,
+                _ => 0.42,
+            };
             let mut y = 0.0;
             s.rows = (self.song.lines.iter())
                 .map(|l| {
                     let r = row(l, y, size, font, room);
-                    y += r.size.height + size * if self.sing.large() { 0.34 } else { 0.42 };
+                    y += r.size.height + size * apart;
                     r
                 })
                 .collect();
@@ -831,9 +837,11 @@ impl Widget<Message, Theme, Renderer> for Verse {
                 if come <= 0.0 || yc + half < clip.y || yc - half > clip.y + clip.height {
                     continue;
                 }
-                let near = (yc - b.y).min(b.y + b.height - yc);
-                let clear = come * soft(near / edge + 0.1);
                 let lit = row.lit.at.clamp(0.0, 1.0);
+                // A line in several rows is gone when its outer row is, or that would be cut.
+                let outer = (half - self.sing.size(b.width) * 0.6).max(0.0) * (1.0 - lit);
+                let near = (yc - b.y).min(b.y + b.height - yc) - outer;
+                let clear = come * soft(near / edge + 0.1);
                 // Only a dozen sizes, because every new size means new letters in the text cache.
                 let line = &self.song.lines[i];
                 let pop = if face::now() == Face::Minimal { 0.0 } else { 0.045 }
@@ -890,6 +898,21 @@ impl Verse {
                 // Not while it crosses the words on its way to the next line.
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
+            }
+            Face::Chrono => {
+                let size = self.sing.size(b.width);
+                let foot = top + s.slab.1.at + size * 0.38;
+                let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
+                let marks = alpha(self.ink, 0.3);
+                let at = (b.x + side, foot, wide);
+                return minutes(
+                    r,
+                    at,
+                    size,
+                    done,
+                    clear * (1.0 - runs),
+                    [marks, self.accent, self.ink],
+                );
             }
             // A caption under a film.
             Face::Cinema => {
@@ -1230,6 +1253,7 @@ impl Verse {
                     | Face::Deco
                     | Face::Desktop
                     | Face::Cinema
+                    | Face::Chrono
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1298,6 +1322,9 @@ pub enum Voice {
     Write(Color, Color),
     /// A dark box behind the words, as below a film. It grows as they are sung.
     Caption(Color),
+    /// The minutes of a watch run below the words, with its hand where the voice is: the colour of
+    /// what is sung, and that of the hand.
+    Time(Color, Color),
     /// Selected as it is sung, with the mark of a text field after it.
     Select(Color),
 }
@@ -1542,6 +1569,18 @@ impl Widget<Message, Theme, Renderer> for Sung {
             let rows = rows_of(&s.pieces, words, ms);
             self.draw_caption(r, b, &rows, alpha(c, c.a * come), up);
         }
+        if let (Voice::Time(hot, hand), Some(i)) = (self.voice, s.line) {
+            let words = &self.verse.song.lines[i].words;
+            let ms = if fade::still() { f64::MAX } else { s.ms };
+            for (y, from, to, at) in rows_of(&s.pieces, words, ms) {
+                let foot = b.y + y + up + s.size * (self.leading * 0.5 + 0.62);
+                let done = (at - from) / (to - from).max(1.0);
+                // The hand is only in the row that is sung.
+                let hand = if done > 0.0 && done < 1.0 { hand } else { Color::TRANSPARENT };
+                let inks = [alpha(self.inks.1, 0.55 * self.inks.1.a), hot, hand];
+                minutes(r, (b.x + from, foot, to - from), s.size, done, come, inks);
+            }
+        }
         if let (Voice::Select(c), Some(i), false) = (self.voice, s.line, fade::still()) {
             self.draw_selection(s, r, b, (&self.verse.song.lines[i], alpha(c, come), up));
         }
@@ -1589,6 +1628,30 @@ impl Widget<Message, Theme, Renderer> for Sung {
             self.draw_pencil(s, r, b, &self.verse.song.lines[i], c, *viewport);
         }
     }
+}
+
+/// The marks of a dial below words, lit as far as they are sung. `foot`: where the line lies.
+fn minutes(
+    r: &mut Renderer,
+    (x, foot, wide): (f32, f32, f32),
+    size: f32,
+    done: f32,
+    a: f32,
+    [marks, lit, hand]: [Color; 3],
+) {
+    use crate::widgets::scene::{scene, Kind};
+    const ROOM: f32 = 7.0;
+    if a < 0.01 || wide < 8.0 {
+        return;
+    }
+    let high = (size * 0.19).clamp(4.0, 11.0);
+    let (up, low) = (high * 1.9 + 4.0, 8.0);
+    let area = Rectangle { x: x - ROOM, y: foot - up, width: wide + 2.0 * ROOM, height: up + low };
+    let shade = Color { a: hand.a * a, ..Color::BLACK };
+    let at = if done > 0.0 { done } else { -1.0 };
+    let p = [at, 0.0, 0.0, -1.0, up, high, high * 0.22];
+    let inks = [alpha(marks, marks.a * a), alpha(lit, lit.a * a), alpha(hand, hand.a * a), shade];
+    scene(Kind::Scale, &p, &inks).paint(r, area);
 }
 
 /// The rows of a line: how far down each is, where it begins and ends, and where the song is in it.
@@ -1909,7 +1972,7 @@ impl Sung {
         };
         let foot = at.y + size * self.leading * 0.5 + size * 0.43;
         match self.voice {
-            Voice::Caption(_) => {
+            Voice::Caption(_) | Voice::Time(..) => {
                 let part =
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
                 put(r, wait, 1.0, clip);

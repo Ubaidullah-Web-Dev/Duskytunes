@@ -48,6 +48,12 @@ enum Act {
         by: String,
         up: f32,
     },
+    /// A small window in steel comes up, and the name rolls into it like the date.
+    Dates {
+        title: String,
+        by: String,
+        up: f32,
+    },
     /// A train runs through, this far above the lower edge.
     Passes {
         up: f32,
@@ -119,6 +125,16 @@ pub fn claps(
     Flourish { key: key_of(key), act: Act::Claps { title: title.into(), by: by.into(), up }, inks }
 }
 
+pub fn dates(
+    key: impl Hash,
+    title: impl Into<String>,
+    by: impl Into<String>,
+    up: f32,
+    inks: [Color; 3],
+) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Dates { title: title.into(), by: by.into(), up }, inks }
+}
+
 pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Passes { up }, inks }
 }
@@ -141,6 +157,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Chrono => 760,
                 Face::Magazine | Face::Glass => 560,
                 Face::Arcade => 420,
                 _ => 460,
@@ -153,6 +170,7 @@ impl Flourish {
             Act::Signed => 1500,
             Act::Crossed => 1900,
             Act::Claps { .. } => 1900,
+            Act::Dates { .. } => 2300,
             Act::Lands { .. } => 560,
         })
     }
@@ -324,6 +342,71 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         r.fill_text(words(word, 16.0, *font), at, Color::WHITE, bounds);
                     });
                 }
+            }
+            Act::Dates { title, by, up } => {
+                let [steel, dial, print] = self.inks;
+                let chars = |s: &str| s.chars().count() as f32 * 0.47;
+                let w =
+                    (chars(title) * 27.0 + 56.0).clamp(230.0, (b.width - 40.0).clamp(230.0, 460.0));
+                let h = 58.0;
+                let come = 1.0 - (1.0 - (s.t / 0.14).min(1.0)).powi(3);
+                let go = ((s.t - 0.86) / 0.14).clamp(0.0, 1.0).powi(2);
+                let foot = b.y + b.height - up;
+                let area = Rectangle {
+                    x: b.center_x() - w / 2.0,
+                    y: foot - (h + 16.0) * (come - go),
+                    width: w,
+                    height: h,
+                };
+                let Some(room) = clip.intersection(&Rectangle { height: b.height - up, ..b })
+                else {
+                    return;
+                };
+                let plate = |r: &mut Renderer, bounds: Rectangle, c: Color, round: f32| {
+                    let border = iced::Border { radius: round.into(), ..Default::default() };
+                    let q = renderer::Quad { bounds, border, snap: false, ..Default::default() };
+                    r.fill_quad(q, c);
+                };
+                let inside = area.shrink(6.0);
+                r.with_layer(room, |r| {
+                    plate(r, area.expand(1.0), fade(Color::BLACK, 0.35), 9.0);
+                    plate(r, area, steel, 8.0);
+                    let lit = crate::theme::mix(steel, Color::WHITE, 0.55);
+                    plate(r, Rectangle { height: 1.5, ..area.shrink([0.0, 8.0]) }, lit, 0.0);
+                    plate(r, inside, dial, 3.0);
+                });
+                let Some(cut) = inside.intersection(&room) else { return };
+                r.with_layer(cut, |r| {
+                    // Two turns of the wheel: the name, then who it is by. Each flies past its
+                    // place a little and falls back.
+                    let turn = |from: f32| {
+                        let t = ((s.t - from) / 0.13).clamp(0.0, 1.0) - 1.0;
+                        1.0 + 2.1 * t.powi(3) + 1.1 * t.powi(2)
+                    };
+                    let at = turn(0.13) + turn(0.52);
+                    let pitch = inside.height;
+                    for (i, s) in ["Next", title, by].into_iter().enumerate() {
+                        let y = inside.center_y() + (at - i as f32) * pitch;
+                        if (y - inside.center_y()).abs() >= pitch {
+                            continue;
+                        }
+                        let size = (inside.width / (chars(s) + 0.6).max(0.1)).clamp(15.0, 27.0);
+                        let c = if i == 1 { print } else { fade(print, 0.72) };
+                        let mut t = words(s, size, face::DIAL);
+                        let mut to = Point::new(inside.center_x(), y);
+                        if chars(s) * size > inside.width - 8.0 {
+                            t.align_x = text::Alignment::Left;
+                            to.x = inside.x + 8.0;
+                        }
+                        r.fill_text(t, to, c, cut);
+                    }
+                    // The edge of the window throws its shade on the wheel.
+                    for i in 0..4 {
+                        let y = inside.y + i as f32 * 1.5;
+                        let shade = Rectangle { y, height: 1.5, ..inside };
+                        plate(r, shade, fade(Color::BLACK, 0.22 - 0.05 * i as f32), 0.0);
+                    }
+                });
             }
             Act::Claps { title, by, up } => {
                 let w = (b.width * 0.2).clamp(210.0, 300.0);

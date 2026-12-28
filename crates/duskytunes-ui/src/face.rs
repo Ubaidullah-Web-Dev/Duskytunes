@@ -24,6 +24,7 @@ pub enum Face {
     Deco,
     Desktop,
     Cinema,
+    Chrono,
 }
 use Face::*;
 
@@ -77,6 +78,8 @@ pub const TYPED: Font = Font::with_name("Dt Typed");
 pub const MARQUEE: Font = Font::with_name("Dt Marquee");
 pub const DECO: Font = Font::with_name("Dt Deco");
 pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
+/// Cut like the letters on old dials.
+pub const DIAL: Font = Font::with_name("Dt Dial");
 /// Tall and narrow, as on film posters.
 pub const TITLE: Font = Font::with_name("Dt Title");
 /// The plain letters every old computer had. The clock of the player has those of the arcade.
@@ -91,9 +94,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 14] = [
+    pub const ALL: [Face; 15] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema,
+        Deco, Desktop, Cinema, Chrono,
     ];
 
     pub fn key(self) -> &'static str {
@@ -112,6 +115,7 @@ impl Face {
             Deco => "deco",
             Desktop => "desktop",
             Cinema => "cinema",
+            Chrono => "chrono",
         }
     }
     pub fn name(self) -> &'static str {
@@ -130,6 +134,7 @@ impl Face {
             Deco => "Deco",
             Desktop => "Desktop",
             Cinema => "Cinema",
+            Chrono => "Chrono",
         }
     }
     /// What it draws to the sound on its home page.
@@ -149,6 +154,7 @@ impl Face {
             Deco => "the rays of the stage",
             Desktop => "the lamps of the player",
             Cinema => "the light of the projector",
+            Chrono => "the marks of the watch",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -171,6 +177,7 @@ impl Face {
             Deco => "A theatre in gold and emerald",
             Desktop => "Windows, folders and a taskbar, as in 1995",
             Cinema => "Your song as a film on the wide screen",
+            Chrono => "A fine watch, and its large hand is your song",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -198,6 +205,7 @@ impl Face {
             Deco => cut!("DtMarquee-Regular", "DtDeco-Regular", "DtDeco-SemiBold"),
             Desktop => cut!("DtSystem-Regular", "DtSystem-Bold", "DtPress-Regular"),
             Cinema => cut!("DtTitle-Regular", "DtOrbit-Regular", "DtOrbit-SemiBold"),
+            Chrono => cut!("DtDial-Regular"),
         }
     }
     pub fn text(self) -> Option<Font> {
@@ -216,6 +224,7 @@ impl Face {
             Deco => DECO,
             Desktop => SYSTEM,
             Cinema => ORBIT,
+            Chrono => DIAL,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -234,6 +243,7 @@ impl Face {
             Deco => DECO_BOLD,
             Desktop => SYSTEM_BOLD,
             Cinema => ORBIT_BOLD,
+            Chrono => DIAL,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -252,6 +262,7 @@ impl Face {
             Deco => MARQUEE,
             Desktop => SYSTEM_BOLD,
             Cinema => TITLE,
+            Chrono => DIAL,
         })
     }
 
@@ -270,6 +281,7 @@ impl Face {
             Deco => (steps(5.0), steps(12.0)),
             Desktop => (RAISED, RAISED),
             Cinema => (2.0, 4.0),
+            Chrono => (6.0, 10.0),
         })
     }
     pub fn line(self) -> f32 {
@@ -281,7 +293,7 @@ impl Face {
     }
 
     pub fn drawn_dark(self) -> bool {
-        matches!(self, Lithic | Glass | Arcade | Cosmos | Deco | Cinema)
+        matches!(self, Lithic | Glass | Arcade | Cosmos | Deco | Cinema | Chrono)
     }
     pub fn colours(self, dark: bool) -> Option<Palette> {
         // In order: background, raised background, text, quiet text, buttons, text on buttons,
@@ -348,6 +360,11 @@ impl Face {
             Cinema => (
                 ["#ece6da", "#f8f4eb", "#17130f", "#655b4f", "#17130f", "#f8f4eb", "#ab4517"],
                 ["#0a0908", "#191613", "#f3ead8", "#a89d8b", "#f3ead8", "#0a0908", "#f0935a"],
+            ),
+            // Blued steel on a silver dial by day, rose gold on slate by night.
+            Chrono => (
+                ["#e9e7e2", "#f6f4ef", "#1d242c", "#5a626b", "#1d4a8c", "#ffffff", "#1d4a8c"],
+                ["#1a2027", "#252d37", "#f2ede2", "#a3a9ae", "#e0b983", "#1a2027", "#e0b983"],
             ),
         };
         let [paper, paper_lift, ink, ink_dim, bone, ink_on_bone, sun] =
@@ -464,6 +481,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#f0935a", "#4fa6a4", "#dcae4b", "#7288c4", "#cf5a4a", "#8f9aa3"]
             }
             Cinema => ["#ab4517", "#1f6e6d", "#a8761a", "#2c3f74", "#93261c", "#4c565e"],
+            // Rose gold, then the lacquers dials are made in, and silver.
+            Chrono if t.paper_dark() => {
+                ["#e0b983", "#6f9be0", "#cf6a68", "#6fae8c", "#d98f62", "#c5ccd4"]
+            }
+            Chrono => ["#1d4a8c", "#9a6a24", "#8f2f35", "#2f6650", "#a4552c", "#56606b"],
             Arcade => ["#ffd23f", "#4be08a", "#6fd3ff", "#ff6b6b", "#ff9f5a", "#ff7ac8"],
             _ => ["#17aef5", "#ff3b2f", "#ffd60a", "#1fc36a", "#ff8a1f", "#b06bff"],
         }

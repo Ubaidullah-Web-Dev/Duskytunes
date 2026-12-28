@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Chrono => (460.0, 1.5),
             _ => (620.0, 1.8),
         };
         if worn() == Face::Desktop {
@@ -347,6 +348,43 @@ impl Look {
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
             }
+            Face::Chrono => {
+                // Minutes along the lower edge, which rise around the hand under the pointer.
+                let far = clear(self.accent, 0.03 * k);
+                quad(
+                    r,
+                    b,
+                    plain(round(self.radius)),
+                    beam(b, g.x.at, clear(self.accent, 0.15 * k), far),
+                );
+                if g.goal[3] == row.y + row.height {
+                    const STEP: f32 = 7.0;
+                    let u = under(1.0);
+                    let x = g.x.at.clamp(u.x + 10.0, (u.x + u.width - 10.0).max(u.x + 10.0));
+                    let from = ((x - 170.0 - u.x) / STEP).max(1.0) as i32;
+                    let to = ((x + 170.0 - u.x) / STEP).min(u.width / STEP - 1.0) as i32;
+                    for i in from..=to {
+                        let at = u.x + i as f32 * STEP;
+                        let near = (-((at - x) / 58.0).powi(2)).exp();
+                        let bold = i % 5 == 0;
+                        let h = (2.0 + 9.0 * near) * if bold { 1.0 } else { 0.62 } * k;
+                        let w = if bold { 1.6 } else { 1.0 };
+                        let mark =
+                            Rectangle { x: at - w / 2.0, y: u.y + 1.0 - h, width: w, height: h };
+                        let c = crate::theme::mix(self.ink, self.accent, near);
+                        quad(r, mark, plain(0.0), clear(c, near.powf(0.6) * 0.75 * k));
+                    }
+                    let h = 16.0 * k;
+                    let bounds = Rectangle { x: x - 1.25, y: u.y + 1.0 - h, width: 2.5, height: h };
+                    let q = renderer::Quad {
+                        bounds,
+                        border: plain(1.0),
+                        snap: false,
+                        ..Default::default()
+                    };
+                    r.fill_quad(q, clear(self.accent, k));
+                }
+            }
             Face::Cinema => {
                 // The projector stands at the left end of the row and shines behind the words, as
                 // far as the pointer is.
@@ -495,6 +533,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
                         | Face::Cosmos
                         | Face::Deco
                         | Face::Cinema
+                        | Face::Chrono
                 ) && (p.x - s.x).abs() > 3.0
             })
         {

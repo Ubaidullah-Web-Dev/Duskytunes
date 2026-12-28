@@ -237,20 +237,29 @@ pub fn focus(app: &App) -> El<'_> {
         "" => "pause",
         f => f,
     };
-    let veil = container(icon(icon_now, fs::TITLE).color(Color::WHITE))
-        .center(art)
-        .style(plate_bare(alpha(Color::BLACK, 0.4), l.slab()));
     let f = face::now();
+    // A dark square would stand over covers of another shape.
+    let square = matches!(f, Face::Lithic | Face::Minimal | Face::Magazine | Face::Metro);
+    let sign = icon(icon_now, fs::TITLE).color(Color::WHITE);
+    let veil = if square {
+        container(sign).center(art).style(plate_bare(alpha(Color::BLACK, 0.4), l.slab()))
+    } else {
+        let spot = container(sign).center(96).style(plate_bare(alpha(Color::BLACK, 0.5), 48.0));
+        container(spot).center(art)
+    };
+    let mut films = None;
     let cover = match f {
         Face::Lithic => playing_cover(app, FRONT, &t.thumbnail(), art, l.slab()),
         Face::Scrapbook => super::faces::scrapbook::large(app, &t.thumbnail(), (art * 0.8).round()),
         Face::Deco if !app.film.showing() => {
             super::faces::deco::framed_now(app, FRONT, &t.thumbnail(), (art * 0.92).round())
         }
+        Face::Chrono if !app.film.showing() => {
+            films = super::film::switch(app, 400.0);
+            super::faces::chrono::watch(app, FRONT, art, app.playing())
+        }
         _ => playing_cover(app, FRONT, &t.thumbnail(), art, super::theatre::round(art)),
     };
-    // A dark square would stand over covers of another shape.
-    let square = matches!(f, Face::Lithic | Face::Minimal | Face::Magazine | Face::Metro);
     let cover: El = if app.film.showing() || !square && app.flash.is_empty() {
         cover
     } else if app.flash.is_empty() {
@@ -268,6 +277,7 @@ pub fn focus(app: &App) -> El<'_> {
         eyebrow(source(app, &t.id()), l.ink_faint())
     ]
     .spacing(4)
+    .push(films.map(|s| container(s).padding([8, 0])))
     .align_x(Center)
     .width(art.max(260.0));
     let left_w = (w * 0.39).round().max(art);
@@ -365,6 +375,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Scrapbook
             | Face::Deco
             | Face::Cinema
+            | Face::Chrono
     );
     let behind: El = match &app.room {
         _ if own => {

@@ -47,12 +47,13 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Chrono => 6.0,
     }
 }
 pub fn height() -> f32 {
     match face::now() {
         Face::Material | Face::Comic => 28.0,
-        Face::Glass | Face::Deco | Face::Cosmos | Face::Metro | Face::Cinema => 24.0,
+        Face::Glass | Face::Deco | Face::Cosmos | Face::Metro | Face::Cinema | Face::Chrono => 24.0,
         Face::Scrapbook | Face::Desktop => 26.0,
         _ => 20.0,
     }
@@ -402,6 +403,29 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Chrono => {
+            // The marks of a dial, laid out straight, and a polished baton on them.
+            let flat = edge(none, 0.0, 0.0);
+            let n = ((long - 12.0) / 6.0).floor().max(2.0);
+            let pitch = (long - 12.0) / n;
+            for i in 0..=n as usize {
+                let a = 6.0 + i as f32 * pitch;
+                let lit = a >= lo - 0.5 && a <= hi + 0.5;
+                let bold = i % 5 == 0;
+                let tall = if bold { 12.0 } else { 7.0 } * u;
+                let ink = if lit { c.accent } else { alpha(c.ink, if bold { 0.55 } else { 0.34 }) };
+                h.knob(a, (if bold { 1.8 } else { 1.1 }, tall), ink, flat);
+            }
+            if let Some(z) = rest {
+                h.knob(z, (2.0, 18.0 * u), alpha(c.ink, 0.8), flat);
+            }
+            let (wide, tall) = (7.0 + 2.0 * k, (21.0 + 2.0 * k) * u.max(0.8));
+            h.knob(x, (wide + 4.0, tall + 4.0), c.paper, edge(none, 0.0, 2.0));
+            let (light, dark) =
+                (mix(c.accent, Color::WHITE, 0.34), mix(c.accent, Color::BLACK, 0.14));
+            h.knob(x, (wide, tall), if held { light } else { dark }, edge(none, 0.0, 1.0));
+            h.part([x - wide / 2.0, wide / 2.0, 0.0, tall], light, edge(none, 0.0, 1.0));
         }
         Face::Cinema => {
             // A strip of film with a row of holes, and the gate that one picture is in.

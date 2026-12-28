@@ -179,7 +179,8 @@ impl<M> Button<'_, M> {
     /// The sun turns by itself, and light runs over the gold.
     fn turns(&self) -> bool {
         use crate::face::Face;
-        let alive = matches!(crate::face::now(), Face::Cosmos | Face::Deco | Face::Cinema);
+        let alive =
+            matches!(crate::face::now(), Face::Cosmos | Face::Deco | Face::Cinema | Face::Chrono);
         alive && self.seal.is_some_and(|s| s.playing) && !still()
     }
 }
