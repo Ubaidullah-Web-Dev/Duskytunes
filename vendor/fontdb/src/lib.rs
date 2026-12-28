@@ -516,7 +516,32 @@ impl Database {
                 })
                 .or_insert((odd, face.id));
         }
-        let keep: std::collections::HashSet<ID> = best.into_values().map(|(_, id)| id).collect();
+        // Whole lines are written in these, so they get a bold one too.
+        const SUNG: [&str; 14] = [
+            "Noto Sans",
+            "Noto Sans Arabic",
+            "Noto Sans Bengali",
+            "Noto Sans CJK HK",
+            "Noto Sans CJK JP",
+            "Noto Sans CJK KR",
+            "Noto Sans CJK SC",
+            "Noto Sans CJK TC",
+            "Noto Sans Devanagari",
+            "Noto Sans Gurmukhi",
+            "Noto Sans Hebrew",
+            "Noto Sans Tamil",
+            "Noto Sans Telugu",
+            "Noto Sans Thai",
+        ];
+        let mut keep: std::collections::HashSet<ID> =
+            best.into_values().map(|(_, id)| id).collect();
+        for (_, face) in self.faces.iter() {
+            let sung = face.families.first().is_some_and(|(name, _)| SUNG.contains(&name.as_str()));
+            let upright = face.style == Style::Normal && face.stretch == Stretch::Normal;
+            if sung && upright && face.weight == Weight::BOLD {
+                keep.insert(face.id);
+            }
+        }
         let faces = std::mem::take(&mut self.faces);
         for (_, mut face) in faces {
             if keep.contains(&face.id) || matches!(face.source, Source::Binary(_)) {

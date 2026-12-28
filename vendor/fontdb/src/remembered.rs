@@ -7,7 +7,7 @@ use std::convert::TryFrom;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const HEAD: &str = "duskytunes fonts 1";
+const HEAD: &str = "duskytunes fonts 2";
 const END: &str = "end";
 const STRETCHES: [Stretch; 9] = [
     Stretch::UltraCondensed,
