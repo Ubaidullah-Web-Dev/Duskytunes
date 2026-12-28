@@ -62,7 +62,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     let center = input.center;
 
     var corners4 = input.border_radius;
-    if (corners4.x > 1.9e7) {
+    let sliced = corners4.x > 5.0e7;
+    if (corners4.x > 1.9e7 && !sliced) {
         out.dark = vec4(unpacked(corners4.y), (corners4.w % 100.0) / 99.0);
         out.light = vec4(unpacked(corners4.z), 1.0);
         corners4 = vec4(floor(corners4.w / 100.0) / 4.0);
@@ -87,6 +88,11 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         // Only the parts of a picture too large for one page are snapped here.
         out.tilted = 1.0 + f32(input.snap);
         out.local = globals.scale_factor * local;
+        if (sliced) {
+            // Which part of the picture shows (`slicing.rs`), and how far one pixel is in it.
+            out.border_radius = input.border_radius;
+            out.light = vec4(input.atlas_scale / (tile.zw * globals.scale_factor), globals.scale_factor * half.y, 1.0);
+        }
         return out;
     }
 
@@ -158,8 +164,78 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return out;
 }
 
+// Duskytunes: a picture of which only a part shows, or which is bent (`slicing.rs`).
+fn chance(p: vec2<f32>) -> f32 {
+    var q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+fn rough(x: f32) -> f32 {
+    let i = floor(x);
+    let f = x - i;
+    return mix(chance(vec2(i, 3.0)), chance(vec2(i + 1.0, 3.0)), f) - 0.5;
+}
+fn sliced(input: VertexOutput) -> vec4<f32> {
+    let kind = i32(round((input.border_radius.x - 6.0e7) / 1.0e6));
+    let a = input.border_radius.y;
+    let b = input.border_radius.z;
+    let c = input.border_radius.w;
+    let h = input.light.z;
+    let half = input.clip_bounds.zw / 2.0;
+    let q = input.local / h;
+    let along = vec2(cos(a), sin(a));
+    var by = vec2(0.0);
+    var see = 1.0;
+    switch kind {
+        case 0: {
+            let d = dot(q, along);
+            see = clamp((d - b) * h + 0.5, 0.0, 1.0) * clamp((c - d) * h + 0.5, 0.0, 1.0);
+        }
+        case 1, 6: {
+            // How much is there at this place.
+            let x = 0.5 + 0.5 * sign(c) * input.local.x / half.x;
+            let there = b * (1.0 + abs(c)) - abs(c) * x;
+            if (kind == 1) {
+                see = clamp((there - chance(floor(q / a) + 40.0)) * 9.0, 0.0, 1.0);
+            } else {
+                let g = vec2(q.x + q.y, q.y - q.x) * 0.70710678 / a;
+                let r = clamp(there, 0.0, 1.1) * 0.74;
+                see = clamp((r - length(fract(g) - 0.5)) * a * h + 0.5, 0.0, 1.0) * step(0.001, r);
+            }
+        }
+        case 2: {
+            let f = fract(dot(q, along) / b + 0.5) * b * h;
+            see = max(clamp(c * b * h - f + 0.5, 0.0, 1.0) * clamp(f + 0.5, 0.0, 1.0), step(0.999, c)) * step(0.001, c);
+        }
+        case 3: { see = 1.0 - smoothstep(a - b, a, length(q)); }
+        case 4: { see = 1.0 - smoothstep(b - c, b, dot(q, along)); }
+        case 5: {
+            let x = q.y * along.x - q.x * along.y;
+            let edge = b + (rough(x * 5.0) + rough(x * 17.0 + 9.0) * 0.45 + rough(x * 61.0) * 0.14) * abs(c);
+            see = clamp(sign(c) * (edge - dot(q, along)) * h + 0.5, 0.0, 1.0);
+        }
+        case 7: { by = (floor(q / a) + 0.5) * a - q; }
+        case 8: {
+            by = a * vec2(sin(q.y * 6.2832 / b + c), 0.45 * cos(q.x * 6.2832 / b + c * 1.3));
+        }
+        default: { by.x = b * (chance(vec2(floor(q.y / a) + 60.0, c)) * 2.0 - 1.0); }
+    }
+    if (see <= 0.0) { discard; }
+    let uv = input.uv + by * h * input.light.xy;
+    let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));
+    let there = clamp(uv, input.atlas.xy + texel, input.atlas.zw - texel);
+    // The picture may end before its box does.
+    let own = all(uv >= input.atlas.xy) && all(uv <= input.atlas.zw);
+    let off = max(abs(input.local.x) - half.x, abs(input.local.y) - half.y);
+    let colour = textureSampleLevel(u_texture, u_sampler, there, input.layer, 0.0);
+    return colour * vec4<f32>(1.0, 1.0, 1.0, see * clamp(0.5 - off, 0.0, 1.0) * input.opacity * f32(own));
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    if (input.border_radius.x > 5.0e7) {
+        return sliced(input);
+    }
     if (input.tilted > 0.5) {
         let off = rounded_box_sdf(-2.0 * input.local, input.clip_bounds.zw, input.border_radius * 2.0) / 2.0;
         let texel = 0.5 / vec2<f32>(textureDimensions(u_texture));

@@ -22,7 +22,7 @@ pub fn toned(dark: Color, light: Color, k: f32, round: f32) -> Radius {
     }
 }
 
-/// Such corners must not be scaled with the picture.
+/// Such corners, and those of `slicing.rs`, must not be scaled with the picture.
 pub(crate) fn is_toned(r: &Radius) -> bool {
-    r.top_left == FLAG
+    r.top_left >= FLAG
 }

@@ -24,6 +24,7 @@
 #![allow(missing_docs)]
 pub mod fading;
 pub mod shining;
+pub mod slicing;
 pub mod tilting;
 pub mod toning;
 pub mod layer;
@@ -910,8 +911,9 @@ impl core::image::Renderer for Renderer {
         mut clip_bounds: Rectangle,
     ) {
         image.opacity *= fading::seen();
-        if let Some(angle) = tilting::turned(&mut bounds, &mut clip_bounds) {
-            image.rotation = crate::core::Radians(angle);
+        let angle = tilting::turned(&mut bounds, &mut clip_bounds);
+        if angle.is_some() || slicing::is_cut(&image.border_radius) {
+            image.rotation = crate::core::Radians(angle.unwrap_or(tilting::FLAG));
             image.snap = false;
         }
         let (layer, transformation) = self.layers.current_mut();

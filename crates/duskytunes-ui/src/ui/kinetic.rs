@@ -3,6 +3,9 @@
 //! pictures by a thread of their own ahead of time, because letters cannot be turned or grown
 //! smoothly.
 
+mod tricks;
+
+use self::tricks::{Beat, Piece, Plan, Trick, Word};
 use super::kit::Look;
 use super::print::{self, Side};
 use super::verse::{Song, Verse};
@@ -20,6 +23,7 @@ use iced::{
     Theme, Vector,
 };
 use iced_wgpu::pictures::Pixels;
+use iced_wgpu::slicing::Cut;
 use iced_wgpu::tilting::tilted;
 use image::RgbaImage;
 use std::collections::HashMap;
@@ -33,12 +37,18 @@ use std::time::{Duration, Instant};
 const OUT: f64 = 420.0;
 const STAYS: f64 = 2600.0;
 /// How long the way in of the slowest word takes (ms).
-const COMES: f64 = 1200.0;
+const COMES: f64 = 1300.0;
 /// How long before that the pictures of a line are made (ms).
 const EARLY: f64 = 900.0;
 /// The time between two frames while nothing moves quickly.
 const CALM: Duration = Duration::from_millis(32);
-/// The camera sets off this long before a word comes (ms). A slow one earlier, so that it is there.
+/// After this many ms a camera with a quickness of 1 is there, but for the last few pixels.
+const ARRIVES: f64 = 5200.0;
+/// How long the camera likes to take from one line to the next (ms).
+fn flight() -> f64 {
+    ARRIVES / f64::from(lens().quick)
+}
+/// The camera makes room for a word this long before it comes (ms).
 fn ahead() -> f64 {
     (2600.0 / f64::from(lens().quick)).max(400.0) + way().lead
 }
@@ -48,8 +58,6 @@ const MOST: usize = 9;
 const SHARP: f32 = 330.0;
 /// Empty room around the letters of a picture, in letter sizes.
 const ROOM: f32 = 0.34;
-/// In how many steps the front of a brush stroke gets thinner.
-const STROKE: usize = 12;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Token {
@@ -75,17 +83,38 @@ struct Shot {
     /// The word that is held longest.
     strong: Option<usize>,
     rtl: bool,
+    plan: Plan,
+    /// How long before it is sung a word sets off, and how long the line takes to leave (ms).
+    lead: f64,
+    out: f64,
+    /// When the camera sets off to it, and how quickly it has to go to be there in time.
+    fly: f64,
+    quick: f32,
 }
 
 impl Shot {
     fn from(&self) -> f64 {
         self.words[0].from
     }
-    /// How far along a word is, in ms. It is there when this reaches `Way::lead`, which is exactly
-    /// when it is sung.
+    /// When something moves for the first time.
+    fn begins(&self) -> f64 {
+        self.fly.max(self.from() - 2500.0).min(self.sets_off())
+    }
+    fn gone(&self) -> f64 {
+        self.leave + self.out
+    }
+    /// When its first word sets off.
+    fn sets_off(&self) -> f64 {
+        self.from() - self.lead
+    }
+    /// How far along a word is, in ms. It is there when this reaches `lead`, which is exactly when
+    /// it is sung.
     fn since(&self, i: usize, ms: f64) -> f64 {
         let w = &self.words[i];
-        (ms - w.from) / w.haste + way().lead
+        (ms - w.from) / w.haste + self.lead
+    }
+    fn way(&self) -> Way {
+        Way { stairs: self.plan.stairs, ..way() }
     }
 }
 
@@ -140,12 +169,45 @@ fn shots(song: &Song, lead: f64) -> Vec<Shot> {
             leave: p[p.len() - 1].to + STAYS,
             words: p.to_vec(),
             rtl,
+            plan: Plan::plain(),
+            lead,
+            out: OUT,
+            fly: f64::MIN,
+            quick: lens().quick,
         }));
     }
+    // The same song always looks the same, and every other song different.
+    let song = all.iter().take(3).flat_map(|s: &Shot| &s.words).flat_map(|w| w.text.bytes());
+    let song = song.fold(7usize, |a, b| (a * 31 + usize::from(b)) % 9973);
+    for i in 0..all.len() {
+        let mut plan = tricks::plan(song, i);
+        let want = tricks::lead(plan.comes, lead).max(lead);
+        let last = i.checked_sub(1).and_then(|k| all[k].words.last()).map_or(-1e6, |w| w.from);
+        // When there is no time between two lines, the quick way in has to do.
+        if all[i].from() - last < want + 260.0 {
+            plan.comes = Trick::Own;
+        }
+        all[i].lead = if plan.comes == Trick::Own { lead } else { want };
+        all[i].plan = plan;
+    }
     for i in 1..all.len() {
-        let next: f64 = all[i].from() - lead;
-        let last = all[i - 1].words.last().map_or(0.0, |w| w.from);
-        all[i - 1].leave = all[i - 1].leave.min((next - 60.0).max(last + 140.0));
+        let next: f64 = all[i].sets_off();
+        let words = &all[i - 1].words;
+        let (last, end) = words.last().map_or((0.0, 0.0), |w| (w.from, w.to));
+        // Early enough to be seen before the camera has flown on, and for that to arrive.
+        let sung = all[i].from();
+        let calm = (sung - flight()).max(end + 150.0);
+        let soon = (next - 60.0 - OUT * 0.8).min(calm).max(last + 200.0);
+        let leave = soon.min(next - 60.0).max(last + 140.0);
+        let old = &mut all[i - 1];
+        if leave < old.leave {
+            old.leave = leave;
+            // When it is late, it is quicker, so that it does not stand behind the next words.
+            old.out = (next + 0.3 * (sung - next) - leave).clamp(200.0, OUT);
+        }
+        let fly = (sung - flight()).max(old.leave + 30.0).min(next);
+        all[i].fly = fly;
+        all[i].quick = ((ARRIVES / (sung - fly).max(1.0)) as f32).clamp(lens().quick, 14.0);
     }
     all
 }
@@ -176,6 +238,8 @@ struct Way {
     /// sets off this long before it is sung.
     lead: f64,
     capitals: bool,
+    /// Every row begins further in than the one above it.
+    stairs: bool,
 }
 
 fn way() -> Way {
@@ -188,6 +252,7 @@ fn way() -> Way {
         loose: 0.0,
         lead: 90.0,
         capitals: false,
+        stairs: false,
     };
     match face::now() {
         Face::Lithic => Way { side: Side::Left, most: 0.26, lead: 215.0, ..base },
@@ -307,6 +372,19 @@ struct View {
     roll: f32,
 }
 
+/// How much of the way of the camera a line that leaves goes by itself.
+const DRAG: f32 = 0.3;
+
+impl View {
+    fn towards(self, o: View, k: f32) -> View {
+        View {
+            at: self.at + (o.at - self.at) * k,
+            zoom: self.zoom * (o.zoom / self.zoom).powf(k),
+            roll: self.roll + (o.roll - self.roll) * k,
+        }
+    }
+}
+
 /// A camera that is always on its way somewhere and never jerks: every value has its speed.
 #[derive(Debug, Clone, Copy, Default)]
 struct Camera {
@@ -345,7 +423,7 @@ struct Eye {
     /// The middle of the screen.
     mid: Point,
     view: View,
-    /// Where the line that is drawn begins in the world.
+    /// How far the line lags behind while the camera flies.
     line: Vector,
     /// How much room a line has.
     room: Size,
@@ -365,6 +443,10 @@ impl Eye {
     /// How visible something is that reaches down to `y`.
     fn clears(&self, y: f32) -> f32 {
         1.0 - soft((y - self.foot() - 8.0) / 60.0)
+    }
+    /// Boxes cannot be turned, so they are gone while the line stands askew.
+    fn straight(&self) -> f32 {
+        1.0 - soft((self.view.roll.abs() - 0.13) / 0.2)
     }
     /// The same box where it is seen. It is not turned.
     fn frame(&self, b: Rectangle) -> Rectangle {
@@ -460,6 +542,9 @@ fn compose(wide: &[f32], w: Way, room: Size, rtl: bool, seed: usize) -> Vec<Plac
             Side::Middle => (room.width - full) / 2.0,
             _ => room.width - full,
         };
+        if w.stairs && !w.poster && rows.len() > 1 {
+            x = (room.width - full) * r as f32 / (rows.len() - 1) as f32;
+        }
         for i in *a..*b {
             let own = wide[i] * s;
             let left = if rtl { room.width - x - own } else { x };
@@ -595,6 +680,10 @@ fn printed(job: Job) -> Option<Pic> {
 
 /// How wide a word is at size 1.
 fn wide_of(text: &str, font: Font) -> f32 {
+    measured(text, font).0
+}
+/// The same, and where its letters begin and end.
+fn measured(text: &str, font: Font) -> (f32, Vec<f32>) {
     use iced::advanced::text::{self, Paragraph as _};
     const AT: f32 = 100.0;
     let p = <Renderer as text::Renderer>::Paragraph::with_text(text::Text {
@@ -608,7 +697,32 @@ fn wide_of(text: &str, font: Font) -> f32 {
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::None,
     });
-    p.min_bounds().width / AT
+    let wide = p.min_bounds().width / AT;
+    // Letters that hold hands are not pulled apart.
+    let joined = |c: char| matches!(u32::from(c), 0x0590..=0x10ff | 0x1780..=0x18af);
+    if text.chars().any(joined) {
+        return (wide, vec![0.0, wide]);
+    }
+    let mut edges: Vec<f32> = Vec::new();
+    for run in p.buffer().layout_runs() {
+        let mut was = usize::MAX;
+        for g in run.glyphs.iter().filter(|g| g.w > 0.0) {
+            if g.start != was {
+                edges.push(g.x / AT);
+            }
+            was = g.start;
+        }
+    }
+    edges.push(wide);
+    (wide, edges)
+}
+/// How far the letters lean to the right.
+fn slant(font: Font) -> f32 {
+    match font {
+        face::DIDONE_LARGE_IT => 0.227,
+        face::RACE_LOUD => 0.122,
+        _ => 0.0,
+    }
 }
 
 const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
@@ -783,6 +897,9 @@ struct Pose {
     by: Vector,
     turn: f32,
     grow: f32,
+    /// How much wider and taller it is, 0 when it is seen from its side.
+    wide: f32,
+    tall: f32,
     see: f32,
     /// How much is out of focus.
     ghost: f32,
@@ -796,6 +913,8 @@ const REST: Pose = Pose {
     by: Vector::ZERO,
     turn: 0.0,
     grow: 1.0,
+    wide: 1.0,
+    tall: 1.0,
     see: 1.0,
     ghost: 0.0,
     part: [0.0, 0.0, 1.0, 1.0],
@@ -1034,6 +1153,8 @@ impl Pose {
             by: self.by + o.by,
             turn: self.turn + o.turn,
             grow: self.grow * o.grow,
+            wide: self.wide * o.wide,
+            tall: self.tall * o.tall,
             see: self.see * o.see,
             ghost: self.ghost.max(o.ghost),
             part: [
@@ -1184,8 +1305,12 @@ fn spelled(s: &str) -> String {
 struct Set {
     shot: usize,
     places: Vec<Place>,
+    /// Where the letters of each word are, at size 1.
+    edges: Vec<Vec<f32>>,
     pics: Vec<Option<Pic>>,
     from: Option<mpsc::Receiver<(usize, Pic)>>,
+    /// What the camera saw when the line began to leave.
+    held: Option<View>,
 }
 
 impl Set {
@@ -1218,34 +1343,52 @@ struct State {
     ms: f64,
     camera: Camera,
     last: Option<Instant>,
-    /// Where every line lies in the world, in rooms.
+    /// Where every line lies in the world, for a room of this size.
     ways: Vec<Vector>,
+    room: Size,
 }
 
 impl State {
     fn begin(&mut self, song: &Song, lead: f64) {
         self.shots = shots(song, lead);
-        self.ways = (0..self.shots.len())
-            .scan(Vector::ZERO, |at, i| {
-                let here = *at;
-                *at += onward(i);
-                Some(here)
-            })
-            .collect();
         self.camera.placed = false;
+        self.settle(self.room);
     }
-    fn place(&self, shot: usize, room: Size) -> Vector {
-        let w = self.ways[shot];
-        Vector::new(w.x * room.width, w.y * room.height)
+    /// Finds a place for every line.
+    fn settle(&mut self, room: Size) {
+        self.room = room;
+        let (mut at, mut turned) = (Vector::ZERO, 0.0f32);
+        self.ways.clear();
+        for i in 0..self.shots.len() {
+            self.ways.push(at);
+            let Some(next) = self.shots.get(i + 1) else { break };
+            let v = onward(i);
+            let k = next.plan.size.max(self.shots[i].plan.size);
+            let (sin, cos) = turned.sin_cos();
+            let (x, y) = (v.x * room.width * k, v.y * room.height * k);
+            at += Vector::new(x * cos - y * sin, x * sin + y * cos);
+            turned += next.plan.turn;
+        }
+    }
+    /// How a line stands in the world: where, how far it is turned, and how large it is.
+    fn stand(&self, i: usize) -> (Vector, f32, f32) {
+        let turn = self.shots[..=i].iter().map(|s| s.plan.turn).sum();
+        (self.ways[i], turn, self.shots[i].plan.size)
+    }
+    /// What the camera sees, as if this line stood upright at the beginning of the world.
+    fn beside(&self, i: usize, v: View) -> View {
+        let (line, turn, size) = self.stand(i);
+        let mid = Rectangle::with_size(self.room).center();
+        let (sin, cos) = turn.sin_cos();
+        let far = v.at - (mid + line);
+        let at = Vector::new(far.x * cos + far.y * sin, far.y * cos - far.x * sin);
+        View { at: mid + at * (1.0 / size), zoom: v.zoom * size, roll: v.roll + turn }
     }
     /// What the camera should look at: the words that are there, and the one that comes next.
-    fn aim(&self, room: Size, ahead: f64) -> Option<View> {
+    fn aim(&self, room: Size, ahead: f64) -> Option<(View, f32)> {
         let l = lens();
-        // But not away from a line that is still sung.
-        let soon = ahead.min(way().lead + 400.0);
-        let i = self.shots.partition_point(|s| s.from() - soon <= self.ms).saturating_sub(1);
+        let i = self.shots.partition_point(|s| s.fly <= self.ms).saturating_sub(1);
         let shot = self.shots.get(i)?;
-        let line = self.place(i, room);
         let whole = Rectangle::new(Point::ORIGIN, room);
         let set = self.sets.iter().find(|x| x.shot == i);
         let box_of = |p: &Place| {
@@ -1271,14 +1414,21 @@ impl State {
         let slow = ((self.ms - shot.from()) / span).clamp(0.0, 1.0) as f32;
         let drift = if l.near > 1.0 { 1.0 + 0.035 * slow } else { 1.0 };
         let roll = (chance(i * 3 + 1) * l.roll).to_radians();
-        Some(View { at: at + line, zoom: zoom * drift, roll: roll * (1.0 - 0.4 * slow) })
+        let (line, turn, size) = self.stand(i);
+        let (sin, cos) = turn.sin_cos();
+        let v = at - a;
+        let at = a + line + Vector::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos) * size;
+        let roll = roll * (1.0 - 0.4 * slow) - turn;
+        // Once it is there it may be as slow as it likes.
+        let quick = if self.ms < shot.from() { shot.quick } else { l.quick };
+        Some((View { at, zoom: zoom * drift / size, roll }, quick))
     }
 }
 
 impl State {
     /// The last line that has begun.
-    fn now(&self, lead: f64) -> Option<usize> {
-        self.shots.partition_point(|s| s.from() - lead <= self.ms).checked_sub(1)
+    fn now(&self) -> Option<usize> {
+        self.shots.partition_point(|s| s.sets_off() <= self.ms).checked_sub(1)
     }
 }
 
@@ -1346,27 +1496,30 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             }
         }
 
-        let at = s.now(w.lead);
+        if s.room != b.size() {
+            s.settle(b.size());
+        }
+        let at = s.now();
         // The line before, this one and the next.
         let first = at.map_or(0, |i| i.saturating_sub(1));
         let keep = first..(at.map_or(0, |i| i + 1) + 1).min(s.shots.len());
-        let gone = |x: &Set| s.ms > s.shots[x.shot].leave + OUT && Some(x.shot) != at;
+        let gone = |x: &Set| s.ms > s.shots[x.shot].gone() && Some(x.shot) != at;
         s.sets.retain(|x| keep.contains(&x.shot) && !gone(x));
         let mut waits = false;
         for i in keep {
-            let gone = s.ms > s.shots[i].leave + OUT;
+            let gone = s.ms > s.shots[i].gone();
             // All that is there early takes up memory.
-            let early = Some(i) != at && s.shots[i].from() - ahead() - EARLY > s.ms;
+            let early = Some(i) != at && s.shots[i].begins() - EARLY > s.ms;
             if gone || early || s.sets.iter().any(|x| x.shot == i) {
                 continue;
             }
             let shot = &s.shots[i];
-            let wide: Vec<f32> = (0..shot.words.len())
+            let (wide, edges): (Vec<f32>, Vec<Vec<f32>>) = (0..shot.words.len())
                 .map(|k| {
-                    wide_of(&spelled(&shot.words[k].text), font(k + i, shot.strong == Some(k)))
+                    measured(&spelled(&shot.words[k].text), font(k + i, shot.strong == Some(k)))
                 })
-                .collect();
-            let places = compose(&wide, w, b.size(), shot.rtl, i);
+                .unzip();
+            let places = compose(&wide, shot.way(), b.size(), shot.rtl, i);
             let jobs: Vec<Job> =
                 (0..places.len()).map(|k| self.job(shot, k, places[k], i)).collect();
             let (tx, rx) = mpsc::channel();
@@ -1380,7 +1533,7 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
                 }
             });
             let pics = places.iter().map(|_| None).collect();
-            s.sets.push(Set { shot: i, places, pics, from: Some(rx) });
+            s.sets.push(Set { shot: i, places, edges, pics, from: Some(rx), held: None });
         }
         for x in &mut s.sets {
             waits |= x.take();
@@ -1390,18 +1543,25 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         }
         let dt = s.last.map_or(0.016, |t| now.saturating_duration_since(t).as_secs_f32()).min(0.05);
         s.last = Some(*now);
+        let (seen, placed) = (s.camera.view(), s.camera.placed);
+        for x in &mut s.sets {
+            let leaves = placed && s.ms > s.shots[x.shot].leave;
+            x.held = x.held.filter(|_| leaves).or(leaves.then_some(seen));
+        }
         let aim = s.aim(b.size(), ahead());
+        let quick = aim.map_or(1.0, |a| a.1);
+        let aim = aim.map(|a| a.0);
         let moves = aim.is_some_and(|to| {
             let still = View { at: to.at, zoom: 1.0, roll: 0.0 };
             if fade::still() {
                 s.camera.placed = false;
             }
-            s.camera.follow(if fade::still() { still } else { to }, lens().quick, dt)
+            s.camera.follow(if fade::still() { still } else { to }, quick, dt)
         });
         // Every frame counts while a word flies or the camera does. When it only drifts, half of
         // them are enough.
-        let [x, y, zoom, _] = s.camera.speed;
-        let quick = x.hypot(y) > 24.0 || zoom.abs() > 0.05;
+        let [x, y, zoom, roll] = s.camera.speed;
+        let quick = x.hypot(y) > 24.0 || zoom.abs() > 0.05 || roll.abs() > 0.03;
         if moves {
             if quick || !self.verse.live {
                 shell.request_redraw();
@@ -1412,7 +1572,7 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         if !self.verse.live {
             return;
         }
-        if let Some(i) = at.filter(|i| s.ms < s.shots[*i].leave + OUT) {
+        if let Some(i) = at.filter(|i| s.ms < s.shots[*i].gone()) {
             let shot = &s.shots[i];
             let fresh =
                 (0..shot.words.len()).any(|k| (-40.0..COMES).contains(&shot.since(k, s.ms)));
@@ -1423,7 +1583,7 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             }
         } else if let Some(next) = s.shots.get(at.map_or(0, |i| i + 1)) {
             // First its pictures are made, later it comes.
-            let comes = next.from() - ahead() - s.ms;
+            let comes = next.begins() - s.ms;
             let wait = if comes > EARLY + 8.0 { comes - EARLY } else { comes };
             let wait = wait.clamp(8.0, 1000.0);
             shell.request_redraw_at(*now + Duration::from_millis(wait as u64));
@@ -1443,14 +1603,16 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         let b = layout.bounds();
         for set in &s.sets {
             let shot = &s.shots[set.shot];
-            let t = (s.ms - shot.leave) / OUT;
+            let t = (s.ms - shot.leave) / shot.out;
             // Without animations an old line makes room at once.
             if t < if fade::still() { 0.0 } else { 1.0 } {
-                let mut view = s.camera.view();
+                // What goes away hangs on to the camera, or nobody would see how it goes.
+                let seen = s.camera.view();
+                let seen = set.held.map_or(seen, |h| h.towards(seen, DRAG));
+                let mut view = s.beside(set.shot, seen);
                 if fade::still() {
                     // Every line stands in the middle, there is nothing to fly to.
-                    let mid = Rectangle::with_size(b.size()).center();
-                    let at = mid + s.place(set.shot, b.size());
+                    let at = Rectangle::with_size(b.size()).center();
                     view = View { at, zoom: 1.0, roll: 0.0 };
                 } else {
                     let bass =
@@ -1458,15 +1620,14 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
                     view.zoom *= 1.0 + 0.012 * if self.verse.live { bass } else { 0.0 };
                     view.at += self.shake(shot, s.ms);
                 }
-                let eye = Eye {
-                    mid: b.center(),
-                    view,
-                    line: s.place(set.shot, b.size()),
-                    room: b.size(),
-                    screen: *viewport,
-                };
+                let line = Vector::ZERO;
+                let eye = Eye { mid: b.center(), view, line, room: b.size(), screen: *viewport };
                 let [vx, vy, ..] = s.camera.speed;
-                let fly = Vector::new(vx, vy) * (0.012 * lens().trail * view.zoom);
+                let (_, turn, size) = s.stand(set.shot);
+                let (sin, cos) = turn.sin_cos();
+                let fly = Vector::new(vx * cos + vy * sin, vy * cos - vx * sin);
+                let drag = if set.held.is_some() { DRAG } else { 1.0 };
+                let fly = fly * drag * (0.012 * lens().trail * view.zoom / size);
                 self.draw_shot(r, set, shot, (s.ms, t.max(0.0) as f32), (eye, fly), *viewport);
             }
         }
@@ -1526,7 +1687,20 @@ impl Kinetic {
         }
         r.with_layer(view, |r| self.under(r, set, shot, ms, out, eye));
         r.with_layer(view, |r| {
-            for (i, p) in set.places.iter().enumerate() {
+            if let Some(i) = shot.strong.filter(|_| shot.plan.beat == Beat::Echoes && !calm) {
+                // Behind all the words, not only behind its own.
+                let (w, ms) = (set.word(shot, i, false), (ms - shot.words[i].from) as f32);
+                let mut copies = tricks::beaten(Beat::Echoes, ms, &w);
+                copies.pop();
+                for (mut p, pic) in copies.into_iter().zip(std::iter::repeat(set.pics[i].as_ref()))
+                {
+                    p.pose.see *= 1.0 - soft(out * 2.0);
+                    if let Some(pic) = pic {
+                        self.draw_word(r, pic, set.places[i], p, eye);
+                    }
+                }
+            }
+            for i in 0..set.places.len() {
                 let Some(pic) = &set.pics[i] else { continue };
                 // What is not drawn at all would have to be loaded again.
                 unseen(r, pic, view);
@@ -1534,24 +1708,44 @@ impl Kinetic {
                     continue;
                 }
                 let n = set.shot * 17 + i;
-                let pose = if calm {
-                    Pose { see: 1.0 - soft(out), ..REST }
+                let strong = shot.strong == Some(i);
+                let pieces = if calm {
+                    vec![tricks::whole(Pose { see: 1.0 - soft(out), ..REST })]
                 } else {
-                    let pose = comes(since(i), n, shot.strong == Some(i));
-                    if out > 0.0 {
-                        pose.and(goes(out, i, set.places.len(), n))
+                    let w = set.word(shot, i, out > 0.0);
+                    let pose = match shot.plan.comes {
+                        Trick::Own => comes(since(i), n, strong),
+                        _ => REST,
+                    };
+                    let mut pieces = if out > 0.0 {
+                        match shot.plan.goes {
+                            Trick::Own => vec![tricks::whole(goes(out, i, set.places.len(), n))],
+                            t => tricks::pieces(t, set.turn_of(i, t, out), true, &w),
+                        }
+                    } else if since(i) < shot.lead {
+                        let x = (since(i) / shot.lead) as f32;
+                        tricks::pieces(shot.plan.comes, x, false, &w)
+                    } else if strong && shot.plan.beat != Beat::Echoes {
+                        tricks::beaten(shot.plan.beat, (ms - shot.words[i].from) as f32, &w)
                     } else {
-                        pose
-                    }
+                        vec![tricks::whole(REST)]
+                    };
+                    pieces.iter_mut().for_each(|p| p.pose = pose.and(p.pose));
+                    pieces
                 };
                 if fly.x.hypot(fly.y) > 5.0 {
                     for (k, a) in [(2.0, 0.12), (1.0, 0.24)] {
-                        let late = Pose { see: pose.see * a, ..pose };
                         let line = eye.line + fly * (k / eye.view.zoom);
-                        self.draw_word(r, pic, *p, late, Eye { line, ..eye });
+                        for p in &pieces {
+                            let pose = Pose { see: p.pose.see * a, ..p.pose };
+                            let late = Piece { pose, ..*p };
+                            self.draw_word(r, pic, set.places[i], late, Eye { line, ..eye });
+                        }
                     }
                 }
-                self.draw_word(r, pic, *p, pose, eye);
+                for p in pieces {
+                    self.draw_word(r, pic, set.places[i], p, eye);
+                }
             }
         });
         r.with_layer(view, |r| self.over(r, set, shot, ms, out, eye));
@@ -1586,11 +1780,17 @@ impl Kinetic {
         );
         let h = pic.ghost.as_ref().unwrap_or(&pic.sharp);
         let area = h.within(area);
-        r.with_layer(view, |r| r.draw_image(Image::new(h.handle.clone()).opacity(a), area, area));
+        r.with_layer(view, |r| {
+            tilted(eye.view.roll, at, || {
+                r.draw_image(Image::new(h.handle.clone()).opacity(a), area, area);
+            });
+        });
     }
 
-    fn draw_word(&self, r: &mut Renderer, pic: &Pic, p: Place, pose: Pose, eye: Eye) {
-        if pose.see <= 0.004 || pose.part[2] <= pose.part[0] {
+    fn draw_word(&self, r: &mut Renderer, pic: &Pic, p: Place, piece: Piece, eye: Eye) {
+        let Piece { pose, mut cut, pivot } = piece;
+        let (kx, ky) = (pose.grow * pose.wide, pose.grow * pose.tall);
+        if pose.see <= 0.004 || pose.part[2] <= pose.part[0] || kx.min(ky) < 0.01 {
             return;
         }
         let m = p.size * ROOM;
@@ -1601,44 +1801,68 @@ impl Kinetic {
             height: p.size + 2.0 * m,
         };
         let rest = eye.frame(flat);
-        let mid = eye.sees(flat.center() + pose.by * p.size);
-        let size = Size::new(rest.width * pose.grow, rest.height * pose.grow);
-        let at = Point::new(mid.x - size.width / 2.0, mid.y - size.height / 2.0);
-        let at = Rectangle::new(at, size);
+        // It turns and grows around its own middle, not around the one of the word.
+        let (sin, cos) = pose.turn.sin_cos();
+        let v = Vector::new(pivot.x * kx, pivot.y * ky);
+        let around = pivot - Vector::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        let mid = eye.sees(flat.center() + (pose.by + around) * p.size);
+        let size = Size::new(rest.width * kx, rest.height * ky);
+        let boxed = |mid: Point, size: Size| {
+            Rectangle::new(Point::new(mid.x - size.width / 2.0, mid.y - size.height / 2.0), size)
+        };
+        let at = boxed(mid, size);
         // How far the letters themselves reach below the room.
-        let deep = at.y + at.height * (1.0 + ROOM) / (1.0 + 2.0 * ROOM);
+        let unit = p.size * eye.view.zoom;
+        let (sin, cos) = (pose.turn + eye.view.roll).sin_cos();
+        let part = if cut.is_some() { 0.4 } else { 1.0 };
+        // A little askew is nothing to hide.
+        let across = (sin.abs() - 0.12).max(0.0);
+        let deep = mid.y + (p.wide * kx * part * across / p.size + ky * cos.abs()) * unit / 2.0;
         let see = pose.see * eye.clears(deep);
         // Behind its line the word is hidden closer to the letters than its picture goes.
-        let window = if pose.still { rest.shrink([m * 0.45 * eye.view.zoom, 0.0]) } else { at };
-        let [x0, y0, x1, y1] = pose.part;
-        let cut = Rectangle {
+        let window = if pose.still {
+            let mid = mid - pose.by * unit;
+            boxed(mid, rest.size()).shrink([m * 0.45 * eye.view.zoom, 0.0])
+        } else {
+            at
+        };
+        let [x0, y0, mut x1, y1] = pose.part;
+        if x1 < 1.0 && face::now() == Face::Ink {
+            // A brush does not end in a straight line: the ink gets thinner to its front.
+            let half = p.wide / p.size / 2.0 + ROOM;
+            cut = Some(Cut::Wipe { angle: 0.0, to: half * (2.0 * x1 - 1.0), soft: 0.8 });
+            x1 = 1.0;
+        }
+        let mut shown = Rectangle {
             x: window.x + window.width * x0,
             y: window.y + window.height * y0,
             width: window.width * (x1 - x0),
             height: window.height * (y1 - y0),
         };
+        let corners = cut.map(|c| {
+            let (c, k) = match c {
+                // What stands upright gets narrower with the word, all else lower.
+                Cut::Band { angle, from, to } if angle.cos() > 0.7 => {
+                    let off = if pose.still { pose.by.y * angle.sin() } else { 0.0 };
+                    (Cut::Band { angle, from: from + off, to: to + off }, kx)
+                }
+                c => (c, ky),
+            };
+            if let Cut::Strips { amount, .. } = c {
+                shown = shown.expand([0.0, amount * unit]);
+            }
+            c.corners(unit * k, shown.height / 2.0)
+        });
         let mut put = |h: &Print, a: f32| {
             if a > 0.004 {
                 let near = matches!(face::now(), Face::Arcade);
                 let how = if near { FilterMethod::Nearest } else { FilterMethod::Linear };
-                let pic = Image::new(h.handle.clone()).opacity(a).filter_method(how);
+                let mut pic = Image::new(h.handle.clone()).opacity(a).filter_method(how);
+                if let Some(c) = corners {
+                    pic.border_radius = c;
+                }
                 let at = h.within(at);
-                tilted(pose.turn + eye.view.roll, mid, || {
-                    if x1 >= 1.0 || face::now() != Face::Ink {
-                        return r.draw_image(pic, at, cut);
-                    }
-                    // A brush does not end in a straight line: the ink gets thinner to its front.
-                    let thin = (window.height * 0.5).min(cut.width);
-                    let full = Rectangle { width: cut.width - thin, ..cut };
-                    r.draw_image(pic.clone(), at, full);
-                    let step = thin / STROKE as f32;
-                    for i in 0..STROKE {
-                        let x = full.x + full.width + i as f32 * step;
-                        let k = 1.0 - soft((i as f32 + 0.5) / STROKE as f32);
-                        let part = Rectangle { x, width: step, ..cut };
-                        r.draw_image(pic.clone().opacity(a * k), at, part);
-                    }
-                });
+                tilted(pose.turn + eye.view.roll, mid, || r.draw_image(pic, at, shown));
             }
         };
         match &pic.ghost {
@@ -1659,13 +1883,19 @@ impl Kinetic {
     /// What is behind the words.
     fn under(&self, r: &mut Renderer, set: &Set, shot: &Shot, ms: f64, out: f32, eye: Eye) {
         let (c, calm) = (&self.inks, fade::still());
-        let see = 1.0 - soft(out * 1.3);
+        let see = (1.0 - soft(out * 1.3)) * eye.straight();
+        if see < 0.01 {
+            return;
+        }
         let strong = shot.strong.map(|i| {
             let since = shot.since(i, ms) as f32;
             (self.spot(set.places[i], eye), since, set.places[i].size * eye.view.zoom)
         });
         let strong =
             strong.filter(|s| s.1 >= 0.0).map(|s| (s.0, if calm { 1e6 } else { s.1 }, s.2));
+        if let (Some(s), false) = (strong, calm) {
+            self.draw_beat(r, shot, s.0, s.1 - shot.lead as f32, see, eye);
+        }
         match (face::now(), strong) {
             (Face::Comic, Some((at, since, size))) => {
                 let k = springs((since - 60.0) / 520.0) * (1.0 - 0.5 * soft(out));
@@ -1700,7 +1930,7 @@ impl Kinetic {
                 slab(r, area, size * 0.42, alpha(Color::WHITE, 0.12 * a), line);
             }
             (Face::Material, _) => {
-                let since = (ms - shot.from() + way().lead) as f32;
+                let since = (ms - shot.from() + shot.lead) as f32;
                 let k = if calm { 1.0 } else { springs(since / 1100.0) } * (1.0 - 0.2 * soft(out));
                 let d = eye.room.height * 1.08 * k * eye.view.zoom;
                 let mid = eye.sees(Rectangle::with_size(eye.room).center());
@@ -1748,7 +1978,7 @@ impl Kinetic {
             }
             (Face::Cards, _) => {
                 // A large suit lies behind the line, and is turned over when the next one comes.
-                let since = (ms - shot.from() + way().lead) as f32;
+                let since = (ms - shot.from() + shot.lead) as f32;
                 let turned = if calm { 1.0 } else { lands(since / 760.0) } * (1.0 - soft(out));
                 let d = eye.room.height * 0.92 * eye.view.zoom;
                 let mid = eye.sees(Rectangle::with_size(eye.room).center());
@@ -1767,7 +1997,7 @@ impl Kinetic {
                 let room = eye.room;
                 let tall = (room.height * 0.075).clamp(20.0, 60.0);
                 let y = (foot + tall * 0.7).min(room.height - tall * 0.4);
-                let k = if calm { 1.0 } else { lands((ms - from + way().lead) as f32 / 700.0) };
+                let k = if calm { 1.0 } else { lands((ms - from + shot.lead) as f32 / 700.0) };
                 let area = Rectangle { x: 0.0, y, width: room.width * k, height: tall };
                 let area = eye.frame(area);
                 let a = see * eye.clears(area.y + area.height);
@@ -1789,7 +2019,7 @@ impl Kinetic {
                 // The ring of a watch. Its marks light up as the line is sung.
                 let (from, to) = (shot.from(), shot.words.last().map_or(ms, |w| w.to));
                 let done = ((ms - from) / (to - from).max(400.0)).clamp(-0.01, 1.0) as f32;
-                let since = (ms - from + way().lead) as f32;
+                let since = (ms - from + shot.lead) as f32;
                 let k = if calm { 1.0 } else { 0.9 + 0.1 * lands(since / 900.0) };
                 let d = eye.room.height * 1.5 * k * eye.view.zoom;
                 let mid = eye.sees(Rectangle::with_size(eye.room).center());
@@ -1821,7 +2051,7 @@ impl Kinetic {
                     let at = self.spot(*p, eye);
                     (a.0.min(at.y), a.1.max(at.y + at.height))
                 });
-                let since = (ms - shot.from() + way().lead) as f32;
+                let since = (ms - shot.from() + shot.lead) as f32;
                 let k = if calm { 1.0 } else { lands(since / 1100.0) };
                 let wide = (eye.room.width * 0.62).min(900.0) * eye.view.zoom;
                 let mid = eye.mid.x;
@@ -1830,6 +2060,31 @@ impl Kinetic {
                     let area = Rectangle { x: mid - wide / 2.0, y, width: wide, height: 28.0 };
                     scene(Kind::Ornament, &[k, 1.0], &[ink]).paint(r, area);
                 }
+            }
+            _ => {}
+        }
+    }
+
+    /// A ring that spreads from the strong word, or a line below it.
+    fn draw_beat(&self, r: &mut Renderer, shot: &Shot, at: Rectangle, ms: f32, see: f32, eye: Eye) {
+        let c = self.inks.hot;
+        match shot.plan.beat {
+            Beat::Ring if (0.0..tricks::BEAT).contains(&ms) => {
+                for late in [0.0, 130.0] {
+                    let t = ((ms - late) / (tricks::BEAT - 130.0)).clamp(0.0, 1.0);
+                    let half = at.width.max(at.height) * (0.42 + 0.5 * lands(t));
+                    let area = Rectangle::new(at.center(), Size::ZERO).expand(half);
+                    let line = at.height * 0.055 * (1.0 - t) + 0.6;
+                    let ink = alpha(c, 0.55 * see * soft(t / 0.06) * (1.0 - soft(t)));
+                    slab(r, area, half, Color::TRANSPARENT, Some((line, ink)));
+                }
+            }
+            Beat::Line => {
+                let k = lands(ms / 460.0);
+                let (thick, y) = (at.height * 0.06, at.y + at.height * 1.02);
+                let area = Rectangle { x: at.x, y, width: at.width * k, height: thick };
+                let see = see * eye.clears(y + thick) * f32::from(k > 0.0);
+                slab(r, area, 0.0, alpha(c, 0.9 * see), None);
             }
             _ => {}
         }
@@ -1874,10 +2129,18 @@ impl Kinetic {
 
     /// What is in front of the words.
     fn over(&self, r: &mut Renderer, set: &Set, shot: &Shot, ms: f64, out: f32, eye: Eye) {
-        if fade::still() {
+        if fade::still() || eye.straight() < 0.5 {
             return;
         }
         let c = &self.inks;
+        if shot.plan.goes == Trick::Slash && out > 0.0 {
+            // What cuts the line in two.
+            let spots = set.places.iter().map(|p| self.spot(*p, eye));
+            let area = spots.reduce(|a, q| a.union(&q)).unwrap_or(eye.screen);
+            let long = area.expand([area.width * 0.12, area.width * 0.12]);
+            let tilt = set.line(shot.plan.seed).0.tan() * long.width / long.height;
+            crate::widgets::flourish::blade(r, long, out, tilt, [c.plain, c.hot]);
+        }
         match face::now() {
             // Chips of stone fall where a word is cut.
             Face::Lithic => {
@@ -1918,15 +2181,6 @@ impl Kinetic {
                     );
                 }
             }
-            Face::Ink if out > 0.0 => {
-                let area = set
-                    .places
-                    .iter()
-                    .map(|p| self.spot(*p, eye))
-                    .reduce(|a, q| a.union(&q))
-                    .unwrap_or(eye.screen);
-                crate::widgets::flourish::blade(r, area, out, -0.12, [c.plain, c.hot]);
-            }
             Face::Scrapbook => {
                 let Some(i) = shot.strong else { return };
                 let p = set.places[i];
@@ -1950,6 +2204,55 @@ impl Kinetic {
 }
 
 const PIXEL: Size = Size::new(1.0, 1.0);
+
+impl Set {
+    /// The letters of a word without the room around them, in the line.
+    fn letters(&self, i: usize) -> Rectangle {
+        let p = self.places[i];
+        let y = p.at.y + (way().leading - 1.0) * p.size / 2.0;
+        Rectangle { x: p.at.x, y, width: p.wide, height: p.size }
+    }
+    fn all(&self) -> Rectangle {
+        let all = (0..self.places.len()).map(|i| self.letters(i));
+        all.reduce(|a, b| a.union(&b)).unwrap_or_default()
+    }
+    /// The cut through the whole line: its angle, and a point on it. The more rows there are, the
+    /// steeper it is, so that it goes through all of them.
+    fn line(&self, seed: usize) -> (f32, Point) {
+        let all = self.all();
+        let steep = (all.height / all.width.max(1.0) * 0.7).clamp(0.05, 0.75);
+        let side = if chance(seed + 11) > 0.0 { 1.0 } else { -1.0 };
+        ((steep * side).atan(), all.center())
+    }
+    /// How far a word has gone away. A blade takes a while from one side to the other.
+    fn turn_of(&self, i: usize, t: Trick, out: f32) -> f32 {
+        let late = if t == Trick::Slash {
+            let all = self.all();
+            0.3 * (self.letters(i).center_x() - all.x) / all.width.max(1.0)
+        } else {
+            0.3 * i as f32 / self.places.len().max(1) as f32
+        };
+        ((out - late) / 0.7).clamp(0.0, 1.0)
+    }
+    /// `whole`: the cut goes through the whole line, and not just through this word.
+    fn word(&self, shot: &Shot, i: usize, whole: bool) -> Word<'_> {
+        let (p, seed) = (self.places[i], shot.plan.seed);
+        let (angle, on) = self.line(seed);
+        // How far the cut is from the middle of this word.
+        let far = on - self.letters(i).center();
+        let at = (far.y * angle.cos() - far.x * angle.sin()) / p.size;
+        let own = ((0.7 * p.size / p.wide.max(1.0)).clamp(0.08, 0.4) * angle.signum(), 0.04);
+        Word {
+            wide: p.wide / p.size,
+            edges: &self.edges[i],
+            slant: slant(font(i + self.shot, shot.strong == Some(i))),
+            n: self.shot * 17 + i,
+            rtl: shot.rtl,
+            seed,
+            cut: if whole { (angle, at) } else { own },
+        }
+    }
+}
 
 /// When each row begins and ends.
 fn rows_of(set: &Set, shot: &Shot) -> Vec<(usize, f64, f64)> {
@@ -2036,7 +2339,7 @@ mod tests {
                 {"text": "go", "start_ms": 2000.0, "end_ms": 2200.0}]}]});
         let shot = &shots(&Song::new(&quick), 100.0)[0];
         for i in 0..3 {
-            assert_eq!(shot.since(i, shot.words[i].from), way().lead);
+            assert_eq!(shot.since(i, shot.words[i].from), shot.lead);
         }
         assert!(shot.words[1].haste < 0.5 && shot.words[2].haste == 1.0);
     }
@@ -2052,6 +2355,42 @@ mod tests {
             let p = goes(1.0, 8, 9, 5);
             let gone = p.see < 0.01 || p.part[2] - p.part[0] < 0.01 || (p.still && p.by.y < -1.0);
             assert!(gone, "{face:?} {p:?}");
+        }
+    }
+
+    /// However quickly the lines follow each other, the camera has to be there when one is sung.
+    #[test]
+    fn the_camera_is_there_when_a_line_is_sung() {
+        let mut lines = Vec::new();
+        let mut at = 1000.0;
+        for i in 0..60 {
+            let words: Vec<_> = (0..3)
+                .map(|k| {
+                    json!({"text": "word", "start_ms": at + k as f64 * 200.0,
+                    "end_ms": at + k as f64 * 200.0 + 180.0})
+                })
+                .collect();
+            lines.push(json!({"time_ms": at, "text": "word word word", "words": words}));
+            at += 640.0 + [330.0, 500.0, 900.0, 2600.0][i % 4];
+        }
+        let song = Song::new(&json!({"synced": true, "lines": lines}));
+        for face in Face::ALL {
+            face::put_on(face);
+            let all = shots(&song, way().lead);
+            for two in all.windows(2) {
+                let (old, new) = (&two[0], &two[1]);
+                assert!(new.fly >= old.leave, "{face:?}: not before the old line begins to go");
+                assert!(old.gone() <= new.from() + 1.0, "{face:?}: gone when the next is sung");
+                assert!(old.leave >= old.words[2].from + 139.0, "{face:?}: time to read it");
+                let mut c = Camera::default();
+                let view = |x: f32| View { at: Point::new(x, 0.0), zoom: 1.0, roll: 0.0 };
+                c.follow(view(0.0), new.quick, 0.016);
+                (0..((new.from() - new.fly) / 8.0) as usize).for_each(|_| {
+                    c.follow(view(1000.0), new.quick, 0.008);
+                });
+                let left = 1000.0 - c.view().at.x;
+                assert!(left < 130.0, "{face:?}: {left} of 1000 are left, {new:?}");
+            }
         }
     }
 

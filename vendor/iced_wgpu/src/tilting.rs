@@ -4,7 +4,7 @@ use crate::core::{Point, Rectangle};
 use std::cell::Cell;
 
 /// Added to the angle, so the shader can tell this from the turning iced knows. Whole turns.
-const FLAG: f32 = std::f32::consts::TAU * 160.0;
+pub(crate) const FLAG: f32 = std::f32::consts::TAU * 160.0;
 
 thread_local! {
     static NOW: Cell<Option<(f32, Point)>> = const { Cell::new(None) };
