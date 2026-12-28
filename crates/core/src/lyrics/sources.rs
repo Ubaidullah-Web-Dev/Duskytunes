@@ -259,6 +259,116 @@ fn phrases(text: &str, at: u64, parts: &[(usize, i64)], end: u64) -> Option<Vec<
     (k == parts.len()).then_some(out)
 }
 
+/// How much two lines are the same, from 0 to 1. Sources spell the same words differently.
+fn alike(a: &str, b: &str) -> f32 {
+    let pairs = |s: &str| -> Vec<(char, char)> {
+        let c: Vec<char> = s.chars().collect();
+        c.windows(2).map(|w| (w[0], w[1])).collect()
+    };
+    let (a, mut b) = (pairs(a), pairs(b));
+    let all = a.len() + b.len();
+    let mut same = 0;
+    for p in &a {
+        if let Some(i) = b.iter().position(|q| q == p) {
+            b.swap_remove(i);
+            same += 1;
+        }
+    }
+    2.0 * same as f32 / all.max(1) as f32
+}
+
+/// Whether nearly all of `part` stands in `whole`.
+fn holds(whole: &str, part: &str) -> bool {
+    let n = part.chars().count();
+    let all: Vec<char> = whole.chars().collect();
+    if all.len() < n {
+        return false;
+    }
+    (0..=all.len() - n).any(|i| alike(&all[i..i + n].iter().collect::<String>(), part) > 0.7)
+}
+
+/// How many lines of `official` are also in `l` at about the same time, as a part of all.
+fn follows(l: &[LyricLine], official: &[LyricLine]) -> f32 {
+    let keys = |l: &[LyricLine]| -> Vec<(i64, String)> {
+        l.iter()
+            .filter_map(|l| Some((l.time_ms? as i64, bare(&l.text))))
+            .filter(|(_, k)| k.chars().count() > 1)
+            .collect()
+    };
+    let (a, b) = (keys(l), keys(official));
+    let near = |(at, k): &&(i64, String)| {
+        a.iter().enumerate().any(|(i, (t, o))| {
+            // Some sources join two short lines, and the second half is sung later.
+            let end = a.get(i + 1).map_or(t + 6000, |n| n.0);
+            let same = (t - at).abs() <= 2200 && (alike(o, k) > 0.6 || k.contains(o));
+            same || ((t - 2200)..(end + 1200)).contains(at) && holds(o, k)
+        })
+    };
+    b.iter().filter(near).count() as f32 / b.len().max(1) as f32
+}
+
+/// Mistakes are copied from source to source, and then most of them agree on the words of another
+/// cut. YouTube's own lyrics belong to exactly this recording: if they tell something else for a
+/// while and one of the copies says the same, that copy is right. Its words get their times from
+/// the same lines of the first choice.
+fn refereed(mine: Lyrics, copies: &[Timed], official: &[LyricLine]) -> Lyrics {
+    if official.len() < 8 {
+        return mine;
+    }
+    let own = follows(&mine.lines, official);
+    let other = copies.iter().map(|c| (follows(&c.lyrics.lines, official), c)).reduce(|a, b| {
+        if b.0 > a.0 {
+            b
+        } else {
+            a
+        }
+    });
+    let Some((theirs, copy)) = other.filter(|(k, _)| own < 0.88 && *k >= own + 0.1) else {
+        return mine;
+    };
+    tracing::debug!(own, theirs, "lyrics: another copy fits this recording better");
+    let mut l = copy.lyrics.clone();
+    if has_words(&mine) {
+        super::lend_words(&mut l.lines, &mine.lines);
+        repeat_words(&mut l.lines, &mine.lines);
+        l.source = mine.source;
+    } else {
+        tighten(&mut l.lines, copies);
+    }
+    l
+}
+
+/// Lines that still have no word times get them from wherever else the same words are sung.
+fn repeat_words(lines: &mut [LyricLine], sung: &[LyricLine]) {
+    let known: Vec<(String, &Vec<LyricWord>)> =
+        sung.iter().filter_map(|l| Some((bare(&l.text), l.words.as_ref()?))).collect();
+    for i in 0..lines.len() {
+        let next = lines.get(i + 1).and_then(|l| l.time_ms).unwrap_or(u64::MAX);
+        let l = &mut lines[i];
+        let (Some(at), key) = (l.time_ms, bare(&l.text)) else { continue };
+        if l.words.is_some() || key.is_empty() {
+            continue;
+        }
+        let best = known.iter().map(|(k, w)| (alike(k, &key), w)).filter(|(k, _)| *k > 0.8);
+        let Some((_, words)) = best.reduce(|a, b| if b.0 > a.0 { b } else { a }) else { continue };
+        let text: Vec<&str> = l.text.split_whitespace().collect();
+        let (Some(first), Some(last)) = (words.first(), words.last()) else { continue };
+        if text.len() != words.len() {
+            continue;
+        }
+        // Squeezed when there is less time here.
+        let long = last.end_ms.saturating_sub(first.start_ms).max(1);
+        let k = (next.saturating_sub(at) as f64 / long as f64).min(1.0);
+        let to = |ms: u64| at + (ms.saturating_sub(first.start_ms) as f64 * k) as u64;
+        let words = words.iter().zip(text).map(|(w, t)| LyricWord {
+            text: format!("{t} "),
+            start_ms: to(w.start_ms),
+            end_ms: to(w.end_ms),
+        });
+        l.words = Some(words.collect());
+    }
+}
+
 /// Picks the best of `found` and corrects its start where the copies agree that it is off.
 fn settle(mut found: Vec<Timed>, copies: Vec<Timed>, ours: Option<f64>) -> Option<Lyrics> {
     let Some(ours) = ours else { return found.into_iter().next().map(|t| t.lyrics) };
@@ -294,7 +404,12 @@ fn settle(mut found: Vec<Timed>, copies: Vec<Timed>, ours: Option<f64>) -> Optio
 }
 
 /// The timed lyrics the sources agree on. `words`: whether the ones that time words may be asked.
-pub(super) async fn agreed(req: &LyricsRequest, words: bool) -> Option<Lyrics> {
+/// `official`: the lines YouTube has for this recording.
+pub(super) async fn agreed(
+    req: &LyricsRequest,
+    words: bool,
+    official: impl std::future::Future<Output = Vec<LyricLine>>,
+) -> Option<Lyrics> {
     let ours = req.duration.filter(|d| *d > 0.0);
     let sung = async {
         if !words {
@@ -317,8 +432,9 @@ pub(super) async fn agreed(req: &LyricsRequest, words: bool) -> Option<Lyrics> {
             None => Vec::new(),
         }
     };
-    let (found, copies) = tokio::join!(sung, known);
-    settle(found, copies, ours)
+    let (found, copies, official) = tokio::join!(sung, known, official);
+    let copied = copies.iter().map(|c| Timed { lyrics: c.lyrics.clone(), secs: c.secs }).collect();
+    Some(refereed(settle(found, copied, ours)?, &copies, &official))
 }
 
 #[cfg(test)]
@@ -384,6 +500,62 @@ mod tests {
     }
 
     #[test]
+    fn a_mistake_most_copies_share_is_found() {
+        let verse = ["Gazing at the stars", "Holding you until sunrise", "Sleeping till midnight"];
+        let hook = ["Get up on the floor", "Dancin' all night long"];
+        let song = |second: &[&str], by: u64| {
+            let all = hook.iter().chain(&hook).chain(&verse).chain(second).chain(&verse);
+            let lines = all
+                .enumerate()
+                .map(|(i, s)| LyricLine::simple(Some(1000 + by + i as u64 * 2000), s.to_string()));
+            from_parsed("t", lines.collect()).unwrap()
+        };
+        let wrong = ["Every time I look", "That smile was mine", "Do you know", "You are the best"];
+        let right = [
+            "Get up on the floor",
+            "Dancin' all night long",
+            "Get up on the floor",
+            "Dancin' all night long",
+        ];
+        let timed = |lyrics: Lyrics| Timed { lyrics, secs: Some(30.0) };
+        let mut mine = song(&wrong, 0);
+        for l in &mut mine.lines {
+            let at = l.time_ms.unwrap();
+            let words = l.text.split_whitespace().enumerate();
+            let word = |(i, t): (usize, &str)| LyricWord {
+                text: format!("{t} "),
+                start_ms: at + i as u64 * 300,
+                end_ms: at + i as u64 * 300 + 300,
+            };
+            l.words = Some(words.map(word).collect());
+        }
+        let copies = [timed(song(&wrong, 40)), timed(song(&right, 80)), timed(song(&wrong, 90))];
+        // YouTube only knows whole seconds, and spells a little differently.
+        let mut official = song(&right, 0).lines;
+        official.iter_mut().for_each(|l| l.text = l.text.replace("Dancin'", "Dancing"));
+        let l = refereed(mine.clone(), &copies, &official);
+        assert_eq!(l.lines[7].text, "Get up on the floor");
+        let w = l.lines[7].words.as_ref().unwrap();
+        assert_eq!((w.len(), w[1].start_ms - w[0].start_ms), (5, 300));
+        assert_eq!(Some(w[0].start_ms), l.lines[7].time_ms);
+        // Nobody else says so: nothing is changed. And neither if there is nothing to compare.
+        let l = refereed(mine.clone(), &copies[..1], &official);
+        assert_eq!(l.lines[7].text, "Every time I look");
+        assert_eq!(refereed(mine, &copies, &[]).lines[7].text, "Every time I look");
+        // Two short lines that somebody joined are still the same song.
+        let short = song(&right, 0).lines;
+        let long: Vec<_> = short
+            .chunks(2)
+            .map(|l| {
+                let text: Vec<_> = l.iter().map(|l| l.text.as_str()).collect();
+                LyricLine::simple(l[0].time_ms, text.join(", "))
+            })
+            .collect();
+        assert!(follows(&long, &official) > 0.95, "{}", follows(&long, &official));
+        assert!(follows(&song(&wrong, 0).lines, &official) < 0.8);
+    }
+
+    #[test]
     fn a_wrong_cut_nobody_can_correct_says_so() {
         let l = settle(vec![song(46_400, 261.0)], Vec::new(), Some(402.3)).unwrap();
         assert_eq!(l.timing, Some(Timing::Borrowed));
@@ -409,7 +581,7 @@ mod tests {
                 source: None,
             };
             let t = std::time::Instant::now();
-            let l = agreed(&req, true).await;
+            let l = agreed(&req, true, async { Vec::new() }).await;
             println!("{title} {d} in {:?}", t.elapsed());
             if let Some(l) = l {
                 let first: Vec<_> = l.lines.iter().take(3).map(|l| (l.time_ms, &l.text)).collect();

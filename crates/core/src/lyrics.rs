@@ -20,7 +20,7 @@ use crate::state::AppState;
 mod sources;
 
 /// Goes up when lyrics are matched better than before, so what was kept is looked up again.
-const REVISION: &str = "2";
+const REVISION: &str = "3";
 
 /// How long a cached "no lyrics found" verdict suppresses refetching.
 const MISS_TTL_SECS: i64 = 24 * 3600;
@@ -288,7 +288,18 @@ async fn fetch(state: &AppState, req: &mut LyricsRequest) -> (Option<Lyrics>, bo
 
     // 1. The sources that time words, checked against every copy on LRCLIB.
     let words = state.db.get_setting("lyrics_boidu").as_deref() != Some("false");
-    if let Some(l) = sources::agreed(req, words).await {
+    let official = async {
+        let (Some(bid), Some(client)) =
+            (&browse_id, state.clients.get(innertube::LYRICS_TIMED_CLIENT))
+        else {
+            return Vec::new();
+        };
+        let ask = state.it.lyrics_timed(client, bid);
+        let lines = tokio::time::timeout(Duration::from_secs(5), ask).await;
+        let lines = lines.ok().and_then(Result::ok).unwrap_or_default();
+        lines.into_iter().map(|l| LyricLine::simple(Some(l.time_ms), l.text)).collect()
+    };
+    if let Some(l) = sources::agreed(req, words, official).await {
         return (Some(l), req.duration.is_some());
     }
 
