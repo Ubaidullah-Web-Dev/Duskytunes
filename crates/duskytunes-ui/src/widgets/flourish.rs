@@ -13,6 +13,7 @@ use iced::{
     window, Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size,
     Theme, Transformation, Vector,
 };
+use std::cell::Cell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
@@ -220,7 +221,20 @@ pub fn bang_word(key: impl Hash) -> &'static str {
     WORDS[(key_of(key) % WORDS.len() as u64) as usize]
 }
 
+thread_local! {
+    /// The page that was opened last, and in which interface.
+    static PAGE: Cell<Option<(Face, u64)>> = const { Cell::new(None) };
+}
+
 impl Flourish {
+    /// Notes the page, and tells whether it is another one than before in the same interface.
+    fn turned(&self) -> bool {
+        if !matches!(self.act, Act::Page) {
+            return false;
+        }
+        let now = (face::now(), self.key);
+        PAGE.replace(Some(now)).is_some_and(|(f, key)| f == now.0 && key != now.1)
+    }
     fn lasts(&self) -> Duration {
         Duration::from_millis(match &self.act {
             Act::Page => match face::now() {
@@ -271,13 +285,16 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        // Do not animate what was there from the start.
-        tree::State::new(State { key: self.key, since: None, t: 1.0 })
+        // Do not animate what was there from the start. But some pages are built so differently that
+        // this starts anew between them, and then the page has changed all the same.
+        let turned = self.turned() && !still();
+        tree::State::new(State { key: self.key, since: None, t: if turned { 0.0 } else { 1.0 } })
     }
     fn diff(&self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
         if s.key != self.key {
             *s = State { key: self.key, since: None, t: if still() { 1.0 } else { 0.0 } };
+            self.turned();
         }
     }
     fn size(&self) -> Size<Length> {
@@ -797,6 +814,14 @@ impl<'a, M: 'a> From<Flourish> for Element<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_page_opens_even_if_the_window_is_built_anew() {
+        let page = |key: u32| opened(key, [Color::BLACK; 3]);
+        page(1).turned();
+        assert!(page(2).turned(), "another page");
+        assert!(!page(2).turned(), "still the same one");
+        assert!(!splashes(3, 0.0, [Color::BLACK; 2]).turned(), "a song is not a page");
+    }
     #[test]
     fn a_star_jumps_out_and_stays_in_bounds() {
         assert!(pop(0.0) < 0.1);
