@@ -1,6 +1,6 @@
 # Duskytunes skins
 
-A **skin** is one file, `skin.json`, that names every colour, type face, radius and duration the
+A **skin** is one file, `skin.json`, that names every colour, radius and duration the
 Duskytunes chrome reads. You pick one in Settings (or let it follow the desktop); editing its file
 re-paints the running app live. This is the format reference. The machine-checkable version is
 [`skins/skin.schema.json`](../skins/skin.schema.json); validate a skin with
@@ -43,17 +43,15 @@ Everything is optional **except** `format` and a `modes` object with at least on
 | `description` | string | `""` | One line; shown in Settings. |
 | `default` | `"dark"` \| `"light"` | `"dark"` | Which mode **Light/Dark = System** pins to. |
 | `modes.dark` / `modes.light` | palette | Paper's | See below; at least one needs `paper`+`ink`. |
-| `type.*` | string | — | Accepted for older skins, not used: the faces are built in. |
 | `shape.radius` | px | `8` | How deep the corners of buttons, fields and tiles are cut. |
 | `shape.radiusCard` | px | `12` | Cards, sheets. |
 | `motion.snap` | ms | `90` | Presses, toggles. |
 | `motion.move` | ms | `170` | Slides, reorders. |
 | `motion.swap` | ms | `210` | Page/tab swaps. |
 | `motion.slow` | ms | `200` | Fades, ambient. |
-| `decor` | `"rich"` \| `"calm"` | — | Accepted for older skins, not used. |
 | `accent` | `"artwork"` \| `"provider"` \| `"sun"` \| `#rrggbb` | `"artwork"` | Highlight source. |
 | `wash` | `0`..`2` | `1.0` | Cover-wash multiplier; `0` keeps paper flat. |
-| `fonts` | `["fonts/Foo.ttf"]` | `[]` | Bundled faces, relative to the folder, `FontLoader`-loaded. |
+| `type`, `decor`, `fonts` | any | — | Accepted for older skins, not used: every interface brings its own type. |
 | `generated` | string | unset | Set by a generator (e.g. `matugen`); the UI marks it *regenerated, fork to edit*. |
 
 ### The eight colour roles
@@ -107,7 +105,7 @@ reload. `DUSKYTUNES_SKIN=<id>` pins a skin for one run (previews use this); `dus
 <id|system>` selects one from a shell (it writes `client.json`, and the running app repaints).
 
 ```
-/usr/share/duskytunes/skins/<id>/            shipped skins (skin.json, preview.png)
+/usr/share/duskytunes/skins/<id>/            shipped skins (skin.json)
 /usr/share/duskytunes/matugen/duskytunes.json  the matugen template
 ~/.local/share/dusky/duskytunes-skins/<id>/  RyoStore installs (skin.json, preview, receipt)
 ~/.config/duskytunes/skins/<id>/             user skins
@@ -172,7 +170,7 @@ Duskytunes on every change.
 1. **Start from something.** In Settings, **Fork** the current skin (it writes
    `~/.config/duskytunes/skins/<id>/skin.json` from the painted palette and opens it), or copy
    `skins/paper/` to `skins/<id>/` and rename `id` to `<id>`.
-2. **Edit live.** Change colours, type, `shape`, `motion`, `decor`, `accent`, `wash`. The app
+2. **Edit live.** Change colours, `shape`, `motion`, `accent`, `wash`. The app
    re-paints on save. Keep `id` equal to the folder name.
 3. **Check it.** `duskytunes-cli skin check skins/<id>` — fix every **error** (contrast, hex, ranges);
    address warnings where you can. Errors block a PR.
@@ -193,8 +191,6 @@ In short:
 - [ ] `skin.json` with `format: 1`, `id` = the folder name, `duskytunes-cli skin check` with **no errors**.
 - [ ] `license` is `CC0-1.0` or `MIT`; `LICENSE` and `PROVENANCE.txt` beside it.
 - [ ] `preview.png`, 800×500, from `scripts/dev/skin-preview.sh <dir> <dir>/preview.png`.
-- [ ] Any bundled `fonts/` are freely redistributable — **no proprietary fonts**. Prefer naming a
-      common family in `type` over bundling.
 - [ ] `tools/pack-product.py duskytunes-skins/<id>` run last (it writes `manifest.json` and the
       registry hash); `python3 tests/validate-store.py` passes.
 
@@ -202,5 +198,4 @@ Test it live before submitting: `echo "file://$HOME/Work/ryostore" > ~/.config/d
 points the store at your checkout (see ryostore's `DEVELOP.md`), so Install/Remove run against your
 folder exactly as they will for users.
 
-The three built-ins (`paper`, `ember`, `mist`) live in this repo under `skins/` and ship with the
-package; that set is deliberately small.
+The built-in skins live in this repo under `skins/` and ship with the package.

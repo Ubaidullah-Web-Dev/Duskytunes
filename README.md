@@ -84,7 +84,13 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 
 **Sound.** Shape the equalizer by dragging its curve over the live spectrum. There are thirteen presets, and you can import profiles from AutoEq, Equalizer APO, GraphicEQ and ArchiveTune. Crossfade, stereo width, headphone blend and a sleep timer are built in.
 
-**Appearance.** The whole interface takes its colours from your wallpaper, or from the album cover if you prefer. Choose from eleven engraved statues and twelve visualizer styles, in a dark or a light theme.
+**Interfaces.** Twenty-five of them, and none is a recolour of another: cut stone, a watch, a race track, a departure board, a grand piano, liquid metal, a mountain your song climbs. Each has its own pages, menus, icons, lyrics, mini player and movement, by day and by night. Switch with `U`.
+
+**Moving lyrics.** Press `T` and the words fill the screen, with a camera that follows them. Every interface films them in its own way.
+
+**Videos.** If a song has a music video, a switch on the cover plays it right there, in step with the song.
+
+**Appearance.** The whole interface takes its colours from your wallpaper, from one of 24 skins, or from the album cover. Lithic has eleven engraved statues and twelve visualizer styles.
 
 **Downloads.** Save songs in their original format or as MP3, Opus or FLAC, with cover art and synced lyrics. They keep playing without internet, and a cut connection only pauses a download.
 
@@ -92,7 +98,7 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 
 **Desktop.** Media keys, a tray icon, Discord status, Last.fm scrobbling and Listen Together. Music keeps playing when you close the window.
 
-**Memory.** The program that plays the music is separate from the window, and no browser engine stays running. One starts only when a sign-in or YouTube needs it, then closes by itself.
+**Memory.** The program that plays the music is separate from the window, and no browser engine stays running. One starts only for a sign-in, or when YouTube will not play a song without it, then closes within seconds.
 
 ## Keyboard
 
@@ -106,6 +112,7 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 | `Ctrl K` `/` | Search everything |
 | `Enter` | Now Playing |
 | `L` | Lyrics |
+| `T` | Moving lyrics on the whole screen |
 | `Q` | Queue |
 | `I` | Mini player |
 | `W` | Watch the video |

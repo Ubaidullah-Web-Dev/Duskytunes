@@ -2,10 +2,14 @@
 
 ## Unreleased
 
-- Seven new interfaces beside Lithic: Minimal, Material You, Glass, Magazine, Arcade, Comic and Ink. Each has its own pages, menus, dialogs, lyrics, mini player and movement, light and dark. Change them in Settings or with `U`, and their colours with `C`.
+- Twenty-four new interfaces beside Lithic: Minimal, Material You, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook, Deco, Desktop, Cinema, Chrono, Grand Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool, Departures, Piano and Summit. Each has its own pages, menus, dialogs, lyrics, mini player, icons, sliders and movement, light and dark. Change them in Settings or with `U`, and their colours with `C`.
+- Moving lyrics on the whole screen, with a camera, light and depth. Press `T`; every interface has its own way.
+- Fourteen new skins, and every skin has a night and a day version now.
 - A welcome: pick a look, connect your services, try the shortcuts. New users see it once, and so does everyone who updates from 3.0.1 or older. It opens again from Settings ▸ About.
 - After later updates a small window shows what is new.
-- Music videos play where the cover is, with a switch on every song that has one. The mini player shows them too.
+- Music videos play where the cover is, in step with the song, with a switch on every song that has one. The mini player shows them too.
+- Every row on Home and in Search opens on a page of its own.
+- Sidebars and headers show which service is running.
 - Lithic has light and dark of its own and shows the cover or the video among the statues.
 - Lyrics are timed tighter and come from more sources.
 - Lyric cards in the style of every interface.
@@ -20,7 +24,10 @@
 - Downloads are one file per song now, with the cover and the timed lyrics inside. If you want the picture and the lyrics as files too, turn that on in Settings ▸ Library and files. A button there moves the extra files of earlier versions to the trash.
 - Spotify, SoundCloud and TIDAL covers come in full size.
 - The service rides out bad connections, repairs a damaged library file and always starts again. The first start of the window no longer waits for the graphics driver.
-- Less memory is used.
+- Less than half the memory, also while a song starts. The hidden browser that YouTube sometimes needs opens only when a song cannot be played without it.
+- Scrolling is softer and rolls out on a touchpad, and pages change without a hitch.
+- Songs in Arabic, Hindi, Urdu, Japanese, Korean and other scripts show in every font weight, slanted too.
+- Fixed: songs that play from another service, or are looked up for their video, showed up in your YouTube search history.
 - Fixed: downloaded songs had a tiny, blurry cover. They get the full size now.
 - Fixed: the like button showed twice on some songs.
 - Fixed: the first start after switching the computer on took several seconds with many fonts installed.
