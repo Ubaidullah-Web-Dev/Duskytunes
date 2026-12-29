@@ -31,6 +31,11 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        // A sign that says that nothing leaves today.
+        Face::Departures => {
+            let g = super::faces::departures::port(l);
+            (g.sign, g.on_sign)
+        }
         // The red ball that says where not to swim.
         Face::Pool => {
             let g = super::faces::pool::basin(l);

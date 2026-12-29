@@ -38,6 +38,13 @@ pub enum Rail {
     Ridge {
         seed: f32,
     },
+    /// A runway with a plane on it. `plane`: how long it is for the height. `strip`: with asphalt of its
+    /// own.
+    Runway {
+        port: crate::face::Airport,
+        plane: f32,
+        strip: bool,
+    },
     /// A lane with its rope, and somebody who swims in it. `over`: how far the rope runs on over both
     /// ends. `strip`: with water of its own.
     Lane {
@@ -107,6 +114,10 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
+            Rail::Runway { plane, .. } => {
+                let long = taxiing(b, plane);
+                (long * 0.52, long * 0.52)
+            }
             Rail::Lane { over, .. } if over > 0.0 => (0.0, 0.0),
             Rail::Lane { swims, .. } => {
                 let long = if swims { swimmer(b).1 } else { 14.0 };
@@ -125,6 +136,10 @@ fn steps_in(b: Rectangle) -> f32 {
     (b.height * 0.26).clamp(8.0, 44.0)
 }
 
+/// How long the plane is. It is nearly as wide as it is long.
+fn taxiing(b: Rectangle, k: f32) -> f32 {
+    (b.height * 0.94 * k).clamp(14.0, 190.0)
+}
 /// How thick the balls of a lane are, and how long whoever swims there.
 fn swimmer(b: Rectangle) -> (f32, f32) {
     let one = (b.height * 0.17).clamp(8.0, 15.0);
@@ -264,12 +279,17 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || self.rail == Rail::Stream && waits(Kind::Stream)
                     || matches!(self.rail, Rail::Visit { .. }) && waits(Kind::Visit)
                     || matches!(self.rail, Rail::Lane { .. }) && waits(Kind::Lane)
+                    || matches!(self.rail, Rail::Runway { .. }) && waits(Kind::Runway)
                 {
                     shell.request_redraw();
                 }
                 if matches!(
                     self.rail,
-                    Rail::Ridge { .. } | Rail::Stream | Rail::Visit { .. } | Rail::Lane { .. }
+                    Rail::Ridge { .. }
+                        | Rail::Stream
+                        | Rail::Visit { .. }
+                        | Rail::Lane { .. }
+                        | Rail::Runway { .. }
                 ) && self.run > 0.0
                 {
                     if let Some(a) = crate::ui::viz::beat(true, event) {
@@ -313,6 +333,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 | Rail::Stream
                 | Rail::Visit { .. }
                 | Rail::Lane { .. }
+                | Rail::Runway { .. }
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -438,6 +459,37 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let p = [at, k, near, cell, seed, live, 4.0];
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
+            }
+            Rail::Runway { port, plane, strip } => {
+                let (from, to) = self.rail.ends(b);
+                let wide = b.width - from - to;
+                let x = from + wide * at;
+                let near = if k > 0.0 && !s.held { from + wide * s.at } else { -1.0 };
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                let long = taxiing(b, plane);
+                let lamps = [Color::from_rgb8(255, 74, 58), Color::from_rgb8(74, 224, 128)];
+                let shade = alpha(Color::BLACK, if port.night { 0.6 } else { 0.42 });
+                // Its wings may be wider than the line has room for.
+                let room = 6.0;
+                let area = b.expand(room);
+                let ends = [if strip { room + 8.0 } else { room }, area.width - room];
+                let ends = [ends[0], if strip { ends[1] - 8.0 } else { ends[1] }];
+                let p = [x + room, k, if near < 0.0 { near } else { near + room }, live];
+                let q = [ends[0], ends[1], long, area.height / 2.0];
+                let p = [p[0], p[1], p[2], p[3], q[0], q[1], q[2], q[3]];
+                let dashes = alpha(port.line, 0.66);
+                let inks = [port.sign, dashes, port.plane, shade, lamps[0], lamps[1]];
+                let draw = |r: &mut Renderer| {
+                    scene(Kind::Runway, &p, &inks).live(live > 0.0).paint(r, area);
+                };
+                if strip {
+                    let ground = [port.asphalt, port.line, port.sign, alpha(Color::BLACK, 0.3)];
+                    let p = [-1.0, 0.0, 0.0, 0.0, b.height / 2.0];
+                    scene(Kind::Tarmac, &p, &ground).round((b.height * 0.2).min(9.0)).paint(r, b);
+                    r.with_layer(area, draw);
+                } else {
+                    draw(r);
+                }
             }
             Rail::Lane { pool, over, swims, strip } => {
                 let (from, to) = self.rail.ends(b);

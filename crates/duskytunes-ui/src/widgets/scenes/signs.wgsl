@@ -85,6 +85,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 19: { return drops(v, k); }
         case 20: { return framed(v, k); }
         case 21: { return rolling(v, k); }
+        case 22: { return flown(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -126,6 +127,27 @@ fn drops(v: vec2<f32>, k: f32) -> f32 {
     // Halfway they hang together.
     let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
     return e(d - 0.6 * sin(PI * k));
+}
+/// A swept wing, and two bars cut at the same slant. It turns over a hinge between the two.
+fn flown(v: vec2<f32>, k: f32) -> f32 {
+    let a = PI * ease(0.0, 1.0, k);
+    let up = v.y < 12.0;
+    // What comes is there above first, and what was stays below for longer.
+    let falls = cos(a);
+    let q = vec2(v.x, 12.0 + (v.y - 12.0) / max(abs(falls), 0.03));
+    var bars = !up && k >= 1.0 || up && k > 0.0;
+    var p = v;
+    if (k > 0.0 && k < 1.0) {
+        let on = select(falls < 0.0, falls >= 0.0, up);
+        if (on && abs(q.y - 12.0) < 9.0) { p = q; bars = falls < 0.0; }
+    }
+    let wing = four(p, vec2(6.2, 4.2), vec2(9.8, 4.2), vec2(20.2, 12.0), vec2(9.9, 12.0));
+    let low = four(p, vec2(9.9, 12.0), vec2(20.2, 12.0), vec2(9.8, 19.8), vec2(6.2, 19.8));
+    let s_ = (12.0 - p.y) * 0.12;
+    let two = min(box(p - vec2(8.4 + s_, 12.0), vec2(2.1, 7.2), 0.5), box(p - vec2(15.6 + s_, 12.0), vec2(2.1, 7.2), 0.5));
+    let d = select(min(wing, low) - 0.3, two, bars);
+    let line = e(abs(v.y - 12.0) - max(0.3, 0.35 / u));
+    return e(d) * (1.0 - line * ease(0.9, 1.3, u) * 0.8);
 }
 /// A soft pennant with a wave through its middle, which parts into two bars.
 fn rolling(v: vec2<f32>, k: f32) -> f32 {
@@ -582,6 +604,27 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 22: {
+            // Two flaps in a dark box. Touched, the upper one lifts a little.
+            let v_ = q / (1.0 - 0.035 * down);
+            let half = vec2(9.9, 9.9);
+            let d = box(v_, half + 1.0, 2.6);
+            var c = none;
+            let near = 1.0 - clamp(box(v_ - vec2(0.0, 0.8), half + 0.6, 2.6) / 1.5, 0.0, 1.0);
+            c = over(c, vec4(0.0, 0.0, 0.0, 1.0), near * near * 0.4 * ground.a);
+            c = over(c, vec4(0.05, 0.053, 0.06, 1.0), e(d) * ground.a);
+            c = over(c, vec4(1.0), e(d) * e(-d - 0.4) * step(v_.y, -8.0) * 0.22);
+            let flap = box(v_, half - 0.3, 1.6);
+            let up = v_.y < 0.0;
+            let turn_ = 1.0 - 0.07 * h * (0.6 + 0.4 * sin(t * 3.0));
+            let lifted = box(vec2(v_.x, v_.y / turn_), half - 0.3, 1.6);
+            c = over(c, lit(ground, -0.3), e(flap));
+            c = over(c, lit(ground, select(-0.09 + 0.06 * v_.y / 9.6, 0.05 - 0.05 * (v_.y + 9.6) / 9.6 + 0.07 * h, up)), e(select(flap, lifted, up)));
+            c = over(c, lit(ground, -0.24), e(flap) * exp(-max(v_.y, 0.0) * 1.3) * step(0.0, v_.y) * 0.8);
+            c = over(c, lit(ground, 0.4), e(abs(lifted + 0.35) - 0.25) * step(v_.y, -7.4) * 0.8);
+            c = over(c, vec4(0.05, 0.053, 0.06, 1.0), e(flap) * e(abs(v_.y) - max(0.26, 0.4 / u)));
+            return over(c, vec4(0.05, 0.053, 0.06, 1.0), e(box(vec2(abs(v_.x) - 9.3, v_.y), vec2(0.7, 1.7), 0.2)));
+        }
         case 21: {
             // A board to swim with. It lies in the water and bobs with the music.
             let sway = 0.05 * sin(t * 1.9) * k * (0.6 + 0.8 * bass());
@@ -966,6 +1009,20 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 22: {
+            // The lamps of an approach: they stand in rows, and light runs along them to where the song is.
+            let cell = vec2(30.0, h / 5.0);
+            let i = floor(at / cell);
+            let v = at - (i + 0.5) * cell;
+            let far = abs(i.y - 2.0) / 2.0;
+            let loud = flows(0.04 + 0.7 * far + 0.2 * hash(i));
+            let run = fract(at.x / w * 1.4 - t * 0.32 + far * 0.08);
+            let on = (0.14 + 0.95 * loud) * (0.35 + 0.65 * pow(run, 5.0));
+            let l = length(v);
+            c = over(c, a, edge(l - 1.5 - 0.9 * loud) * on * k);
+            c = over(c, a, exp(-l * l / 40.0) * on * 0.42 * k);
+            return over(c, b, edge(max(abs(at.x - x * w) - 0.8, abs(at.y - h * 0.5) - h * 0.32)) * 0.3 * k);
+        }
         case 21: {
             // Waves that run along the bar, each one as high as its part of the sound.
             let y = at.y / h;
@@ -1289,6 +1346,21 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 22: {
+            // Three flaps that turn one after the other.
+            var out = 0.0;
+            for (var i = 0; i < 3; i++) {
+                let x_ = q.x - (f32(i) - 1.0) * 7.2;
+                let a = fract(t * 0.85 - f32(i) * 0.16);
+                let f = clamp(a / 0.45, 0.0, 1.0);
+                let c = cos(PI * f * f);
+                out = max(out, e(box(vec2(x_, q.y), vec2(2.9, 7.6), 0.8)) * 0.34);
+                let own = select(step(0.0, q.y), step(q.y, 0.0), c > 0.0);
+                out = max(out, e(box(vec2(x_, q.y / max(abs(c), 0.06)), vec2(2.9, 7.6), 0.8) * max(abs(c), 0.06)) * own);
+                out *= 1.0 - e(max(abs(q.y) - 0.35, abs(x_) - 3.4)) * 0.85;
+            }
+            return out;
+        }
         case 21: {
             // Four balls on a rope, and a wave runs through below them.
             var out = 0.0;
@@ -1423,6 +1495,15 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 22: {
+            // Three stacks of flaps, and the upper one of each is just falling.
+            let high = 2.0 + 16.0 * loud;
+            let y = 21.0 - v.y;
+            let row = floor(y / 3.4);
+            let f = y - row * 3.4;
+            let on = step(0.0, y) * step(y, high + 1.2);
+            return e(max(abs(x) - 2.9, abs(f - 1.6) - 1.3)) * on * mix(1.0, 0.62, step(high - 2.6, row * 3.4));
         }
         case 21: {
             // Three waves, as high as it is loud.

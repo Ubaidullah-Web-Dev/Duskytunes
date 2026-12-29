@@ -316,7 +316,8 @@ fn wide_plate<'a>(
     loud: bool,
     msg: W,
 ) -> El<'a> {
-    let ink = if loud { l.on_accent(l.accent) } else { l.p.ink };
+    let (ground, on_it) = filled(l);
+    let ink = if loud { on_it } else { l.p.ink };
     let mut face = row![].spacing(9).align_y(Center);
     if let Some(n) = sign {
         face = face.push(icon(n, fs::LG).color(ink));
@@ -330,7 +331,11 @@ fn wide_plate<'a>(
         _ => l.radius(),
     };
     let (back, line, hot) = if loud {
-        (l.accent, l.accent, mix(l.accent, l.p.ink, 0.16))
+        (
+            ground,
+            ground,
+            mix(ground, if theme::luma(ground) < 0.08 { on_it } else { l.p.ink }, 0.16),
+        )
     } else {
         (alpha(l.p.paper_lift, 0.9), l.line_strong(), mix(l.p.paper_lift, l.p.ink, 0.12))
     };

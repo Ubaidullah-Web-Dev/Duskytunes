@@ -47,6 +47,8 @@ enum Manner {
     Spreads,
     /// Comes up out of the water and sways until it lies still.
     Floats,
+    /// Long flaps turn over, one below the other, until all of it is there.
+    Turns,
     /// Let down on two wires from above.
     Hangs,
     /// A bar races across, and the rest follows behind it.
@@ -68,6 +70,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Departures => (Manner::Turns, 380),
         Face::Pool => (Manner::Floats, 460),
         Face::Gallery => (Manner::Hangs, 380),
         Face::Mercury => (Manner::Spreads, 420),
@@ -260,6 +263,7 @@ fn uncovered(
         | Manner::Gathers
         | Manner::Spreads
         | Manner::Hangs
+        | Manner::Turns
         | Manner::Floats => {}
     }
     if c.width >= b.width {
@@ -487,6 +491,51 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                         c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
                     });
                 });
+                return;
+            }
+            Manner::Turns => {
+                let n = (b.height / 64.0).round().clamp(3.0, 9.0);
+                let tall = b.height / n;
+                let down = self.from.1 < 0.5;
+                for i in 0..n as usize {
+                    let nr = if down { i as f32 } else { n - 1.0 - i as f32 };
+                    let late = nr / n * 0.5;
+                    let u = ((k - late) / 0.5).clamp(0.0, 1.0);
+                    if u <= 0.0 {
+                        continue;
+                    }
+                    let open = 1.0 - (1.0 - u) * (1.0 - u);
+                    let (first, last) = (i == 0, i as f32 + 1.0 >= n);
+                    let y = b.y + i as f32 * tall;
+                    // Shadows and corners belong to the outer ones.
+                    let out = if u >= 1.0 { 48.0 } else { 0.0 };
+                    let mut part = Rectangle {
+                        x: b.x - out,
+                        y: y + tall * 0.5 * (1.0 - open),
+                        width: b.width + 2.0 * out,
+                        height: tall * open,
+                    };
+                    if first {
+                        part.y -= out;
+                        part.height += out;
+                    }
+                    if last {
+                        part.height += out;
+                    }
+                    let Some(part) = part.intersection(viewport) else { continue };
+                    r.with_layer(part, |r| {
+                        c.draw(t, r, theme, style, layout, cursor, &part);
+                        if u < 1.0 {
+                            let shade = Color { a: 0.5 * (1.0 - open), ..Color::BLACK };
+                            let line = Rectangle { x: b.x, y, width: b.width, height: tall };
+                            r.with_layer(part, |r| {
+                                let q =
+                                    renderer::Quad { bounds: line, ..renderer::Quad::default() };
+                                r.fill_quad(q, shade);
+                            });
+                        }
+                    });
+                }
                 return;
             }
             Manner::Floats => {

@@ -563,10 +563,11 @@ pub fn view(app: &App) -> El<'_> {
     let rows = c.lines.iter().map(|(i, t)| {
         let i = *i;
         let on = chosen.contains(&i);
-        let ink = if on { l.on_accent(l.accent) } else { l.p.ink };
+        let (ground, on_it) = filled(l);
+        let ink = if on { on_it } else { l.p.ink };
         let t = label(t).size(fs::MD).color(ink).fill();
         let r = container(t).padding([0, 12]);
-        row_btn(l, r, 36.0, on.then_some(l.accent), None, Message::Card(C::Line(i)))
+        row_btn(l, r, 36.0, on.then_some(ground), None, Message::Card(C::Line(i)))
     });
     let list = super::frame::vscroll(l, "dialog-list", column(rows).spacing(2));
     let sizes: Vec<El<'static>> = SIZES
@@ -588,8 +589,9 @@ pub fn view(app: &App) -> El<'_> {
         Some(_) => {
             let pages = super::sheet::PAGES.iter().enumerate().map(|(i, (name, words))| {
                 let on = c.page == i;
+                let (ground, on_it) = filled(l);
                 let (ink, quiet) = match on {
-                    true => (l.on_accent(l.accent), alpha(l.on_accent(l.accent), 0.8)),
+                    true => (on_it, alpha(on_it, 0.8)),
                     false => (l.p.ink, l.ink_muted()),
                 };
                 let words = column![
@@ -597,7 +599,7 @@ pub fn view(app: &App) -> El<'_> {
                     label(*words).size(fs::SM).color(quiet).fill()
                 ];
                 let words = container(words.spacing(2)).padding([0, 14]);
-                let ground = on.then_some(l.accent);
+                let ground = on.then_some(ground);
                 row_btn(l, words, 58.0, ground, Some(l.line_soft()), Message::Card(C::Page(i)))
             });
             let list = super::frame::vscroll(l, "dialog-list", column(pages).spacing(8));

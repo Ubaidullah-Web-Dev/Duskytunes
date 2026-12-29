@@ -67,6 +67,9 @@ pub fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Departures => {
+            Way { leading: 1.12, gap: 0.3, most: 0.34, capitals: true, lead: 240.0, ..base }
+        }
         Face::Pool => Way { leading: 1.1, gap: 0.26, most: 0.32, lead: 300.0, ..base },
         Face::Gallery => Way { leading: 1.3, gap: 0.26, most: 0.32, lead: 280.0, ..base },
         Face::Mercury => Way { leading: 1.1, gap: 0.28, most: 0.34, lead: 260.0, ..base },
@@ -496,6 +499,28 @@ pub fn style() -> Style {
             glow: 0.4,
             echo: 0.07,
         },
+        // Everything turns over a hinge, and the camera taxis, turns off and climbs.
+        Face::Departures => Style {
+            way,
+            lens: lens(5.4, 1.7, 7.0, 1.2, 1.2, 0.0, 0.05),
+            comes: &[
+                Own,
+                Letters(Hand::Topple),
+                Strips,
+                Letters(Hand::Type),
+                Trick::Through,
+                Letters(Hand::Board),
+                Letters(Hand::Fly),
+            ],
+            goes: &[Own, Strips, Letters(Hand::Topple), Blinds, Letters(Hand::Zip), Trick::Flip],
+            beats: &[Flash, Beat::Lens, Line, Jump],
+            moves: &[Right, Climb, BankL, Behind, DrumUp, Below],
+            short: &[Deeper, Slant],
+            forms: &[Rows, Stairs, Depth, Steps, Pillar, Corner],
+            air: air(&[Sprite::Streak, Sprite::Soft], 36, 5.0, (-30.0, 0.0), 0.36),
+            glow: 0.3,
+            echo: 0.0,
+        },
         // Everything floats: it comes up, drifts, and goes under again.
         Face::Pool => Style {
             way,
@@ -646,6 +671,7 @@ pub fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Departures => face::FLAP,
         Face::Pool => face::SWIM,
         Face::Gallery => face::WALL,
         Face::Mercury => face::CHROME,
@@ -659,7 +685,7 @@ pub fn font(i: usize, strong: bool) -> Font {
 
 /// The room the strong word needs beside it for what is put around it, in parts of its size.
 pub fn around() -> f32 {
-    if matches!(face::now(), Face::Gallery | Face::Pool) {
+    if matches!(face::now(), Face::Gallery | Face::Pool | Face::Departures) {
         0.5
     } else {
         0.0
@@ -760,6 +786,19 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // The upper half is there first, then the lower one falls over the hinge and knocks once.
+        Face::Departures => {
+            let u = t(230.0);
+            let fall = ((u - 0.3) / 0.7).clamp(0.0, 1.0).powf(1.5);
+            let after = ((ms - 230.0) / 260.0).clamp(0.0, 1.0);
+            let knock = (after * PI).sin() * (1.0 - after) * 0.16;
+            Pose {
+                part: [0.0, 0.0, 1.0, 0.5 + 0.5 * (fall - knock).clamp(0.0, 1.0)],
+                tip: -0.7 * (1.0 - lands(t(420.0))),
+                see: f32::from(ms > 0.0),
+                ..REST
+            }
+        }
         // Comes up from below, a little too far, and bobs.
         Face::Pool => {
             let u = t(780.0);
@@ -891,6 +930,13 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             by: Vector::new(chance(seed) * 0.5, 2.0) * heavy,
             turn: (chance(seed) * 34.0).to_radians() * heavy,
             see: 1.0 - soft((u - 0.4) / 0.6),
+            ..REST
+        },
+        // Turned away, as if the next flight took its place.
+        Face::Departures => Pose {
+            tip: 1.5 * heavy,
+            tall: 1.0 - 0.85 * heavy,
+            see: 1.0 - soft((u - 0.6) / 0.4),
             ..REST
         },
         // Goes under.

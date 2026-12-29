@@ -59,11 +59,9 @@ impl Lyrics {
 }
 
 pub fn view(app: &App, sing: Sing) -> El<'_> {
-    let wet = super::faces::pool::afloat(&app.look);
+    let outside = super::faces::outside(&app.look);
     let l = match sing {
-        Sing::Stage | Sing::Focus | Sing::Mini if crate::face::now() == crate::face::Face::Pool => {
-            &wet
-        }
+        Sing::Stage | Sing::Focus | Sing::Mini => &outside,
         _ => &app.look,
     };
     let ly = &app.lyrics;
@@ -126,14 +124,13 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     )
     .pace(app.pb.speed());
     let hint: El = if ly.held && ly.synced() {
-        let back = row![
-            icon("mic", fs::SM).color(l.on_accent(l.accent)),
-            label("Back to the song").size(fs::SM).color(l.on_accent(l.accent))
-        ]
-        .spacing(8)
-        .align_y(Center);
+        let (ground, ink) = filled(l);
         let back =
-            container(back).padding([0, 14]).center_y(34).style(plate_bare(l.accent, l.radius()));
+            row![icon("mic", fs::SM).color(ink), label("Back to the song").size(fs::SM).color(ink)]
+                .spacing(8)
+                .align_y(Center);
+        let back =
+            container(back).padding([0, 14]).center_y(34).style(plate_bare(ground, l.radius()));
         let back = mouse_area(back)
             .on_press(Message::LyricsHold(false))
             .interaction(iced::mouse::Interaction::Pointer);

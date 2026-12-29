@@ -312,7 +312,7 @@ impl Song {
     }
     /// The line to show as the current one. It moves into place a moment before it is sung, or it
     /// would always look late, but not while the line before is still going.
-    fn facing(&self, ms: f64) -> Option<usize> {
+    pub(super) fn facing(&self, ms: f64) -> Option<usize> {
         const EARLY: f64 = 260.0;
         let now = self.singing(ms);
         let next = now.map_or(0, |i| i + 1);
@@ -938,6 +938,37 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Departures => {
+                // The row of a board, and a strip of lamps along its foot that go on as it is sung.
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let dark = theme::luma(self.ground) < theme::luma(self.ink);
+                let back = if dark { Color::BLACK } else { self.ink };
+                let quad = |bounds, c: Color, round: f32| {
+                    let border = Border { radius: round.into(), ..Border::default() };
+                    (renderer::Quad { bounds, border, ..renderer::Quad::default() }, c)
+                };
+                let (q, c) = quad(area, alpha(back, if dark { 0.34 } else { 0.07 } * clear), 6.0);
+                r.fill_quad(q, c);
+                let long = if self.song.guess { 1.0 } else { done };
+                let room = area.width - pad * 1.2;
+                let n = (room / 15.0).floor().max(4.0);
+                for i in 0..n as usize {
+                    let on = (i as f32 + 0.5) / n < long;
+                    let c = if on { self.accent } else { alpha(self.ink, 0.2) };
+                    let at = Rectangle {
+                        x: area.x + pad * 0.6 + i as f32 * room / n,
+                        y: area.y + area.height - 5.5,
+                        width: room / n - 5.0,
+                        height: 2.5,
+                    };
+                    let (q, c) = quad(at, alpha(c, c.a * clear), 1.2);
+                    r.fill_quad(q, c);
+                }
+                return;
+            }
             Face::Pool => {
                 // A lane rope below the line. Its balls turn red as far as it is sung.
                 use crate::widgets::scene::{scene, Kind};
@@ -1461,6 +1492,7 @@ impl Verse {
                     | Face::Mercury
                     | Face::Gallery
                     | Face::Pool
+                    | Face::Departures
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);

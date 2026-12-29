@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Departures => 9.0,
         Face::Pool => 10.0,
         Face::Gallery => 10.0,
         Face::Mercury => 11.0,
@@ -69,7 +70,8 @@ pub fn height() -> f32 {
         | Face::Dither
         | Face::Mercury
         | Face::Gallery
-        | Face::Pool => 26.0,
+        | Face::Pool
+        | Face::Departures => 26.0,
         _ => 20.0,
     }
 }
@@ -80,6 +82,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Departures => Kind::Thrust,
         Face::Pool => Kind::Buoys,
         Face::Gallery => Kind::Nail,
         Face::Mercury => Kind::Bead,
@@ -425,6 +428,17 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Departures => {
+            // The lever between the seats of the pilots.
+            let touched = k.max(f32::from(held));
+            let p = [9.0, long - 9.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
+            let g = face::airport(c.paper, c.ink, c.accent);
+            let slot = mix(c.paper, c.ink, 0.24);
+            let marks = mix(c.paper, c.ink, 0.42);
+            let lever = if g.night { mix(c.paper, c.ink, 0.34) } else { g.upper };
+            let inks = [alpha(c.accent, 1.0), slot, marks, lever, alpha(Color::BLACK, 0.34)];
+            super::scene::scene(Kind::Thrust, &p, &inks).paint(h.r, h.b);
         }
         Face::Pool => {
             // A rope with balls, and the large one is pushed.

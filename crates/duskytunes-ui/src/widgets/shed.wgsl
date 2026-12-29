@@ -162,6 +162,23 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Departures: long flaps turn over from the top to the bottom, first where it was pressed.
+        case 22: {
+            let n = max(round(size.y / 84.0), 4.0);
+            let tall = size.y / n;
+            let i = floor(at.y / tall);
+            let column = floor(at.x / size.x * 6.0);
+            let late = abs((column + 0.5) / 6.0 - s.a.x / size.x) * 0.24 + i / n * 0.42;
+            let u = clamp((t - late) / (1.0 - 0.66), 0.0, 1.0);
+            let y = at.y - (i + 0.5) * tall;
+            // The old picture goes thin over its hinge.
+            let half = tall * 0.5 * cos(u * u * 1.5708);
+            d = select(abs(y) - half, -9999.0, u <= 0.0);
+            d = select(-d, 9999.0, u <= 0.0);
+            if (u >= 1.0) { d = -9999.0; }
+            wide = select(0.0, 3.0 + 26.0 * u, u > 0.0);
+            rim = vec3(0.075, 0.08, 0.09);
+        }
         // Pool: water runs in over everything, with foam at its front.
         case 21: {
             let x = (at.x - s.a.x) / size.x;

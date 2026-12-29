@@ -292,6 +292,9 @@ pub fn hold_pictures_once() {
             if let Some(word) = crate::ui::kinetic::fresh(key) {
                 return Some(word);
             }
+            if let Some(flap) = crate::ui::flaps::drawn(key) {
+                return Some(flap);
+            }
             let mut f = FRESH.lock().unwrap_or_else(|e| e.into_inner());
             let at = f.iter().position(|(k, _)| k == key)?;
             f.remove(at).map(|(_, px)| px)
@@ -299,6 +302,9 @@ pub fn hold_pictures_once() {
         load: |key| {
             if let Some(word) = crate::ui::kinetic::again(key) {
                 return Some(word);
+            }
+            if let Some(flap) = crate::ui::flaps::drawn(key) {
+                return Some(flap);
             }
             let (url, cap) = parts(key.to_str()?);
             let file = match url.strip_prefix("file://") {

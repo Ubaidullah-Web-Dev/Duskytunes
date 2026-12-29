@@ -30,6 +30,7 @@ pub use reveal::reveal;
 pub mod arrive;
 pub use arrive::arrive;
 pub mod blade;
+pub mod carry;
 pub mod chart;
 pub mod circuit;
 pub mod cover;

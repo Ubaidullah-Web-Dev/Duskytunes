@@ -65,7 +65,18 @@ pub fn vline<'a>(c: Color, h: impl Into<Length>) -> El<'a> {
     container(space()).width(1).height(h).style(bg(c)).into()
 }
 
+/// What a filled button is made of, and what stands on it.
+pub fn filled(l: &Look) -> (Color, Color) {
+    match crate::face::now() {
+        crate::face::Face::Departures => super::faces::departures::plate(l),
+        _ => (l.accent, l.on_accent(l.accent)),
+    }
+}
 fn lighter(c: Color, k: f32) -> Color {
+    // Black does not get any brighter that way.
+    if k > 1.0 && theme::luma(c) < 0.08 {
+        return theme::mix(c, Color::WHITE, 0.13);
+    }
     Color { r: (c.r * k).min(1.0), g: (c.g * k).min(1.0), b: (c.b * k).min(1.0), a: c.a }
 }
 
@@ -344,8 +355,7 @@ fn sized_btn<'a>(
     w: Length,
 ) -> El<'a> {
     let t = l.t.clone();
-    let accent = l.accent;
-    let on_it = l.on_accent(accent);
+    let (accent, on_it) = filled(l);
     let (old, grey) = (old(), super::faces::desktop::grey(l));
     let mut r = row![].spacing(8).align_y(iced::Center);
     if let Some(n) = name {
@@ -429,8 +439,8 @@ fn sized_pill<'a>(
     msg: Option<Message>,
     side: f32,
 ) -> El<'a> {
-    let (t, accent) = (l.t.clone(), l.accent);
-    let on_it = l.on_accent(accent);
+    let (t, hot) = (l.t.clone(), l.accent);
+    let (accent, on_it) = filled(l);
     let (old, grey) = (old(), super::faces::desktop::grey(l));
     let mut r = row![].spacing(8).align_y(iced::Center);
     if let Some(n) = name {
@@ -463,7 +473,7 @@ fn sized_pill<'a>(
             let ink = if primary {
                 on_it
             } else if hovered && !old {
-                accent
+                hot
             } else {
                 t.p.ink
             };
@@ -484,8 +494,7 @@ fn sized_pill<'a>(
 
 pub fn chip<'a>(l: &Look, text: &str, active: bool, msg: Message) -> El<'a> {
     let t = l.t.clone();
-    let accent = l.accent;
-    let on_it = l.on_accent(accent);
+    let (accent, on_it) = filled(l);
     let (old, grey) = (old(), super::faces::desktop::grey(l));
     button(center(label(text).size(fs::MD)).width(Length::Shrink).height(Fill))
         .padding([0, 16])
@@ -643,7 +652,8 @@ pub fn bare_cover<'a>(
             crate::face::Face::Scrapbook
             | crate::face::Face::Cards
             | crate::face::Face::Gallery
-            | crate::face::Face::Pool => plain_art(app, url, px, radius, "music"),
+            | crate::face::Face::Pool
+            | crate::face::Face::Departures => plain_art(app, url, px, radius, "music"),
             crate::face::Face::Dither => super::faces::dither::own(app, url, px),
             _ => artwork(app, url, px, radius, "music"),
         },
@@ -683,12 +693,19 @@ pub fn plain_art<'a>(
             let l = &app.look;
             alpha(crate::face::hall(l.p.paper, l.p.ink, l.accent).frame, 0.45)
         }
+        crate::face::Face::Departures => alpha(Color::WHITE, 0.45),
         crate::face::Face::Pool => alpha(app.look.p.ink, 0.4),
         _ => alpha(Color::WHITE, 0.4),
     };
     let empty = container(icon(placeholder, (px * 0.36).round()).color(c)).center(px);
     // A plain towel, or the bare ground of a raft.
     let empty: El = match crate::face::now() {
+        crate::face::Face::Departures => {
+            // As a picture too, for the labels that swing.
+            let g = super::faces::departures::port(&app.look);
+            let ground = image(one_colour(g.upper)).width(px).height(px).border_radius(radius);
+            iced::widget::stack![ground.content_fit(iced::ContentFit::Fill), empty].into()
+        }
         crate::face::Face::Pool => {
             // As a picture, because it is turned with what it lies on.
             let ground = crate::theme::mix(app.look.p.paper_lift, app.look.accent, 0.16);
@@ -759,6 +776,12 @@ pub fn artwork<'a>(
         && radius.top_left < px / 2.0 - 1.0
     {
         return super::faces::pool::print(app, url, px, placeholder);
+    }
+    if crate::face::now() == crate::face::Face::Departures
+        && px >= 90.0
+        && radius.top_left < px / 2.0 - 1.0
+    {
+        return super::faces::departures::print(app, url, px, placeholder);
     }
     let deco = crate::face::now() == crate::face::Face::Deco;
     let (radius, line) = match deco && px >= 30.0 && radius.top_left.abs() < 1.0e5 {
@@ -842,6 +865,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Departures => (f::GATE_BOLD, 17.0),
         Face::Pool => (f::LANE_BOLD, 16.0),
         Face::Gallery => (f::LABEL_BOLD, 16.5),
         Face::Mercury => (f::SHADE_BOLD, 16.5),

@@ -402,7 +402,10 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     if !app.film.there() || room < 150.0 {
         return None;
     }
-    let l = &app.look;
+    let l = &match face::now() {
+        Face::Departures => super::faces::departures::aboard(&app.look),
+        _ => app.look.clone(),
+    };
     let on = app.film.showing();
     let words = room >= 220.0;
     let r = match face::now() {
@@ -413,6 +416,7 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
         Face::Deco => -9.0,
         Face::Cinema => 2.0,
         Face::Cards => 8.0,
+        Face::Departures => 6.0,
         Face::Pool => 11.0,
         Face::Prix => 1.0,
         Face::Chrono => 9.0,

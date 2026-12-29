@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Departures, People) => "All passengers",
+        (Face::Departures, Lists) => "All flights",
+        (Face::Departures, _) => "To all gates",
         (Face::Pool, People) => "The whole team",
         (Face::Pool, Lists) => "All the lanes",
         (Face::Pool, _) => "Dive in",
@@ -118,6 +121,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Departures => (9.0, 15.0, 13.0),
         Face::Pool => (9.0, 21.0, 15.0),
         Face::Gallery => (9.0, 15.0, 13.0),
         Face::Mercury => (8.0, 17.0, 15.0),
@@ -134,6 +138,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Departures => (25.0, 0.0),
         Face::Pool => (10.0, 0.0),
         Face::Gallery => (11.0, 0.0),
         Face::Mercury => (10.0, 0.0),
@@ -318,6 +323,14 @@ impl<M: Clone> Further<'_, M> {
                 let lit = mix(c.paper, Color::WHITE, 0.16 * k);
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
+            }
+            // A sign with an arrow, which leaves to the right while its field grows over the words.
+            Face::Departures => {
+                let g = face::airport(c.paper, c.ink, c.accent);
+                let shade = alpha(Color::BLACK, if g.night { 0.5 } else { 0.3 });
+                let inks = [g.frame, g.sign, shade, g.on_sign];
+                scene(Kind::Arrow, &[k, down, 10.0], &inks).paint(r, b.expand(10.0));
+                [mix(g.letter, g.on_sign, k), Color::TRANSPARENT]
             }
             // A diving board. It gives way under the pointer.
             Face::Pool => {
@@ -518,6 +531,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Departures => waits(Kind::Arrow),
                     Face::Pool => waits(Kind::Plank),
                     Face::Gallery => waits(Kind::Bound),
                     Face::Mercury => waits(Kind::Rim),

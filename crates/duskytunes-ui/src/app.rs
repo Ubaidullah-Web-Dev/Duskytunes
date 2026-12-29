@@ -1333,6 +1333,7 @@ impl App {
                             | Face::Mercury
                             | Face::Gallery
                             | Face::Pool
+                            | Face::Departures
                     );
                 self.lyrics.held = false;
             }

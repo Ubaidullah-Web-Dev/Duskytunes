@@ -1108,6 +1108,7 @@ impl Kinetic {
         let c = &self.inks;
         match face::now() {
             Face::Cards => vec![c.plain, c.hot],
+            Face::Departures => vec![c.hot, mix(c.plain, c.page, 0.5)],
             Face::Pool => vec![c.plain, mix(c.plain, c.page, 0.4)],
             Face::Gallery => {
                 vec![face::hall(c.plain, c.plain, c.hot).light, mix(c.hot, c.plain, 0.5)]
@@ -1547,6 +1548,21 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Departures, Some((_, base, wide, size, since))) => {
+                // The strong word stands on a flap of its own.
+                let k = if calm { 1.0 } else { lands((since + 60.0) / 300.0) };
+                if k <= 0.01 {
+                    return;
+                }
+                let g = face::airport(c.page, c.plain, c.hot);
+                let (w, h) = (wide + size * 0.36, size * 1.06);
+                let area = Size::new(w, h);
+                let p = [1.0, 1.0, w, h, 0.0, 0.0, size * 0.06];
+                let inks = [g.upper, g.lower, g.gap].map(|c| alpha(c, 0.94 * k * see));
+                lay(r, eye, &base, v3(0.0, 0.0, size * 0.06), area, |r, area| {
+                    scene(Kind::Rack, &p, &inks).paint(r, area);
+                });
             }
             (Face::Pool, Some((_, base, wide, size, since))) => {
                 // Rings run away from the strong word, as from anything that floats.

@@ -1167,6 +1167,17 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // Yellow paint on the ground with a dark edge on both sides, as the way to a gate is drawn.
+        Face::Departures => {
+            let g = face::airport(pic.p.paper, pic.p.ink, pic.accent);
+            moved(0.0, 0.0, pen(alpha(g.asphalt, c.a), 9.0));
+            let dashes = Stroke {
+                line_dash: canvas::LineDash { segments: &[1.0, 13.0], offset: 0 },
+                ..pen(alpha(g.line, 0.55 * c.a), 5.0)
+            };
+            moved(0.0, 0.0, pen(alpha(g.sign, c.a), 3.0));
+            moved(0.0, 0.0, Stroke { line_cap: LineCap::Butt, ..dashes });
+        }
         // A rope with balls in two colours, and its shadow in the water.
         Face::Pool => {
             let g = face::basin(pic.p.paper, pic.p.ink, pic.accent);
@@ -1344,6 +1355,26 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // The signs beside a taxiway: black on yellow, or the other way round.
+        Face::Departures => {
+            let g = face::airport(pic.p.paper, pic.p.ink, pic.accent);
+            let half = if chosen { 10.0 } else { 8.0 };
+            let plate = |k: f32, down: f32| {
+                let corner = Point::new(at.x - k, at.y - k + down);
+                Path::rounded_rectangle(corner, Size::new(2.0 * k, 2.0 * k), 3.0.into())
+            };
+            f.fill(&plate(half, 3.0), alpha(Color::BLACK, 0.28));
+            f.fill(&plate(half, 0.0), g.frame);
+            f.fill(&plate(half - 2.0, 0.0), if chosen { g.sign } else { g.upper });
+            let k = half * 0.34;
+            let arrow = Path::new(|p| {
+                p.move_to(Point::new(at.x, at.y - k * 1.2));
+                p.line_to(Point::new(at.x + k * 1.2, at.y + k * 0.8));
+                p.line_to(Point::new(at.x - k * 1.2, at.y + k * 0.8));
+                p.close();
+            });
+            f.fill(&arrow, if chosen { g.on_sign } else { g.bright });
         }
         Face::Pool => {
             let g = face::basin(pic.p.paper, pic.p.ink, pic.accent);

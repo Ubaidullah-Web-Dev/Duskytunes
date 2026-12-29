@@ -17,6 +17,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 19: { return mercury(at, size); }
         case 20: { return gallery(at, size); }
         case 21: { return pool(at, size); }
+        case 22: { return departures(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -44,6 +45,46 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+/// A board under its sign, and a plane below it. ink: wall, sign, board, letters, asphalt, line, plane,
+/// what is on the sign.
+fn departures(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * vec2(0.5, 0.0)) / u;
+    var c = s.ink[0];
+    c = over(c, s.ink[1], edge((v.y - 15.0) * u));
+    c = over(c, s.ink[7], edge(box(v - vec2(-34.0, 7.5), vec2(13.0, 1.7), 0.6) * u));
+    let b = box(v - vec2(0.0, 42.0), vec2(50.0, 20.0), 3.0);
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), clamp(1.0 - (b + 1.0) / 4.0, 0.0, 1.0) * 0.24);
+    c = over(c, vec4(mix(s.ink[2].rgb, vec3(0.0), 0.5), 1.0), edge(b * u));
+    // Two rows of flaps with something on most of them.
+    let cell = vec2(9.0, 14.6);
+    let q = v - vec2(-45.0, 27.4);
+    let i = floor(q / cell);
+    if (i.x >= 0.0 && i.x < 10.0 && i.y >= 0.0 && i.y < 2.0) {
+        let p = q - (i + 0.5) * cell;
+        let flap = box(p, vec2(4.0, 6.7), 0.7);
+        c = over(c, vec4(mix(s.ink[2].rgb, vec3(1.0), select(0.07, 0.15, p.y < 0.0)), 1.0), edge(flap * u));
+        let some = hash(i + vec2(3.0, 8.0));
+        let ink = select(s.ink[3], s.ink[1], i.y > 0.5 && i.x > 5.5);
+        if (some > 0.2) {
+            var d = abs(box(p, vec2(2.0, 3.6), 1.2)) - 0.75;
+            if (some > 0.5) { d = min(reach(p, vec2(-1.8, 3.8), vec2(-1.8, -3.8)), min(reach(p, vec2(-1.8, -3.8), vec2(1.8, -3.8)), reach(p, vec2(-1.8, 0.0), vec2(1.4, 0.0)))) - 0.75; }
+            if (some > 0.75) { d = min(reach(p, vec2(0.0, -3.8), vec2(0.0, 3.8)), reach(p, vec2(-2.0, -3.8), vec2(2.0, -3.8))) - 0.75; }
+            c = over(c, ink, edge(d * u));
+        }
+        c = over(c, vec4(0.03, 0.03, 0.03, 1.0), edge(max(abs(p.y) - 0.3, flap) * u));
+    }
+    c = over(c, s.ink[4], edge((74.0 - v.y) * u));
+    c = over(c, s.ink[5], edge((abs(v.y - 74.8) - 0.8) * u));
+    // The line, and the plane at its end.
+    c = over(c, s.ink[1], edge(max(abs(v.y - 87.5) - 0.9, v.x + 2.0) * u));
+    c = over(c, s.ink[5], edge(max(max(abs(v.y - 87.5) - 0.8, abs(fract(v.x / 14.0) - 0.5) * 14.0 - 4.0), 22.0 - v.x) * u) * 0.7);
+    let p = vec2(v.x - 7.0, abs(v.y - 87.5)) / 0.2;
+    var d = min(reach(p, vec2(-44.0, 0.0), vec2(42.0, 0.0)) - 5.6, four(p, vec2(-11.0, 2.0), vec2(15.0, 2.0), vec2(-12.0, 45.0), vec2(-20.0, 45.0)));
+    d = min(d, four(p, vec2(-44.0, 1.0), vec2(-31.0, 1.0), vec2(-45.0, 18.0), vec2(-50.0, 18.0)));
+    return over(c, s.ink[6], edge(d * 0.2 * u));
 }
 
 /// The corner of a pool. ink: water, light, edge, stone, red, white, skin, line.

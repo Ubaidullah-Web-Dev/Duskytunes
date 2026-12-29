@@ -32,6 +32,7 @@ pub enum Face {
     Mercury,
     Gallery,
     Pool,
+    Departures,
 }
 use Face::*;
 
@@ -101,6 +102,83 @@ pub const LABEL_BOLD: Font = face("Dt Label", Weight::Bold);
 pub const SWIM: Font = face("Dt Swim", Weight::Normal);
 pub const LANE: Font = face("Dt Lane", Weight::Medium);
 pub const LANE_BOLD: Font = face("Dt Lane", Weight::Bold);
+/// The letters of a split-flap board, and those on the signs below it.
+pub const FLAP: Font = face("Dt Flap", Weight::Bold);
+pub const GATE: Font = face("Dt Gate", Weight::Medium);
+pub const GATE_BOLD: Font = face("Dt Gate", Weight::Bold);
+/// What an airport is made of. Its signs have the colour of the accent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Airport {
+    pub sign: Color,
+    pub on_sign: Color,
+    /// The same colour, to be read on what is dark.
+    pub bright: Color,
+    /// The board, its frame, its flaps, and what is between them.
+    pub board: Color,
+    pub frame: Color,
+    pub upper: Color,
+    pub lower: Color,
+    pub gap: Color,
+    pub letter: Color,
+    pub asphalt: Color,
+    /// What is painted on it.
+    pub line: Color,
+    pub plane: Color,
+    /// The gaps in the wall, and the daylight on it.
+    pub joint: Color,
+    pub day: Color,
+    pub steel: Color,
+    pub rubber: Color,
+    pub cabin: Color,
+    /// Boarding passes, and what is printed on them.
+    pub paper: Color,
+    pub print: Color,
+    pub night: bool,
+}
+pub fn airport(paper: Color, ink: Color, accent: Color) -> Airport {
+    use crate::theme::{from_hsl, to_hsl};
+    let night = luma(paper) < luma(ink);
+    let (h, s, _) = to_hsl(accent);
+    // Signs are yellow, unless the accent says otherwise.
+    let sign = if s < 0.12 {
+        hex("#f5c518")
+    } else {
+        // Yellow and green look bright much sooner than blue does.
+        let light = if (0.1..0.5).contains(&h) { 0.53 } else { 0.62 };
+        from_hsl(h, s.clamp(0.72, 0.92), light)
+    };
+    let hue = |c: Color, k: f32| mix(c, paper, k);
+    let (board, upper, lower) = (hex("#1d1f22"), hex("#34373c"), hex("#26282c"));
+    let letter = hex("#f4f1e8");
+    let mut bright = sign;
+    while crate::theme::contrast(bright, upper) < 5.2 {
+        bright = mix(bright, Color::WHITE, 0.08);
+    }
+    let low = |c: Color| if night { mix(c, Color::BLACK, 0.18) } else { c };
+    let asphalt = if night { hue(hex("#2a2c2f"), 0.16) } else { hex("#46484b") };
+    Airport {
+        sign,
+        on_sign: on(sign),
+        bright,
+        board: low(board),
+        frame: hex("#0f1012"),
+        upper: low(upper),
+        lower: low(lower),
+        gap: hex("#0b0c0d"),
+        letter,
+        asphalt,
+        line: hex(if night { "#e4e2db" } else { "#f6f4ee" }),
+        plane: hex(if night { "#dcdfe3" } else { "#f7f8f9" }),
+        joint: Color { a: if night { 0.5 } else { 0.15 }, ..mix(ink, Color::BLACK, 0.8) },
+        day: Color { a: if night { 0.05 } else { 0.5 }, ..mix(sign, Color::WHITE, 0.82) },
+        steel: hex(if night { "#8b9096" } else { "#b9bdc2" }),
+        rubber: hex(if night { "#1b1c1e" } else { "#2f3134" }),
+        cabin: if night { mix(paper, hex("#e9ebee"), 0.32) } else { hex("#eff0f1") },
+        paper: if night { hex("#e2dfd6") } else { hex("#fdfcf8") },
+        print: hex("#1c1d20"),
+        night,
+    }
+}
 /// What a swimming pool is made of. The water has the colour of the accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Basin {
@@ -252,9 +330,10 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 22] = [
+    pub const ALL: [Face; 23] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
         Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool,
+        Departures,
     ];
 
     pub fn key(self) -> &'static str {
@@ -281,6 +360,7 @@ impl Face {
             Mercury => "mercury",
             Gallery => "gallery",
             Pool => "pool",
+            Departures => "departures",
         }
     }
     pub fn name(self) -> &'static str {
@@ -307,6 +387,7 @@ impl Face {
             Mercury => "Mercury",
             Gallery => "Gallery",
             Pool => "Pool",
+            Departures => "Departures",
         }
     }
     /// What it draws to the sound on its home page.
@@ -334,6 +415,7 @@ impl Face {
             Mercury => "the liquid metal",
             Gallery => "the lamps",
             Pool => "the water",
+            Departures => "the signs",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -364,6 +446,7 @@ impl Face {
             Mercury => "Liquid metal that flows around your music",
             Gallery => "A museum, and every cover hangs in a frame",
             Pool => "Covers float on the water, and somebody swims along with the song",
+            Departures => "An airport, and a plane taxis down the runway with the song",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -398,6 +481,7 @@ impl Face {
             Dither => cut!("DtGrain-Regular", "DtShade-Medium", "DtShade-SemiBold"),
             Gallery => cut!("DtWall-Regular", "DtLabel-Medium", "DtLabel-Bold"),
             Pool => cut!("DtSwim-Regular", "DtLane-Medium", "DtLane-Bold"),
+            Departures => cut!("DtFlap-Bold", "DtGate-Medium", "DtGate-Bold"),
             Mercury => {
                 cut!("DtChrome-ExtraBold", "DtChrome-Bold", "DtShade-Medium", "DtShade-SemiBold")
             }
@@ -427,6 +511,7 @@ impl Face {
             Mercury => SHADE,
             Gallery => LABEL,
             Pool => LANE,
+            Departures => GATE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -453,6 +538,7 @@ impl Face {
             Mercury => SHADE_BOLD,
             Gallery => LABEL_BOLD,
             Pool => LANE_BOLD,
+            Departures => GATE_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -479,6 +565,7 @@ impl Face {
             Mercury => CHROME,
             Gallery => WALL,
             Pool => SWIM,
+            Departures => FLAP,
         })
     }
 
@@ -490,6 +577,7 @@ impl Face {
             Mercury => (14.0, 26.0),
             Gallery => (2.0, 3.0),
             Pool => (8.0, 14.0),
+            Departures => (4.0, 9.0),
             Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
@@ -601,6 +689,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // The hall of an airport by day, and at night when only the signs are lit.
+            Departures => (
+                ["#dedbd3", "#f3f1ec", "#1c1d20", "#56575a", "#785c00", "#ffffff", "#785c00"],
+                ["#17191c", "#22252a", "#f1efe9", "#a7a9ab", "#f5c518", "#17181a", "#f5c518"],
             ),
             // Warm stone around the water, and the same place in the evening.
             Pool => (
@@ -752,6 +845,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // What people travel with.
+            Departures if t.paper_dark() => {
+                ["#f5c518", "#7fb4d9", "#e8836a", "#8fc09a", "#d9a86c", "#b9b3d6"]
+            }
+            Departures => ["#785c00", "#24557a", "#a63d28", "#2f6a4a", "#8a5227", "#554c82"],
             // Towels in the sun.
             Pool if t.paper_dark() => {
                 ["#5cc8e6", "#ff7a5e", "#f3c862", "#7fd0ae", "#ffa27a", "#9db4f0"]

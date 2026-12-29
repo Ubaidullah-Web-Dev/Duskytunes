@@ -273,6 +273,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Departures => departures(p, s),
         Face::Pool => pool(p, s),
         Face::Gallery => gallery(p, s),
         Face::Mercury => mercury(p, s),
@@ -1337,6 +1338,330 @@ fn pool(p: &mut Print<'_>, s: &Spec) {
     let y = high + 26.0 + (h - high - 26.0 - title.tall - by.tall) / 2.0;
     p.put(&title, M, y, s.ink);
     p.put(&by, M, y + title.tall, mix(s.ink, s.paper, 0.2));
+}
+
+/// The wall of an airport down to `high`, and asphalt with a white line below it.
+pub fn apron(p: &mut Print<'_>, s: &Spec, high: f32) {
+    let g = face::airport(s.paper, s.ink, s.accent);
+    let (wide, tall) = (440.0, 264.0);
+    p.all(|x, y| {
+        let grain = chance(x as i32, y as i32) - 0.5;
+        let shade =
+            |c: Color, k: f32| mix(c, if k > 0.0 { Color::WHITE } else { Color::BLACK }, k.abs());
+        if y < high {
+            let row = (y / tall).floor();
+            let along = x + wide * 0.5 * row.rem_euclid(2.0) + 90.0;
+            let i = (along / wide).floor();
+            let (fx, fy) = (along - i * wide, y - row * tall);
+            let near = fx.min(wide - fx).min(fy.min(tall - fy));
+            let tone = (chance(i as i32 + 5, row as i32) - 0.5) * 0.024 + grain * 0.012;
+            let c = mix(shade(s.paper, tone), g.day, g.day.a * (-y / 520.0).exp());
+            return (mix(c, g.joint, f32::from(near < 1.5) * g.joint.a), 1.0);
+        }
+        if y < high + 11.0 {
+            return (shade(g.line, grain * 0.05), 1.0);
+        }
+        let joint = f32::from(((x + 180.0) % 620.0) < 2.5) * 0.3;
+        (mix(shade(g.asphalt, grain * 0.06), Color::BLACK, joint), 1.0)
+    });
+}
+/// Flaps in rows, with the words of each. `hot`: which rows are in the colour of the signs.
+#[derive(Clone, Copy)]
+struct Grid {
+    at: (f32, f32),
+    cells: (usize, usize),
+    one: (f32, f32),
+    gap: f32,
+}
+impl Grid {
+    /// As large as fits into this width.
+    fn over(at: (f32, f32), w: f32, cells: (usize, usize)) -> Grid {
+        let n = cells.0 as f32;
+        // The gaps are a twentieth of the height.
+        let tall = w / (n * 0.63 + (n - 1.0) * 0.05);
+        let gap = (tall * 0.05).round().max(1.5);
+        Grid { at, cells, one: ((w - (n - 1.0) * gap) / n, tall.round()), gap }
+    }
+    fn tall(&self) -> f32 {
+        self.cells.1 as f32 * (self.one.1 + self.gap) - self.gap
+    }
+}
+fn flapped(p: &mut Print<'_>, s: &Spec, g: Grid, rows: &[(String, bool)]) {
+    let c = face::airport(s.paper, s.ink, s.accent);
+    let (w, h) = g.one;
+    for j in 0..g.cells.1 {
+        let text: Vec<char> = rows.get(j).map(|r| r.0.chars().collect()).unwrap_or_default();
+        let ink = if rows.get(j).is_some_and(|r| r.1) { c.bright } else { c.letter };
+        for i in 0..g.cells.0 {
+            let x = g.at.0 + i as f32 * (w + g.gap);
+            let y = g.at.1 + j as f32 * (h + g.gap);
+            let round = h * 0.055;
+            p.plate((x, y + 2.0, w, h), round, alpha(Color::BLACK, 0.5));
+            p.plate((x, y, w, h), round, c.lower);
+            p.plate((x, y, w, h / 2.0), round, c.upper);
+            p.rect((x, y + h * 0.3, w, h * 0.2), c.upper);
+            p.rect((x + w * 0.04, y + 1.0, w * 0.92, 1.4), alpha(Color::WHITE, 0.12));
+            if let Some(l) = text.get(i).filter(|l| **l != ' ') {
+                let size = h * 0.86;
+                let (b, long) = p.set(&l.to_string(), face::FLAP, size, 1.0, f32::MAX, Side::Left);
+                p.put(&b, x + (w - long) / 2.0, y + h / 2.0 - size * 0.4725, ink);
+            }
+            p.rect((x, y + h / 2.0 - h * 0.012, w, (h * 0.024).max(1.5)), c.gap);
+            for x in [x, x + w - w * 0.07] {
+                p.rect((x, y + h * 0.42, w * 0.07, h * 0.16), c.gap);
+            }
+        }
+    }
+}
+/// One row of flaps with a word in the loud colour, and how high it is.
+pub fn on_flaps(p: &mut Print<'_>, s: &Spec, word: &str, at: (f32, f32), room: (f32, f32)) -> f32 {
+    let grid = one_row(word, at, room);
+    let tall = grid.tall();
+    flapped(p, s, grid, &[(word.to_uppercase(), true)]);
+    tall
+}
+pub fn flap_tall(word: &str, room: (f32, f32)) -> f32 {
+    one_row(word, (0.0, 0.0), room).tall()
+}
+fn one_row(word: &str, at: (f32, f32), (w, most): (f32, f32)) -> Grid {
+    let cells = (word.chars().count().max(1), 1);
+    let k = most / Grid::over(at, w, cells).one.1;
+    Grid::over(at, w * k.min(1.0), cells)
+}
+/// Words in rows of so many letters, whole words where that goes.
+fn in_rows(s: &str, n: usize, most: usize) -> Option<Vec<String>> {
+    let mut rows = vec![String::new()];
+    for w in s.to_uppercase().split_whitespace() {
+        let long = w.chars().count();
+        if long > n {
+            return None;
+        }
+        let last = rows.last_mut()?;
+        if last.is_empty() {
+            last.push_str(w);
+        } else if last.chars().count() + 1 + long <= n {
+            last.push(' ');
+            last.push_str(w);
+        } else {
+            rows.push(w.to_string());
+        }
+    }
+    (rows.len() <= most).then_some(rows)
+}
+fn cut_to(s: &str, n: usize) -> String {
+    let s = s.to_uppercase();
+    if s.chars().count() <= n {
+        return s;
+    }
+    s.chars().take(n.saturating_sub(1)).chain(['\u{2026}']).collect()
+}
+/// Letters that can stand alone on a flap.
+fn letters(s: &str) -> bool {
+    s.chars().all(|c| u32::from(c) < 0x0590)
+}
+/// The board: its frame and its face.
+pub fn panel(p: &mut Print<'_>, s: &Spec, (x, y, w, h): Rect) {
+    let g = face::airport(s.paper, s.ink, s.accent);
+    for i in 0..9 {
+        let k = 5.0 * i as f32;
+        p.plate(
+            (x - k, y - k + 16.0, w + 2.0 * k, h + 2.0 * k),
+            22.0 + k,
+            alpha(Color::BLACK, 0.035),
+        );
+    }
+    p.plate((x, y, w, h), 22.0, g.frame);
+    p.plate((x + 2.0, y + 2.0, w - 4.0, 30.0), 20.0, alpha(Color::WHITE, 0.1));
+    p.plate((x + 5.0, y + 6.0, w - 10.0, h - 11.0), 18.0, g.frame);
+    p.plate((x + 15.0, y + 15.0, w - 30.0, h - 30.0), 9.0, g.board);
+}
+/// The line of the song, painted on the ground, up to the plane at `to`.
+fn runway(p: &mut Print<'_>, s: &Spec, y: f32, to: f32, long: f32) {
+    let g = face::airport(s.paper, s.ink, s.accent);
+    let thick = long * 0.036;
+    p.rect((0.0, y - thick, to - long * 0.42, 2.0 * thick), g.sign);
+    let pitch = long * 0.74;
+    let mut x = p.w - M * 0.4;
+    while x > to + long * 0.6 {
+        let from = (x - pitch * 0.6).max(to + long * 0.6);
+        p.rect((from, y - thick, x - from, 2.0 * thick), alpha(g.line, 0.66));
+        x -= pitch;
+    }
+    let k = long / 100.0;
+    let limb = |u: f32, v: f32, a: (f32, f32), b: (f32, f32), ra: f32, rb: f32| {
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let t = (((u - a.0) * ex + (v - a.1) * ey) / (ex * ex + ey * ey).max(0.01)).clamp(0.0, 1.0);
+        (u - a.0 - ex * t).hypot(v - a.1 - ey * t) - ra - (rb - ra) * t
+    };
+    // Outside of the wing that lies between these two edges.
+    let swept = |u: f32, v: f32, root: (f32, f32), tip: (f32, f32), near: f32, far: f32| {
+        let t = (v - near) / (far - near);
+        let (back, front) = (root.0 + (tip.0 - root.0) * t, root.1 + (tip.1 - root.1) * t);
+        ((back - u).max(u - front) * 0.86).max(near - v).max(v - far)
+    };
+    let hull = move |u: f32, v: f32| {
+        limb(u, v, (24.0, 0.0), (46.0, 0.0), 5.4, 2.6).min(limb(
+            u,
+            v,
+            (24.0, 0.0),
+            (-46.0, 0.0),
+            5.4,
+            1.6,
+        ))
+    };
+    let wings = move |u: f32, v: f32| {
+        let v = v.abs();
+        swept(u, v, (-11.0, 15.5), (-19.5, -12.0), 1.5, 45.5).min(swept(
+            u,
+            v,
+            (-43.6, -31.6),
+            (-50.0, -44.5),
+            1.0,
+            17.5,
+        ))
+    };
+    let motors = move |u: f32, v: f32| limb(u, v.abs(), (9.5, 17.0), (-1.0, 17.0), 2.9, 2.1);
+    let on = move |px: f32, py: f32| ((px - to) / k, (py - y) / k);
+    let all = (to - 62.0 * k, y - 60.0 * k, 126.0 * k, 126.0 * k);
+    for i in 0..6 {
+        let grow = 4.0 - 1.4 * i as f32;
+        let low = move |px: f32, py: f32| {
+            let (u, v) = on(px - 2.0 * k, py - 6.0 * k);
+            (hull(u, v).min(wings(u, v)).min(motors(u, v)) - grow) * k
+        };
+        p.fill(all, low, alpha(Color::BLACK, 0.1));
+    }
+    let dark = |c: Color, t: f32| Color { a: 1.0, ..mix(c, Color::BLACK, t) };
+    p.fill(
+        all,
+        move |px, py| {
+            let (u, v) = on(px, py);
+            motors(u, v) * k
+        },
+        dark(g.plane, 0.4),
+    );
+    p.fill(
+        all,
+        move |px, py| {
+            let (u, v) = on(px, py);
+            wings(u, v) * k
+        },
+        dark(g.plane, 0.12),
+    );
+    let upper = move |px: f32, py: f32| {
+        let (u, v) = on(px, py);
+        wings(u, v).max(v) * k
+    };
+    p.fill(all, upper, dark(g.plane, 0.04));
+    p.fill(
+        all,
+        move |px, py| {
+            let (u, v) = on(px, py);
+            hull(u, v) * k
+        },
+        dark(g.plane, 0.0),
+    );
+    let belly = move |px: f32, py: f32| {
+        let (u, v) = on(px, py);
+        hull(u, v).max(1.6 - v) * k
+    };
+    p.fill(all, belly, alpha(Color::BLACK, 0.12));
+    let pane = move |px: f32, py: f32| {
+        let (u, v) = on(px, py);
+        (((u - 38.0).hypot(v) - 4.6).abs() - 0.9).max(39.6 - u).max(hull(u, v) + 0.7) * k
+    };
+    p.fill(all, pane, Color::from_rgb8(26, 30, 38));
+    p.fill(
+        all,
+        move |px, py| {
+            let (u, v) = on(px, py);
+            limb(u, v, (-33.0, 0.0), (-49.0, 0.0), 0.5, 1.25) * k
+        },
+        g.sign,
+    );
+}
+/// The words stand on a split-flap board, and below it a plane taxis away.
+fn departures(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let g = face::airport(s.paper, s.ink, s.accent);
+    let tall = h > 1500.0;
+    let deep = if tall { 340.0 } else { 216.0 };
+    let high = h - deep;
+    apron(p, s, high);
+    // The sign over the hall.
+    let bar = if tall { 150.0 } else { 104.0 };
+    let (ground, ink) = if g.night { (g.frame, g.bright) } else { (g.sign, g.on_sign) };
+    p.rect((0.0, 0.0, w, bar), ground);
+    let foot = if tall { 34.0 } else { 0.0 };
+    let own = p.one("Duskytunes", face::FLAP, 58.0, w * 0.6, Side::Left);
+    p.put(&own, M, foot + (bar - foot - own.tall) / 2.0, ink);
+    let out = 26.0;
+    let top = bar + if tall { 70.0 } else { 40.0 };
+    let at = (M - out, top, w - 2.0 * (M - out), high - top - if tall { 70.0 } else { 40.0 });
+    panel(p, s, at);
+    let inner = 44.0;
+    let (x, y) = (at.0 + inner, at.1 + inner);
+    let (iw, ih) = (at.2 - 2.0 * inner, at.3 - 2.0 * inner);
+    // The cover and the song.
+    let n = if tall { 300.0 } else { (ih * 0.27).clamp(150.0, 250.0) };
+    p.rect((x - 5.0, y - 5.0, n + 10.0, n + 10.0), g.gap);
+    let r = (x, y, n, n);
+    p.cover(s, r, boxed(r, 1.0), 0);
+    let left = x + n + 34.0;
+    let room = x + iw - left;
+    let head = p.one("Now departing", face::GATE_BOLD, 33.0, room, Side::Left);
+    p.put(&head, left, y - 4.0, g.bright);
+    let from = y + head.tall + 12.0;
+    if letters(&s.title) && letters(&s.artists) {
+        let one = Grid::over((left, from), room, (if tall { 17 } else { 19 }, 1));
+        let rows = in_rows(&s.title, one.cells.0, 2)
+            .unwrap_or_else(|| vec![cut_to(&s.title, one.cells.0)]);
+        let more = rows.len() == 2 && from + 3.0 * (one.one.1 + 8.0) < y + n + 14.0;
+        let mut set: Vec<(String, bool)> = if more {
+            rows.into_iter().map(|r| (r, false)).collect()
+        } else {
+            vec![(cut_to(&s.title, one.cells.0), false)]
+        };
+        set.push((cut_to(&s.artists, one.cells.0), true));
+        let grid = Grid { cells: (one.cells.0, set.len()), ..one };
+        flapped(p, s, grid, &set);
+    } else {
+        let title = p.one(&s.title, face::GATE_BOLD, 44.0, room, Side::Left);
+        let by = p.one(&s.artists, face::GATE, 35.0, room, Side::Left);
+        p.put(&title, left, from, g.letter);
+        p.put(&by, left, from + title.tall + 4.0, mix(g.letter, g.board, 0.3));
+    }
+    let y = y + n + if tall { 56.0 } else { 38.0 };
+    let room = (iw, at.1 + at.3 - inner - y);
+    let said = words(s);
+    // The fewest letters next to each other that still fit, so that they are as large as they can be.
+    let grid = letters(&said).then(|| {
+        (9..=34).find_map(|n| {
+            let one = Grid::over((x, y), room.0, (n, 1));
+            let most = ((room.1 + one.gap) / (one.one.1 + one.gap)).floor() as usize;
+            let mut rows: Vec<String> = Vec::new();
+            for line in said.lines() {
+                rows.extend(in_rows(line, n, 40)?);
+            }
+            let least = if tall { 3 } else { 2 };
+            (most > 0 && rows.len() <= most)
+                .then(|| (Grid { cells: (n, most.min(rows.len().max(least))), ..one }, rows))
+        })
+    });
+    match grid.flatten() {
+        Some((mut grid, rows)) => {
+            grid.at.1 = y + (room.1 - grid.tall()).max(0.0) / 2.0;
+            let rows: Vec<_> = rows.into_iter().map(|r| (r, false)).collect();
+            flapped(p, s, grid, &rows);
+        }
+        None => {
+            let most = if tall { 150.0 } else { 104.0 };
+            let (b, _) = p.fit(&said, face::GATE_BOLD, room, most, 1.12, Side::Left);
+            p.put(&b, x, y + (room.1 - b.tall).max(0.0) / 2.0, g.letter);
+        }
+    }
+    let mid = high + 11.0 + (deep - 11.0) / 2.0;
+    runway(p, s, mid, w * 0.62, if tall { 260.0 } else { 172.0 });
 }
 
 /// A wall in the light of three lamps, with a board and a floor below it. Gives the height of the wall.
@@ -2557,6 +2882,7 @@ mod tests {
                     (Face::Ink, true) => (c(242, 235, 222), c(24, 20, 16)),
                     (Face::Comic, true) => (c(255, 244, 214), c(17, 17, 17)),
                     (Face::Gallery, true) => (c(211, 205, 194), c(36, 33, 29)),
+                    (Face::Departures, true) => (c(222, 219, 211), c(28, 29, 32)),
                     (Face::Pool, true) => (c(233, 223, 203), c(31, 42, 46)),
                     (_, true) => (c(248, 248, 246), c(17, 17, 17)),
                     _ => (c(20, 18, 24), c(240, 238, 232)),
@@ -2573,6 +2899,7 @@ mod tests {
                     paper,
                     ink,
                     accent: match f {
+                        Face::Departures => c(125, 90, 0),
                         Face::Pool => c(10, 100, 136),
                         Face::Material => c(107, 63, 160),
                         Face::Magazine => c(255, 38, 100),

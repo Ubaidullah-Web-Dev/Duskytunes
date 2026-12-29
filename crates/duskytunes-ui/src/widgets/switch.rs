@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Departures => (46.0, 30.0),
         Face::Pool => (54.0, 30.0),
         Face::Gallery => (54.0, 28.0),
         Face::Mercury => (56.0, 30.0),
@@ -230,6 +231,13 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // One flap falls over its hinge: a dash, or a tick.
+        Face::Departures => {
+            use super::scene::{scene, Kind};
+            let g = crate::face::airport(c.paper, c.ink, c.accent);
+            let inks = [g.upper, g.sign, g.letter, g.on_sign, g.gap, alpha(Color::BLACK, 0.5)];
+            scene(Kind::Flap, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
         // A small pool that is filled, and a ball that rolls through it.
         Face::Pool => {

@@ -200,6 +200,20 @@ impl Look {
                     }
                 }
             }
+            Face::Departures => {
+                // Flaps on top of each other, and the loud ones are turned to yellow.
+                let w = of(0.6, 40.0);
+                let tall = (w * 0.5).clamp(7.0, 15.0);
+                let n = (h / tall).round().max(1.0);
+                let g = crate::face::airport(self.paper, self.ink, c);
+                let on = if loud || hot { Some(g.sign) } else { None };
+                let inks = match on {
+                    Some(c) => [mix(c, Color::WHITE, 0.1), mix(c, Color::BLACK, 0.08), g.gap],
+                    None => [g.upper, g.lower, g.gap],
+                };
+                let at = rect(mid - w / 2.0, foot - n * tall, w, n * tall);
+                scene(Kind::Heap, &[tall], &inks).paint(r, at);
+            }
             Face::Pool => {
                 // Glasses of water, and the loud ones have the light in them.
                 let w = of(0.64, 42.0);

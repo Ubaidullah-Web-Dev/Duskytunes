@@ -68,6 +68,11 @@ enum Act {
         x: f32,
         y: f32,
     },
+    /// A plane takes off from this place of the window and flies over it.
+    Leaves {
+        x: f32,
+        y: f32,
+    },
     /// The lamps go out, and come back on one after the other.
     Lamps,
     /// A ring of metal runs out from the player and breaks into drops. `up`: how far its middle is
@@ -207,6 +212,10 @@ pub fn dives(key: impl Hash, (x, y): (f32, f32), [foam, shade]: [Color; 2]) -> F
     Flourish { key: key_of(key), act: Act::Dives { x, y }, inks: [foam, shade, foam] }
 }
 
+pub fn takes_off(key: impl Hash, (x, y): (f32, f32), inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Leaves { x, y }, inks }
+}
+
 pub fn lamps(key: impl Hash, [dark, light]: [Color; 2]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Lamps, inks: [dark, light, light] }
 }
@@ -260,6 +269,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Departures => 720,
                 Face::Pool => 900,
                 Face::Gallery => 820,
                 Face::Mercury => 760,
@@ -283,6 +293,7 @@ impl Flourish {
             Act::Deals(_) => 2900,
             Act::Swells { .. } => 1700,
             Act::Dives { .. } => 1900,
+            Act::Leaves { .. } => 2300,
             Act::Lamps => 1700,
             Act::Splashes { .. } => 1500,
             Act::Signs(_) => 3000,
@@ -530,6 +541,12 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
             Act::Dives { x, y } => {
                 let p = [s.t, b.width * x, b.height * y];
                 scene(Kind::Dive, &p, &self.inks).paint(r, b);
+            }
+            Act::Leaves { x, y } => {
+                let long = (b.width * 0.13).clamp(90.0, 190.0);
+                let p = [s.t, b.width * x, b.height * y, long];
+                let [plane, paint, shade] = self.inks;
+                scene(Kind::Passing, &p, &[plane, paint, shade, plane]).paint(r, b);
             }
             Act::Lamps => {
                 let w = b.width;

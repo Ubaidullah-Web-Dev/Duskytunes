@@ -54,8 +54,7 @@ pub fn words(app: &App) -> Words {
 }
 
 fn moving(app: &App, film: bool) -> super::kinetic::Kinetic {
-    let wet = super::faces::pool::afloat(&app.look);
-    let look = if face::now() == Face::Pool { &wet } else { &app.look };
+    let look = &super::faces::outside(&app.look);
     let live = app.playing() && app.pb.seek_drag.is_none();
     let (song, at) = (app.lyrics.song.clone(), app.lyric_pos_ms());
     let v = super::verse::Verse::new(look, song, at, live, false, super::verse::Sing::Stage);
@@ -147,8 +146,7 @@ fn spots(w: f32, h: f32, edge: f32, sing: bool) -> Spots {
 }
 
 pub fn view(app: &App) -> El<'_> {
-    let wet = super::faces::pool::afloat(&app.look);
-    let l = if face::now() == Face::Pool { &wet } else { &app.look };
+    let l = &super::faces::outside(&app.look);
     let Some(now) = &app.pb.now else { return space().into() };
     let (t, pb) = (Track(now), &app.pb);
     let (w, h) = (app.size.width, app.size.height);
@@ -251,6 +249,8 @@ pub fn view(app: &App) -> El<'_> {
                 super::faces::chrono::watch(app, cover::FRONT, px, app.playing())
             } else if face::now() == Face::Blueprint {
                 super::faces::blueprint::held(app, cover::FRONT, px)
+            } else if face::now() == Face::Departures {
+                super::faces::departures::shown_small(app, cover::FRONT, &t.thumbnail(), px)
             } else if face::now() == Face::Pool {
                 super::faces::pool::shown_small(app, cover::FRONT, &t.thumbnail(), px)
             } else if face::now() == Face::Cards {
@@ -406,8 +406,9 @@ pub fn view(app: &App) -> El<'_> {
         foot.into()
     };
     // The hall of Cinema has its own dark.
-    let hall = matches!(face::now(), Face::Cinema | Face::Pool);
-    let side: El = if old || (hall && moves) || face::now() == Face::Pool {
+    let hall = matches!(face::now(), Face::Cinema | Face::Pool | Face::Departures);
+    let side: El = if old || (hall && moves) || matches!(face::now(), Face::Pool | Face::Departures)
+    {
         space().into()
     } else if moves && !stone {
         container(space()).width(Fill).height(h).style(bg(alpha(paper, 0.3))).into()

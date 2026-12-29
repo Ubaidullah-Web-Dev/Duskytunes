@@ -258,6 +258,22 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Departures => {
+                // One large board on the wall of the hall.
+                super::print::apron(p, s, h + 40.0);
+                let g = face::airport(s.paper, s.ink, s.accent);
+                let e = 40.0;
+                super::print::panel(p, s, (e, e, w - 2.0 * e, h - 2.0 * e));
+                let m = 96.0;
+                Dress {
+                    area: (m, m - 6.0, w - 2.0 * m, h - 2.0 * m + 12.0),
+                    ink: g.letter,
+                    quiet: mix(g.letter, g.board, 0.34),
+                    accent: g.bright,
+                    num: face::GATE_BOLD,
+                    ..plain(face::FLAP, face::GATE)
+                }
+            }
             Face::Pool => {
                 // Deep water, so that small words can be read, and a rope above and below them.
                 super::print::water(p, s, h + 40.0, |_, _| 1.0);
@@ -434,6 +450,12 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     let empty = mix(s.paper, s.ink, 0.14);
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
+        Face::Departures => {
+            p.plate(at, n * 0.03, face::airport(s.paper, s.ink, s.accent).gap);
+            let t = (n * 0.028).clamp(2.0, 7.0);
+            let at = (x + t, y + t, n - 2.0 * t, n - 2.0 * t);
+            p.picture(pic, empty, at, super::print::boxed(at, 1.0), 0);
+        }
         Face::Pool => {
             let g = face::basin(s.paper, s.ink, s.accent);
             p.plate(at, n * 0.05, Color { a: 1.0, ..g.white });
@@ -588,15 +610,22 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
     let (big, size) = p.fit(&digits, d.head, space, most, 1.0, Side::Left);
     let unit = d.snug(p, "minutes of music", 42.0, (nw, 0.0));
     let kind = d.one(p, sum.kind, d.head, 42.0, nw, Side::Left);
-    let all = big.tall + unit.tall + kind.tall + 12.0;
+    let flaps = s.face == Face::Departures;
+    // On flaps it is measured by them.
+    let high = if flaps { super::print::flap_tall(&digits, (nw, most)) + 14.0 } else { big.tall };
+    let all = high + unit.tall + kind.tall + 12.0;
     let mut at = ny + ((nh - all) / 2.0).max(0.0);
     if tall || bare {
         at = ny;
     }
     // The sun of Ink stands right behind it.
     let c = if s.face == Face::Ink { d.ink } else { d.accent };
-    d.put(p, &big, nx, at, c, (size * 0.045).max(5.0));
-    at += big.tall + 6.0;
+    if flaps {
+        super::print::on_flaps(p, s, &digits, (nx, at), (nw, most));
+    } else {
+        d.put(p, &big, nx, at, c, (size * 0.045).max(5.0));
+    }
+    at += high + 6.0;
     let words = if d.line.is_some() { Color::WHITE } else { d.ink };
     d.put(p, &unit, nx, at, words, 5.0);
     d.put(p, &kind, nx, at + unit.tall + 6.0, d.accent, 5.0);
@@ -675,11 +704,16 @@ fn panel(p: &mut Print<'_>, s: &Spec, at: Rect, c: Color) {
 fn rows(p: &mut Print<'_>, s: &Spec, d: &Dress, name: &str, lines: &[Line], top: f32) {
     let (x, y, w, h) = d.area;
     let size = if h > w * 1.6 { 150.0 } else { 108.0 } * d.tall;
-    let (t, _) = p.fit(&d.say(name), d.head, (w, size * 1.3), size, 1.0, Side::Left);
-    d.put(p, &t, x, top, d.accent, 8.0);
+    let head = if s.face == Face::Departures {
+        super::print::on_flaps(p, s, name, (x, top + 6.0), (w, size)) + 6.0
+    } else {
+        let (t, _) = p.fit(&d.say(name), d.head, (w, size * 1.3), size, 1.0, Side::Left);
+        d.put(p, &t, x, top, d.accent, 8.0);
+        t.tall
+    };
     // The sun of Ink stands above the list.
     let sun = if s.face == Face::Ink && h > w * 1.6 { 78.0 } else { 0.0 };
-    let from = top + t.tall + 34.0 + sun;
+    let from = top + head + 34.0 + sun;
     let gap = if d.plate.is_some() { 16.0 } else { 0.0 };
     let tall = ((y + h - from + gap) / 5.0).min(270.0);
     // A story has room for larger names.
