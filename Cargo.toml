@@ -18,7 +18,7 @@ members = [
 exclude = ["vendor/clipboard_wayland", "vendor/cosmic-text", "vendor/fontdb", "vendor/gpu-alloc", "vendor/iced_wgpu"]
 
 [workspace.package]
-version = "3.0.1"
+version = "3.5.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 

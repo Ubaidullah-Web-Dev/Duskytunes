@@ -3,7 +3,7 @@
      Buttons: look, keys, lyrics, settings, welcome.
      Write the next release under "## Next". sync-version.sh gives it its number. -->
 
-## Next
+## 3.5.0
 
 - dashboard | Twenty-five interfaces | From cut stone to liquid metal, a grand piano and a snowy mountain. Each has its own pages, menus, mini player and movement. | look
 - theatre | Theatre mode | Press T and the words fly over the whole screen, with a camera, light and depth. Every interface films them its own way.

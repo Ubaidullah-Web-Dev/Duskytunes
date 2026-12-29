@@ -718,6 +718,7 @@ impl App {
         };
         if start == Start::Welcome {
             prefs.set("welcomed", false);
+            prefs.save();
         }
         let history = kept_searches(&prefs);
         let t = theme::resolve(&prefs.skin(), &prefs.theme_mode());

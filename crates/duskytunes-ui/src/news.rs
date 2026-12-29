@@ -95,14 +95,15 @@ pub fn start(prefs: &Prefs, used: bool) -> Start {
 /// The settings file may be missing although the app was used, when nothing was ever changed. The
 /// library then is older than a few minutes; the background service creates it on its first start.
 pub fn used_before() -> bool {
-    let library = crate::theme::data_home().join("duskytunes/duskytunes.sqlite");
-    let old = std::fs::metadata(library)
+    let old = std::fs::metadata(crate::theme::data_home().join(LIBRARY))
         .and_then(|m| m.created())
         .ok()
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|age| age.as_secs() > 600);
     old || crate::prefs::path().exists()
 }
+/// Where the background service keeps the library.
+const LIBRARY: &str = "dev.dusky.duskytunes/duskytunes.sqlite";
 
 #[cfg(test)]
 mod tests {
@@ -124,6 +125,13 @@ mod tests {
         let items = || all().iter().flat_map(|r| &r.items);
         assert_eq!(items().count(), lines.count(), "a line was not understood");
         assert_eq!(items().filter(|i| i.go.is_some()).count(), buttons, "a button is unknown");
+    }
+    #[test]
+    fn the_library_is_looked_for_where_the_service_keeps_it() {
+        let service = include_str!("../../duskytunesd/src/app.rs");
+        let folder = LIBRARY.split('/').next().unwrap_or_default();
+        assert!(service.contains(&format!("const APP_ID: &str = \"{folder}\"")));
+        assert!(service.contains("\"duskytunes.sqlite\""));
     }
     #[test]
     fn skipped_versions_are_told_too() {

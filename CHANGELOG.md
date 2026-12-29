@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v3.5.0 - 2026-12-30
+
 - Twenty-four new interfaces beside Lithic: Minimal, Material You, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook, Deco, Desktop, Cinema, Chrono, Grand Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool, Departures, Piano and Summit. Each has its own pages, menus, dialogs, lyrics, mini player, icons, sliders and movement, light and dark. Change them in Settings or with `U`, and their colours with `C`.
 - Theatre mode: the lyrics move over the whole screen, with a camera, light and depth. Press `T`; every interface has its own way.
 - Fourteen new skins, and every skin has a night and a day version now.

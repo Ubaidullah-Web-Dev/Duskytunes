@@ -3,7 +3,7 @@
 # (see aur/README.md). pkgver is kept in step by scripts/sync-version.sh; the sha256 is the
 # release asset's own .sha256 sidecar.
 pkgname=duskytunes-bin
-pkgver=3.0.1
+pkgver=3.5.0
 pkgrel=1
 pkgdesc='Music player for Dusky and Arch Linux with YouTube Music, Spotify, SoundCloud and TIDAL'
 arch=('x86_64')
