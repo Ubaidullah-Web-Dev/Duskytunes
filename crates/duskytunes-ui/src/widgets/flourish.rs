@@ -63,6 +63,8 @@ enum Act {
     Swells {
         up: f32,
     },
+    /// The lamps go out, and come back on one after the other.
+    Lamps,
     /// A ring of metal runs out from the player and breaks into drops. `up`: how far its middle is
     /// from the lower edge.
     Splashes {
@@ -196,6 +198,10 @@ pub fn swells(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Swells { up }, inks }
 }
 
+pub fn lamps(key: impl Hash, [dark, light]: [Color; 2]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Lamps, inks: [dark, light, light] }
+}
+
 pub fn splashes(key: impl Hash, up: f32, [dark, bright]: [Color; 2]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Splashes { up }, inks: [dark, bright, bright] }
 }
@@ -245,6 +251,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Gallery => 820,
                 Face::Mercury => 760,
                 Face::Dither => 720,
                 Face::Blueprint => 780,
@@ -265,6 +272,7 @@ impl Flourish {
             Act::Claps { .. } => 1900,
             Act::Deals(_) => 2900,
             Act::Swells { .. } => 1700,
+            Act::Lamps => 1700,
             Act::Splashes { .. } => 1500,
             Act::Signs(_) => 3000,
             Act::Leads { .. } => 2600,
@@ -507,6 +515,10 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         scene(Kind::Swell, &p, &[fade(ink, a)]).paint(r, b);
                     }
                 }
+            }
+            Act::Lamps => {
+                let w = b.width;
+                scene(Kind::Lamps, &[s.t, w * 0.16, w * 0.55, w * 0.9], &self.inks).paint(r, b);
             }
             Act::Splashes { up } => {
                 let side = super::super::ui::faces::side(b.width) + 32.0;

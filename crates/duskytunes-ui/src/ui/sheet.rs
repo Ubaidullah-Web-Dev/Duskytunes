@@ -258,6 +258,36 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Gallery => {
+                // One large picture, and the words are what it shows.
+                super::print::museum(p, s, 0.0, [0.16, 0.5, 0.84]);
+                let g = face::hall(s.paper, s.ink, s.accent);
+                let e = 44.0;
+                for i in 0..8 {
+                    let k = 5.0 * i as f32;
+                    let at = (
+                        e + 10.0 - k,
+                        e + 22.0 - k * 0.5,
+                        w - 2.0 * e - 20.0 + 2.0 * k,
+                        h - 2.0 * e + k,
+                    );
+                    p.plate(at, 8.0 + k, alpha(Color::BLACK, 0.04));
+                }
+                p.rect((e, e, w - 2.0 * e, h - 2.0 * e), g.frame);
+                let i = e + 18.0;
+                p.rect((i, i, w - 2.0 * i, h - 2.0 * i), g.mat);
+                let m = i + 42.0;
+                let ink = face::on(g.mat);
+                Dress {
+                    area: (m, m - 8.0, w - 2.0 * m, h - 2.0 * m + 14.0),
+                    ink,
+                    quiet: mix(ink, g.mat, 0.36),
+                    accent: crate::theme::deep(s.accent, 4.6),
+                    num: face::LABEL_BOLD,
+                    tall: 1.16,
+                    ..plain(face::WALL, face::LABEL)
+                }
+            }
             Face::Mercury => {
                 super::print::stream(p, (M, M - 34.0, w - 2.0 * M), 0.36, s.accent);
                 Dress { num: face::SHADE_BOLD, ..plain(face::CHROME_LIGHT, face::SHADE) }
@@ -389,6 +419,12 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     let empty = mix(s.paper, s.ink, 0.14);
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
+        Face::Gallery => {
+            p.rect(at, face::hall(s.paper, s.ink, s.accent).frame);
+            let t = (n * 0.03).clamp(2.0, 9.0);
+            let at = (x + t, y + t, n - 2.0 * t, n - 2.0 * t);
+            p.picture(pic, empty, at, super::print::boxed(at, 0.0), 0);
+        }
         Face::Ink | Face::Mercury => p.picture(pic, empty, at, disc(cx, cy, r), 0),
         Face::Dither => {
             let cell = if n > 260.0 {

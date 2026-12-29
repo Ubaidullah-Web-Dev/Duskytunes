@@ -83,6 +83,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 17: { return drafted(v, k); }
         case 18: { return strips(v, k); }
         case 19: { return drops(v, k); }
+        case 20: { return framed(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -124,6 +125,18 @@ fn drops(v: vec2<f32>, k: f32) -> f32 {
     // Halfway they hang together.
     let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
     return e(d - 0.6 * sin(PI * k));
+}
+/// A pennant in a thin frame of its own, that is cut into two tall pictures.
+fn framed(v: vec2<f32>, k: f32) -> f32 {
+    let a = four(v, mix(vec2(6.6, 4.4), vec2(5.6, 4.6), k), mix(vec2(13.2, 8.2), vec2(10.6, 4.6), k),
+                    mix(vec2(13.2, 15.8), vec2(10.6, 19.4), k), mix(vec2(6.6, 19.6), vec2(5.6, 19.4), k));
+    let b = four(v, mix(vec2(13.0, 8.1), vec2(13.4, 4.6), k), mix(vec2(19.8, 11.95), vec2(18.4, 4.6), k),
+                    mix(vec2(19.8, 12.05), vec2(18.4, 19.4), k), mix(vec2(13.0, 15.9), vec2(13.4, 19.4), k));
+    // One shape while they still touch, so that no seam is seen between them.
+    let one = four(v, vec2(6.6, 4.4), vec2(19.8, 11.95), vec2(19.8, 12.05), vec2(6.6, 19.6));
+    let d = mix(one, min(a, b), ease(0.0, 0.25, k));
+    let groove = e(abs(d + 1.35) - thin(0.32));
+    return e(d) * (1.0 - groove * ease(0.9, 1.3, u) * 0.85);
 }
 /// Six strips that get shorter to the right. For pause they close up into two bars.
 fn strips(v: vec2<f32>, k: f32) -> f32 {
@@ -557,6 +570,26 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 20: {
+            // A small picture. It hangs a little crooked until somebody comes near.
+            let p = turn(q, -0.05 * (1.0 - h) * (1.0 - 0.6 * k));
+            let r = 10.3 + 0.35 * h - 0.5 * down;
+            let d = box(p, vec2(r), 0.35);
+            let far = 1.0 - clamp((box(p - vec2(0.0, 0.9 + 0.5 * h), vec2(r), 0.5)) / 1.5, 0.0, 1.0);
+            var c = over(none, vec4(0.0, 0.0, 0.0, 1.0), far * far * 0.3 * ground.a);
+            c = over(c, ground, e(d));
+            // The four strips of its frame, each in its own light.
+            let a = abs(p);
+            var l = select(-0.24, 0.3, p.y < 0.0);
+            if (a.x > a.y) { l = select(-0.1, 0.14, p.x < 0.0); }
+            c = over(c, lit(ground, l), e(d) * e(-d - 2.1));
+            c = over(c, lit(ground, -0.42), e(abs(d + 2.3) - 0.24) * 0.9);
+            // The lamp above it: on while it plays, and brighter with the music.
+            let y = p.y + r;
+            let cone = exp(-pow(p.x / (3.0 + y * 0.36), 2.0)) * (1.0 - y / (2.1 * r));
+            let on = 0.22 * h + k * (0.16 + 0.3 * bass());
+            return over(c, vec4(1.0, 0.96, 0.86, 1.0), clamp(cone * on, 0.0, 1.0) * e(d + 2.4) * ground.a);
+        }
         case 19: {
             // A drop that is never still: metal at its edge, and calm in its middle.
             let a = atan2(q.y, q.x);
@@ -899,6 +932,22 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 20: {
+            // Lamps in a row, and each one is as bright as its part of the sound.
+            let n = clamp(round(w / 250.0), 3.0, 8.0);
+            let i = floor(at.x / w * n);
+            var l = 0.0;
+            for (var j = -1; j < 2; j++) {
+                let m = (i + f32(j) + 0.5) / n;
+                if (m < 0.0 || m > 1.0) { continue; }
+                let loud = flows(0.03 + 0.93 * abs(m - 0.5) * 2.0);
+                let y = at.y / h;
+                let d = (at.x - m * w) / (w / n * (0.13 + 0.4 * y));
+                l += exp(-d * d * 1.5) * (0.12 + 0.95 * loud) * (1.0 - 0.6 * y);
+            }
+            let done = 1.0 - 0.45 * smoothstep(-90.0, 90.0, at.x - x * w);
+            return over(c, mix(a, vec4(1.0, 0.95, 0.84, 1.0), 0.55), l * 0.34 * k * done);
+        }
         case 19: {
             // A pool, and the sound moves its surface.
             let far = abs(at.x / w - 0.5) * 2.0;
@@ -1188,6 +1237,21 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 20: {
+            // Four strips are put together to a frame, and taken away again in the same order.
+            let r = 8.4;
+            let go = fract(t * 0.42) * 8.0;
+            var p = array<vec2<f32>, 5>(vec2(-r, -r), vec2(r, -r), vec2(r, r), vec2(-r, r), vec2(-r, -r));
+            var out = e(box(q, vec2(3.2), 0.3)) * (0.35 + 0.65 * ease(3.4, 4.2, go) * (1.0 - ease(7.2, 8.0, go)));
+            for (var i = 0; i < 4; i++) {
+                let on = ease(0.0, 1.0, go - f32(i));
+                let off = ease(0.0, 1.0, go - 4.0 - f32(i));
+                if (on <= off) { continue; }
+                let d = reach(q, mix(p[i], p[i + 1], off), mix(p[i], p[i + 1], on)) - 1.15;
+                out = max(out, e(d));
+            }
+            return out;
+        }
         case 19: {
             // Two drops go round each other, run together and part.
             let a = t * 2.6;
@@ -1296,6 +1360,14 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 20: {
+            // Three lamps, and their light reaches as far as it is loud.
+            let bar_ = e(box(vec2(x, v.y - 3.2), vec2(2.5, 1.0), 0.4));
+            let long = 3.0 + 14.5 * heard(0.06 + 0.28 * i);
+            let y = v.y - 5.2;
+            let cone = max(abs(x) - 1.3 - y * 0.14, max(-y, y - long));
+            return max(bar_, e(cone) * (0.95 - 0.4 * clamp(y / long, 0.0, 1.0)));
         }
         case 19: {
             // Three drops rise out of one pool, as high as it is loud.

@@ -577,6 +577,21 @@ pub fn cover_key(app: &App, url: &str, px: f32) -> String {
     let coarse = crate::face::now() == crate::face::Face::Arcade && px >= 60.0;
     crate::art::thumb(url, if coarse { 64.0 } else { px * app.density() })
 }
+/// The cover of the song that plays: its picture, whether that is only a stand-in of another size, and
+/// a number for which cover it is.
+pub fn cover_now(app: &App, name: &str, url: &str, px: f32) -> (Option<image::Handle>, bool, u64) {
+    use std::hash::{Hash, Hasher};
+    if !crate::widgets::cover::little(name) {
+        crate::art::LARGE.store((px * app.density()) as u32, std::sync::atomic::Ordering::Relaxed);
+    }
+    let mut which = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut which);
+    let own = app.art.get(&cover_key(app, url, px));
+    let any = || app.art.any(url);
+    let rough = own.is_none();
+    let handle = own.or_else(any).map(|a| a.handle.clone());
+    (handle.clone(), rough && handle.is_some(), which.finish())
+}
 fn cover_filter() -> image::FilterMethod {
     if crate::face::now() == crate::face::Face::Arcade {
         image::FilterMethod::Nearest
@@ -621,6 +636,7 @@ pub fn bare_cover<'a>(
         crate::face::Face::Dither => super::faces::dither::corners(app, url, px),
         _ => radius.into(),
     };
+    let (handle, rough, which) = cover_now(app, name, url, px);
     let pic = crate::widgets::cover::Cover {
         name,
         base: match crate::face::now() {
@@ -630,7 +646,9 @@ pub fn bare_cover<'a>(
             crate::face::Face::Dither => super::faces::dither::own(app, url, px),
             _ => artwork(app, url, px, radius, "music"),
         },
-        handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
+        handle,
+        rough,
+        which,
         radius,
         filter: cover_filter(),
         flies: travels(name) && (app.stage || app.theatre || app.route().media.scroll < 4.0),
@@ -773,6 +791,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Gallery => (f::LABEL_BOLD, 16.5),
         Face::Mercury => (f::SHADE_BOLD, 16.5),
         Face::Dither => (f::SHADE_BOLD, 16.5),
         Face::Blueprint => (f::PLAN_BOLD, 17.0),

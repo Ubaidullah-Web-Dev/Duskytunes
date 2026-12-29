@@ -45,6 +45,8 @@ enum Manner {
     Gathers,
     /// A drop falls and spreads out until it is a sheet.
     Spreads,
+    /// Let down on two wires from above.
+    Hangs,
     /// A bar races across, and the rest follows behind it.
     Races { bar: f32 },
 }
@@ -64,6 +66,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Gallery => (Manner::Hangs, 380),
         Face::Mercury => (Manner::Spreads, 420),
         Face::Dither => (Manner::Gathers, 360),
         Face::Blueprint => (Manner::Pens, 340),
@@ -249,7 +252,8 @@ fn uncovered(
                 (c.width, c.height) = (0.0, 0.0);
             }
         }
-        Manner::Grow { .. } | Manner::Tower | Manner::Gathers | Manner::Spreads => {}
+        Manner::Grow { .. } | Manner::Tower | Manner::Gathers | Manner::Spreads | Manner::Hangs => {
+        }
     }
     if c.width >= b.width {
         c.width += SHADOW;
@@ -474,6 +478,41 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 iced_wgpu::fading::faded((k - 0.5) / 0.5, || {
                     r.with_layer(*viewport, |r| {
                         c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
+                    });
+                });
+                return;
+            }
+            Manner::Hangs => {
+                let far = (b.height * 0.24).clamp(34.0, 90.0);
+                let e = if self.closing { k } else { back(k, 1.5) };
+                let down = Transformation::translate(0.0, -far * (1.0 - e));
+                let see = (k * 2.6).min(1.0);
+                // The wires are gone as soon as it hangs still.
+                let wire = Color { a: 0.7 * see * (1.0 - k.powi(4)), ..self.edge };
+                let long = far * 1.6 + 60.0;
+                r.with_layer(*viewport, |r| {
+                    for x in [0.14, 0.86] {
+                        let bounds = Rectangle {
+                            x: b.x + b.width * x - 0.6,
+                            y: b.y - far * (1.0 - e) - long,
+                            width: 1.2,
+                            height: long + 2.0,
+                        };
+                        let q = renderer::Quad { bounds, snap: false, ..renderer::Quad::default() };
+                        let clear = Color { a: 0.0, ..wire };
+                        let fades = iced::gradient::Linear::new(0.0)
+                            .add_stop(0.0, wire)
+                            .add_stop(1.0, clear);
+                        r.fill_quad(q, iced::Background::Gradient(fades.into()));
+                    }
+                });
+                iced_wgpu::fading::faded(see, || {
+                    r.with_layer(*viewport, |r| {
+                        r.with_transformation(down, |r| {
+                            let cursor = mouse::Cursor::Unavailable;
+                            let seen = *viewport * down.inverse();
+                            c.draw(t, r, theme, style, layout, cursor, &seen);
+                        });
                     });
                 });
                 return;

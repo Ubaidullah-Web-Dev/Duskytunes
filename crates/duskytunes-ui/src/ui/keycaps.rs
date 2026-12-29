@@ -3,7 +3,10 @@
 use super::float;
 use super::kit::*;
 use crate::app::{App, Message, Page};
-use crate::face::{self, Face, BANG, CHROME_LIGHT, DIDONE_IT, GRAIN, PLAN_BOLD, PRESS, SHADE_BOLD};
+use crate::face::{
+    self, Face, BANG, CHROME_LIGHT, DIDONE_IT, GRAIN, LABEL_BOLD, PLAN_BOLD, PRESS, SHADE_BOLD,
+    WALL,
+};
 use crate::keys::SHEET;
 use crate::theme::{self, alpha, fs};
 use crate::widgets::label;
@@ -53,6 +56,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
         Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
+        Face::Gallery => (LABEL_BOLD, 14.0, l.p.ink),
         Face::Mercury => (SHADE_BOLD, 13.5, l.p.ink),
         Face::Dither => (SHADE_BOLD, 13.5, l.p.paper),
         Face::Blueprint => (PLAN_BOLD, 14.5, l.p.ink),
@@ -88,6 +92,15 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // A little card on the wall.
+        Face::Gallery => {
+            let lift = if l.paper_dark() {
+                theme::mix(l.p.paper_lift, l.p.ink, 0.1)
+            } else {
+                Color::WHITE
+            };
+            (lift, edge(alpha(l.p.ink, 0.2), 1.0, 1.0), 2.0, alpha(l.p.ink, 0.28))
+        }
         Face::Mercury => {
             (alpha(l.p.ink, 0.1), edge(Color::TRANSPARENT, 0.0, 10.0), 0.0, Color::TRANSPARENT)
         }
@@ -198,6 +211,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Gallery => title(WALL, 25.0, l.p.ink).into(),
         Face::Mercury => title(CHROME_LIGHT, 18.0, l.p.ink).into(),
         Face::Dither => title(GRAIN, 28.0, l.p.ink).into(),
         Face::Blueprint => title(PLAN_BOLD, 20.0, l.p.ink).into(),
@@ -222,6 +236,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             | Face::Blueprint
             | Face::Dither
             | Face::Mercury
+            | Face::Gallery
     );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {

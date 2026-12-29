@@ -16,7 +16,7 @@ pub use self::letters::{again, fresh};
 use self::forms::Place;
 use self::letters::{measured, printed, slant, sprite, Ground, Job, Pic, Print, Sprite};
 use self::space::{v3, Camera, Eye, Flat, Look as Seen, Stand, Turn, V3};
-use self::style::{comes, font, goes, style, Plan, Style};
+use self::style::{around, comes, font, goes, style, Plan, Style};
 use self::tricks::{Beat, Piece, Pose, Trick, Word, BEAT, REST, SETTLES};
 use super::kit::Look;
 use super::verse::{Song, Verse};
@@ -1047,7 +1047,7 @@ fn looks(p: &Posed, cut: Option<&Cut>) -> f32 {
 impl Kinetic {
     /// Finds a place for the words of a line, and has their pictures made.
     fn set(&self, st: &Style, shot: &Shot, i: usize, room: Size) -> Set {
-        let (wide, edges): (Vec<f32>, Vec<Vec<f32>>) = (0..shot.words.len())
+        let (mut wide, edges): (Vec<f32>, Vec<Vec<f32>>) = (0..shot.words.len())
             .map(|k| {
                 let font = font(k + i, shot.strong == Some(k));
                 measured(&spelled(&shot.words[k].text, st), font)
@@ -1055,8 +1055,15 @@ impl Kinetic {
             .unzip();
         // Without animations everything stands still in the middle.
         let form = if fade::still() { forms::Form::Rows } else { shot.plan.form };
-        let places =
+        let around = around();
+        if let Some(w) = shot.strong.and_then(|k| wide.get_mut(k)) {
+            *w += around;
+        }
+        let mut places =
             forms::compose(form, &wide, &st.way, room, far(room), shot.rtl, shot.strong, i);
+        if let Some(p) = shot.strong.and_then(|k| places.get_mut(k)) {
+            p.wide -= around * p.size;
+        }
         let mut jobs: Vec<Job> =
             (0..places.len()).map(|k| self.job(st, shot, k, &places[k], i)).collect();
         let notes = self.notes(shot, &places);
@@ -1101,6 +1108,9 @@ impl Kinetic {
         let c = &self.inks;
         match face::now() {
             Face::Cards => vec![c.plain, c.hot],
+            Face::Gallery => {
+                vec![face::hall(c.plain, c.plain, c.hot).light, mix(c.hot, c.plain, 0.5)]
+            }
             Face::Mercury => vec![mix(c.plain, c.hot, 0.35), c.hot, mix(c.more[0], c.plain, 0.4)],
             Face::Scrapbook => vec![
                 Color::from_rgb8(250, 246, 236),
@@ -1536,6 +1546,26 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Gallery, Some((_, base, wide, size, since))) => {
+                // The strong word is a picture: it gets a frame, and light from a lamp.
+                let k = if calm { 1.0 } else { ((since - 240.0) / 1000.0).clamp(0.0, 1.0) };
+                if k <= 0.01 {
+                    return;
+                }
+                let light = face::hall(c.plain, c.plain, c.hot).light;
+                let area = Size::new(wide + size * 2.6, size * 3.0);
+                let on = face::flicker(k);
+                lay(r, eye, &base, v3(0.0, -size * 0.1, size * 0.5), area, |r, area| {
+                    scene(Kind::Pool, &[on, 1.0], &[alpha(light, 0.3 * see)]).paint(r, area);
+                });
+                let thick = (size * 0.05).clamp(2.5, 12.0);
+                let room = thick * 2.0;
+                let area = Size::new(wide + size * 0.72 + room * 2.0, size * 1.42 + room * 2.0);
+                let inks = [alpha(c.hot, see), alpha(Color::BLACK, 0.3 * see)];
+                lay(r, eye, &base, v3(0.0, size * 0.03, size * 0.06), area, |r, area| {
+                    scene(Kind::Bound, &[room, thick, k], &inks).paint(r, area);
+                });
             }
             (Face::Mercury, Some((_, base, wide, size, since))) => {
                 // The strong word stands on a stream that has just run in.

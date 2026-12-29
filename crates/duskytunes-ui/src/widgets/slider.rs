@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Gallery => 10.0,
         Face::Mercury => 11.0,
         Face::Dither => 8.0,
         Face::Blueprint => 9.0,
@@ -65,7 +66,8 @@ pub fn height() -> f32 {
         | Face::Cards
         | Face::Blueprint
         | Face::Dither
-        | Face::Mercury => 26.0,
+        | Face::Mercury
+        | Face::Gallery => 26.0,
         _ => 20.0,
     }
 }
@@ -76,6 +78,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Gallery => Kind::Nail,
         Face::Mercury => Kind::Bead,
         Face::Dither => Kind::Sift,
         Face::Blueprint => Kind::Caliper,
@@ -419,6 +422,13 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Gallery => {
+            let touched = k.max(f32::from(held));
+            let p = [10.0, long - 10.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
+            let hall = face::hall(c.paper, c.ink, c.accent);
+            let inks = [c.accent, hall.frame, alpha(c.ink, 0.34), hall.mat, hall.shade];
+            super::scene::scene(Kind::Nail, &p, &inks).paint(h.r, h.b);
         }
         Face::Mercury => {
             let touched = k.max(f32::from(held));

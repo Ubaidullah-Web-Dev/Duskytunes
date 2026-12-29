@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Gallery => (54.0, 28.0),
         Face::Mercury => (56.0, 30.0),
         Face::Dither => (58.0, 28.0),
         Face::Blueprint => (62.0, 28.0),
@@ -228,6 +229,14 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // A lamp runs along its track and goes on.
+        Face::Gallery => {
+            use super::scene::{scene, Kind};
+            let p = [k, hot, f32::from(held)];
+            let on = mix(c.accent, c.paper, 0.0);
+            let inks = [alpha(c.ink, 0.85), alpha(c.ink, 0.5), Color::WHITE, on, c.on_accent];
+            scene(Kind::Dimmer, &p, &inks).paint(r, b);
         }
         // The drop runs over to the other side.
         Face::Mercury => {

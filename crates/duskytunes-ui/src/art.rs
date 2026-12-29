@@ -22,6 +22,10 @@ pub fn bucket(px: f32) -> u32 {
     BUCKETS.iter().copied().find(|b| *b as f32 >= px).unwrap_or(1200)
 }
 
+/// How large the cover of the song that plays was last shown, in real pixels. The next one is fetched
+/// in this size before it is needed.
+pub static LARGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Added to a cover's address when its server has no sizes, to say what size to decode it at.
 const AT: &str = "#cover=";
 
@@ -185,6 +189,13 @@ const MOST: usize = 240;
 impl Cache {
     pub fn get(&self, url: &str) -> Option<&Art> {
         self.ready.get(url).map(|(a, _)| a)
+    }
+    /// The same cover in whatever size there is, the largest first.
+    pub fn any(&self, url: &str) -> Option<&Art> {
+        if url.is_empty() {
+            return None;
+        }
+        BUCKETS.iter().rev().find_map(|b| self.get(&thumb(url, *b as f32)))
     }
     pub fn begin(&mut self, url: &str) -> bool {
         !url.is_empty()
@@ -547,6 +558,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn another_size_stands_in_until_the_right_one_is_there() {
+        let url = "https://lh3.googleusercontent.com/x=w120-h120-l90-rj";
+        let mut c = Cache::default();
+        assert!(c.any(url).is_none() && c.any("").is_none());
+        c.insert(thumb(url, 64.0), Ok(cover()));
+        c.insert(thumb(url, 300.0), Ok(cover()));
+        let large = c.get(&thumb(url, 300.0)).map(|a| a.handle.id());
+        assert_eq!(c.any(url).map(|a| a.handle.id()), large);
+        assert!(c.any("https://lh3.googleusercontent.com/y=w120-h120-l90-rj").is_none());
+    }
     #[test]
     fn covers_on_screen_are_never_let_go() {
         let mut c = Cache::default();

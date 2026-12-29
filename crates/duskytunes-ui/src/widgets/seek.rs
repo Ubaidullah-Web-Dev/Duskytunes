@@ -38,6 +38,13 @@ pub enum Rail {
     Ridge {
         seed: f32,
     },
+    /// The way along a wall, and somebody walks it. `hangs`: with little pictures on the wall.
+    Visit {
+        coat: Color,
+        mat: Color,
+        shade: Color,
+        hangs: bool,
+    },
     /// Metal that flows, and takes up the drops that lie before it.
     Stream,
     /// A whole deck in one row, open as far as the song is.
@@ -92,11 +99,17 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
+            Rail::Visit { .. } => (steps_in(b), steps_in(b)),
             Rail::Stream => (flow_end(b.width), flow_end(b.width)),
             Rail::Straight { .. } => (26.0, 14.0),
             _ => (0.0, 0.0),
         }
     }
+}
+
+/// So that whoever walks there is never cut off.
+fn steps_in(b: Rectangle) -> f32 {
+    (b.height * 0.26).clamp(8.0, 44.0)
 }
 
 pub struct Seek<'a> {
@@ -230,10 +243,13 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Minutes { .. }) && waits(Kind::Rule)
                     || matches!(self.rail, Rail::Ridge { .. }) && waits(Kind::Ridge)
                     || self.rail == Rail::Stream && waits(Kind::Stream)
+                    || matches!(self.rail, Rail::Visit { .. }) && waits(Kind::Visit)
                 {
                     shell.request_redraw();
                 }
-                if matches!(self.rail, Rail::Ridge { .. } | Rail::Stream) && self.run > 0.0 {
+                if matches!(self.rail, Rail::Ridge { .. } | Rail::Stream | Rail::Visit { .. })
+                    && self.run > 0.0
+                {
                     if let Some(a) = crate::ui::viz::beat(true, event) {
                         shell.request_redraw_at(a.into_inner().1);
                     }
@@ -273,6 +289,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 | Rail::Ribbon { .. }
                 | Rail::Ridge { .. }
                 | Rail::Stream
+                | Rail::Visit { .. }
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -398,6 +415,16 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let p = [at, k, near, cell, seed, live, 4.0];
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
+            }
+            Rail::Visit { coat, mat, shade, hangs } => {
+                let end = steps_in(b);
+                let wide = b.width - 2.0 * end;
+                let near = if k > 0.0 && !s.held { end + wide * s.at } else { -1.0 };
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                let tall = b.height * 0.88;
+                let p = [end + wide * at, k, near, tall, end, live, tall * 0.2, f32::from(hangs)];
+                let inks = [on, off, coat, third, shade, mat];
+                scene(Kind::Visit, &p, &inks).live(live > 0.0).paint(r, b);
             }
             Rail::Stream => {
                 let end = flow_end(b.width);

@@ -13,6 +13,7 @@ pub mod cosmos;
 pub mod deco;
 pub mod desktop;
 pub mod dither;
+pub mod gallery;
 mod glass;
 mod ink;
 mod magazine;
@@ -68,6 +69,7 @@ pub fn top() -> f32 {
         Face::Deco => 100.0,
         Face::Cinema => 84.0,
         Face::Mercury => 92.0,
+        Face::Gallery => 96.0,
         Face::Dither => 90.0,
         // So that the squares of a page lie on those behind it.
         Face::Blueprint => 100.0,
@@ -91,6 +93,7 @@ pub fn foot() -> f32 {
         Face::Desktop => 62.0,
         Face::Cinema => 104.0,
         Face::Mercury => 118.0,
+        Face::Gallery => 128.0,
         Face::Dither => 100.0,
         Face::Blueprint => 90.0,
         Face::Cards => 132.0,
@@ -129,7 +132,8 @@ pub fn side(w: f32) -> f32 {
         | Face::Cards
         | Face::Blueprint
         | Face::Dither
-        | Face::Mercury => 80.0,
+        | Face::Mercury
+        | Face::Gallery => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -146,6 +150,7 @@ fn nav_on_page(app: &App) -> bool {
         Face::Arcade => staged || matches!(page, Page::Home | Page::Playlist | Page::Album),
         Face::Ink => staged || page == Page::Home,
         Face::Comic => staged && app.poster,
+        Face::Gallery => staged || page == Page::Home,
         Face::Mercury => staged && app.poster || !staged && page == Page::Home,
         Face::Dither => staged && app.poster || !staged && page == Page::Home,
         _ => false,
@@ -189,6 +194,7 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Cinema => cinema::hall(app),
         Face::Cards => cards::cloth(app),
         Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
+        Face::Gallery => gallery::wall(app),
         Face::Chrono => chrono::desk(app, true),
         _ => space().into(),
     }
@@ -274,6 +280,11 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Gallery => {
+            let g = face::hall(p.paper, p.ink, a);
+            let inks = [p.paper, p.ink, a, g.floor, g.board, g.frame, g.mat, g.light];
+            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
+        }
         Face::Mercury => {
             let [dark, bright] = face::metal(a);
             scene(Pic::Mark, &[f as u8 as f32], &[p.paper, dark, bright]).into()
@@ -343,6 +354,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Gallery => gallery::player(app),
             Face::Mercury => mercury::player(app),
             Face::Dither => dither::player(app),
             Face::Blueprint => blueprint::player(app),
@@ -365,6 +377,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Gallery => gallery::lyrics(app),
             Face::Mercury => mercury::lyrics(app),
             Face::Dither => dither::lyrics(app),
             Face::Blueprint => blueprint::lyrics(app),
@@ -498,6 +511,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Gallery => gallery::lamps(app, &song),
         Face::Mercury => mercury::splashes(app, &song),
         Face::Dither => dither::swells(app, &song),
         Face::Blueprint => blueprint::signs(app, &song),
@@ -521,6 +535,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Gallery => gallery::nav(app),
         Face::Mercury => mercury::nav(app),
         Face::Dither => dither::nav(app),
         Face::Blueprint => blueprint::nav(app),
@@ -544,6 +559,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Gallery => gallery::bar(app),
         Face::Mercury => mercury::bar(app),
         Face::Dither => dither::bar(app),
         Face::Blueprint => blueprint::bar(app),
@@ -568,6 +584,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Gallery => gallery::home(app, &day),
         Face::Mercury => mercury::home(app, &day),
         Face::Dither => dither::home(app, &day),
         Face::Blueprint => blueprint::home(app, &day),
@@ -597,6 +614,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Gallery => gallery::list(app, list),
         Face::Mercury => mercury::list(app, list),
         Face::Dither => dither::list(app, list),
         Face::Blueprint => blueprint::list(app, list),
@@ -620,6 +638,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Gallery => gallery::search(app),
         Face::Mercury => mercury::search(app),
         Face::Dither => dither::search(app),
         Face::Blueprint => blueprint::search(app),
@@ -699,6 +718,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Gallery => Some(gallery::line(app, height)),
         Face::Mercury => Some(mercury::line(app, height)),
         Face::Dither => Some(dither::line(app, height)),
         Face::Blueprint => Some(blueprint::line(app, height)),

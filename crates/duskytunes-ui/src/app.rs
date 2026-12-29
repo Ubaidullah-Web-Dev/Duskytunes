@@ -483,6 +483,8 @@ pub struct App {
     pub prefs: Prefs,
     pub pb: Playback,
     pub art: art::Cache,
+    /// The last cover that was fetched before its song played.
+    next_art: String,
     pub size: Size,
     pub stack: Vec<Route>,
     pub sidebar_open: bool,
@@ -740,6 +742,7 @@ impl App {
             prefs,
             pb: Playback::default(),
             art: art::Cache::default(),
+            next_art: String::new(),
             size: DEFAULT_SIZE,
             stack: vec![Route {
                 uid: 0,
@@ -1186,9 +1189,20 @@ impl App {
 
     fn want_now_art(&mut self) -> Task<Message> {
         let Some(now) = &self.pb.now else { return Task::none() };
-        let url = art::thumb(text(now, "thumbnail"), 96.0);
+        let mut url = art::thumb(text(now, "thumbnail"), 96.0);
         if !self.art.begin(&url) {
-            return Task::none();
+            // Once this song has all it needs, fetch the large cover of the next one.
+            let px = art::LARGE.load(std::sync::atomic::Ordering::Relaxed).min(800) as f32;
+            let here = art::thumb(text(now, "thumbnail"), px);
+            let next = self.pb.queue_items.get(self.pb.current_index + 1);
+            let Some(next) = next.filter(|_| px > 0.0 && self.art.get(&here).is_some()) else {
+                return Task::none();
+            };
+            url = art::thumb(text(next, "thumbnail"), px);
+            if url == self.next_art || !self.art.begin(&url) {
+                return Task::none();
+            }
+            self.next_art.clone_from(&url);
         }
         Task::perform(art::load(url), |(u, r)| Message::ArtLoaded(u, r))
     }
@@ -1317,6 +1331,7 @@ impl App {
                             | Face::Blueprint
                             | Face::Dither
                             | Face::Mercury
+                            | Face::Gallery
                     );
                 self.lyrics.held = false;
             }

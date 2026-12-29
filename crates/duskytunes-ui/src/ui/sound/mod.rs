@@ -896,8 +896,12 @@ impl Graph {
     }
     fn handles(&self, size: Size) -> Vec<(Point, f64)> {
         let bands = &self.0.eq.bands;
-        let at =
-            |hz: f64, db: f64| Point::new(size.width * place(hz) as f32, Self::y(size.height, db));
+        // The outer ones stay whole.
+        let edge = 9.0f32.min(size.width / 2.0);
+        let at = |hz: f64, db: f64| {
+            let x = (size.width * place(hz) as f32).clamp(edge, size.width - edge);
+            Point::new(x, Self::y(size.height, db))
+        };
         if self.0.full {
             bands
                 .iter()
@@ -1163,6 +1167,17 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // A picture wire: twisted, and it hangs a little away from the wall.
+        Face::Gallery => {
+            let [dark, bright] = face::hall(pic.p.paper, pic.p.ink, pic.accent).brass;
+            moved(2.0, 5.0, pen(alpha(Color::BLACK, 0.16 * c.a), 3.2));
+            moved(0.0, 0.0, pen(alpha(dark, c.a), 3.6));
+            let twist = Stroke {
+                line_dash: canvas::LineDash { segments: &[4.0, 3.0], offset: 0 },
+                ..pen(alpha(bright, c.a), 2.0)
+            };
+            moved(0.0, -0.4, twist);
+        }
         // A bright edge on a dark body, so that it looks round.
         Face::Mercury => {
             let [dark, bright] = face::metal(pic.accent);
@@ -1317,6 +1332,19 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // Small pictures that hang on the wire.
+        Face::Gallery => {
+            let hall = face::hall(pic.p.paper, pic.p.ink, pic.accent);
+            let half = if chosen { 9.0 } else { 7.0 };
+            let square = |d: f32, down: f32| {
+                let corner = Point::new(at.x - half + d, at.y - half + d + down);
+                Path::rectangle(corner, iced::Size::new(2.0 * (half - d), 2.0 * (half - d)))
+            };
+            f.fill(&square(-0.5, 3.0), alpha(hall.shade, hall.shade.a * 0.8));
+            f.fill(&square(0.0, 0.0), hall.frame);
+            f.fill(&square(2.0, 0.0), hall.mat);
+            f.fill(&square(if chosen { 3.4 } else { 3.8 }, 0.0), c);
         }
         Face::Mercury => {
             let [dark, bright] = face::metal(pic.accent);
@@ -1572,6 +1600,8 @@ mod tests {
         let size = Size::new(900.0, 200.0);
         let at = |hz| Point::new(900.0 * place(hz) as f32, 20.0);
         assert_eq!(Graph(pic(true)).nearest(at(1010.0), size), 10);
+        let all = Graph(pic(true)).handles(size);
+        assert!(all.iter().all(|(p, _)| p.x >= 9.0 && p.x <= 891.0), "no handle is cut off");
         let simple = Graph(pic(false));
         assert_eq!([40.0, 600.0, 15000.0].map(|hz| simple.nearest(at(hz), size)), [0, 1, 2]);
         assert_eq!(Graph::y(200.0, 0.0), 100.0);

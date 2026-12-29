@@ -220,6 +220,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Scrapbook => 72.0,
         Face::Desktop => 32.0,
         Face::Cinema => 48.0,
+        Face::Gallery => 62.0,
         Face::Mercury => 60.0,
         Face::Dither => 56.0,
         Face::Blueprint => 42.0,
@@ -258,6 +259,7 @@ fn place<'a>(
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
         Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Cinema => (ink, l.p.paper, border(ink, 0.0, 2.0), false),
+        Face::Gallery => (ink, l.p.paper, border(ink, 0.0, 1.0), false),
         Face::Mercury => (ink, l.p.paper, border(ink, 0.0, 22.0), false),
         Face::Dither => (accent, l.on_accent(accent), border(accent, 0.0, 0.0), false),
         Face::Blueprint => (ink, l.p.paper, border(ink, 0.0, 0.0), false),
@@ -355,6 +357,13 @@ pub fn surface<'a>(
             .into(),
         Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
         Face::Metro => body.style(plate_bare(lift, 6.0)).into(),
+        Face::Gallery => {
+            let g = crate::ui::faces::gallery::hall(l);
+            container(body.style(plate_bare(alpha(lift, 0.9), 0.0)))
+                .style(plate(lift, g.frame, 0.0))
+                .padding(1)
+                .into()
+        }
         Face::Mercury => body.style(plate_bare(alpha(lift, 0.75), 26.0)).into(),
         Face::Dither => {
             crate::ui::faces::dither::based(l, body.style(plate_bare(alpha(lift, 0.72), 0.0)))
@@ -440,6 +449,8 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
         label(title).font(theme::display()).size(27.0)
     } else if f == Face::Cinema {
         label(title.to_uppercase()).font(theme::display()).size(32.0)
+    } else if f == Face::Gallery {
+        label(title).font(theme::display()).size(28.0)
     } else if f == Face::Mercury {
         label(title).font(face::CHROME_LIGHT).size(22.0)
     } else if f == Face::Dither {

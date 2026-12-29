@@ -30,6 +30,7 @@ pub enum Face {
     Blueprint,
     Dither,
     Mercury,
+    Gallery,
 }
 use Face::*;
 
@@ -91,6 +92,69 @@ pub const TABLE: Font = face("Dt Table", Weight::Normal);
 /// Written with a stencil, as on technical drawings.
 pub const PLAN: Font = Font::with_name("Dt Plan");
 pub const PLAN_BOLD: Font = Font::with_name("Dt Plan Bold");
+/// The words on the wall, and the ones on the little cards beside the pictures.
+pub const WALL: Font = face("Dt Wall", Weight::Normal);
+pub const LABEL: Font = face("Dt Label", Weight::Medium);
+pub const LABEL_BOLD: Font = face("Dt Label", Weight::Bold);
+/// The little card beside a picture.
+pub fn label_card(paper: Color, ink: Color, accent: Color) -> Color {
+    if luma(paper) < luma(ink) {
+        mix(paper, ink, 0.13)
+    } else {
+        hall(paper, ink, accent).mat
+    }
+}
+/// How bright a lamp is that is switched on at 0 and burns at 1.
+pub fn flicker(t: f32) -> f32 {
+    let on = |from: f32, over: f32| {
+        let u = ((t - from) / over).clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    (0.62 * on(0.0, 0.16) - 0.4 * on(0.18, 0.1) + 0.78 * on(0.3, 0.5)).clamp(0.0, 1.0)
+}
+/// What a museum is made of, out of the colours of the page.
+#[derive(Debug, Clone, Copy)]
+pub struct Hall {
+    /// The wood of the frames, and the paper around the pictures in them.
+    pub frame: Color,
+    pub mat: Color,
+    /// The boards of the floor, and the white one along the wall.
+    pub floor: Color,
+    pub board: Color,
+    pub light: Color,
+    /// The dark and the bright side of brass.
+    pub brass: [Color; 2],
+    pub shade: Color,
+}
+pub fn hall(paper: Color, ink: Color, accent: Color) -> Hall {
+    let dark = luma(paper) < luma(ink);
+    let (oak, walnut) = (hex("#b98a58"), hex("#6b4a30"));
+    let oak = mix(oak, accent, 0.08);
+    let brass = mix(hex("#a87f3e"), accent, 0.18);
+    let brass = [mix(brass, Color::BLACK, 0.42), mix(brass, Color::WHITE, 0.52)];
+    let warm = mix(hex("#fff1d6"), accent, 0.06);
+    if dark {
+        Hall {
+            frame: mix(mix(paper, ink, 0.2), walnut, 0.6),
+            mat: mix(ink, paper, 0.13),
+            floor: mix(paper, oak, 0.4),
+            board: mix(paper, ink, 0.24),
+            light: warm,
+            brass,
+            shade: Color { a: 0.62, ..Color::BLACK },
+        }
+    } else {
+        Hall {
+            frame: mix(ink, Color::BLACK, 0.1),
+            mat: mix(paper, Color::WHITE, 0.86),
+            floor: mix(paper, oak, 0.74),
+            board: mix(paper, Color::WHITE, 0.72),
+            light: mix(warm, Color::WHITE, 0.3),
+            brass,
+            shade: Color { a: 0.34, ..mix(ink, Color::BLACK, 0.5) },
+        }
+    }
+}
 /// Wide and heavy, for names, and a little lighter for headings.
 pub const CHROME: Font = face("Dt Chrome", Weight::ExtraBold);
 pub const CHROME_LIGHT: Font = face("Dt Chrome", Weight::Bold);
@@ -124,9 +188,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 20] = [
+    pub const ALL: [Face; 21] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury,
+        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury, Gallery,
     ];
 
     pub fn key(self) -> &'static str {
@@ -151,6 +215,7 @@ impl Face {
             Blueprint => "blueprint",
             Dither => "dither",
             Mercury => "mercury",
+            Gallery => "gallery",
         }
     }
     pub fn name(self) -> &'static str {
@@ -175,6 +240,7 @@ impl Face {
             Blueprint => "Blueprint",
             Dither => "Dither",
             Mercury => "Mercury",
+            Gallery => "Gallery",
         }
     }
     /// What it draws to the sound on its home page.
@@ -200,6 +266,7 @@ impl Face {
             Blueprint => "the plotted sound",
             Dither => "the dots",
             Mercury => "the liquid metal",
+            Gallery => "the lamps",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -228,6 +295,7 @@ impl Face {
             Blueprint => "Your music as a technical drawing",
             Dither => "Covers in two colours, until you point at them",
             Mercury => "Liquid metal that flows around your music",
+            Gallery => "A museum, and every cover hangs in a frame",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -260,6 +328,7 @@ impl Face {
             Cards => cut!("DtCard-Regular", "DtTable-Regular"),
             Blueprint => cut!("DtPlan-Regular", "DtPlan-Bold"),
             Dither => cut!("DtGrain-Regular", "DtShade-Medium", "DtShade-SemiBold"),
+            Gallery => cut!("DtWall-Regular", "DtLabel-Medium", "DtLabel-Bold"),
             Mercury => {
                 cut!("DtChrome-ExtraBold", "DtChrome-Bold", "DtShade-Medium", "DtShade-SemiBold")
             }
@@ -287,6 +356,7 @@ impl Face {
             Blueprint => PLAN,
             Dither => SHADE,
             Mercury => SHADE,
+            Gallery => LABEL,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -311,6 +381,7 @@ impl Face {
             Blueprint => PLAN_BOLD,
             Dither => SHADE_BOLD,
             Mercury => SHADE_BOLD,
+            Gallery => LABEL_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -335,6 +406,7 @@ impl Face {
             Blueprint => PLAN_BOLD,
             Dither => GRAIN,
             Mercury => CHROME,
+            Gallery => WALL,
         })
     }
 
@@ -344,6 +416,7 @@ impl Face {
         Some(match self {
             Lithic => return None,
             Mercury => (14.0, 26.0),
+            Gallery => (2.0, 3.0),
             Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
@@ -455,6 +528,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // A plastered wall by day, and after closing time when only the lamps are on.
+            Gallery => (
+                ["#d3cdc2", "#f7f5f0", "#24211d", "#544e45", "#8f3220", "#ffffff", "#8f3220"],
+                ["#211e1b", "#302b27", "#f1ece1", "#aca499", "#e87b60", "#1c0d08", "#e87b60"],
             ),
             // A bright studio, and the same one with its lamps off.
             Mercury => (
@@ -596,6 +674,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // The paints of an old master.
+            Gallery if t.paper_dark() => {
+                ["#e87b60", "#d9b36a", "#8fb3c7", "#a9ba86", "#cf9db0", "#c9b79c"]
+            }
+            Gallery => ["#8f3220", "#7a5716", "#2c566e", "#4a5f2c", "#7a3f58", "#5f5140"],
             // What thin oil shines like.
             Mercury if t.paper_dark() => {
                 ["#b9c6f0", "#9fd3d6", "#e3c49a", "#d5a9c8", "#a9b6c9", "#c4b5ee"]

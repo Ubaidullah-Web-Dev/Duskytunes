@@ -104,6 +104,10 @@ pub struct Cover<'a, M> {
     pub name: &'static str,
     pub base: Element<'a, M>,
     pub handle: Option<Handle>,
+    /// It is the right cover in another size, until the right one has loaded.
+    pub rough: bool,
+    /// Which cover it is, whatever its size.
+    pub which: u64,
     pub radius: Radius,
     pub filter: FilterMethod,
     /// Do not animate while the page scrolls, because the place moves then too.
@@ -117,6 +121,9 @@ struct State {
     last: Option<Handle>,
     since: Option<Instant>,
     at: f32,
+    which: u64,
+    /// Only a sharper copy of the same cover arrives, so it does not move.
+    same: bool,
     there: bool,
     film: bool,
     lit_since: Option<Instant>,
@@ -160,6 +167,7 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             shown: self.handle.clone(),
+            which: self.which,
             at: 1.0,
             film: self.film,
             ..State::default()
@@ -173,6 +181,8 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
         if self.handle.is_some() && self.handle != s.shown {
             s.last = s.shown.take();
             s.shown = self.handle.clone();
+            s.same = s.which == self.which;
+            s.which = self.which;
             (s.since, s.at) = (None, if s.last.is_some() && !still() { 0.0 } else { 1.0 });
         }
         if s.film != self.film {
@@ -338,7 +348,7 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                     r.with_layer(clip, |r| {
                         // Dots stay on their grid.
                         let dotted = dotting::is_dotted(&self.radius);
-                        let size = if dotted { 1.0 } else { 1.0 + 0.07 * (1.0 - k) };
+                        let size = if dotted || s.same { 1.0 } else { 1.0 + 0.07 * (1.0 - k) };
                         let c = b.center();
                         let to = Transformation::translate(c.x, c.y)
                             * Transformation::scale(size)
@@ -350,6 +360,10 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
                 }
                 return;
             }
+        }
+        if let Some(h) = self.handle.as_ref().filter(|_| self.rough) {
+            draw(r, h, self.filter, b, self.radius, 1.0);
+            return;
         }
         self.base.as_widget().draw(&tree.children[0], r, theme, style, layout, cursor, viewport);
     }

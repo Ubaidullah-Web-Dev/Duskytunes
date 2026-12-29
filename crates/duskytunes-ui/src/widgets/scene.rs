@@ -137,6 +137,18 @@ pub enum Kind {
     Splash,
     Column,
     Flow,
+    Room,
+    Hung,
+    Visit,
+    Nail,
+    Work,
+    Beam,
+    Dimmer,
+    Lamps,
+    Plinth,
+    Medal,
+    Pool,
+    Bound,
     Slab,
     Shine,
     Shaft,
@@ -170,6 +182,7 @@ fn book(i: usize) -> &'static str {
         10 => bound!("blueprint.wgsl"),
         11 => bound!("dither.wgsl"),
         12 => bound!("mercury.wgsl"),
+        13 => bound!("gallery.wgsl"),
         i if i == BOOKS - 3 => bound!("stage.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
@@ -280,6 +293,18 @@ impl Kind {
             Kind::Splash => (12, 13),
             Kind::Column => (12, 14),
             Kind::Flow => (12, 15),
+            Kind::Room => (13, 4),
+            Kind::Hung => (13, 5),
+            Kind::Visit => (13, 6),
+            Kind::Nail => (13, 7),
+            Kind::Work => (13, 8),
+            Kind::Beam => (13, 9),
+            Kind::Dimmer => (13, 10),
+            Kind::Lamps => (13, 11),
+            Kind::Plinth => (13, 12),
+            Kind::Medal => (13, 13),
+            Kind::Pool => (13, 14),
+            Kind::Bound => (13, 15),
             Kind::Slab => (BOOKS - 3, 4),
             Kind::Shine => (BOOKS - 3, 5),
             Kind::Shaft => (BOOKS - 3, 6),
@@ -306,6 +331,7 @@ pub fn jumps(f: Face) -> bool {
             | Blueprint
             | Dither
             | Mercury
+            | Gallery
     )
 }
 
@@ -349,6 +375,7 @@ fn store(kind: Kind) -> Store {
                     | Face::Ink
                     | Face::Glass
                     | Face::Mercury
+                    | Face::Gallery
                     | Face::Material
                     | Face::Cosmos
             ) =>
@@ -411,6 +438,11 @@ impl Scene {
     /// Below 0 the corners have a step.
     pub fn round(mut self, r: f32) -> Self {
         self.round = r;
+        self
+    }
+    /// Changes one of its colours.
+    pub fn ink(mut self, i: usize, c: Color) -> Self {
+        self.inks[i] = c;
         self
     }
     /// Changes one of its numbers.
@@ -598,9 +630,13 @@ impl Sheet {
 
 /// From this size on (in real pixels) a picture is kept.
 const LARGE: f32 = 300_000.0;
-/// A circuit takes much more work, so a small one is kept as well.
+/// A circuit takes much more work, and so do sculptures, so small ones are kept as well.
 fn large(book: usize, f: &[f32; FLOATS]) -> bool {
-    f[2] * f[3] >= if circuit(book, f) { 12_000.0 } else { LARGE }
+    f[2] * f[3] >= if circuit(book, f) || works(book, f) { 12_000.0 } else { LARGE }
+}
+fn works(book: usize, f: &[f32; FLOATS]) -> bool {
+    // The sculptures, and the wall with its floor, which a bar has as well.
+    book == 13 && matches!(f[4] as u32, 4 | 8)
 }
 fn circuit(book: usize, f: &[f32; FLOATS]) -> bool {
     book == 8 && f[4] as u32 == 4

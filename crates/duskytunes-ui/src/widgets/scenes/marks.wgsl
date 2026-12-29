@@ -15,6 +15,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 17: { return blueprint(at, size); }
         case 18: { return dither(at, size); }
         case 19: { return mercury(at, size); }
+        case 20: { return gallery(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -42,6 +43,38 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+/// A picture on a wall, and somebody who looks at it. ink: wall, coat, scarf, floor, board, frame,
+/// paper, light.
+fn gallery(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * vec2(0.5, 0.0)) / u;
+    let light = exp(-pow((v.x - 6.0) / (17.0 + v.y * 0.36), 2.0)) * (1.0 - v.y / 120.0);
+    var c = over(s.ink[0], s.ink[7], light * 0.42);
+    c = over(c, s.ink[4], edge((77.0 - v.y) * u));
+    c = over(c, vec4(s.ink[3].rgb * (0.8 + 0.2 * smoothstep(82.0, 100.0, v.y)), 1.0), edge((81.0 - v.y) * u));
+    let p = v - vec2(6.0, 38.0);
+    let d = box(p, vec2(25.0, 23.0), 0.4);
+    let under = 1.0 - clamp(box(p - vec2(0.0, 4.0), vec2(24.0, 23.0), 1.0) / 8.0, 0.0, 1.0);
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), under * under * 0.3);
+    c = over(c, s.ink[5], edge(d * u));
+    c = over(c, s.ink[6], edge((d + 2.4) * u));
+    // An abstract one: a sun over two fields.
+    let i = d + 6.4;
+    let inside = edge(i * u);
+    c = over(c, mix(s.ink[0], s.ink[2], 0.22), inside);
+    c = over(c, s.ink[2], inside * edge((length(p - vec2(6.0, -4.0)) - 7.0) * u));
+    c = over(c, s.ink[1], inside * edge((5.0 + 2.0 * sin(p.x * 0.16 + 1.0) - p.y) * u));
+    // The visitor.
+    let m = (v - vec2(-34.0, 91.0)) / 0.44;
+    var b = reach(m, vec2(0.0, -47.0), vec2(8.0, -3.0)) - 3.6;
+    b = min(b, reach(m, vec2(0.0, -47.0), vec2(-8.0, -3.0)) - 3.6);
+    b = min(b, four(m, vec2(-6.4, -80.0), vec2(6.6, -80.0), vec2(11.0, -31.0), vec2(-10.5, -31.0)) - 1.6);
+    b = min(b, length((m - vec2(1.8, -94.0)) * vec2(1.1, 0.94)) - 6.4);
+    c = over(c, s.ink[1], edge(b * 0.44 * u));
+    let w = min(reach(m, vec2(-4.4, -83.4), vec2(5.4, -82.2)) - 3.0, reach(m, vec2(-4.6, -82.6), vec2(-13.0, -72.0)) - 2.4);
+    return over(c, s.ink[2], edge(w * 0.44 * u));
 }
 
 fn melt(a: f32, b: f32, k: f32) -> f32 {

@@ -1055,6 +1055,7 @@ fn scroller() -> (f32, f32) {
         Face::Scrapbook => (4.0, 2.0),
         Face::Deco => (3.0, 0.0),
         Face::Cinema => (5.0, 1.5),
+        Face::Gallery => (6.0, 3.0),
         Face::Mercury => (6.0, 3.0),
         Face::Dither => (6.0, 0.0),
         Face::Blueprint => (7.0, 0.0),

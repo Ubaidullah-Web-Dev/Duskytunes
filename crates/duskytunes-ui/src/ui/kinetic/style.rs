@@ -67,6 +67,7 @@ pub fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Gallery => Way { leading: 1.3, gap: 0.26, most: 0.32, lead: 280.0, ..base },
         Face::Mercury => Way { leading: 1.1, gap: 0.28, most: 0.34, lead: 260.0, ..base },
         Face::Dither => Way { leading: 0.94, gap: 0.22, most: 0.46, lead: 300.0, ..base },
         Face::Blueprint => {
@@ -494,6 +495,20 @@ pub fn style() -> Style {
             glow: 0.4,
             echo: 0.07,
         },
+        // Walking through the rooms: from wall to wall, and the lamps go on as you come.
+        Face::Gallery => Style {
+            way,
+            lens: lens(3.7, 1.55, 11.0, 0.0, 0.3, 0.3, 0.04),
+            comes: &[Own, Hinge, Letters(Hand::Spark), Focus, Door, Letters(Hand::Fly), Iris],
+            goes: &[Own, Focus, Hinge, Letters(Hand::Soft), Door, Iris],
+            beats: &[Flash, Gleam, Quiet, Beat::Lens, Swell],
+            moves: &[Right, RoomR, Through, CubeL, Quarter, RoomL, Behind],
+            short: &[Beside, Nearer],
+            forms: &[Corner, Rows, Carousel, Depth, Stack, Trail],
+            air: air(&[Sprite::Soft], 46, 3.6, (4.0, -5.0), 0.4),
+            glow: 0.5,
+            echo: 0.0,
+        },
         // It runs, drips, and pulls itself together.
         Face::Mercury => Style {
             way,
@@ -608,12 +623,22 @@ pub fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Gallery => face::WALL,
         Face::Mercury => face::CHROME,
         Face::Dither => face::GRAIN,
         Face::Blueprint => face::PLAN_BOLD,
         Face::Cards => face::CARD,
         Face::Prix => face::RACE_LOUD,
         Face::Chrono => face::DIAL,
+    }
+}
+
+/// The room the strong word needs beside it for what is put around it, in parts of its size.
+pub fn around() -> f32 {
+    if face::now() == Face::Gallery {
+        0.5
+    } else {
+        0.0
     }
 }
 
@@ -711,6 +736,12 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // A lamp goes on, and flickers once.
+        Face::Gallery => {
+            // Lit by the time it is sung.
+            let u = t(420.0);
+            Pose { see: face::flicker(u), grow: 1.0 + 0.05 * (1.0 - lands(t(1100.0))), ..REST }
+        }
         // Falls like a drop: long while it falls, flat when it lands, then it settles.
         Face::Mercury => {
             let u = t(260.0);
@@ -826,6 +857,12 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
+        // The lamp goes out.
+        Face::Gallery => {
+            let off =
+                1.0 - soft(u / 0.34) + 0.5 * soft((u - 0.4) / 0.1) * (1.0 - soft((u - 0.54) / 0.4));
+            Pose { see: off.clamp(0.0, 1.0), grow: 1.0 - 0.03 * u, ..REST }
+        }
         // Runs off downwards.
         Face::Mercury => Pose {
             by: Vector::new(0.0, 0.9 * heavy),

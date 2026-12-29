@@ -374,11 +374,11 @@ pub fn cut_screen<'a>(
     radius: iced::border::Radius,
 ) -> El<'a> {
     let px = h.max(w * 0.6);
-    let handle = app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone());
+    let (handle, rough, which) = super::kit::cover_now(app, name, url, px);
     let lift = app.look.p.paper_lift;
     let base: El = match &handle {
-        Some(_) => space().into(),
-        None => container(artwork(app, url, px, 0.0, "music")).center(Fill).clip(true).into(),
+        Some(_) if !rough => space().into(),
+        _ => container(artwork(app, url, px, 0.0, "music")).center(Fill).clip(true).into(),
     };
     let base = container(base)
         .width(w)
@@ -388,6 +388,8 @@ pub fn cut_screen<'a>(
         name,
         base: base.into(),
         handle,
+        rough,
+        which,
         radius,
         filter: iced::widget::image::FilterMethod::Linear,
         flies: name != cover::MINI && w < app.size.width,

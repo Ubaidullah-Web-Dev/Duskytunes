@@ -273,6 +273,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Gallery => gallery(p, s),
         Face::Mercury => mercury(p, s),
         Face::Dither => dither(p, s),
         Face::Blueprint => drawing(p, s),
@@ -1112,6 +1113,139 @@ fn dither(p: &mut Print<'_>, s: &Spec) {
     let (b, _) =
         p.fit(&words(s), face::GRAIN, room, if tall { 190.0 } else { 150.0 }, 0.98, Side::Left);
     p.put(&b, M, top + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
+}
+
+/// A wall in the light of three lamps, with a board and a floor below it. Gives the height of the wall.
+pub fn museum(p: &mut Print<'_>, s: &Spec, deep: f32, lamps: [f32; 3]) -> f32 {
+    let g = face::hall(s.paper, s.ink, s.accent);
+    let (w, h) = (p.w, p.h);
+    let high = h - deep;
+    let board = if deep > 0.0 { 20.0 } else { 0.0 };
+    let (dark, much) = if s.light { (0.06, 0.62) } else { (0.0, 0.24) };
+    p.all(|x, y| {
+        let grain = (chance(x as i32, y as i32) - 0.5) * 0.02;
+        if y < high {
+            let lit: f32 = lamps
+                .iter()
+                .map(|l| {
+                    let d = (x - l * w) / (w * 0.13 + y * 0.2);
+                    let t = (1.0 - ((y - high * 0.36) / (high * 0.86)).abs()).max(0.0);
+                    (-d * d * 1.3).exp() * t
+                })
+                .sum();
+            let wall = mix(s.paper, Color::BLACK, dark + grain.max(0.0));
+            return (mix(wall, g.light, (lit * much).min(0.8)), 1.0);
+        }
+        if y < high + board {
+            let edge = if y < high + 2.0 || y > high + board - 3.0 { 0.18 } else { 0.0 };
+            return (mix(g.board, Color::BLACK, edge), 1.0);
+        }
+        // Boards that get larger on their way to us.
+        let v = (y - high - board) / (deep - board).max(1.0);
+        let z = 1.0 / (v * 0.9 + 0.3);
+        let row = (z * 5.0).floor();
+        let along = (x - w / 2.0) * z / (w * 0.13) + chance(row as i32, 3) * 7.0;
+        let tone = chance(along.floor() as i32, row as i32);
+        let f = along - along.floor();
+        let gap = f32::from((z * 5.0).fract() < 0.05 || f < 0.02);
+        (mix(g.floor, Color::BLACK, 0.05 + 0.2 * tone + 0.14 * gap + 0.1 * (1.0 - v)), 1.0)
+    });
+    high
+}
+/// The cover in its frame, with paper around it and a shadow on the wall.
+fn hung(p: &mut Print<'_>, s: &Spec, (x, y, n): (f32, f32, f32)) {
+    let g = face::hall(s.paper, s.ink, s.accent);
+    let (thick, mat) = (n * 0.026, n * 0.092);
+    for i in 0..9 {
+        let k = i as f32 * n * 0.007;
+        p.plate(
+            (x + 8.0 - k, y + n * 0.05 - k * 0.6, n - 16.0 + 2.0 * k, n + 1.6 * k),
+            6.0 + k,
+            alpha(Color::BLACK, 0.035),
+        );
+    }
+    p.rect((x, y, n, n), g.frame);
+    p.rect((x, y, n, 2.0), mix(g.frame, Color::WHITE, 0.2));
+    let inside = (x + thick, y + thick, n - 2.0 * thick, n - 2.0 * thick);
+    p.rect(inside, g.mat);
+    for i in 0..5 {
+        let a = 0.09 - 0.018 * i as f32;
+        p.rect((inside.0, inside.1 + 3.0 * i as f32, inside.2, 3.0), alpha(Color::BLACK, a));
+    }
+    let m = thick + mat;
+    let at = (x + m, y + m, n - 2.0 * m, n - 2.0 * m);
+    p.cover(s, at, boxed(at, 0.0), 0);
+}
+/// Somebody with a scarf who looks at the pictures. `y`: where the feet are.
+fn visitor(p: &mut Print<'_>, (x, y, tall): (f32, f32, f32), coat: Color, scarf: Color) {
+    let k = 100.0 / tall;
+    let reach = |px: f32, py: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
+        let (ex, ey) = (bx - ax, by - ay);
+        let t = (((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+        (px - ax - ex * t).hypot(py - ay - ey * t)
+    };
+    let all = (x - tall * 0.3, y - tall * 1.05, tall * 0.6, tall * 1.1);
+    let body = |px: f32, py: f32| {
+        let (u, v) = ((px - x) * k, (py - y) * k);
+        let head = ((u - 1.8) * 1.12).hypot((v + 95.0) * 0.94) - 6.1;
+        let wide = 6.6 + 4.2 * ((v + 80.0) / 49.0).clamp(0.0, 1.0);
+        let coat = (u.abs() - wide).max((v + 55.5).abs() - 26.0);
+        let legs = (reach(u, v, (0.0, -47.0), (9.0, -3.0)) - 3.4)
+            .min(reach(u, v, (0.0, -47.0), (-9.0, -3.0)) - 3.4)
+            .min(reach(u, v, (9.0, -2.0), (15.0, -1.4)) - 2.0)
+            .min(reach(u, v, (-9.0, -2.0), (-3.0, -1.4)) - 2.0);
+        let arm = reach(u, v, (0.0, -76.0), (-8.0, -46.0)) - 3.4;
+        head.min(coat).min(legs).min(arm) / k
+    };
+    p.fill(all, body, coat);
+    let wool = |px: f32, py: f32| {
+        let (u, v) = ((px - x) * k, (py - y) * k);
+        let round = reach(u, v, (-4.6, -83.2), (5.6, -82.0)) - 2.9;
+        round.min(reach(u, v, (-4.6, -82.6), (-14.0, -73.0)) - 2.3) / k
+    };
+    p.fill(all, wool, scarf);
+}
+/// The cover on a wall, the line of the song on the wall below it, and somebody who walks past.
+fn gallery(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let deep = if tall { 210.0 } else { 118.0 };
+    let high = museum(p, s, deep, [0.2, 0.55, 0.96]);
+    let g = face::hall(s.paper, s.ink, s.accent);
+    let n = if tall { 560.0 } else { (h * 0.36).min(440.0) };
+    let top = if tall { 150.0 } else { M * 0.8 };
+    hung(p, s, (M, top, n));
+    // The little card beside it.
+    let x = M + n + 40.0;
+    let room = w - M - x;
+    let dark = face::on(g.mat);
+    let title = p.one(&s.title, face::LABEL_BOLD, 28.0, room - 44.0, Side::Left);
+    let by = p.one(&s.artists, face::LABEL, 27.0, room - 44.0, Side::Left);
+    let own = p.one("Duskytunes", face::LABEL, 25.0, room - 44.0, Side::Left);
+    let card = title.tall + by.tall + own.tall + 40.0;
+    let y = top + n - card;
+    p.plate((x + 2.0, y + 6.0, room - 4.0, card), 4.0, alpha(Color::BLACK, 0.14));
+    p.rect((x, y, room, card), g.mat);
+    p.put(&title, x + 22.0, y + 18.0, dark);
+    p.put(&by, x + 22.0, y + 20.0 + title.tall, dark);
+    p.put(&own, x + 22.0, y + 22.0 + title.tall + by.tall, mix(dark, g.mat, 0.36));
+    let under = top + n + if tall { 90.0 } else { 44.0 };
+    let foot = high - if tall { 200.0 } else { 40.0 };
+    let long = w - 2.0 * M;
+    let most = if tall { 168.0 } else { 116.0 };
+    let (b, _) = p.fit(&words(s), face::WALL, (long, foot - under), most, 1.02, Side::Left);
+    p.put(&b, M, under + (foot - under - b.tall).max(0.0) * 0.4, s.ink);
+    let to = M + long * if tall { 0.64 } else { 0.8 };
+    p.rect((M, high + 8.0, to - M, 5.0), s.accent);
+    let size = if tall { 230.0 } else { 104.0 };
+    visitor(p, (to, high + 20.0 + deep * 0.22, size), g_coat(s), s.accent);
+}
+fn g_coat(s: &Spec) -> Color {
+    if s.light {
+        mix(s.ink, Color::BLACK, 0.1)
+    } else {
+        mix(s.paper, Color::BLACK, 0.55)
+    }
 }
 
 /// Metal in any shape, as in `scenes/mercury.wgsl`. `round`: how far from its edge it is bent.

@@ -116,10 +116,13 @@ fn now_showing<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f3
         return film::cut_screen(app, name, art, (w, h), 0.0.into());
     }
     let px = w.max(h);
+    let (handle, rough, which) = cover_now(app, name, art, px);
     spot::Cover {
         name,
         base: still(app, art, (w, h), 0.0, "music"),
-        handle: app.art.get(&cover_key(app, art, px)).map(|a| a.handle.clone()),
+        handle,
+        rough,
+        which,
         radius: 0.0.into(),
         filter: image::FilterMethod::Linear,
         flies: spot::travels(name) && (app.stage || app.theatre || app.route().media.scroll < 4.0),
@@ -299,6 +302,8 @@ fn small_still<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f3
                 .into(),
         },
         handle: app.art.get(&cover_key(app, art, REEL)).map(|a| a.handle.clone()),
+        rough: false,
+        which: cover_now(app, spot::BAR, art, REEL).2,
         radius: 2.0.into(),
         filter: image::FilterMethod::Linear,
         flies: spot::travels(name) && (app.stage || app.theatre || app.route().media.scroll < 4.0),

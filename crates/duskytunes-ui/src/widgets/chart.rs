@@ -200,6 +200,15 @@ impl Look {
                     }
                 }
             }
+            Face::Gallery => {
+                // Plinths. The loud ones are painted.
+                let w = of(0.62, 46.0);
+                let h = h.max(w * 0.22 + 2.0);
+                let c = if loud || hot { c } else { mix(self.paper, self.ink, 0.17) };
+                let inks = [c, mix(c, Color::BLACK, 0.24), mix(c, Color::WHITE, 0.3)];
+                let at = rect(mid - w / 2.0, foot - h, w, h);
+                scene(Kind::Plinth, &[], &inks).paint(r, at);
+            }
             Face::Mercury => {
                 // Glasses filled to the brim: with metal where it is loud, with shade elsewhere.
                 let w = of(0.6, 34.0);

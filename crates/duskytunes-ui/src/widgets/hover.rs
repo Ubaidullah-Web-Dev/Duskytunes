@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Gallery => (300.0, 1.0),
             Face::Mercury => (320.0, 2.0),
             Face::Dither => (300.0, 2.0),
             Face::Blueprint => (640.0, 2.0),
@@ -352,6 +353,15 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Gallery => {
+                // A lamp follows the pointer along the row.
+                use super::scene::{scene, Kind};
+                let hall = crate::face::hall(self.ground, self.ink, self.accent);
+                let dark = crate::theme::luma(self.ground) < 0.3;
+                let light = if dark { 0.13 } else { 0.5 };
+                let inks = [clear(hall.light, light), clear(self.accent, 1.0)];
+                scene(Kind::Beam, &[g.x.at - b.x, k], &inks).paint(r, b);
             }
             Face::Mercury => {
                 // A drop runs along the left edge, from row to row.

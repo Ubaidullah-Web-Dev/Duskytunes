@@ -16,6 +16,9 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 9: { return beam(at, size); }
         case 10: { return track(at, size); }
         case 11: { return lamps(at, size); }
+        case 13: { return medal(at, size); }
+        case 14: { return pool(at, size); }
+        case 15: { return bound(at, size); }
         default: { return plinth(at, size); }
     }
 }
@@ -45,17 +48,20 @@ fn shine(at: vec2<f32>, x: f32, high: f32) -> f32 {
     return exp(-d * d * 1.4) * t;
 }
 /// p: how high the wall is, and where its lamps are. q: how light it is without them, how strong they
-/// are, how high the skirting board is. ink: wall, wood, board, light.
+/// are, how high the skirting board is, and 1 if the wall goes on below as plain paper.
+/// ink: wall, wood, board, light.
 fn room(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let high = s.p.x;
     let grain = hash(floor(at * s.a.y)) - 0.5;
     let all = vec3(shine(at, s.p.y, high) * 0.6, shine(at, s.p.z, high), shine(at, s.p.w, high) * 0.65);
     let lit = all.x + all.y + all.z;
     if (at.y < high) {
-        let plaster = (cloud(at * 0.021) - 0.5) * 0.022 + (cloud(at * 0.34) - 0.5) * 0.012 + grain * 0.012;
-        let low = 1.0 - 0.13 * smoothstep(high * 0.8, high, at.y);
-        let l = (s.q.x + plaster) * low;
-        let c = s.ink[0].rgb * l + s.ink[3].rgb * lit * s.q.y * low;
+        let plaster = (cloud(at * 0.006) - 0.5) * 0.008 + (cloud(at * 0.4) - 0.5) * 0.007 + grain * 0.012;
+        // Without a floor the light has gone out before the wall becomes the page.
+        let there = 1.0 - s.q.w * smoothstep(0.5, 0.98, at.y / high);
+        let low = 1.0 - 0.13 * smoothstep(high * 0.8, high, at.y) * (1.0 - s.q.w);
+        let l = mix(1.0, (s.q.x + plaster) * low, there);
+        let c = s.ink[0].rgb * l + s.ink[3].rgb * lit * s.q.y * low * there;
         return vec4(clamp(c, vec3(0.0), vec3(1.0)), 1.0);
     }
     let board = s.q.z;
@@ -95,26 +101,27 @@ fn room(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 // --- Pictures on the wall --------------------------------------------------------------------------
 
 /// p: the room around the frame, how thick it is, how wide the paper around the picture is, how much its
-/// lamp is on. q: how much of it hangs already. ink: wood, paper, shadow, brass, light.
+/// lamp is on. q: how much of its light and shadow is there. The picture itself lies below this, so the
+/// paper has a window. ink: wood, paper, shadow, brass, light.
 fn hung(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = size * 0.5 - s.p.x;
     let come = eased(s.q.x);
-    // While it is put up it comes down from a little higher, and its shadow grows.
-    let v = at - size * 0.5 + vec2(0.0, (1.0 - come) * s.p.x * 0.8);
+    let v = at - size * 0.5;
     let d = box(v, half, 1.0);
     let on = s.p.w;
     let far = s.p.x;
     var c = vec4(0.0);
     // Light on the wall around it.
     if (on > 0.003) {
-        let up = v - vec2(0.0, -half.y * 0.35);
-        let glow = soft(box(up, half * 0.8, half.x * 0.4), far * 1.9 + half.x * 0.3) * smoothstep(0.0, far * 0.6, min(min(at.x, size.x - at.x), min(at.y, size.y - at.y)));
+        let out = clamp(box(v, half, 2.0) / far, 0.0, 1.0);
+        let glow = (1.0 - out) * (1.0 - out) * (0.16 + 0.84 * smoothstep(half.y * 0.7, -half.y, v.y)) * 0.8;
         c = vec4(s.ink[4].rgb, s.ink[4].a * on * glow);
     }
     // It hangs a little away from the wall, and the light comes from above.
-    let drop = far * (0.42 + 0.12 * on);
-    let under = box(v - vec2(0.0, drop), half - vec2(2.0, 0.0), 2.0);
-    c = over(c, vec4(s.ink[2].rgb, 1.0), soft(under, far * 0.85) * s.ink[2].a * come);
+    let drop = far * (0.34 + 0.06 * on);
+    let blur = far * 0.6;
+    let under = box(v - vec2(0.0, drop), half - vec2(blur * 0.45, blur * 0.2), blur * 0.3) + blur * 0.35;
+    c = over(c, vec4(s.ink[2].rgb, 1.0), (1.0 - smoothstep(-blur * 0.55, blur, under)) * s.ink[2].a * come);
     c = over(c, vec4(s.ink[2].rgb, 1.0), soft(box(v - vec2(0.0, 2.0), half, 1.0), 5.0) * s.ink[2].a * 0.8 * come);
     let thick = s.p.y;
     if (d < 1.0) {
@@ -128,15 +135,21 @@ fn hung(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         l *= 0.94 + 0.12 * cloud(along * vec2(0.03, 0.9));
         let joint = 1.0 - smoothstep(0.0, 1.0, abs(a.x - a.y));
         let wood = clamp(s.ink[0].rgb * l * (1.0 - 0.35 * joint) + 0.045 * exp(-deep * 9.0), vec3(0.0), vec3(1.0));
-        c = over(c, vec4(wood, 1.0), edge(d) * come);
+        c = over(c, vec4(wood, 1.0), edge(d));
         // The paper lies deeper than the frame.
         let paper = d + thick;
-        let shade = 0.24 * soft(-paper, 6.0 + thick * 0.4) * select(0.55, 1.4, v.y < 0.0);
+        let shade = 0.24 * soft(-paper, 6.0 + thick * 0.4) * select(select(0.45, 1.4, v.y < 0.0), 0.8, side);
         var p = s.ink[1].rgb * (1.0 - shade) + 0.05 * on;
         // It is cut at a slant around the picture, and there it is white.
         let cut = paper + s.p.z;
         p = mix(p, s.ink[1].rgb * select(1.05, 0.72, v.y < 0.0 && !side || v.x < 0.0 && side), edge(abs(cut + 0.4) - 1.0) * step(3.0, s.p.z));
-        c = over(c, vec4(clamp(p, vec3(0.0), vec3(1.0)), 1.0), edge(paper) * come);
+        c = over(c, vec4(clamp(p, vec3(0.0), vec3(1.0)), 1.0), edge(paper));
+        // In the window there is only the shadow of its upper and left edge.
+        let hole = edge(cut + 0.4);
+        let depth = 2.0 + thick * 0.5;
+        let w = half - thick - s.p.z;
+        let dark = max(soft(v.y + w.y, depth), soft(v.x + w.x, depth) * 0.7) * 0.34;
+        c = mix(c, vec4(0.0, 0.0, 0.0, dark), hole);
     }
     // The lamp over it: a bar of brass on two arms.
     if (on > 0.003 && s.ink[3].a > 0.0) {
@@ -146,29 +159,121 @@ fn hung(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let arm = min(reach(v, vec2(-long * 0.4, y), vec2(-long * 0.4, -half.y)), reach(v, vec2(long * 0.4, y), vec2(long * 0.4, -half.y))) - 0.6;
         c = over(c, vec4(s.ink[3].rgb * 0.7, on), edge(arm));
         let bar = reach(v, vec2(-long, y), vec2(long, y)) - thin;
-        let l = 1.15 - 0.55 * smoothstep(-thin, thin, v.y - y);
+        let l = 1.0 - 0.5 * smoothstep(-thin, thin, v.y - y);
         c = over(c, vec4(clamp(s.ink[3].rgb * l, vec3(0.0), vec3(1.0)), on), edge(bar));
     }
     return c;
 }
 
+/// A round portrait on two wires that come from a rail under the ceiling. p: radius of the picture, how
+/// thick its frame is, how much its lamp is on, how much of it is there. q: 1 if it is the first, 1 if
+/// it is the last. ink: dark and bright side of the frame, shadow, light, wire.
+fn medal(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let come = eased(s.p.w);
+    let thick = s.p.y;
+    let r = s.p.x + thick;
+    let mid = vec2(size.x * 0.5, size.y - r - thick * 1.6);
+    let v = at - mid;
+    let on = s.p.z;
+    let rail = 3.0;
+    var c = vec4(s.ink[3].rgb, s.ink[3].a * on * soft(length(v + vec2(0.0, r * 0.3)) - r * 0.8, r * 0.75)
+        * smoothstep(0.0, r * 0.3, min(min(at.x, size.x - at.x), size.y - at.y)));
+    // The rail runs on to the next one.
+    let x0 = select(-1.0, size.x * 0.5 - r * 0.62, s.q.x > 0.5);
+    let x1 = select(size.x + 1.0, size.x * 0.5 + r * 0.62, s.q.y > 0.5);
+    let line = box(at - vec2((x0 + x1) * 0.5, rail), vec2((x1 - x0) * 0.5, 1.6), 0.6);
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), soft(line - 1.0, 5.0) * s.ink[2].a * 0.6);
+    c = over(c, vec4(mix(s.ink[1].rgb, s.ink[0].rgb, smoothstep(rail - 1.2, rail + 1.2, at.y)), 1.0), edge(line));
+    let hook = vec2(size.x * 0.5, rail + 1.0);
+    let a = vec2(r * 0.56, -r * 0.83);
+    // While it comes, the wires get longer.
+    let down = mid.y + a.y * 1.0;
+    let foot = vec2(a.x * 1.0, mix(hook.y, down, come));
+    let wire = min(reach(at, hook, vec2(hook.x - foot.x * come, foot.y)), reach(at, hook, vec2(hook.x + foot.x * come, foot.y)));
+    c = over(c, s.ink[4], edge(wire - 0.35));
+    c = over(c, s.ink[1], edge(length(at - hook) - 2.4));
+    let d = length(v) - r;
+    c = over(c, vec4(s.ink[2].rgb, 1.0), soft(length(v - vec2(0.0, thick * 1.1)) - r, thick * 2.0) * s.ink[2].a * come);
+    // A round moulding: two swells with a groove between them, and the light from above.
+    let n = v / max(length(v), 0.01);
+    let k = clamp(-d / thick, 0.0, 1.0);
+    let bend = select(cos(k / 0.62 * PI), cos((k - 0.62) / 0.38 * PI), k > 0.62);
+    var l = 0.5 - 0.5 * bend * n.y - 0.18 * bend * n.x;
+    l *= 1.0 - 0.55 * exp(-pow((k - 0.62) / 0.05, 2.0));
+    // Little notches in the outer swell.
+    let notch = 0.5 + 0.5 * cos(atan2(v.y, v.x) * floor(r * 0.9));
+    l *= 1.0 - 0.16 * notch * step(k, 0.62) * smoothstep(20.0, 60.0, r * s.a.y);
+    let wood = mix(s.ink[0].rgb, s.ink[1].rgb, clamp(l * (1.0 + 0.16 * on), 0.0, 1.0));
+    return over(c, vec4(wood, 1.0), edge(d) * edge(-d - thick - 1.0) * come);
+}
+
+/// Lamp light on a wall. p: how strong, how far it is stretched down. ink: light.
+fn pool(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let v = (at - size * 0.5) / (size * 0.5);
+    // A little pointed at the top, where the lamp is.
+    let wide = mix(1.0, 0.62 + 0.38 * smoothstep(-1.0, 0.3, v.y), s.p.y);
+    let r = length(vec2(v.x / wide, v.y));
+    let k = 1.0 - smoothstep(0.0, 1.0, r);
+    return vec4(s.ink[0].rgb, s.ink[0].a * s.p.x * k * (0.6 + 0.4 * k));
+}
+
+/// Four strips of wood that run around something, one after the other, and are a frame in the end.
+/// p: room around, how thick, how far. ink: wood, shadow.
+fn bound(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let half = size * 0.5 - s.p.x;
+    let thick = s.p.y;
+    let v = at - size * 0.5;
+    let go = clamp(s.p.z, 0.0, 1.0) * 4.0;
+    let a = abs(v) - half;
+    let side = a.x > a.y;
+    let d = box(v, half, 0.6);
+    // Which of the four, and how far along it is: over the top, down, back and up.
+    var i = 0.0;
+    var k = (v.x + half.x) / (2.0 * half.x);
+    if (side) {
+        i = select(3.0, 1.0, v.x > 0.0);
+        k = (v.y + half.y) / (2.0 * half.y);
+        if (v.x <= 0.0) { k = 1.0 - k; }
+    } else if (v.y > 0.0) {
+        i = 2.0;
+        k = 1.0 - k;
+    }
+    let there = step(clamp(k, 0.001, 0.999), eased(go - i)) * step(0.0001, go - i);
+    var c = vec4(s.ink[1].rgb, s.ink[1].a * soft(abs(box(v - vec2(0.0, thick * 0.7), half - thick * 0.5, 0.6)) - thick * 0.5, thick * 2.0) * smoothstep(3.0, 4.0, go));
+    let deep = clamp(-d / thick, 0.0, 1.0);
+    var l = select(select(0.78, 1.28, v.y < 0.0), select(0.95, 1.08, v.x < 0.0), side);
+    l *= 1.0 + 0.4 * exp(-deep * 7.0) - 0.3 * smoothstep(0.75, 1.0, deep);
+    return over(c, vec4(clamp(s.ink[0].rgb * l, vec3(0.0), vec3(1.0)), s.ink[0].a), edge(d) * edge(-d - thick) * there);
+}
+
 // --- The visitor -----------------------------------------------------------------------------------
 
+/// Two shapes that grow together where they meet.
+fn joined(a: f32, b: f32, k: f32) -> f32 {
+    let h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+/// Knee and foot of one leg, seen from the hip.
+fn leg(w: f32, rest: f32, walks: f32) -> vec4<f32> {
+    let a = mix(rest, 0.44 * sin(w), walks);
+    let b = (0.1 + 0.75 * max(cos(w), 0.0)) * walks;
+    let knee = 23.0 * vec2(sin(a), cos(a));
+    return vec4(knee, knee + 22.0 * vec2(sin(a - b), cos(a - b)));
+}
 /// Somebody in a coat, 100 high, who stands at zero and looks to the right. Returns the distance to the
 /// coat and all, to the scarf, and to the arm that is nearer to us.
 fn somebody(p: vec2<f32>, step_: f32, walks: f32, wind: f32) -> vec3<f32> {
-    let bob = 1.4 * abs(cos(step_)) * walks;
-    let v = p + vec2(0.0, bob);
+    // Whichever foot is lower stands on the floor, so the body rises and sinks with the steps.
+    let legs = array<vec4<f32>, 2>(leg(step_, 0.06, walks), leg(step_ + PI, -0.05, walks));
+    let v = p - vec2(0.0, 44.4 - max(legs[0].w, legs[1].w));
     let hip = vec2(0.0, -47.0);
     var d = 999.0;
     for (var i = 0; i < 2; i++) {
         let w = step_ + PI * f32(i);
-        let a = mix(select(-0.05, 0.06, i == 0), 0.44 * sin(w), walks);
         let b = (0.1 + 0.75 * max(cos(w), 0.0)) * walks;
-        let knee = hip + 23.0 * vec2(sin(a), cos(a));
-        let foot = knee + 22.0 * vec2(sin(a - b), cos(a - b));
-        d = min(d, reach(v, hip, knee) - 4.4);
-        d = min(d, reach(v, knee, foot) - 3.0);
+        let knee = hip + legs[i].xy;
+        let foot = hip + legs[i].zw;
+        d = min(d, joined(reach(v, hip, knee) - 3.8, reach(v, knee, foot) - 2.9, 1.2));
         let toe = foot + 7.0 * vec2(cos(-0.5 * b), sin(0.9 * b));
         d = min(d, reach(v, foot + vec2(-1.0, 0.6), toe + vec2(0.0, 0.8)) - 2.0);
     }
@@ -185,11 +290,20 @@ fn somebody(p: vec2<f32>, step_: f32, walks: f32, wind: f32) -> vec3<f32> {
     let sw = mix(-0.55, 0.5 * sin(step_ + PI), walks);
     let elbow = vec2(0.0, -76.0) + 17.0 * vec2(sin(sw), cos(sw));
     let hand = elbow + 16.0 * vec2(sin(sw + 0.3 + 0.25 * walks), cos(sw + 0.3));
-    let arm = min(reach(v, vec2(0.0, -76.0), elbow) - 3.7, reach(v, elbow, hand) - 2.9);
+    let arm = joined(reach(v, vec2(0.0, -76.0), elbow) - 3.6, reach(v, elbow, hand) - 2.9, 1.2);
     let flap = 1.6 * sin(wind) * (0.3 + walks);
     var scarf = reach(v, vec2(-4.4, -83.4), vec2(5.4, -82.2)) - 2.9;
-    scarf = min(scarf, reach(v, vec2(-4.6, -82.6), vec2(-9.0 - 4.0 * walks, -76.0 - 3.0 * walks + flap * 0.5)) - 2.3);
-    scarf = min(scarf, reach(v, vec2(-9.0 - 4.0 * walks, -76.0 - 3.0 * walks + flap * 0.5), vec2(-11.0 - 9.0 * walks, -67.0 - 7.0 * walks + flap * 1.6)) - 2.0);
+    // Its loose end is one bend that gets thinner.
+    let a = vec2(-3.6, -83.0);
+    let b = vec2(-10.0 - 4.0 * walks, -82.0 + 3.0 * (1.0 - walks) + flap * 0.4);
+    let e = vec2(-9.0 - 14.0 * walks, -66.0 - 8.0 * walks + flap * 1.8);
+    var last = a;
+    for (var i = 1; i < 8; i++) {
+        let k = f32(i) / 7.0;
+        let next = mix(mix(a, b, k), mix(b, e, k), k);
+        scarf = joined(scarf, reach(v, last, next) - mix(2.6, 1.7, k), 0.8);
+        last = next;
+    }
     return vec3(d, scarf, arm);
 }
 
@@ -207,15 +321,15 @@ fn visit(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = vec4(0.0);
     // Pictures that wait, and the ones that were looked at.
     if (s.q.w > 0.5) {
-        let pitch = clamp(tall * 0.78, 24.0, 84.0);
+        let pitch = clamp(tall * 1.5, 40.0, 120.0);
         let n = floor((x1 - x0) / pitch);
         let step_ = (x1 - x0) / max(n, 1.0);
         let i = clamp(floor((at.x - x0) / step_), 0.0, n - 1.0);
         let m = x0 + (i + 0.5) * step_;
         let near = exp(-pow((m - s.p.x) / (step_ * 0.8), 2.0));
         let hot = s.p.y * exp(-pow((m - s.p.z) / (step_ * 0.6), 2.0)) * step(0.0, s.p.z);
-        let half = tall * vec2(0.13 + 0.1 * hash(vec2(i, 5.0)), 0.13 + 0.09 * hash(vec2(i, 9.0))) * (1.0 + 0.12 * max(near, hot));
-        let v = at - vec2(m, foot - s.q.z - tall * (0.56 + 0.06 * hash(vec2(i, 2.0))));
+        let half = tall * vec2(0.15 + 0.09 * hash(vec2(i, 5.0)), 0.13 + 0.07 * hash(vec2(i, 9.0))) * (1.0 + 0.1 * max(near, hot));
+        let v = at - vec2(m, foot - s.q.z - tall * (0.5 + 0.05 * hash(vec2(i, 2.0))));
         let d = box(v, half, 0.8);
         let done = smoothstep(m - step_ * 0.3, m + step_ * 0.3, s.p.x);
         c = over(c, s.ink[4], soft(box(v - vec2(0.0, 3.0), half, 1.0), 6.0));
@@ -240,15 +354,15 @@ fn visit(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let k = 100.0 / tall;
     let v = (at - vec2(head, foot)) * k;
     if (abs(v.x) > 40.0 || v.y < -112.0) { return c; }
-    c = over(c, s.ink[4], soft(length((v - vec2(-1.0, 1.0)) * vec2(1.0, 5.0)) - 7.0, 22.0));
+    c = over(c, s.ink[4], soft(length((v - vec2(0.0, 0.6)) * vec2(1.0, 6.0)) - 9.0, 20.0));
     let walks = s.q.y;
     // Pushed along, they walk as fast as they are pushed.
-    let step_ = t * 4.3 + head * 0.16;
+    let step_ = t * 2.5 * walks + head * 7.0 / tall;
     let d = somebody(v, step_, walks, t * 5.0) / k;
     c = over(c, s.ink[2], edge(d.x));
-    // The arm is only seen because of the light between it and the coat.
-    c = over(c, mix(s.ink[2], s.ink[5], 0.22), edge(abs(d.z) - 0.35 * max(1.0, tall / 90.0)) * edge(d.x + 0.6) * step(30.0, tall));
-    c = over(c, s.ink[2], edge(d.z));
+    // The nearer arm is a shade lighter, so that it can be told from the coat.
+    let lit_ = mix(s.ink[2], s.ink[5], 0.055 * smoothstep(30.0, 70.0, tall));
+    c = over(c, vec4(lit_.rgb, s.ink[2].a), edge(d.z));
     return over(c, s.ink[3], edge(d.y));
 }
 
@@ -375,8 +489,18 @@ fn stands(which: i32, p: vec3<f32>, a: f32) -> vec3<f32> {
     return vec3(one, 0.0);
 }
 /// p: which, how far it is turned, touched, how much of it is there. ink: stone, colour, plinth, shadow,
-/// light.
+/// light, wall.
 fn work(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    // Four rays for every pixel, so that its edges are smooth.
+    let o = 0.25 / s.a.y;
+    let all = array<vec4<f32>, 4>(looked(at + vec2(-o, -0.5 * o), size), looked(at + vec2(0.5 * o, -o), size),
+        looked(at + vec2(o, 0.5 * o), size), looked(at + vec2(-0.5 * o, o), size));
+    let a = all[0].a + all[1].a + all[2].a + all[3].a;
+    if (a <= 0.0) { return vec4(0.0); }
+    let c = all[0].rgb * all[0].a + all[1].rgb * all[1].a + all[2].rgb * all[2].a + all[3].rgb * all[3].a;
+    return vec4(c / a, a * 0.25);
+}
+fn looked(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let come = eased(s.p.w);
     if (come <= 0.003) { return vec4(0.0); }
     let which = i32(s.p.x);
@@ -394,10 +518,8 @@ fn work(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (abs(v.x) > 0.86) { return vec4(c.rgb, c.a * come); }
     var t = 1.4;
     var hit = vec3(9.0, 0.0, 0.0);
-    var close = 9.0;
     for (var i = 0; i < 44; i++) {
         hit = stands(which, eye + way * t, a);
-        close = min(close, hit.x);
         if (hit.x < 0.0025 || t > 5.0) { break; }
         t += hit.x * 0.9;
     }
@@ -420,14 +542,13 @@ fn work(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let sun = max(dot(n, light), 0.0) * clamp(dark, 0.0, 1.0);
         let sky = 0.5 + 0.5 * n.y;
         let ink = select(mix(s.ink[0], s.ink[1], hit.y), s.ink[2], hit.z > 0.5);
-        let l = 0.44 + 0.2 * sky + (0.52 + 0.12 * s.p.z) * sun;
+        let l = select(0.52, 0.72, hit.z > 0.5) + select(0.2, 0.1, hit.z > 0.5) * sky + (0.4 + 0.1 * s.p.z) * sun;
         let gloss = pow(max(dot(reflect(way, n), light), 0.0), 24.0) * 0.16 * clamp(dark, 0.0, 1.0) * (1.0 - hit.z);
         // The plinth fades away downwards, into the words below it.
         let fade = smoothstep(-0.76, -0.3, p.y);
-        c = over(c, vec4(clamp(ink.rgb * l + gloss, vec3(0.0), vec3(1.0)), 1.0), select(1.0, fade, hit.z > 0.5));
-    } else {
-        // Smooth edges: what almost hit.
-        c = over(c, s.ink[0], clamp(0.6 - close * u * 0.8, 0.0, 0.6) * step(-0.3, -v.y));
+        // What the lamp does not reach has the colour of the wall.
+        let shade = mix(s.ink[5].rgb / max(max(s.ink[5].r, s.ink[5].g), max(s.ink[5].b, 0.05)), vec3(1.0), clamp(sun * 1.3, 0.0, 1.0));
+        c = over(c, vec4(clamp(ink.rgb * l * shade + gloss, vec3(0.0), vec3(1.0)), 1.0), select(1.0, fade, hit.z > 0.5));
     }
     return vec4(c.rgb, c.a * come);
 }

@@ -162,6 +162,24 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Gallery: the lamps go on one after the other, first where it was pressed, and in their light
+        // hangs what is new.
+        case 20: {
+            d = 9999.0;
+            for (var i = 0; i < 4; i++) {
+                let m = (f32(i) + 0.5) / 4.0 * size.x;
+                let late = abs(m - s.a.x) / size.x * 0.42;
+                let g = clamp((t - late) / (1.0 - late), 0.0, 1.0);
+                if (g <= 0.0) { continue; }
+                let y = at.y / size.y;
+                let wide = size.x * (0.02 + 0.32 * g * g) * (0.24 + 0.76 * y) + size.x * 0.24 * smoothstep(0.45, 1.0, g);
+                let low = size.y * 1.25 * smoothstep(0.0, 0.42, g);
+                d = min(d, max(abs(at.x - m) - wide, at.y - low));
+            }
+            wide = 30.0 * (1.0 - t);
+            fade = 0.7;
+            rim = vec3(1.0, 0.95, 0.84);
+        }
         // Mercury: a puddle runs out from the place, and drops ahead of it run into it.
         case 19: {
             let r = far * 1.16 * t * t * (2.2 - 1.2 * t);

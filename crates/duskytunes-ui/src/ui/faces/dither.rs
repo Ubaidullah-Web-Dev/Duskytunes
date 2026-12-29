@@ -137,10 +137,13 @@ fn front<'a>(app: &App, name: &'static str, url: &str, size: (f32, f32), fades: 
         return film::cut_screen(app, name, url, size, radius);
     }
     let live = app.playing() && app.size.width >= 700.0;
+    let (handle, rough, which) = cover_now(app, name, url, px);
     Cover {
         name,
         base: picture(app, url, size, Way { fades, live, ..PLAIN }, "music"),
-        handle: app.art.get(&cover_key(app, url, px)).map(|a| a.handle.clone()),
+        handle,
+        rough,
+        which,
         radius,
         filter: iced::widget::image::FilterMethod::Linear,
         flies: name != spot::MINI && app.route().media.scroll < 4.0,

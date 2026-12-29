@@ -899,6 +899,28 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Gallery => {
+                // A lamp shines on the line, and a thin line below it says how far it is.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let hall = face::hall(self.ground, self.ink, self.accent);
+                let light = if theme::luma(self.ground) < 0.3 { 0.16 } else { 0.55 };
+                scene(Kind::Pool, &[clear, 0.0], &[alpha(hall.light, light)])
+                    .paint(r, area.expand([area.height * 0.35, 30.0]));
+                let long = if self.song.guess { 1.0 } else { done };
+                let foot = Rectangle {
+                    x: area.x + pad * 0.6,
+                    y: area.y + area.height - 3.0,
+                    width: (area.width - pad * 1.2) * long,
+                    height: 2.0,
+                };
+                let q = renderer::Quad { bounds: foot, snap: false, ..renderer::Quad::default() };
+                r.fill_quad(q, alpha(self.accent, clear));
+                return;
+            }
             Face::Mercury => {
                 // Metal runs along below the line, as far as it is sung.
                 use crate::widgets::scene::{scene, Kind};
@@ -1371,6 +1393,7 @@ impl Verse {
                     | Face::Blueprint
                     | Face::Dither
                     | Face::Mercury
+                    | Face::Gallery
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1447,6 +1470,8 @@ pub enum Voice {
     Drafted(Color),
     /// Made of dots until it is sung. The colour is the paper that shows between them.
     Develops(Color),
+    /// A lamp follows the voice, and what it has shone on can be read. The colour of its light.
+    Lit(Color),
     /// Filled with metal as it is sung: the darkest and the brightest tone of the letters.
     Pours(Color, Color),
     /// A suit hops from word to word, and is another one every time.
@@ -1491,6 +1516,39 @@ fn hops(
     let d = (size * 0.27).clamp(9.0, 24.0);
     let area = Rectangle::new(at, Size::ZERO).expand(d / 2.0);
     scene(Kind::Suit, &[suit as f32, 0.0, thin * 0.94], &[ink]).paint(r, area);
+}
+
+/// The light of a lamp behind the word that is sung. It glides on to the next one.
+fn shines(
+    r: &mut Renderer,
+    from: Point,
+    pieces: &[Piece],
+    words: &[Word],
+    (ms, size): (f64, f32),
+    light: Color,
+) {
+    use crate::widgets::scene::{scene, Kind};
+    let place = |word: usize| {
+        let p = pieces.iter().find(|p| p.word == word)?;
+        Some((p.at.x + p.size.width / 2.0, p.at.y + p.size.height / 2.0, p.size.width))
+    };
+    let n = words.iter().rposition(|w| w.from <= ms).unwrap_or(0);
+    let Some(a) = place(n) else { return };
+    let (mut x, mut y, mut wide) = a;
+    if let Some((then, to)) = words.get(n + 1).and_then(|w| Some((w.from, place(n + 1)?))) {
+        let start = words[n].from.max(then - 380.0);
+        let k = soft(((ms - start) / (then - start).max(1.0)) as f32);
+        x += (to.0 - x) * k;
+        y += (to.1 - y) * k;
+        wide += (to.2 - wide) * k;
+    }
+    let last = words.last().map_or(ms, |w| w.to);
+    let gone = 1.0 - soft(((ms - last) / 900.0) as f32);
+    let come = words.first().map_or(1.0, |w| soft(((ms - w.from + 300.0) / 400.0) as f32));
+    let half = Size::new(wide / 2.0 + size * 1.1, size * 1.25);
+    let at = Point::new(from.x + x - half.width, from.y + y - half.height);
+    let area = Rectangle::new(at, Size::new(half.width * 2.0, half.height * 2.0));
+    scene(Kind::Pool, &[come * gone, 1.0], &[light]).paint(r, area);
 }
 
 const OUT: f32 = 0.52;
@@ -1770,6 +1828,11 @@ impl Widget<Message, Theme, Renderer> for Sung {
         }
         if let (Voice::Drafted(_), Some(i)) = (self.voice, s.line) {
             self.draw_length(r, b, s, &self.verse.song.lines[i].words, come);
+        }
+        if let (Voice::Lit(light), Some(i), false) = (self.voice, s.line, fade::still()) {
+            let words = &self.verse.song.lines[i].words;
+            let from = Point::new(b.x, b.y + up);
+            shines(r, from, &s.pieces, words, (s.ms, s.size), alpha(light, light.a * come));
         }
         if let (Voice::Hops(hot), Some(i), false) = (self.voice, s.line, fade::still()) {
             let words = &self.verse.song.lines[i].words;
@@ -2251,6 +2314,14 @@ impl Sung {
         let foot = at.y + size * self.leading * 0.5 + size * 0.43;
         match self.voice {
             Voice::Develops(_) => {
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                if done < 1.0 {
+                    put(r, wait, 1.0, clip);
+                }
+                put(r, ink, 1.0, if done >= 1.0 { clip } else { part });
+            }
+            Voice::Lit(_) => {
                 let part =
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
                 if done < 1.0 {

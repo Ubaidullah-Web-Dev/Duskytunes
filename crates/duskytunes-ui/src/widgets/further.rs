@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Gallery, People) => "All portraits",
+        (Face::Gallery, Lists) => "The whole wall",
+        (Face::Gallery, _) => "Into the next room",
         (Face::Mercury, People) => "Meet them all",
         (Face::Mercury, Lists) => "Let them flow",
         (Face::Mercury, _) => "Show more",
@@ -112,6 +115,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Gallery => (9.0, 15.0, 13.0),
         Face::Mercury => (8.0, 17.0, 15.0),
         Face::Dither => (8.0, 2.0, 2.0),
         Face::Blueprint => (9.0, 3.0, 3.0),
@@ -126,6 +130,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Gallery => (11.0, 0.0),
         Face::Mercury => (10.0, 0.0),
         Face::Dither => (12.0, 0.0),
         Face::Blueprint => (12.0, 0.0),
@@ -309,6 +314,26 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
+            // A little card on the wall. Under the pointer a frame is put around it.
+            Face::Gallery => {
+                let hall = face::hall(c.paper, c.ink, c.accent);
+                let q = renderer::Quad {
+                    bounds: b,
+                    border: edge(alpha(c.ink, 0.12), 1.0, 1.0),
+                    shadow: Shadow {
+                        color: alpha(hall.shade, hall.shade.a * 0.6),
+                        offset: Vector::new(0.0, 1.0 + 3.0 * k - 2.0 * down),
+                        blur_radius: 3.0 + 9.0 * k,
+                    },
+                    snap: false,
+                };
+                r.fill_quad(q, face::label_card(c.paper, c.ink, c.accent));
+                if k > 0.002 {
+                    let inks = [hall.frame, Color::TRANSPARENT];
+                    scene(Kind::Bound, &[4.0, 3.4, k], &inks).paint(r, b.expand(4.0));
+                }
+                [c.ink, c.accent]
+            }
             // A bubble that metal closes around.
             Face::Mercury => {
                 let radius = b.height / 2.0;
@@ -479,6 +504,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Gallery => waits(Kind::Bound),
                     Face::Mercury => waits(Kind::Rim),
                     Face::Dither => waits(Kind::Shade),
                     Face::Blueprint => waits(Kind::Dim),

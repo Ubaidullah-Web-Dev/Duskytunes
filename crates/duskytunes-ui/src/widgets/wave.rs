@@ -143,6 +143,8 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // Hung up, a little too low at first.
+        Face::Gallery => (room.expand(40.0), Transformation::translate(0.0, -26.0 * (1.0 - past))),
         // A drop rises, goes a little too far and settles.
         Face::Mercury => {
             let by = Transformation::translate(0.0, 44.0 * (1.0 - past));
@@ -244,6 +246,8 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         let Some(clip) = open.intersection(viewport) else { return };
         let seen = match face::now() {
             Face::Scrapbook => (t * 2.6).min(1.0),
+            // A lamp goes on, and flickers once.
+            Face::Gallery => crate::face::flicker(t),
             Face::Mercury => (t * 2.2).min(1.0),
             Face::Dither => t * t * (3.0 - 2.0 * t),
             _ => 1.0,
