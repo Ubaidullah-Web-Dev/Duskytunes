@@ -41,8 +41,6 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first().map(|(a, r)| (a.as_str(), r)) {
         Some(("video", rest)) => std::process::exit(player::video::run(rest)),
-        // One more to hear where the song begins in it.
-        Some(("listen", rest)) => std::process::exit(player::video::listen(rest)),
         _ => {}
     }
     // Panics and warn+ tracing land in the diagnostics ring + rolling file before anything

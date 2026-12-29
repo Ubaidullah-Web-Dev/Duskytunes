@@ -105,33 +105,14 @@ fn frugal() {
 /// it, and otherwise now and then.
 pub async fn tidy() {
     use duskytunes_protocol::shed;
-    /// Every so many seconds it looks how much there is.
-    const LOOK: u64 = 3;
-    const MUCH: usize = 6 * 1024 * 1024;
-    let wait = |s| tokio::time::sleep(std::time::Duration::from_secs(s));
-    wait(2).await;
-    // What it needs while nothing changes. Taken one look after tidying up, because the code that
-    // is in use comes back at once.
-    let mut usual: Option<usize> = None;
-    for turn in 0u64.. {
-        let now = memory();
-        let grown = usual.is_some_and(|u| now > u + MUCH);
-        if grown || turn % 10 == 0 || turn == 2 {
-            shed::heap();
-            shed::code();
-        }
-        usual = if grown || turn < 3 { None } else { Some(usual.map_or(now, |u| u.min(now))) };
-        if turn % 200 == 0 {
+    let mut watch = shed::Watch::default();
+    for turn in 0u32.. {
+        tokio::time::sleep(shed::Watch::EVERY).await;
+        watch.look();
+        if turn % 300 == 0 {
             shed::libraries();
         }
-        wait(LOOK).await;
     }
-}
-
-/// What this program has in memory, in bytes.
-fn memory() -> usize {
-    let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
-    text.split(' ').nth(1).and_then(|n| n.parse::<usize>().ok()).unwrap_or(0) * 4096
 }
 
 /// Two workers are enough for a socket and some pictures. The default is one per core.

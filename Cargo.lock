@@ -5042,6 +5042,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "player"
 version = "3.0.1"
 dependencies = [
+ "duskytunes-protocol",
  "libc",
  "libmpv2",
  "libmpv2-sys",

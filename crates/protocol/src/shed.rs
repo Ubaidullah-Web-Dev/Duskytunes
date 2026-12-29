@@ -25,9 +25,30 @@ pub fn libraries() {
 }
 
 /// Goes through every loaded part of this program and its libraries. None can come or go meanwhile,
-/// because the loader is locked.
+/// because the loader is locked from the first look to the last call.
 fn each(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize)) {
-    type Each<'a> = &'a mut dyn FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize);
+    let mut done = false;
+    parts(|_, _, _| {
+        if std::mem::replace(&mut done, true) {
+            return false;
+        }
+        // The list of parts is in the parts themselves. Reading it brings some of every library back
+        // into memory, so all of it is read first. The lock may be taken again by who has it.
+        let mut all = Vec::with_capacity(1024);
+        parts(|s, start, len| {
+            all.push((*s, start, len));
+            true
+        });
+        for (s, start, len) in &all {
+            f(s, *start, *len);
+        }
+        false
+    });
+}
+
+/// `f` says whether to go on.
+fn parts(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize) -> bool) {
+    type Each<'a> = &'a mut dyn FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize) -> bool;
     unsafe extern "C" fn one(
         info: *mut libc::dl_phdr_info,
         _size: usize,
@@ -46,8 +67,8 @@ fn each(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize)) {
         for s in segments.iter().filter(|s| s.p_type == libc::PT_LOAD) {
             let start = info.dlpi_addr as usize + s.p_vaddr as usize;
             let (from, to) = (start & !(page - 1), (start + s.p_memsz as usize) & !(page - 1));
-            if to > from {
-                f(s, from as *mut libc::c_void, to - from);
+            if to > from && !f(s, from as *mut libc::c_void, to - from) {
+                return 1;
             }
         }
         0
@@ -66,6 +87,47 @@ pub fn heap() {
     }
 }
 
+/// Looks at how much memory the program has, and gives back what it does not need as soon as there is
+/// more than usual.
+#[derive(Default)]
+pub struct Watch {
+    /// The least there was lately, of its own and of the files it runs from.
+    least: (usize, usize),
+    /// How many looks ago it grew.
+    since: u32,
+}
+
+impl Watch {
+    /// How often to call [`Self::look`].
+    pub const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+    /// So much more is given back at once, of its own and of the files.
+    const MUCH: (usize, usize) = (3 << 20, 5 << 20);
+
+    pub fn look(&mut self) {
+        let now = held();
+        let grown = now.0 > self.least.0 + Self::MUCH.0 || now.1 > self.least.1 + Self::MUCH.1;
+        self.since = if grown { 0 } else { self.since + 1 };
+        self.least = (self.least.0.min(now.0), self.least.1.min(now.1));
+        // Work goes on for a while after it began, so it cleans up a few times more: after 2, 4, 8
+        // and 16 looks, and then once a minute.
+        if grown || self.since.is_power_of_two() && self.since > 1 || self.since % 30 == 29 {
+            heap();
+            code();
+            if grown {
+                self.least = now;
+            }
+        }
+    }
+}
+
+/// How many bytes in memory are the program's own, and how many are files it can read again.
+fn held() -> (usize, usize) {
+    let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    let mut n = text.split(' ').skip(1).map(|n| n.parse::<usize>().unwrap_or(0) * 4096);
+    let (all, files) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
+    (all.saturating_sub(files), files)
+}
+
 #[cfg(test)]
 mod tests {
     static TABLE: [u64; 4096] = {
@@ -78,6 +140,22 @@ mod tests {
         t
     };
     static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(41);
+
+    #[test]
+    fn much_more_than_usual_is_given_back() {
+        let mut w = super::Watch::default();
+        for _ in 0..4 {
+            w.look();
+        }
+        let before = super::held().0;
+        assert!(before > 0);
+        // Many small pieces, which the allocator would keep.
+        let many: Vec<Vec<u8>> = (0..12_000).map(|i| vec![i as u8; 1024]).collect();
+        assert!(super::held().0 > before + (8 << 20));
+        drop(many);
+        w.look();
+        assert!(super::held().0 < before + (5 << 20), "{} {before}", super::held().0);
+    }
 
     #[test]
     fn everything_is_still_there_afterwards() {

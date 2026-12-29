@@ -257,29 +257,26 @@ pub fn build(
             // Starting up leaves the most behind.
             tokio::time::sleep(Duration::from_secs(2)).await;
             shed::libraries();
-            let mut tick = tokio::time::interval(Duration::from_secs(15));
+            let mut tick = tokio::time::interval(shed::Watch::EVERY);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            let (mut turn, mut worked) = (0u32, false);
+            let (mut watch, mut turn) = (shed::Watch::default(), 0u32);
             loop {
                 tokio::select! {
                     // Building a page goes through megabytes of JSON.
                     _ = crate::server::BIG_ANSWER.notified() => {
-                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        tokio::time::sleep(Duration::from_millis(300)).await;
                         shed::heap();
-                        worked = true;
                         continue;
                     }
                     _ = tick.tick() => {}
                 }
-                cipher.teardown_if_idle(WEBVIEW_IDLE).await;
-                potoken.teardown_if_idle(WEBVIEW_IDLE).await;
-                shed::heap();
-                // Release code that only ran at startup or for a page, and now and then the
-                // libraries' data too.
-                if std::mem::take(&mut worked) || turn < 4 || turn % 4 == 0 {
-                    shed::code();
+                watch.look();
+                if turn % 8 == 0 {
+                    cipher.teardown_if_idle(WEBVIEW_IDLE).await;
+                    potoken.teardown_if_idle(WEBVIEW_IDLE).await;
                 }
-                if turn % 40 == 39 {
+                // The libraries' data too, now and then.
+                if turn % 300 == 299 {
                     shed::libraries();
                 }
                 turn = turn.wrapping_add(1);

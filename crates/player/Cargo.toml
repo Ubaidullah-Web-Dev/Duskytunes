@@ -13,6 +13,7 @@ parking_lot = "0.12"
 libmpv2 = "4"
 libmpv2-sys = "4"
 libc = "0.2"
+duskytunes-protocol = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

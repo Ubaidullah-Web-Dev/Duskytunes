@@ -8,6 +8,7 @@
 //! how fast. Then, one a line: `at <seconds> <speed>` (the song is there now), `pause`, `play`.
 //! Closing stdin ends it. On stdout: `open` once there is a first picture, `end` when it broke.
 
+use duskytunes_protocol::shed::{self, Watch};
 use libmpv2_sys as mpv;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::io::{BufRead, Write};
@@ -118,56 +119,110 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-/// Decodes the sound of an address as fast as it arrives and writes it to stdout: one channel of
-/// 16-bit samples, `args[0]` a second. The user agent and the address come on stdin.
-pub fn listen(args: &[String]) -> i32 {
-    let mut lines = std::io::stdin().lock().lines();
-    let mut line = || lines.next().and_then(Result::ok).unwrap_or_default();
-    let (agent, url) = (line(), line());
-    let rate = args.first().and_then(|r| r.parse::<u32>().ok()).unwrap_or(8000).to_string();
-    let core = Mpv(unsafe { mpv::mpv_create() });
+/// All the sound of an address, decoded as fast as it arrives: one channel, `rate` samples a second,
+/// at most `most` of them. `None` if it broke off, was longer or took too long, because half a song
+/// would be compared wrongly. It keeps the thread busy until then.
+pub fn listen(agent: &str, url: &str, rate: u32, most: usize) -> Option<Vec<i16>> {
+    use std::io::Read;
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let mut ends = [0; 2];
+    // SAFETY: room for the two ends; both are owned from here on.
+    let (out, into) = unsafe {
+        if libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) < 0 {
+            return None;
+        }
+        (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
+    };
+    let core = Mpv(unsafe {
+        // libmpv refuses to start with another decimal point.
+        libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
+        mpv::mpv_create()
+    });
     if url.is_empty() || core.0.is_null() {
-        return 1;
+        return None;
     }
-    for (k, v) in [
-        ("config", "no"),
-        ("terminal", "no"),
-        ("load-scripts", "no"),
-        ("ytdl", "no"),
+    let to = format!("/proc/self/fd/{}", into.as_raw_fd());
+    let per_second = rate.to_string();
+    for (k, v) in LEAN.into_iter().chain([
         ("vid", "no"),
-        ("sid", "no"),
-        ("audio-display", "no"),
         ("ao", "pcm"),
-        ("ao-pcm-file", "/dev/stdout"),
+        ("ao-pcm-file", &to),
         ("ao-pcm-waveheader", "no"),
-        ("audio-samplerate", &rate),
+        ("audio-samplerate", &per_second),
         ("audio-channels", "mono"),
         ("audio-format", "s16"),
-        ("demuxer-max-bytes", "4MiB"),
+        ("demuxer-max-bytes", "2MiB"),
         ("demuxer-max-back-bytes", "0"),
-    ] {
+    ]) {
         core.set(k, v);
     }
     if !agent.is_empty() {
-        core.set("user-agent", &agent);
+        core.set("user-agent", agent);
     }
-    if unsafe { mpv::mpv_initialize(core.0) } < 0 || core.command(&["loadfile", &url]) < 0 {
-        return 1;
-    }
-    loop {
-        let e = unsafe { &*mpv::mpv_wait_event(core.0, -1.0) };
+    let reads = std::thread::spawn(move || {
+        let (mut all, mut some) = (Vec::<i16>::new(), vec![0u8; 32 * 1024]);
+        let (mut out, mut odd) = (std::fs::File::from(out), 0);
+        // Reads to the end even if it is too much, or the other side would wait forever.
+        while let Ok(n) = out.read(&mut some[odd..]) {
+            if n == 0 {
+                break;
+            }
+            let n = n + odd;
+            if all.len() <= most {
+                all.extend(
+                    some[..n & !1].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])),
+                );
+            }
+            odd = n & 1;
+            if odd == 1 {
+                some[0] = some[n - 1];
+            }
+        }
+        all
+    });
+    let began = std::time::Instant::now();
+    let mut whole =
+        unsafe { mpv::mpv_initialize(core.0) } >= 0 && core.command(&["loadfile", url]) >= 0;
+    while whole {
+        let e = unsafe { &*mpv::mpv_wait_event(core.0, 1.0) };
         match e.event_id {
             mpv::mpv_event_id_MPV_EVENT_END_FILE => {
                 let end = unsafe { &*(e.data as *const mpv::mpv_event_end_file) };
-                // What is still on its way to stdout is written when it is taken down.
-                unsafe { mpv::mpv_terminate_destroy(core.0) };
-                return i32::from(end.error < 0);
+                whole = end.error >= 0;
+                break;
             }
-            mpv::mpv_event_id_MPV_EVENT_SHUTDOWN => return 1,
+            mpv::mpv_event_id_MPV_EVENT_SHUTDOWN => whole = false,
+            _ if began.elapsed() > Duration::from_secs(180) => whole = false,
             _ => {}
         }
     }
+    // What is still on its way is written when it is taken down.
+    unsafe { mpv::mpv_terminate_destroy(core.0) };
+    drop(into);
+    let all = reads.join().ok()?;
+    (whole && !all.is_empty() && all.len() <= most).then_some(all)
 }
+
+/// mpv without everything that is for a window of its own.
+const LEAN: [(&str, &str); 16] = [
+    ("config", "no"),
+    ("terminal", "no"),
+    ("load-scripts", "no"),
+    ("load-stats-overlay", "no"),
+    ("load-console", "no"),
+    ("load-auto-profiles", "no"),
+    ("load-select", "no"),
+    ("load-positioning", "no"),
+    ("load-commands", "no"),
+    ("load-context-menu", "no"),
+    ("osc", "no"),
+    ("ytdl", "no"),
+    ("osd-level", "0"),
+    ("sid", "no"),
+    ("audio-display", "no"),
+    // The default sets four megabytes aside.
+    ("curl-buffer-size", "512KiB"),
+];
 
 fn show(args: &[String]) -> Result<(), String> {
     let [file, w, h] = args else { return Err("needs a file, a width and a height".into()) };
@@ -206,27 +261,24 @@ fn show(args: &[String]) -> Result<(), String> {
     if core.0.is_null() {
         return Err("libmpv did not start".into());
     }
-    for (k, v) in [
-        ("config", "no"),
-        ("terminal", "no"),
-        ("load-scripts", "no"),
-        ("osc", "no"),
-        ("ytdl", "no"),
+    for (k, v) in LEAN.into_iter().chain([
+        ("sub-font-provider", "none"),
+        ("osd-font-provider", "none"),
+        ("sub-auto", "no"),
         ("vo", "libmpv"),
         ("aid", "no"),
-        ("sid", "no"),
         ("audio", "no"),
         ("hwdec", "no"),
         ("keep-open", "yes"),
-        ("vd-lavc-threads", "3"),
+        // Every thread keeps pictures of its own.
+        ("vd-lavc-threads", "2"),
         ("sws-scaler", "bilinear"),
         ("sws-fast", "yes"),
-        ("demuxer-max-bytes", "12MiB"),
-        ("demuxer-max-back-bytes", "1MiB"),
-        ("demuxer-readahead-secs", "12"),
+        ("demuxer-max-bytes", "6MiB"),
+        ("demuxer-max-back-bytes", "256KiB"),
+        ("demuxer-readahead-secs", "10"),
         ("framedrop", "vo"),
-        ("audio-display", "no"),
-    ] {
+    ]) {
         core.set(k, v);
     }
     if !agent.is_empty() {
@@ -273,7 +325,12 @@ fn show(args: &[String]) -> Result<(), String> {
 
     let (mut shown, mut paused, mut jumped) = (0u32, false, std::time::Instant::now());
     let (mut size, mut fps) = ((0usize, 0usize), 0.0);
+    let (mut watch, mut looked) = (Watch::default(), std::time::Instant::now());
     loop {
+        if shown > 0 && looked.elapsed() > Watch::EVERY {
+            looked = std::time::Instant::now();
+            watch.look();
+        }
         // Empty mpv's event queue now and then. Only a broken stream matters here.
         let say = from.recv_timeout(Duration::from_millis(500));
         loop {
@@ -371,6 +428,9 @@ fn show(args: &[String]) -> Result<(), String> {
                     head(0).store(MAGIC, Ordering::Release);
                     println!("open");
                     let _ = std::io::stdout().flush();
+                    // The libraries fill megabytes when they are loaded, and a film needs few.
+                    shed::libraries();
+                    watch.look();
                 }
             }
         }

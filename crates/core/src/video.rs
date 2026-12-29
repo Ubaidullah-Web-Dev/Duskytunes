@@ -74,7 +74,7 @@ async fn known(state: &AppState, w: &Wanted) -> Option<Known> {
 /// The answers for songs whose sound was compared with their video's, kept over restarts.
 const TIMES: &str = "video_times";
 /// The sound of this much is enough, and more than any song has.
-const LONGEST: u64 = 20 * 60 * 2 * crate::align::RATE as u64;
+const LONGEST: usize = 20 * 60 * crate::align::RATE as usize;
 
 /// Listens to the song and its video to find out how their times match. `None` where that is known
 /// without listening, and where they are not the same recording. Takes as long as two small
@@ -106,8 +106,9 @@ pub async fn times(state: &Arc<AppState>, w: &Wanted) -> Option<Vec<Part>> {
         return None;
     }
     let video = state.resolve_youtube(&film, false, small).await.ok()?;
-    let (song, video) = tokio::join!(sound(&song), sound(&video));
-    let (song, video) = (song?, video?);
+    // One after the other, which takes half the memory.
+    let song = sound(&song).await?;
+    let video = sound(&video).await?;
     let parts = tokio::task::spawn_blocking(move || crate::align::align(&song, &video));
     let parts = parts.await.ok()?;
     let mut all = read();
@@ -120,31 +121,12 @@ pub async fn times(state: &Arc<AppState>, w: &Wanted) -> Option<Vec<Part>> {
     parts
 }
 
-/// All the sound of a stream, decoded by a second copy of this program.
+/// All the sound of a stream.
 async fn sound(data: &crate::orchestrator::PlaybackData) -> Option<Vec<i16>> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let one = |s: &str| s.replace(['\n', '\r'], "");
-    let agent = data.headers.get("User-Agent").map(|a| one(a)).unwrap_or_default();
-    let mut child = tokio::process::Command::new(std::env::current_exe().ok()?)
-        .args(["listen", &crate::align::RATE.to_string()])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-    let mut to = child.stdin.take()?;
-    to.write_all(format!("{agent}\n{}\n", one(&data.stream_url)).as_bytes()).await.ok()?;
-    drop(to);
-    let mut bytes = Vec::new();
-    let mut out = child.stdout.take()?.take(LONGEST);
-    let all =
-        tokio::time::timeout(std::time::Duration::from_secs(180), out.read_to_end(&mut bytes));
-    all.await.ok()?.ok()?;
-    drop(out);
-    // Half a song would be compared wrongly.
-    let whole = (bytes.len() as u64) < LONGEST && child.wait().await.ok()?.success();
-    whole.then(|| bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+    let agent = data.headers.get("User-Agent").cloned().unwrap_or_default();
+    let url = data.stream_url.clone();
+    let hears = move || player::video::listen(&agent, &url, crate::align::RATE as u32, LONGEST);
+    tokio::task::spawn_blocking(hears).await.ok()?
 }
 
 async fn look(state: &AppState, w: &Wanted) -> Result<Option<Known>, innertube::Error> {
