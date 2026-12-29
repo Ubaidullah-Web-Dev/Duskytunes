@@ -8,7 +8,7 @@ pkgrel=1
 pkgdesc='Music player for Dusky and Arch Linux with YouTube Music, Spotify, SoundCloud and TIDAL'
 arch=('x86_64')
 url='https://github.com/Ubaidullah-Web-Dev/Duskytunes'
-license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
+license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1' 'Apache-2.0')
 
 # Same runtime set as packaging/arch/PKGBUILD.
 depends=(

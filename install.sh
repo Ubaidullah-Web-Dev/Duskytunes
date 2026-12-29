@@ -253,6 +253,8 @@ sudo install -Dm644 "$SRC_ROOT/matugen/duskytunes.json" "/usr/share/duskytunes/m
 for face in Geologica GrenzeGotisch Forum; do
   sudo install -Dm644 "$SRC_ROOT/fonts/$face-OFL.txt" "/usr/share/licenses/duskytunes/$face-OFL.txt"
 done
+sudo install -Dm644 "$SRC_ROOT/fonts/faces/OFL.txt" "/usr/share/licenses/duskytunes/faces-OFL.txt"
+sudo install -Dm644 "$SRC_ROOT/fonts/faces/SpecialElite-Apache-2.0.txt" "/usr/share/licenses/duskytunes/SpecialElite-Apache-2.0.txt"
 
 if ((HAVE_IPADIC)); then
   sudo install -Dm644 "$IPADIC_TMP/ipadic-mecab-2_7_0/system.dic.zst" "/usr/share/duskytunes/dict/ipadic/system.dic.zst"

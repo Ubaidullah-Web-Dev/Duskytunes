@@ -7,8 +7,8 @@ pkgdesc="Music player for Dusky and Arch Linux with YouTube Music, Spotify, Soun
 arch=('x86_64')
 url="https://github.com/Ubaidullah-Web-Dev/Duskytunes"
 # The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license;
-# the bundled Geologica, Grenze Gotisch and Forum faces are SIL OFL 1.1.
-license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1')
+# the bundled typefaces are SIL OFL 1.1, Special Elite is Apache 2.0.
+license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1' 'Apache-2.0')
 # duskytunesd links libmpv, duskytunes-web WebKitGTK 4.1 (GTK 3, libsoup 3, JavaScriptCore); duskytunes-ui
 # opens libwayland, libxkbcommon and Vulkan (or OpenGL) at run time, records the visualizer's sound
 # with pw-record, opens file pickers with zenity and sets its type in Geologica, Grenze
