@@ -86,14 +86,16 @@ Duskytunes looks the way you want it to. There are 25 interfaces, and none is a 
 
 ## Screenshots
 
+All of these are Lithic, the interface you start with.
+
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/lyrics.webp" alt="Now Playing with the album cover and synced lyrics"></td>
-    <td width="50%"><img src="docs/assets/visualizer.webp" alt="Full-screen visualizer with a statue holding a lyre"></td>
+    <td width="50%"><img src="docs/assets/theatre.webp" alt="Theatre mode: the words of a song in large letters beside a statue holding a lyre"></td>
   </tr>
   <tr>
     <td align="center">Lyrics, word by word</td>
-    <td align="center">Full-screen visualizer</td>
+    <td align="center">Theatre mode</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/assets/light.webp" alt="Home in the light theme"></td>
