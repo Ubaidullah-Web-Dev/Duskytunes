@@ -88,6 +88,8 @@ impl ResolveError {
 
 /// Client keys that need the `n`-transform applied to their stream URLs. stream selection.
 const NEEDS_N_TRANSFORM: [&str; 4] = ["WEB", "WEB_REMIX", "WEB_CREATOR", "TVHTML5"];
+/// How long a hidden browser waits for the next song.
+const BROWSER_WAITS: Duration = Duration::from_secs(3);
 /// Minimum spacing between two off-hot-path self-heals (`take_heal_slot`).
 const HEAL_WINDOW: Duration = Duration::from_secs(10 * 60);
 
@@ -167,6 +169,24 @@ impl Orchestrator {
         quality: AudioQuality,
         disabled: &HashSet<String>,
     ) -> Result<PlaybackData, ResolveError> {
+        let found = self.find(video_id, is_upload, quality, disabled).await;
+        // A hidden browser takes more memory than all the rest: it leaves as soon as it is done.
+        let (cipher, potoken) = (self.cipher.clone(), self.potoken.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(BROWSER_WAITS).await;
+            cipher.teardown_if_idle(BROWSER_WAITS).await;
+            potoken.teardown_if_idle(BROWSER_WAITS).await;
+        });
+        found
+    }
+
+    async fn find(
+        &self,
+        video_id: &str,
+        is_upload: bool,
+        quality: AudioQuality,
+        disabled: &HashSet<String>,
+    ) -> Result<PlaybackData, ResolveError> {
         let prefer_high = matches!(quality, AudioQuality::Max | AudioQuality::Auto);
         let logged_in = self.it.is_logged_in();
         let visitor = self.it.visitor_data();
@@ -177,23 +197,27 @@ impl Orchestrator {
         // 1. Signature timestamp from the deciphering player.js (cipher runtime).
         let sts = self.cipher.signature_timestamp().await;
 
-        // 2. Session PoToken for the main web client's /player body (PoToken flow). Cached in Rust
-        // with its TTL, so this is usually free; may be None (timeout / broken webview) —
-        // degrade gracefully.
+        // 2. Session PoToken for the main web client's /player body (PoToken flow). A new one takes
+        // a browser, so it is only made for who cannot do without.
         let main_client = self.clients.get(MAIN_CLIENT);
-        let session_pot_owned = match (main_client, &visitor) {
-            (Some(c), Some(vd)) if c.use_web_po_tokens && !disabled.contains(MAIN_CLIENT) => {
-                self.potoken.get_session_po_token(vd).await
-            }
-            _ => None,
+        let pot_for = main_client
+            .filter(|c| c.use_web_po_tokens && !disabled.contains(MAIN_CLIENT))
+            .and(visitor.as_deref());
+        let mut session_pot_owned = match pot_for {
+            Some(vd) if is_upload => self.potoken.get_session_po_token(vd).await,
+            Some(vd) => self.potoken.cached_session_token(vd).await,
+            None => None,
         };
-        let session_pot = session_pot_owned.as_deref();
 
         // 3. Main request as WEB_REMIX (metadata source even when a fallback wins the stream).
         let mut transient_network = false;
         let mut main_resp = match main_client {
             Some(c) if !disabled.contains(MAIN_CLIENT) => {
-                match self.it.player(c, video_id, playlist_id, sts, session_pot).await {
+                match self
+                    .it
+                    .player(c, video_id, playlist_id, sts, session_pot_owned.as_deref())
+                    .await
+                {
                     Ok(response) => Some(response),
                     Err(error) => {
                         transient_network |= transient_innertube_error(&error);
@@ -203,6 +227,18 @@ impl Orchestrator {
             }
             _ => None,
         };
+        // Who is signed in needs this answer for the history, so then the token is worth it.
+        if let (Some(c), Some(vd), None, true) =
+            (main_client, pot_for, &session_pot_owned, logged_in)
+        {
+            if main_resp.as_ref().is_some_and(|r| r.playability_status.is_bot_gate()) {
+                session_pot_owned = self.potoken.get_session_po_token(vd).await;
+                if let Some(pot) = session_pot_owned.as_deref() {
+                    main_resp = self.it.player(c, video_id, playlist_id, sts, Some(pot)).await.ok();
+                }
+            }
+        }
+        let session_pot = session_pot_owned.as_deref();
 
         let mut main_key = MAIN_CLIENT;
 
@@ -233,6 +269,13 @@ impl Orchestrator {
         let mut audio_config_loudness = main_resp.as_ref().and_then(main_loudness);
         let main_ping = main_resp.as_ref().and_then(|r| playback_ping(r, main_key));
 
+        tracing::debug!(
+            main_ok,
+            has_high,
+            token = session_pot.is_some(),
+            "the web client answered"
+        );
+
         // 4. Fallback loop. idx == -1 reuses the main response; 0.. are the fallback clients.
         let mut best: Option<Candidate> = None;
         let last_idx = order.len() as isize - 1;
@@ -243,7 +286,11 @@ impl Orchestrator {
             .as_ref()
             .is_some_and(|r| !r.playability_status.is_ok() && r.playability_status.is_bot_gate());
 
-        for idx in -1..=last_idx {
+        // The web client's links only open with the help of a hidden browser. It goes first if it has
+        // something better than the others, and last if not.
+        let web_first = is_upload || (prefer_high && has_high);
+        let turns = if web_first { (-1..=last_idx).collect() } else { others_first(last_idx) };
+        for idx in turns {
             let (key, resp): (String, PlayerResponse) = if idx == -1 {
                 // A WEB_REMIX stream that already died in the player is not retried for this
                 // video: it passed HEAD and failed anyway, so validation has nothing left to say.
@@ -620,6 +667,11 @@ impl Orchestrator {
             stream_client: client.to_owned(),
         }
     }
+}
+
+/// The other clients in their order, and the web client (-1) behind them.
+fn others_first(last: isize) -> Vec<isize> {
+    (0..=last).chain([-1]).collect()
 }
 
 fn is_high(f: &Format) -> bool {

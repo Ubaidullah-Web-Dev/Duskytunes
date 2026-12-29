@@ -187,7 +187,8 @@ impl PoTokenGenerator {
         }
     }
 
-    async fn cached_session_token(&self, visitor_data: &str) -> Option<String> {
+    /// The session token, if there is one that is still good.
+    pub async fn cached_session_token(&self, visitor_data: &str) -> Option<String> {
         let now = now_secs();
         self.session_token
             .lock()

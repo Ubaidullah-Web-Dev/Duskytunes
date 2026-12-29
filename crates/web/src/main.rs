@@ -14,7 +14,7 @@ use std::time::Duration;
 use webkit2gtk::{gio, WebView, WebViewExt};
 
 /// How long to stay open with nothing to do.
-const LINGER: Duration = Duration::from_secs(6);
+const LINGER: Duration = Duration::from_secs(1);
 
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
@@ -149,7 +149,17 @@ fn page(html: &str, init: &str) -> WebView {
         &[],
         &[],
     ));
-    let view = WebView::builder().user_content_manager(&ucm).build();
+    let mut view = WebView::builder().user_content_manager(&ucm);
+    // All pages share one process, and nothing is kept for later.
+    if let Some(other) = VIEWS.with_borrow(|v| v.values().next().cloned()) {
+        view = view.related_view(&other);
+    } else if let Some(context) = webkit2gtk::WebContext::default() {
+        webkit2gtk::WebContextExt::set_cache_model(
+            &context,
+            webkit2gtk::CacheModel::DocumentViewer,
+        );
+    }
+    let view = view.build();
     let win = gtk::OffscreenWindow::new();
     win.add(&view);
     win.show_all();

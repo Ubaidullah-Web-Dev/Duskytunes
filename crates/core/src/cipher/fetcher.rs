@@ -77,7 +77,7 @@ impl PlayerJsFetcher {
     /// The player hash, pinned on disk for the cache TTL so a listening session keeps one
     /// player: YouTube hands different builds to consecutive `iframe_api` requests, and
     /// following every answer meant a fresh 3 MB `base.js` and a webview rebuild per track.
-    async fn current_hash(&self) -> Result<String, Error> {
+    pub async fn current_hash(&self) -> Result<String, Error> {
         let pin = self.cache_dir.join("current_hash.txt");
         if let Some(hash) = read_if_fresh(&pin).and_then(|s| s.lines().next().map(str::to_owned)) {
             if !hash.is_empty() {

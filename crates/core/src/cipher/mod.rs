@@ -50,6 +50,8 @@ const DISCOVERY_JS: &str = r#"(function(){
 struct Inner {
     bridge: Option<Box<dyn JsSession>>,
     sts: Option<i32>,
+    /// The player and the epoch of the config that `sts` belongs to.
+    sts_of: (String, u64),
     built_epoch: u64,
     n_available: bool,
     /// Whether an `_cipherSigFunc` export exists (i.e. a sig function name was found). When false,
@@ -84,10 +86,30 @@ impl CipherDeobfuscator {
 
     /// STS of the player.js we decipher with (preferred over any other source). cipher runtime.
     pub async fn signature_timestamp(&self) -> Option<i32> {
-        if self.ensure_analyzed().await.is_err() {
-            return None;
+        // Every song asks for this, so it has to do without a browser, and without the three
+        // megabytes of the player if the table knows it.
+        let hash = self.fetcher.current_hash().await.ok()?;
+        let of = (hash, self.config.config_epoch());
+        {
+            let inner = self.inner.lock().await;
+            if inner.sts.is_some() && inner.sts_of == of {
+                return inner.sts;
+            }
         }
-        self.inner.lock().await.sts
+        let known = self.config.get(&of.0);
+        if known.is_none() {
+            let config = self.config.clone();
+            tokio::spawn(async move {
+                config.force_refresh().await;
+            });
+        }
+        let sts = match known.and_then(|c| c.sts) {
+            Some(sts) => Some(sts),
+            None => extractor::extract_sts(&self.fetcher.fetch().await.ok()?.js),
+        };
+        let mut inner = self.inner.lock().await;
+        (inner.sts, inner.sts_of) = (sts, of);
+        sts
     }
 
     /// `signatureCipher` string → a full, signed stream URL. `None` on any failure. cipher runtime.
@@ -185,12 +207,10 @@ impl CipherDeobfuscator {
         table_changed
     }
 
-    /// Warm only the player.js fetch/disk cache off the first-play path. This deliberately does not
-    /// create a hidden WebKit process at startup just to keep it resident for minutes; the first
-    /// actual decipher builds the bridge on demand, with the expensive network fetch already warm.
+    /// Finds out which player there is, so the first song does not have to wait for it.
     pub async fn prewarm(&self) {
-        if let Err(e) = self.fetcher.fetch().await {
-            tracing::warn!(error = %e, "cipher fetch prewarm failed (will retry on demand)");
+        if self.signature_timestamp().await.is_none() {
+            tracing::warn!("cipher prewarm failed (will retry on demand)");
         }
     }
 
@@ -253,7 +273,7 @@ impl CipherDeobfuscator {
                 b.destroy();
             }
             inner.last_used = None;
-            inner.sts = sts;
+            (inner.sts, inner.sts_of) = (sts, (player.hash.clone(), epoch));
             inner.built_epoch = epoch;
             inner.n_available = false;
             inner.sig_available = false;
@@ -303,7 +323,7 @@ impl CipherDeobfuscator {
             inner.bridge = None;
             inner.last_used = None;
         }
-        inner.sts = sts;
+        (inner.sts, inner.sts_of) = (sts, (player.hash.clone(), epoch));
         inner.built_epoch = epoch;
         inner.n_available = n_available;
         inner.sig_available = sig_available;
