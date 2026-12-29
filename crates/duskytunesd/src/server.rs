@@ -400,15 +400,12 @@ mod tests {
     }
 
     fn tempfile_dir() -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "duskytunesd-test-{}-{}",
-            std::process::id(),
-            rand_suffix()
-        ));
-        p
-    }
-    fn rand_suffix() -> u64 {
+        use std::sync::atomic::{AtomicU32, Ordering};
         use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
+        // Tests run at the same time, and the clock alone may give two of them the same name.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64;
+        std::env::temp_dir().join(format!("duskytunesd-test-{}-{n}-{now}", std::process::id()))
     }
 }

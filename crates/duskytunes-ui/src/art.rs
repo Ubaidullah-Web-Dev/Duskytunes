@@ -640,7 +640,8 @@ mod tests {
         let mut c = Cache::default();
         let u = "https://covers.example/a=w60-h60";
         assert!(c.begin(u));
-        let waits: Vec<u64> = std::iter::from_fn(|| c.again(u, "timed out")).map(|w| w.as_secs()).collect();
+        let waits: Vec<u64> =
+            std::iter::from_fn(|| c.again(u, "timed out")).map(|w| w.as_secs()).collect();
         assert_eq!(waits, [2, 8, 30]);
         assert!(c.again("https://covers.example/b", "HTTP 404 Not Found").is_none());
         c.insert(u.into(), Err("timed out".into()));
