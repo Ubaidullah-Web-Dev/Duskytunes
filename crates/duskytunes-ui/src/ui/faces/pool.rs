@@ -441,7 +441,7 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     let left_w = w - taken - 56.0 - px * 0.03;
     let switch = film::switch(app, 260.0).filter(|_| high >= 420.0);
     let d = if high < 400.0 { 62.0 } else { 78.0 };
-    let spare = there - d - 28.0 - 34.0 - 70.0
+    let spare = there - d - 28.0 - 34.0 - 86.0
         + if switch.is_some() { -54.0 } else { 0.0 }
         + if own.is_some() { -78.0 } else { 0.0 };
     let (size, lines) = fits(&t.title, (left_w, spare), 3, 160.0);

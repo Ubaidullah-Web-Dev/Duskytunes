@@ -664,11 +664,11 @@ fn paddling(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let q = v - vec2(x, 0.0);
     c = over(c, s.ink[6], soft(length(q - vec2(1.0, 2.6)) - r + 1.0, 4.5) * edge(i));
     // It rolls on its way.
-    let a = atan2(q.y, q.x) + k * 3.2;
-    let part = step(0.5, fract(a / (2.0 * PI) * 3.0));
+    let a = k * PI;
+    let there = select(-r, r, cos(a) >= 0.0) * sin(a);
+    let part = edge(abs(q.x - there) - max(r * 0.3 * abs(cos(a)), 0.4));
     let l = 0.2 - 0.42 * clamp(dot(q, vec2(0.5, 0.86)) / r * 0.5 + 0.5, 0.0, 1.0);
     c = over(c, vec4(lit(mix(s.ink[4].rgb, s.ink[5].rgb, part), l), 1.0), edge(length(q) - r));
-    c = over(c, vec4(lit(s.ink[5].rgb, 0.05), 1.0), edge(length(q) - r * 0.24));
     return over(c, vec4(1.0, 1.0, 1.0, 0.5), edge(length((q + vec2(0.34, 0.5) * r) * vec2(0.8, 1.2)) - r * 0.17));
 }
 
