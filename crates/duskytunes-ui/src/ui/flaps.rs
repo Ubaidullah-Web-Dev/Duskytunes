@@ -208,6 +208,8 @@ struct Spot {
     sign: Sign,
     /// Which word of the line it belongs to.
     word: Option<usize>,
+    /// So many empty ones in a row.
+    many: usize,
 }
 #[derive(Default)]
 struct One {
@@ -431,7 +433,8 @@ impl Widget<Message, Theme, Renderer> for Flaps {
         if self.plays && !still() && matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }))
         {
             let over = cursor.position_in(b);
-            let on = over.and_then(|p| s.spots.iter().position(|x| x.at.contains(p)));
+            let on =
+                over.and_then(|p| s.spots.iter().position(|x| x.many == 1 && x.at.contains(p)));
             if on != s.touched {
                 s.touched = on;
                 let now = Instant::now();
@@ -511,7 +514,9 @@ impl Widget<Message, Theme, Renderer> for Flaps {
         let own = s.spots.iter().any(|x| x.sign.text.chars().count() > 1);
         if own {
             for x in &s.spots {
-                let p = [1.0, 1.0, x.at.width, tall, gap, down, round];
+                let n = x.many as f32;
+                let one = (x.at.width + gap) / n - gap;
+                let p = [n, 1.0, one, tall, gap, down, round];
                 scene(Kind::Rack, &p, &inks).paint(r, x.at + (b.position() - Point::ORIGIN));
             }
         } else {
@@ -552,6 +557,7 @@ impl Flaps {
                 },
                 sign: Sign::default(),
                 word: None,
+                many: 1,
             })
             .collect();
         for (row, at, c, word) in all {
@@ -660,6 +666,7 @@ fn long(text: &[String], all: Size, (rows, tall, down, gap): (usize, f32, f32, f
     let wide: Vec<f32> = text.iter().map(|w| (measured(w) * size + tall * 0.5).ceil()).collect();
     let back = text.iter().any(|w| from_right(w));
     let (mut spots, mut row, mut x) = (Vec::new(), 0, 0.0f32);
+    let mut ends = vec![0.0; rows];
     for (i, (w, long)) in text.iter().zip(wide).enumerate() {
         let long = long.min(all.width);
         if x > 0.0 && x + long > all.width {
@@ -673,8 +680,25 @@ fn long(text: &[String], all: Size, (rows, tall, down, gap): (usize, f32, f32, f
             at: Rectangle { x: left, y: row as f32 * (tall + down), width: long, height: tall },
             sign: Sign { text: w.clone(), hot: false },
             word: Some(i),
+            many: 1,
         });
+        ends[row] = x + long + gap;
         x += long + gap;
+    }
+    // The rest of every row is empty flaps.
+    for (row, from) in ends.into_iter().enumerate() {
+        let left = all.width - from;
+        let many = ((left + gap) / (sizes(tall).0 + gap)).round() as usize;
+        if many == 0 || left < tall * 0.3 {
+            continue;
+        }
+        let x = if back { 0.0 } else { from };
+        spots.push(Spot {
+            at: Rectangle { x, y: row as f32 * (tall + down), width: left, height: tall },
+            sign: Sign::default(),
+            word: None,
+            many,
+        });
     }
     spots
 }
@@ -874,8 +898,13 @@ mod tests {
         let text = words("کبھی کبھی");
         assert!(!apart(&text[0]) && apart("Café") && apart("東京"));
         let all = long(&text, Size::new(400.0, 60.0), (1, 60.0, 3.0, 3.0));
-        assert_eq!(all.len(), 2);
-        assert!(all[0].at.x > all[1].at.x, "it begins on the right");
+        let (said, blank): (Vec<Spot>, Vec<Spot>) = all.into_iter().partition(|x| x.word.is_some());
+        assert_eq!(said.len(), 2);
+        assert!(said[0].at.x > said[1].at.x, "it begins on the right");
+        // Empty flaps fill the rest of the row, up to the last word and not under it.
+        assert_eq!((blank.len(), blank[0].at.x), (1, 0.0));
+        assert!(blank[0].many > 1 && blank[0].sign.text.is_empty());
+        assert!((blank[0].at.width + 3.0 - said[1].at.x).abs() < 0.01);
     }
 
     #[test]
