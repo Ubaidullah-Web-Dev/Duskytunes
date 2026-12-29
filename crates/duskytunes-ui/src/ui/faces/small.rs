@@ -231,8 +231,11 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
     column![title, label(t.by).size(by).color(quiet).fill()].spacing(3).width(Fill).into()
 }
 
+/// How tall a song in the queue is.
+pub const MINI_ROW: f32 = 54.0;
+
 fn queue(app: &App, h: f32) -> El<'_> {
-    const H: f32 = 54.0;
+    const H: f32 = MINI_ROW;
     let l = &app.look;
     let [ink, hot, quiet] = inks(app);
     let pb = &app.pb;

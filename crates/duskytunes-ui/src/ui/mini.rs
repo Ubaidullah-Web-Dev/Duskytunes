@@ -67,6 +67,9 @@ pub enum M {
     Resize(window::Direction),
 }
 
+/// How tall a song in the queue is.
+const ROW: f32 = 52.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Shape {
     Card,
@@ -94,6 +97,18 @@ impl App {
             M::Tab(v) => {
                 w.view = v;
                 self.lyrics.held = false;
+                if v == View::Queue {
+                    // The song that plays, with the one before it still in sight.
+                    let above = self.pb.current_index.saturating_sub(1) as f32;
+                    let y = above
+                        * if face::now() == Face::Lithic {
+                            ROW
+                        } else {
+                            super::faces::small::MINI_ROW
+                        };
+                    let to = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
+                    return iced::widget::operation::scroll_to("queue", to);
+                }
             }
             M::Press => w.grab = Some(None),
             M::Move(p) => match w.grab {
@@ -346,7 +361,7 @@ fn panel(app: &App, view: View, h: f32) -> El<'_> {
     let body: El = if view == View::Lyrics {
         super::lyrics::view(app, super::verse::Sing::Mini)
     } else {
-        const H: f32 = 52.0;
+        const H: f32 = ROW;
         let shown = super::tracks::window(pb.queue_items.len(), H, app.queue_scroll, h);
         let mut list = column![space().height(shown.start as f32 * H)];
         for i in shown.clone() {

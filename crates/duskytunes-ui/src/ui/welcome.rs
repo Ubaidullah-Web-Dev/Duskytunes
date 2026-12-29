@@ -402,7 +402,7 @@ fn hello<'a>(app: &'a App, w: &Welcome) -> El<'a> {
         .align_x(Center);
     let go = wide_plate(l, w, (0, 1), (None, go), true, W::To(LOOK));
     // Not to be seen. It makes the graphics driver prepare the pictures of the next step.
-    let warm = scene(Kind::Dots, &[], &[]).size(1.0, 1.0);
+    let warm = scene(Kind::Mark, &[], &[]).size(1.0, 1.0);
     let col = column![
         part(w, 0, hi),
         name,
@@ -427,7 +427,9 @@ fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
         x if x >= 420.0 => 2,
         _ => 1,
     };
-    let pic = if low { 58.0 } else { 74.0 };
+    let rows = Face::ALL.len().div_ceil(across) as f32;
+    // What the title and the buttons leave of the window, less the name and the edges of a card.
+    let pic = ((app.size.height - 404.0) / rows - 67.0).clamp(58.0, 96.0);
     let worn = face::now();
     let rows = Face::ALL.chunks(across).enumerate().map(|(r, some)| {
         let cards = some.iter().enumerate().map(|(c, f)| {
