@@ -794,56 +794,79 @@ fn tf(on: bool) -> String {
     }
 }
 
+/// A small window in the colours of a skin: a cover, a title, who sings it, and what plays.
+fn swatch<'a>(p: &Palette, round: f32) -> El<'a> {
+    let block = |w: iced::Length, h: f32, c: Color, r: f32| {
+        container(space()).width(w).height(h).style(plate(c, Color::TRANSPARENT, r))
+    };
+    let line = |part: u16, h: f32, c: Color| {
+        let rest = 10 - part;
+        row![
+            block(iced::Length::FillPortion(part), h, c, h / 2.0),
+            space().width(iced::Length::FillPortion(rest))
+        ]
+    };
+    let cover = container(block(12.0.into(), 12.0, p.sun, 6.0))
+        .center_x(38)
+        .center_y(38)
+        .style(plate(p.bone, Color::TRANSPARENT, (round * 0.5).min(8.0)));
+    let words = column![line(8, 6.0, p.ink), line(5, 4.0, p.ink_dim)].spacing(6).width(Fill);
+    let song = row![
+        block(iced::Length::FillPortion(6), 3.0, p.sun, 1.5),
+        block(iced::Length::FillPortion(4), 3.0, theme::alpha(p.ink, 0.22), 1.5)
+    ];
+    let bar = container(song).padding([8, 8]).width(Fill).style(plate(
+        p.paper_lift,
+        Color::TRANSPARENT,
+        (round * 0.5).min(7.0),
+    ));
+    container(column![row![cover, words].spacing(9).align_y(Center), bar].spacing(8))
+        .padding(9)
+        .width(Fill)
+        .style(bg(p.paper))
+        .into()
+}
+
+/// `p`: its colours, by night and by day if it has both.
 fn skin_card<'a>(
     l: &Look,
     name: &str,
-    author: &str,
-    p: &Palette,
+    about: &'a str,
+    p: &[Palette],
+    round: f32,
     badge: &str,
     on: bool,
     msg: Message,
 ) -> El<'a> {
     let (t, accent) = (l.t.clone(), l.accent);
-    let strip = row([p.paper, p.paper_lift, p.ink, p.sun, p.bone]
-        .map(|c| container(space()).width(Fill).height(36).style(bg(c)).into()));
-    let mut head = row![label(name).size(fs::MD).color(l.p.ink).fill()].spacing(8).align_y(Center);
+    let halves = row(p.iter().map(|p| swatch(p, round)));
+    let mut head = row![label(name).size(fs::MD).font(theme::bold()).color(l.p.ink).fill()]
+        .spacing(8)
+        .align_y(Center);
+    if !badge.is_empty() {
+        let hot = badge == "Generated";
+        head = head.push(eyebrow(badge, if hot { l.accent } else { l.ink_faint() }));
+    }
     if on {
         head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
-    let mut by =
-        row![label(author).font(theme::mono()).size(fs::MICRO).color(l.ink_faint()).fill()]
-            .spacing(8)
-            .align_y(Center);
-    if !badge.is_empty() {
-        let hot = badge == "Generated";
-        let word = eyebrow(badge, if hot { l.accent } else { l.ink_faint() });
-        let line = if hot { l.accent } else { l.line() };
-        by = by.push(container(word).padding([0, 6]).center_y(16).style(plate(
-            Color::TRANSPARENT,
-            line,
-            -4.0,
-        )));
-    }
-    button(column![strip, head, container(by).height(16).align_y(Center)].spacing(8))
-        .padding(12)
-        .width(192)
+    let words = container(para(about).size(fs::XS).color(l.ink_muted())).height(33).clip(true);
+    let halves = container(halves).width(Fill).clip(true);
+    button(column![halves, head, words].spacing(8))
+        .padding(10)
+        .width(Fill)
         .on_press(msg)
         .style(move |_, st| {
             let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
+            let line = match (on, hovered) {
+                (true, _) => accent,
+                (_, true) => t.line_strong(),
+                _ => t.line(),
+            };
             looks::Style {
                 background: (on || hovered).then(|| t.tint5().into()),
                 text_color: t.p.ink,
-                border: border(
-                    if on {
-                        accent
-                    } else if hovered {
-                        t.line_strong()
-                    } else {
-                        t.line()
-                    },
-                    1.0,
-                    t.radius(),
-                ),
+                border: border(line, 1.0, t.radius()),
                 shadow: Shadow::default(),
                 snap: true,
             }

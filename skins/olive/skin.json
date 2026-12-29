@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "olive",
+  "name": "Olive",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Olive groves and old brass.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#1a1b12",
+      "paperLift": "#26281b",
+      "ink": "#ebe8d3",
+      "inkDim": "#b0ae8f",
+      "bone": "#ebe8d3",
+      "inkOnBone": "#1a1b12",
+      "sun": "#c9b458",
+      "alert": "#dd6a4c"
+    },
+    "light": {
+      "paper": "#ebe9d8",
+      "paperLift": "#f5f4e7",
+      "ink": "#2c2d1c",
+      "inkDim": "#656548",
+      "bone": "#2c2d1c",
+      "inkOnBone": "#ebe9d8",
+      "sun": "#75650f",
+      "alert": "#ad3c22"
+    }
+  },
+  "shape": {
+    "radius": 4,
+    "radiusCard": 6
+  },
+  "accent": "sun",
+  "wash": 0.8
+}

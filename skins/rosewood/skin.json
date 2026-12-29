@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "rosewood",
+  "name": "Rosewood",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Dusty rose on dark polished wood.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#21161a",
+      "paperLift": "#302127",
+      "ink": "#f3e2e1",
+      "inkDim": "#c0a3a7",
+      "bone": "#f3e2e1",
+      "inkOnBone": "#21161a",
+      "sun": "#e38c98",
+      "alert": "#ef6a5a"
+    },
+    "light": {
+      "paper": "#f3e6e5",
+      "paperLift": "#fbf2f1",
+      "ink": "#3b2229",
+      "inkDim": "#785760",
+      "bone": "#3b2229",
+      "inkOnBone": "#f3e6e5",
+      "sun": "#ab4456",
+      "alert": "#b3352b"
+    }
+  },
+  "shape": {
+    "radius": 10,
+    "radiusCard": 14
+  },
+  "accent": "sun",
+  "wash": 1.1
+}

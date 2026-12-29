@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "nordic",
+  "name": "Nordic",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Slate, frost and clear northern light.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#1f2630",
+      "paperLift": "#2a333f",
+      "ink": "#e6ebf1",
+      "inkDim": "#a3b0bf",
+      "bone": "#e6ebf1",
+      "inkOnBone": "#1f2630",
+      "sun": "#88c0d8",
+      "alert": "#dc7780"
+    },
+    "light": {
+      "paper": "#e9edf2",
+      "paperLift": "#f5f7fa",
+      "ink": "#26303d",
+      "inkDim": "#5a6878",
+      "bone": "#26303d",
+      "inkOnBone": "#e9edf2",
+      "sun": "#2f6f93",
+      "alert": "#b3404c"
+    }
+  },
+  "shape": {
+    "radius": 6,
+    "radiusCard": 8
+  },
+  "accent": "sun",
+  "wash": 0.7
+}

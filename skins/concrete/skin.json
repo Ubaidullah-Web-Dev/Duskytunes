@@ -4,10 +4,10 @@
   "id": "concrete",
   "name": "Concrete",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Brutalist: grey slab, black ink, safety-orange everything that matters, Bebas Neue titles, zero radius, zero wash, motion cut to the bone.",
+  "description": "Grey slabs, black ink and safety orange.",
   "default": "light",
   "modes": {
     "light": {
@@ -17,7 +17,7 @@
       "inkDim": "#3a3a3a",
       "bone": "#0a0a0a",
       "inkOnBone": "#ffffff",
-      "sun": "#e63200",
+      "sun": "#d93000",
       "alert": "#e63200"
     },
     "dark": {
@@ -31,11 +31,6 @@
       "alert": "#ff3b00"
     }
   },
-  "type": {
-    "display": "Bebas Neue",
-    "ui": "Manrope",
-    "mono": "Space Mono"
-  },
   "shape": {
     "radius": 0,
     "radiusCard": 0
@@ -46,12 +41,6 @@
     "swap": 100,
     "slow": 80
   },
-  "decor": "calm",
   "accent": "#ff3b00",
-  "wash": 0.0,
-  "fonts": [
-    "fonts/BebasNeue.ttf",
-    "fonts/Manrope.ttf",
-    "fonts/SpaceMono.ttf"
-  ]
+  "wash": 0.0
 }

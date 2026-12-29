@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "espresso",
+  "name": "Espresso",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Dark roast, crema and a touch of caramel.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#1c1411",
+      "paperLift": "#291e19",
+      "ink": "#f1e4d3",
+      "inkDim": "#bda793",
+      "bone": "#f1e4d3",
+      "inkOnBone": "#1c1411",
+      "sun": "#d99a5b",
+      "alert": "#e5654e"
+    },
+    "light": {
+      "paper": "#efe5d8",
+      "paperLift": "#f8f1e7",
+      "ink": "#33221a",
+      "inkDim": "#6e5646",
+      "bone": "#33221a",
+      "inkOnBone": "#efe5d8",
+      "sun": "#91511c",
+      "alert": "#b5382a"
+    }
+  },
+  "shape": {
+    "radius": 8,
+    "radiusCard": 12
+  },
+  "accent": "sun",
+  "wash": 1.0
+}

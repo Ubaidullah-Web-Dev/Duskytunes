@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "sage",
+  "name": "Sage",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Soft grey green, quiet and easy on the eyes.",
+  "default": "light",
+  "modes": {
+    "dark": {
+      "paper": "#1b211d",
+      "paperLift": "#262e28",
+      "ink": "#e3eae1",
+      "inkDim": "#a1afa3",
+      "bone": "#e3eae1",
+      "inkOnBone": "#1b211d",
+      "sun": "#9cc3a2",
+      "alert": "#dd7361"
+    },
+    "light": {
+      "paper": "#e4e9e1",
+      "paperLift": "#f0f4ed",
+      "ink": "#27332a",
+      "inkDim": "#566558",
+      "bone": "#27332a",
+      "inkOnBone": "#e4e9e1",
+      "sun": "#456d52",
+      "alert": "#a43c2c"
+    }
+  },
+  "shape": {
+    "radius": 10,
+    "radiusCard": 14
+  },
+  "accent": "sun",
+  "wash": 0.7
+}

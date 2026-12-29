@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "graphite",
+  "name": "Graphite",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Pencil on paper. Greys only, so the covers bring the colour.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#161718",
+      "paperLift": "#212325",
+      "ink": "#ececec",
+      "inkDim": "#a4a7aa",
+      "bone": "#ececec",
+      "inkOnBone": "#161718",
+      "sun": "#d4d7da",
+      "alert": "#e46a5e"
+    },
+    "light": {
+      "paper": "#e6e7e8",
+      "paperLift": "#f3f4f4",
+      "ink": "#1c1d1f",
+      "inkDim": "#5b5f63",
+      "bone": "#1c1d1f",
+      "inkOnBone": "#e6e7e8",
+      "sun": "#34383c",
+      "alert": "#b5362c"
+    }
+  },
+  "shape": {
+    "radius": 6,
+    "radiusCard": 8
+  },
+  "accent": "sun",
+  "wash": 0.4
+}

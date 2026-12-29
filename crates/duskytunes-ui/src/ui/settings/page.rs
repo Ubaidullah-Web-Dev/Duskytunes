@@ -566,12 +566,7 @@ fn look(app: &App) -> Vec<Group<'_>> {
     let s = &app.settings;
     let worn = face::now();
     let own = app.prefs.own_colours();
-    // As many in a row as fit, all of them equally wide.
-    let across = match app.size.width - if app.panel_shown() { 340.0 } else { 0.0 } {
-        w if w >= 1240.0 => 4,
-        w if w >= 760.0 => 2,
-        _ => 1,
-    };
+    let across = columns(app);
     let previews = bento(app, across);
     let mut out = vec![group(
         "Interface",
@@ -725,6 +720,15 @@ fn tiled(n: usize, across: usize) -> Vec<Tiles> {
     out
 }
 
+/// As many in a row as fit.
+fn columns(app: &App) -> usize {
+    match app.size.width - if app.panel_shown() { 340.0 } else { 0.0 } {
+        w if w >= 1240.0 => 4,
+        w if w >= 760.0 => 2,
+        _ => 1,
+    }
+}
+
 fn bento(app: &App, across: usize) -> El<'_> {
     const GAP: f32 = 14.0;
     const LOW: f32 = 104.0;
@@ -766,29 +770,44 @@ fn bento(app: &App, across: usize) -> El<'_> {
 }
 
 fn skins(app: &App) -> Item<'_> {
-    const FEW: usize = 7;
     let l = &app.look;
     let s = &app.settings;
+    let across = columns(app).min(3);
+    // Two rows, and the way to the rest.
+    let few = 2 * across.max(2) - 1;
     let skin = app.prefs.skin();
     let pick = |id: &str| Message::Set(Set::Pref("skin", json!(id)));
-    let desk = "Follow the Dusky desktop";
-    let own = s.desk.unwrap_or(l.p);
-    let mut cards = vec![skin_card(l, "System", desk, &own, "", skin == "system", pick("system"))];
+    let desk = "Your Dusky desktop and its wallpaper.";
+    let own = [s.desk.unwrap_or(l.p)];
+    let mut cards =
+        vec![skin_card(l, "System", desk, &own, 8.0, "", skin == "system", pick("system"))];
     let chosen = s.skins.iter().position(|f| f.id == skin);
     for (i, f) in s.skins.iter().enumerate() {
-        if !s.all_skins && i >= FEW && chosen != Some(i) {
+        // The chosen one is always there, in the last place if it comes later.
+        let last = chosen.filter(|c| *c >= few).unwrap_or(few - 1);
+        if !s.all_skins && i >= few - 1 && i != last {
             continue;
         }
-        let author = match text(&f.manifest, "author") {
-            "" => "unknown",
-            a => a,
-        };
         let made = f.manifest.get("generated");
         let made = made.is_some_and(|g| !matches!(g, Value::Null | Value::Bool(false)));
-        let badge = if made { "Generated".into() } else { sentence(&f.source.to_uppercase()) };
-        cards.push(skin_card(l, &f.name, author, &f.palette(), &badge, skin == f.id, pick(&f.id)));
+        let badge = match f.source {
+            _ if made => "Generated".into(),
+            "shipped" => String::new(),
+            other => sentence(&other.to_uppercase()),
+        };
+        let about = match text(&f.manifest, "description") {
+            "" => text(&f.manifest, "author"),
+            about => about,
+        };
+        let on = skin == f.id;
+        cards.push(skin_card(l, &f.name, about, &f.palettes(), f.round(), &badge, on, pick(&f.id)));
     }
-    let mut col = column![wrapped(cards, 12.0)].spacing(12);
+    let mut rows = column![].spacing(12);
+    let mut cards = cards.into_iter().peekable();
+    while cards.peek().is_some() {
+        rows = rows.push(row(cards.by_ref().take(across)).spacing(12));
+    }
+    let mut col = column![rows].spacing(12);
     let mode = app.prefs.theme_mode();
     match chosen.map(|i| &s.skins[i]) {
         None if skin != "system" => {
@@ -802,7 +821,7 @@ fn skins(app: &App) -> Item<'_> {
         _ => {}
     }
     let mut tools = Vec::new();
-    if s.skins.len() > FEW {
+    if s.skins.len() > few {
         let words = if s.all_skins {
             "Show fewer".to_string()
         } else {

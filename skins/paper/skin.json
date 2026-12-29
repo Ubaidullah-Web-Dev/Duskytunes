@@ -4,10 +4,10 @@
   "id": "paper",
   "name": "Paper",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Duskytunes' own: pure-black paper, warm bone ink, one red sun. The palette every other skin falls back to.",
+  "description": "Our own: black paper, warm bone ink and one red sun.",
   "default": "dark",
   "modes": {
     "dark": {
@@ -31,10 +31,16 @@
       "alert": "#d33b32"
     }
   },
-  "type": { "display": "Fraunces", "ui": "Space Grotesk", "mono": "SpaceMono Nerd Font" },
-  "shape": { "radius": 8, "radiusCard": 12 },
-  "motion": { "snap": 90, "move": 170, "swap": 210, "slow": 200 },
-  "decor": "rich",
+  "shape": {
+    "radius": 8,
+    "radiusCard": 12
+  },
+  "motion": {
+    "snap": 90,
+    "move": 170,
+    "swap": 210,
+    "slow": 200
+  },
   "accent": "artwork",
   "wash": 1.0
 }

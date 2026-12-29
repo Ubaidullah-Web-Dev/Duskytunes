@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "terracotta",
+  "name": "Terracotta",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Sun-baked clay and warm plaster.",
+  "default": "light",
+  "modes": {
+    "dark": {
+      "paper": "#221611",
+      "paperLift": "#32211a",
+      "ink": "#f5e4d7",
+      "inkDim": "#c4a594",
+      "bone": "#f5e4d7",
+      "inkOnBone": "#221611",
+      "sun": "#e5764c",
+      "alert": "#f2645a"
+    },
+    "light": {
+      "paper": "#f3e3d6",
+      "paperLift": "#fbf0e6",
+      "ink": "#40261b",
+      "inkDim": "#7b5a4a",
+      "bone": "#40261b",
+      "inkOnBone": "#f3e3d6",
+      "sun": "#ad4620",
+      "alert": "#a02a35"
+    }
+  },
+  "shape": {
+    "radius": 8,
+    "radiusCard": 14
+  },
+  "accent": "sun",
+  "wash": 0.9
+}

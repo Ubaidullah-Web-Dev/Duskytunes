@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "forest",
+  "name": "Forest",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Under tall pines: deep green, pale lichen, fresh moss.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#101a14",
+      "paperLift": "#18251d",
+      "ink": "#e6ecdf",
+      "inkDim": "#a3b3a2",
+      "bone": "#e6ecdf",
+      "inkOnBone": "#101a14",
+      "sun": "#8fbf6a",
+      "alert": "#e0705a"
+    },
+    "light": {
+      "paper": "#e8ecdf",
+      "paperLift": "#f2f5ea",
+      "ink": "#1d2b20",
+      "inkDim": "#55654f",
+      "bone": "#1d2b20",
+      "inkOnBone": "#e8ecdf",
+      "sun": "#3a7230",
+      "alert": "#b13a2a"
+    }
+  },
+  "shape": {
+    "radius": 6,
+    "radiusCard": 10
+  },
+  "accent": "sun",
+  "wash": 0.9
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "porcelain",
+  "name": "Porcelain",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "White china painted in cobalt blue.",
+  "default": "light",
+  "modes": {
+    "dark": {
+      "paper": "#0f1730",
+      "paperLift": "#18223f",
+      "ink": "#e8edf8",
+      "inkDim": "#9fadcf",
+      "bone": "#e8edf8",
+      "inkOnBone": "#0f1730",
+      "sun": "#7ea2f5",
+      "alert": "#ee6f78"
+    },
+    "light": {
+      "paper": "#f0f2f6",
+      "paperLift": "#fbfcfe",
+      "ink": "#17274f",
+      "inkDim": "#54628a",
+      "bone": "#17274f",
+      "inkOnBone": "#f0f2f6",
+      "sun": "#1f4fb5",
+      "alert": "#b8323c"
+    }
+  },
+  "shape": {
+    "radius": 10,
+    "radiusCard": 16
+  },
+  "accent": "sun",
+  "wash": 0.6
+}

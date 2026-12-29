@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "dusk",
+  "name": "Dusk",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "The last light of the day: indigo sky, a peach horizon.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#1b1a2e",
+      "paperLift": "#27253f",
+      "ink": "#f3e9e6",
+      "inkDim": "#b9afc4",
+      "bone": "#f3e9e6",
+      "inkOnBone": "#1b1a2e",
+      "sun": "#f2936b",
+      "alert": "#ef6a6a"
+    },
+    "light": {
+      "paper": "#f1e7e6",
+      "paperLift": "#f9f2f0",
+      "ink": "#2b2740",
+      "inkDim": "#665f7c",
+      "bone": "#2b2740",
+      "inkOnBone": "#f1e7e6",
+      "sun": "#b84d29",
+      "alert": "#b02e3a"
+    }
+  },
+  "shape": {
+    "radius": 8,
+    "radiusCard": 14
+  },
+  "accent": "sun",
+  "wash": 1.1
+}

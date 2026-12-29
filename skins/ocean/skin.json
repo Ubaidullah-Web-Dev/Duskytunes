@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "ocean",
+  "name": "Ocean",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Deep water and foam, with a coral accent.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#0a1c26",
+      "paperLift": "#112935",
+      "ink": "#e0eef0",
+      "inkDim": "#94b0b9",
+      "bone": "#e0eef0",
+      "inkOnBone": "#0a1c26",
+      "sun": "#ff8a6b",
+      "alert": "#f2606a"
+    },
+    "light": {
+      "paper": "#e2eef0",
+      "paperLift": "#eff7f7",
+      "ink": "#0f2c39",
+      "inkDim": "#48666f",
+      "bone": "#0f2c39",
+      "inkOnBone": "#e2eef0",
+      "sun": "#b9462c",
+      "alert": "#ad2f42"
+    }
+  },
+  "shape": {
+    "radius": 10,
+    "radiusCard": 16
+  },
+  "accent": "sun",
+  "wash": 1.0
+}

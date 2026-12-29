@@ -646,11 +646,16 @@ pub fn luma(c: Color) -> f32 {
 }
 
 impl SkinFile {
-    pub fn palette(&self) -> Palette {
-        manifest_palette(
-            &self.manifest,
-            self.manifest.get("default").and_then(Value::as_str).unwrap_or("dark"),
-        )
+    /// By night and by day, or the one there is.
+    pub fn palettes(&self) -> Vec<Palette> {
+        ["dark", "light"]
+            .into_iter()
+            .filter(|m| self.has_mode(m))
+            .map(|m| manifest_palette(&self.manifest, m))
+            .collect()
+    }
+    pub fn round(&self) -> f32 {
+        self.manifest["shape"]["radius"].as_f64().unwrap_or(8.0) as f32
     }
     pub fn has_mode(&self, mode: &str) -> bool {
         self.manifest.get("modes").and_then(|m| m.get(mode)).is_some()
@@ -929,7 +934,7 @@ mod tests {
         let p = Palette { sun: hex("#6dd2ff"), ..Palette::paper_dark() };
         assert!(with_live(Vec::new(), None).is_empty());
         let made = with_live(Vec::new(), Some(p));
-        assert_eq!((made[0].id.as_str(), made[0].palette()), ("matugen", p));
+        assert_eq!((made[0].id.as_str(), made[0].palettes()[0]), ("matugen", p));
         // A dark wallpaper also gives a light version, readable and in the same hue.
         let day = manifest_palette(&made[0].manifest, "light");
         assert!(luma(day.paper) > 0.6 && luma(day.ink) < 0.25, "{day:?}");
@@ -944,7 +949,7 @@ mod tests {
         };
         let s = &with_live(vec![old], Some(p))[0];
         assert_eq!(
-            (s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palette()),
+            (s.manifest["shape"]["radius"].as_i64(), s.has_mode("light"), s.palettes()[0]),
             (Some(3), true, p)
         );
         assert_eq!(s.manifest["modes"]["light"], made[0].manifest["modes"]["light"]);

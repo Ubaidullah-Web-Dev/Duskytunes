@@ -4,27 +4,32 @@
   "id": "neon",
   "name": "Neon",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Tokyo after midnight: ink-blue paper, hot magenta bone, a cyan sun. Unbounded titles, sharp corners, fast motion, the cover wash turned up.",
+  "description": "A city after midnight: ink blue, soft pink and a cool cyan.",
   "default": "dark",
   "modes": {
     "dark": {
-      "paper": "#07060f",
-      "paperLift": "#120f2a",
-      "ink": "#e8e6ff",
-      "inkDim": "#aaa6dc",
-      "bone": "#ff2bd6",
-      "inkOnBone": "#12041a",
-      "sun": "#19f0ff",
-      "alert": "#ff4d6d"
+      "paper": "#0b0a1a",
+      "paperLift": "#161431",
+      "ink": "#e9e7fb",
+      "inkDim": "#aaa6d0",
+      "bone": "#e58ccc",
+      "inkOnBone": "#1d0a1a",
+      "sun": "#59d5e6",
+      "alert": "#ff6b84"
+    },
+    "light": {
+      "paper": "#ecebf8",
+      "paperLift": "#f7f6fe",
+      "ink": "#17143a",
+      "inkDim": "#59558a",
+      "bone": "#a8327f",
+      "inkOnBone": "#ffffff",
+      "sun": "#08738a",
+      "alert": "#b32344"
     }
-  },
-  "type": {
-    "display": "Unbounded",
-    "ui": "Outfit",
-    "mono": "Share Tech Mono"
   },
   "shape": {
     "radius": 2,
@@ -36,12 +41,6 @@
     "swap": 160,
     "slow": 150
   },
-  "decor": "rich",
   "accent": "sun",
-  "wash": 1.6,
-  "fonts": [
-    "fonts/Unbounded.ttf",
-    "fonts/Outfit.ttf",
-    "fonts/ShareTechMono.ttf"
-  ]
+  "wash": 1.6
 }

@@ -4,10 +4,10 @@
   "id": "broadsheet",
   "name": "Broadsheet",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Newsprint: warm off-white paper, black ink, one deep-red sun, Playfair titles over IBM Plex, hairline corners, almost no wash. Dark edition inside.",
+  "description": "Newsprint: warm paper, black ink and one deep red.",
   "default": "light",
   "modes": {
     "light": {
@@ -31,11 +31,6 @@
       "alert": "#e0553f"
     }
   },
-  "type": {
-    "display": "Playfair Display",
-    "ui": "IBM Plex Sans",
-    "mono": "Space Mono"
-  },
   "shape": {
     "radius": 0,
     "radiusCard": 2
@@ -46,12 +41,6 @@
     "swap": 210,
     "slow": 200
   },
-  "decor": "rich",
   "accent": "sun",
-  "wash": 0.3,
-  "fonts": [
-    "fonts/PlayfairDisplay.ttf",
-    "fonts/IBMPlexSans.ttf",
-    "fonts/SpaceMono.ttf"
-  ]
+  "wash": 0.3
 }

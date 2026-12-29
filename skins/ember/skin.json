@@ -4,10 +4,10 @@
   "id": "ember",
   "name": "Ember",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Warm dark: deep-umber paper, warm bone ink, one amber sun. Firelit and rich; the accent follows the sun.",
+  "description": "By the fire: deep umber, warm bone and amber.",
   "default": "dark",
   "modes": {
     "dark": {
@@ -27,14 +27,20 @@
       "inkDim": "#6b5540",
       "bone": "#3a2b1c",
       "inkOnBone": "#f3e9d8",
-      "sun": "#b26410",
+      "sun": "#a55a0c",
       "alert": "#c23b28"
     }
   },
-  "type": { "display": "Fraunces", "ui": "Space Grotesk", "mono": "SpaceMono Nerd Font" },
-  "shape": { "radius": 8, "radiusCard": 12 },
-  "motion": { "snap": 90, "move": 170, "swap": 210, "slow": 200 },
-  "decor": "rich",
+  "shape": {
+    "radius": 8,
+    "radiusCard": 12
+  },
+  "motion": {
+    "snap": 90,
+    "move": 170,
+    "swap": 210,
+    "slow": 200
+  },
   "accent": "sun",
   "wash": 1.15
 }

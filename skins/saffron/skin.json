@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "saffron",
+  "name": "Saffron",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Spice market: ground saffron on warm cream.",
+  "default": "light",
+  "modes": {
+    "dark": {
+      "paper": "#1c170c",
+      "paperLift": "#2a2313",
+      "ink": "#f6ecd2",
+      "inkDim": "#bfb08a",
+      "bone": "#f6ecd2",
+      "inkOnBone": "#1c170c",
+      "sun": "#f2b21b",
+      "alert": "#e8603f"
+    },
+    "light": {
+      "paper": "#f6eed9",
+      "paperLift": "#fdf8ea",
+      "ink": "#33290f",
+      "inkDim": "#6f6038",
+      "bone": "#33290f",
+      "inkOnBone": "#f6eed9",
+      "sun": "#916000",
+      "alert": "#b23a20"
+    }
+  },
+  "shape": {
+    "radius": 8,
+    "radiusCard": 12
+  },
+  "accent": "sun",
+  "wash": 0.9
+}

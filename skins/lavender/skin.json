@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "lavender",
+  "name": "Lavender",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "A field in the evening: grey violet and soft purple.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#1d1b26",
+      "paperLift": "#292735",
+      "ink": "#e9e6f3",
+      "inkDim": "#aba6c0",
+      "bone": "#e9e6f3",
+      "inkOnBone": "#1d1b26",
+      "sun": "#b3a1f0",
+      "alert": "#ee7480"
+    },
+    "light": {
+      "paper": "#ebe8f3",
+      "paperLift": "#f5f3fa",
+      "ink": "#2b2740",
+      "inkDim": "#625d7b",
+      "bone": "#2b2740",
+      "inkOnBone": "#ebe8f3",
+      "sun": "#6a4fc0",
+      "alert": "#b8304a"
+    }
+  },
+  "shape": {
+    "radius": 12,
+    "radiusCard": 18
+  },
+  "accent": "sun",
+  "wash": 1.0
+}

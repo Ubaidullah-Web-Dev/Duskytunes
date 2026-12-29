@@ -4,10 +4,10 @@
   "id": "phosphor",
   "name": "Phosphor",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "A green-phosphor terminal: black glass, P1 green ink, an amber sun, Major Mono titles, square corners, instant motion, no wash.",
+  "description": "The glow of an old green screen, with amber.",
   "default": "dark",
   "modes": {
     "dark": {
@@ -19,12 +19,17 @@
       "inkOnBone": "#031003",
       "sun": "#ffbf00",
       "alert": "#ff5a3c"
+    },
+    "light": {
+      "paper": "#e6efe2",
+      "paperLift": "#f1f7ee",
+      "ink": "#12301a",
+      "inkDim": "#47664c",
+      "bone": "#12301a",
+      "inkOnBone": "#e6efe2",
+      "sun": "#865800",
+      "alert": "#b33a20"
     }
-  },
-  "type": {
-    "display": "Major Mono Display",
-    "ui": "Share Tech Mono",
-    "mono": "VT323"
   },
   "shape": {
     "radius": 0,
@@ -36,12 +41,6 @@
     "swap": 120,
     "slow": 100
   },
-  "decor": "calm",
   "accent": "sun",
-  "wash": 0.0,
-  "fonts": [
-    "fonts/MajorMonoDisplay.ttf",
-    "fonts/ShareTechMono.ttf",
-    "fonts/VT323.ttf"
-  ]
+  "wash": 0.0
 }

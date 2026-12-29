@@ -4,10 +4,10 @@
   "id": "arcade",
   "name": "Arcade",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "8-bit cabinet: indigo paper, coin-yellow bone, a pink sun, Silkscreen titles and Press Start readouts, no corners, the provider's colour as the light.",
+  "description": "Indigo, coin yellow and a bright pink, from the arcades.",
   "default": "dark",
   "modes": {
     "dark": {
@@ -19,12 +19,17 @@
       "inkOnBone": "#1a1036",
       "sun": "#ff3d7f",
       "alert": "#ff3d3d"
+    },
+    "light": {
+      "paper": "#ece7fb",
+      "paperLift": "#f8f5ff",
+      "ink": "#231552",
+      "inkDim": "#5d4f93",
+      "bone": "#231552",
+      "inkOnBone": "#fff5c2",
+      "sun": "#bf1b57",
+      "alert": "#b3202a"
     }
-  },
-  "type": {
-    "display": "Silkscreen",
-    "ui": "Outfit",
-    "mono": "Press Start 2P"
   },
   "shape": {
     "radius": 0,
@@ -36,12 +41,6 @@
     "swap": 130,
     "slow": 120
   },
-  "decor": "rich",
   "accent": "provider",
-  "wash": 1.2,
-  "fonts": [
-    "fonts/PressStart2P.ttf",
-    "fonts/Outfit.ttf",
-    "fonts/Silkscreen.ttf"
-  ]
+  "wash": 1.2
 }

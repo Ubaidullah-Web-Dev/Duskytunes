@@ -4,10 +4,10 @@
   "id": "velvet",
   "name": "Velvet",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "A lounge at closing time: wine-dark paper, gilt bone and sun, Cormorant titles over DM Sans, soft corners, slow motion, the cover glowing through.",
+  "description": "A lounge at closing time: dark wine and gilt.",
   "default": "dark",
   "modes": {
     "dark": {
@@ -19,12 +19,17 @@
       "inkOnBone": "#1f0c14",
       "sun": "#d9b64a",
       "alert": "#ff6f61"
+    },
+    "light": {
+      "paper": "#f4e7df",
+      "paperLift": "#fbf2ec",
+      "ink": "#3c1524",
+      "inkDim": "#7a5160",
+      "bone": "#3c1524",
+      "inkOnBone": "#f5dcc7",
+      "sun": "#85600c",
+      "alert": "#b0303a"
     }
-  },
-  "type": {
-    "display": "Cormorant Garamond",
-    "ui": "DM Sans",
-    "mono": "Space Mono"
   },
   "shape": {
     "radius": 12,
@@ -36,12 +41,6 @@
     "swap": 300,
     "slow": 360
   },
-  "decor": "rich",
   "accent": "sun",
-  "wash": 1.4,
-  "fonts": [
-    "fonts/CormorantGaramond.ttf",
-    "fonts/DMSans.ttf",
-    "fonts/SpaceMono.ttf"
-  ]
+  "wash": 1.4
 }

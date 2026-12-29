@@ -1,30 +1,45 @@
 # Duskytunes skins
 
-A skin is one `skin.json` that recolours Duskytunes — eight colours per mode, plus type, shape,
-motion, decor, accent and wash. Pick one in Settings; editing its file re-paints the running app
-live.
+A skin is one `skin.json` that recolours Duskytunes: eight colours for the night and eight for the
+day, plus the corners, the accent and how much of the cover shines through. Pick one in
+Settings; editing its file repaints the running app at once.
 
 - **Format reference:** [`docs/SKINS.md`](../docs/SKINS.md) — every key, the resolution order,
   live reload, the `system` skin, and matugen.
 - **Schema:** [`skin.schema.json`](skin.schema.json) — reference it with
   `"$schema": "../skin.schema.json"`.
 - **Validate:** `duskytunes-cli skin check skins/<id>` (also `skin list`, `skin show <id>`).
-- **Preview:** `scripts/dev/skin-preview.sh <id>` writes `skins/<id>/preview.png` (800×500).
 
 ## Shipped skins
 
-| Skin | Preview | Modes | Description |
-| --- | --- | --- | --- |
-| **Paper** | [![Paper](paper/preview.png)](paper/skin.json) | dark · light | Duskytunes' own: pure-black paper, warm bone ink, one red sun. The palette every other skin falls back to. |
-| **Ember** | [![Ember](ember/preview.png)](ember/skin.json) | dark · light | Warm dark: deep-umber paper, warm bone ink, one amber sun. Firelit and rich; the accent follows the sun. |
-| **Mist** | [![Mist](mist/preview.png)](mist/skin.json) | light · dark | Light-first: fog paper, slate-navy ink, a quiet teal sun. Calm and flat, with a matching dark mode. |
-| **Neon** | [![Neon](neon/preview.png)](neon/skin.json) | dark | Tokyo after midnight: ink-blue paper, hot magenta bone, a cyan sun. Unbounded titles, sharp corners, fast motion, the cover wash turned up. Bundled OFL faces: Unbounded · Outfit · Share Tech Mono. |
-| **Vapor** | [![Vapor](vapor/preview.png)](vapor/skin.json) | dark | Vaporwave: violet paper, pink bone, a teal sun, Playfair titles and VT323 readouts, round corners, slow motion, the cover melting over everything. Bundled OFL faces: Playfair Display · Montserrat · VT323. |
-| **Phosphor** | [![Phosphor](phosphor/preview.png)](phosphor/skin.json) | dark | A green-phosphor terminal: black glass, P1 green ink, an amber sun, Major Mono titles, square corners, instant motion, no wash. Bundled OFL faces: Major Mono Display · Share Tech Mono · VT323. |
-| **Arcade** | [![Arcade](arcade/preview.png)](arcade/skin.json) | dark | 8-bit cabinet: indigo paper, coin-yellow bone, a pink sun, Silkscreen titles and Press Start readouts, no corners, the provider's colour as the light. Bundled OFL faces: Silkscreen · Outfit · Press Start 2P. |
-| **Broadsheet** | [![Broadsheet](broadsheet/preview.png)](broadsheet/skin.json) | light · dark | Newsprint: warm off-white paper, black ink, one deep-red sun, Playfair titles over IBM Plex, hairline corners, almost no wash. Dark edition inside. Bundled OFL faces: Playfair Display · IBM Plex Sans · Space Mono. |
-| **Concrete** | [![Concrete](concrete/preview.png)](concrete/skin.json) | light · dark | Brutalist: grey slab, black ink, safety-orange everything that matters, Bebas Neue titles, zero radius, zero wash, motion cut to the bone. Bundled OFL faces: Bebas Neue · Manrope · Space Mono. |
-| **Velvet** | [![Velvet](velvet/preview.png)](velvet/skin.json) | dark | A lounge at closing time: wine-dark paper, gilt bone and sun, Cormorant titles over DM Sans, soft corners, slow motion, the cover glowing through. Bundled OFL faces: Cormorant Garamond · DM Sans · Space Mono. |
+All of them have a night and a day version.
+
+| Skin | Starts as | About |
+| --- | --- | --- |
+| **[Arcade](arcade/skin.json)** | night | Indigo, coin yellow and a bright pink, from the arcades. |
+| **[Broadsheet](broadsheet/skin.json)** | day | Newsprint: warm paper, black ink and one deep red. |
+| **[Concrete](concrete/skin.json)** | day | Grey slabs, black ink and safety orange. |
+| **[Dusk](dusk/skin.json)** | night | The last light of the day: indigo sky, a peach horizon. |
+| **[Ember](ember/skin.json)** | night | By the fire: deep umber, warm bone and amber. |
+| **[Espresso](espresso/skin.json)** | night | Dark roast, crema and a touch of caramel. |
+| **[Forest](forest/skin.json)** | night | Under tall pines: deep green, pale lichen, fresh moss. |
+| **[Graphite](graphite/skin.json)** | night | Pencil on paper. Greys only, so the covers bring the colour. |
+| **[Lavender](lavender/skin.json)** | night | A field in the evening: grey violet and soft purple. |
+| **[Mist](mist/skin.json)** | day | Fog, slate and a quiet teal. |
+| **[Neon](neon/skin.json)** | night | A city after midnight: ink blue, soft pink and a cool cyan. |
+| **[Nordic](nordic/skin.json)** | night | Slate, frost and clear northern light. |
+| **[Ocean](ocean/skin.json)** | night | Deep water and foam, with a coral accent. |
+| **[Olive](olive/skin.json)** | night | Olive groves and old brass. |
+| **[Paper](paper/skin.json)** | night | Our own: black paper, warm bone ink and one red sun. |
+| **[Phosphor](phosphor/skin.json)** | night | The glow of an old green screen, with amber. |
+| **[Porcelain](porcelain/skin.json)** | day | White china painted in cobalt blue. |
+| **[Rosewood](rosewood/skin.json)** | night | Dusty rose on dark polished wood. |
+| **[Saffron](saffron/skin.json)** | day | Spice market: ground saffron on warm cream. |
+| **[Sage](sage/skin.json)** | day | Soft grey green, quiet and easy on the eyes. |
+| **[Terracotta](terracotta/skin.json)** | day | Sun-baked clay and warm plaster. |
+| **[Vapor](vapor/skin.json)** | night | An old poster in the sun: violet, pink and teal. |
+| **[Velvet](velvet/skin.json)** | night | A lounge at closing time: dark wine and gilt. |
+| **[Verdigris](verdigris/skin.json)** | night | Old copper: green patina, and the bright metal below it. |
 
 ## Contributing
 

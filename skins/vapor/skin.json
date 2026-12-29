@@ -4,10 +4,10 @@
   "id": "vapor",
   "name": "Vapor",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Vaporwave: violet paper, pink bone, a teal sun, Playfair titles and VT323 readouts, round corners, slow motion, the cover melting over everything.",
+  "description": "An old poster in the sun: violet, pink and teal.",
   "default": "dark",
   "modes": {
     "dark": {
@@ -19,12 +19,17 @@
       "inkOnBone": "#2a1146",
       "sun": "#7cf3e0",
       "alert": "#ff6b9d"
+    },
+    "light": {
+      "paper": "#f6e8f3",
+      "paperLift": "#fdf4fb",
+      "ink": "#3a2160",
+      "inkDim": "#76589a",
+      "bone": "#a83a7b",
+      "inkOnBone": "#fff5fb",
+      "sun": "#0b6f66",
+      "alert": "#b3264f"
     }
-  },
-  "type": {
-    "display": "Playfair Display",
-    "ui": "Montserrat",
-    "mono": "VT323"
   },
   "shape": {
     "radius": 16,
@@ -36,12 +41,6 @@
     "swap": 320,
     "slow": 400
   },
-  "decor": "rich",
   "accent": "artwork",
-  "wash": 1.8,
-  "fonts": [
-    "fonts/PlayfairDisplay.ttf",
-    "fonts/Montserrat.ttf",
-    "fonts/VT323.ttf"
-  ]
+  "wash": 1.8
 }

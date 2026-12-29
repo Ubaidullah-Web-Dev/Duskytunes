@@ -4,10 +4,10 @@
   "id": "mist",
   "name": "Mist",
   "author": "Dusky",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "CC0-1.0",
   "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
-  "description": "Light-first: fog paper, slate-navy ink, a quiet teal sun. Calm and flat, with a matching dark mode.",
+  "description": "Fog, slate and a quiet teal.",
   "default": "light",
   "modes": {
     "light": {
@@ -31,10 +31,16 @@
       "alert": "#e4695a"
     }
   },
-  "type": { "display": "Fraunces", "ui": "Space Grotesk", "mono": "SpaceMono Nerd Font" },
-  "shape": { "radius": 10, "radiusCard": 14 },
-  "motion": { "snap": 100, "move": 180, "swap": 220, "slow": 220 },
-  "decor": "calm",
+  "shape": {
+    "radius": 10,
+    "radiusCard": 14
+  },
+  "motion": {
+    "snap": 100,
+    "move": 180,
+    "swap": 220,
+    "slow": 220
+  },
   "accent": "sun",
   "wash": 0.6
 }

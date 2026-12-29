@@ -1,0 +1,40 @@
+{
+  "$schema": "../skin.schema.json",
+  "format": 1,
+  "id": "verdigris",
+  "name": "Verdigris",
+  "author": "Dusky",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "homepage": "https://github.com/Ubaidullah-Web-Dev/Duskytunes",
+  "description": "Old copper: green patina, and the bright metal below it.",
+  "default": "dark",
+  "modes": {
+    "dark": {
+      "paper": "#0f1f1e",
+      "paperLift": "#172c2a",
+      "ink": "#e3efe9",
+      "inkDim": "#9ab5ae",
+      "bone": "#e3efe9",
+      "inkOnBone": "#0f1f1e",
+      "sun": "#d98a54",
+      "alert": "#e8695b"
+    },
+    "light": {
+      "paper": "#dfece7",
+      "paperLift": "#edf6f2",
+      "ink": "#153230",
+      "inkDim": "#4b6b66",
+      "bone": "#153230",
+      "inkOnBone": "#dfece7",
+      "sun": "#97491a",
+      "alert": "#ac3330"
+    }
+  },
+  "shape": {
+    "radius": 4,
+    "radiusCard": 8
+  },
+  "accent": "sun",
+  "wash": 0.9
+}
