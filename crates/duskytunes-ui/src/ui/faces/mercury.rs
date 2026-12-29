@@ -54,7 +54,7 @@ fn name<'a>(app: &App, s: &str, size: f32, lines: f32) -> El<'a> {
 
 /// The cover of the song in a ring of metal. A video gets a frame of it instead.
 /// `size`: the room for all of it.
-fn ringed<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> El<'a> {
+pub fn ringed<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> El<'a> {
     let l = &app.look;
     let [dark, bright] = metal(l.accent);
     let plays = app.playing();

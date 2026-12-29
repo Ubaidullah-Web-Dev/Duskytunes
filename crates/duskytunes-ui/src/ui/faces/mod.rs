@@ -8,7 +8,7 @@ pub mod blueprint;
 pub mod cards;
 pub mod chrono;
 pub mod cinema;
-mod comic;
+pub mod comic;
 pub mod cosmos;
 pub mod deco;
 pub mod desktop;

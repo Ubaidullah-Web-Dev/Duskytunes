@@ -111,7 +111,7 @@ pub fn still<'a>(
     }
 }
 /// The cover of the song that plays, or its film, in this size.
-fn now_showing<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f32)) -> El<'a> {
+pub fn now_showing<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f32)) -> El<'a> {
     if app.film.showing() && !spot::little(name) {
         return film::cut_screen(app, name, art, (w, h), 0.0.into());
     }

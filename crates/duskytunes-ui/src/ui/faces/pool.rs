@@ -159,7 +159,7 @@ fn askew(name: &str, most: f32) -> f32 {
     (k.signum() * (0.45 + 0.55 * k.abs()) * most).to_radians()
 }
 /// The cover of the song, or its video.
-fn shown<'a>(
+pub fn shown<'a>(
     app: &App,
     place: &'static str,
     url: &str,
@@ -252,7 +252,7 @@ fn swim(app: &App, h: f32, over: f32) -> El<'_> {
 }
 /// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
-    let wet = app.stage || app.theatre || app.mini.is_some();
+    let wet = app.stage || app.theatre || app.focus || app.mini.is_some();
     let (rail, inks) = rail(&app.look, 0.0, h >= 26.0, !wet);
     seek(app, rail, h.min(72.0), inks)
 }

@@ -126,7 +126,7 @@ fn in_frame<'a>(app: &App, pic: El<'a>, (thick, mat): (f32, f32)) -> El<'a> {
     container(paper).padding(thick).style(plate_bare(g.frame, 0.0)).into()
 }
 /// The cover of the song, or its video, as the picture everybody came for.
-fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> (El<'a>, f32) {
+pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> (El<'a>, f32) {
     let l = &app.look;
     let least = if app.playing() { 0.8 } else { 0.35 };
     let (pic, px): (El, f32) = if app.film.showing() {

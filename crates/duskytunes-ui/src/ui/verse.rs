@@ -273,6 +273,16 @@ impl Song {
         let l = &self.lines[self.singing(ms)?];
         Some(l.text()).filter(|s| !s.is_empty() && ms < l.until)
     }
+    /// How many letters its longer lines have. The longest ones may wrap.
+    fn letters(&self) -> f32 {
+        let wide = |c: char| if c as u32 >= 0x2e80 { 2 } else { 1 };
+        let of = |l: &Line| -> usize {
+            l.words.iter().map(|w| w.text.chars().map(wide).sum::<usize>() + w.gap as usize).sum()
+        };
+        let mut all: Vec<usize> = self.lines.iter().map(of).filter(|n| *n > 0).collect();
+        all.sort_unstable();
+        all.get(all.len() * 3 / 4).map_or(30.0, |n| *n as f32)
+    }
 
     /// For each of `n` equal parts of the song: does somebody sing there? Empty if the lyrics have
     /// no times.
@@ -326,7 +336,8 @@ pub enum Sing {
 }
 
 impl Sing {
-    fn size(self, w: f32) -> f32 {
+    /// The least size in a view of this width.
+    fn least(self, w: f32) -> f32 {
         match self {
             Sing::Mini if face::now() == Face::Scrapbook => 30.0,
             Sing::Mini if face::now() == Face::Cinema => 24.0,
@@ -347,6 +358,23 @@ impl Sing {
             Sing::Focus => (w * 0.056).clamp(28.0, 54.0),
         }
         .round()
+    }
+    /// How wide a line may get.
+    fn room(self, w: f32) -> f32 {
+        (w - 2.0 * self.side()).max(60.0)
+    }
+    /// The words grow with the view until the long lines of the song fill the width, or until only
+    /// a few lines would be left. `letters`: how long those lines are.
+    fn size(self, view: Size, letters: f32) -> f32 {
+        let least = self.least(view.width);
+        let em = theme::letter(self.font());
+        let across = 0.92 * self.room(view.width) / (letters.max(8.0) * em);
+        let most = match self {
+            Sing::Panel => least * 1.4,
+            Sing::Mini => view.height / 7.5,
+            Sing::Stage | Sing::Focus => view.height / 13.0,
+        };
+        across.min(most).max(least).round()
     }
     fn large(self) -> bool {
         matches!(self, Sing::Stage | Sing::Focus)
@@ -399,6 +427,8 @@ pub struct Verse {
     accent: Color,
     on: Color,
     ground: Color,
+    /// Of the letters. The layout sets it.
+    size: f32,
 }
 
 /// What is drawn now is seen a good frame later (ms).
@@ -441,6 +471,7 @@ impl Verse {
             accent,
             on,
             ground,
+            size: sing.least(0.0),
         }
     }
     pub fn pace(mut self, speed: f64) -> Self {
@@ -485,6 +516,8 @@ struct Row {
     under: Vec<(Para, f32, f32)>,
     y: f32,
     size: Size,
+    /// How much larger it is while it is sung.
+    swell: f32,
     scroll: Spring,
     lit: Spring,
     tone: Spring,
@@ -500,6 +533,7 @@ impl Row {
 struct State {
     key: Option<(usize, u32, u32, Font)>,
     song: Option<Arc<Song>>,
+    letters: f32,
     rows: Vec<Row>,
     height: f32,
     last: Option<Instant>,
@@ -574,8 +608,11 @@ fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
         h += b.height + 2.0;
     }
     let still = Spring::default();
+    // A short line takes more of the room, one in several rows has none to spare.
+    let one_row = top == 0.0 && !line.rtl;
+    let swell = if one_row { (0.96 * room / wide.max(1.0)).clamp(1.0, 1.26) } else { 1.0 };
     let size = Size::new(wide, h);
-    Row { pieces, under, y, size, scroll: still, lit: still, tone: still }
+    Row { pieces, under, y, size, swell, scroll: still, lit: still, tone: still }
 }
 
 fn hop(ms: f64) -> f32 {
@@ -645,7 +682,8 @@ impl State {
             busy |= r.tone.step(tone, 9.0, dt, 0.002);
         }
         if let Some(r) = self.active.and_then(|i| self.rows.get(i)) {
-            let (y, tall, wide) = (r.y, r.size.height, r.size.width);
+            let (tall, wide) = (r.size.height * r.swell, r.size.width * r.swell);
+            let y = r.mid() - tall / 2.0;
             busy |= self.slab.0.step(y, 14.0, dt, 0.05);
             busy |= self.slab.1.step(tall, 14.0, dt, 0.05);
             busy |= self.slab.2.step(wide, 11.0, dt, 0.05);
@@ -676,16 +714,20 @@ impl Widget<Message, Theme, Renderer> for Verse {
         let node = layout::atomic(limits, Fill, Fill);
         let s = tree.state.downcast_mut::<State>();
         let w = node.size().width;
-        let (size, font) = (self.sing.size(w), self.sing.font());
+        let same = s.song.as_ref().is_some_and(|o| Arc::ptr_eq(o, &self.song));
+        if !same {
+            s.letters = self.song.letters();
+        }
+        let (size, font) = (self.sing.size(node.size(), s.letters), self.sing.font());
+        self.size = size;
         let key = (Arc::as_ptr(&self.song) as usize, w.to_bits(), size.to_bits(), font);
         if s.key != Some(key) {
-            let same = s.song.as_ref().is_some_and(|o| Arc::ptr_eq(o, &self.song));
-            let room = (w - 2.0 * self.sing.side()).clamp(60.0, 1160.0);
+            let room = self.sing.room(w);
             let apart = match face::now() {
                 // The minutes run between the lines.
                 Face::Chrono => 0.66,
-                _ if self.sing.large() => 0.34,
-                _ => 0.42,
+                _ if self.sing.large() => 0.4,
+                _ => 0.54,
             };
             let mut y = 0.0;
             s.rows = (self.song.lines.iter())
@@ -839,7 +881,7 @@ impl Widget<Message, Theme, Renderer> for Verse {
                 }
                 let lit = row.lit.at.clamp(0.0, 1.0);
                 // A line in several rows is gone when its outer row is, or that would be cut.
-                let outer = (half - self.sing.size(b.width) * 0.6).max(0.0) * (1.0 - lit);
+                let outer = (half - self.size * 0.6).max(0.0) * (1.0 - lit);
                 let near = (yc - b.y).min(b.y + b.height - yc) - outer;
                 let clear = come * soft(near / edge + 0.1);
                 // Only a dozen sizes, because every new size means new letters in the text cache.
@@ -847,16 +889,13 @@ impl Widget<Message, Theme, Renderer> for Verse {
                 let pop = if face::now() == Face::Minimal { 0.0 } else { 0.045 }
                     * hop(s.ms - line.at.unwrap_or(f64::MAX))
                     * lit;
-                let k = ((waiting() + (1.0 - waiting()) * lit + pop) * 60.0).round() / 60.0;
+                let k = waiting() + (row.swell - waiting()) * lit + pop;
+                let k = (k * 60.0).round() / 60.0;
                 if line.words.is_empty() {
                     self.draw_rest(s, r, line, Point::new(left, yc), lit * clear, now);
                     continue;
                 }
-                let shift = if line.rtl {
-                    (b.width - 2.0 * self.sing.side()).clamp(60.0, 1160.0) * (1.0 - k)
-                } else {
-                    0.0
-                };
+                let shift = if line.rtl { self.sing.room(b.width) * (1.0 - k) } else { 0.0 };
                 let place = Transformation::translate(left + shift, yc - half * k)
                     * Transformation::scale(k);
                 r.with_transformation(place, |r| {
@@ -877,7 +916,7 @@ impl Verse {
         if a < 0.004 {
             return;
         }
-        let pad = self.sing.size(b.width) * 0.26;
+        let pad = self.size * 0.26;
         let line = &self.song.lines[s.active.unwrap_or(0)];
         let last = line.words.last().map_or(line.until, |w| w.to);
         let from = line.at.unwrap_or_default();
@@ -1059,7 +1098,7 @@ impl Verse {
                 return;
             }
             Face::Chrono => {
-                let size = self.sing.size(b.width);
+                let size = self.size;
                 let foot = top + s.slab.1.at + size * 0.38;
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 let marks = alpha(self.ink, 0.3);
@@ -1221,7 +1260,7 @@ impl Verse {
     }
 
     fn around(&self, b: Rectangle, (top, tall, wide): (f32, f32, f32)) -> Rectangle {
-        let (side, pad) = (self.sing.side(), self.sing.size(b.width) * 0.26);
+        let (side, pad) = (self.sing.side(), self.size * 0.26);
         let gap = if self.sing == Sing::Panel { side - 18.0 } else { 0.0 };
         Rectangle {
             x: b.x + gap,
@@ -1237,7 +1276,7 @@ impl Verse {
         let Some(i) = s.active.filter(|_| a > 0.01) else { return };
         let (row, line) = (&s.rows[i], &self.song.lines[i]);
         let k = wide / row.size.width.max(1.0);
-        let em = self.sing.size(0.0).max(row.pieces.first().map_or(20.0, |p| p.size.height)) * k;
+        let em = self.size.max(row.pieces.first().map_or(20.0, |p| p.size.height)) * k;
         for (n, (y, from, to, at)) in rows_of(&row.pieces, &line.words, s.ms).iter().enumerate() {
             let done = if line.rtl { 1.0 } else { ((at - from) / (to - from).max(1.0)).min(1.0) };
             if done <= 0.0 {
@@ -2697,6 +2736,17 @@ mod tests {
         let low = all.iter().copied().fold(0.0, f32::min);
         assert!(high > 0.75 && high < 1.1, "{high}");
         assert!(low < -0.1 && low > -high / 2.0, "{low}");
+    }
+
+    #[test]
+    fn words_grow_with_their_view() {
+        for sing in [Sing::Mini, Sing::Stage, Sing::Focus] {
+            let of = |w, h, letters| sing.size(Size::new(w, h), letters);
+            assert!(of(1200.0, 420.0, 40.0) > of(420.0, 420.0, 40.0), "{sing:?}: wider");
+            assert!(of(1900.0, 1300.0, 30.0) > of(1900.0, 500.0, 30.0), "{sing:?}: higher");
+            assert!(of(900.0, 900.0, 20.0) >= of(900.0, 900.0, 60.0), "{sing:?}: short lines");
+            assert_eq!(of(300.0, 100.0, 50.0), sing.least(300.0));
+        }
     }
 
     #[test]

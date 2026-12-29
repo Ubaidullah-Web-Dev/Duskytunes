@@ -84,7 +84,7 @@ fn caption<'a>(app: &App, s: &str, c: Color) -> El<'a> {
     let back = scene(Pic::Sheet, &[-0.021, 4.0, 0.0], &[c, black(app)]);
     stack![container(words).padding([14, 22])].push_under(back).into()
 }
-fn playing<'a>(app: &App, name: &'static str, url: &str, px: f32, angle: f32) -> El<'a> {
+pub fn playing<'a>(app: &App, name: &'static str, url: &str, px: f32, angle: f32) -> El<'a> {
     if !app.film.showing() {
         return film::switched(app, tilted(app, url, px, angle), px);
     }

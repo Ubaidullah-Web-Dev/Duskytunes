@@ -73,12 +73,31 @@ fn stage_pill<'a>(
         .into()
 }
 
+/// How many lines these words need when `n` letters go in one. Long words are broken.
+fn lines_of(s: &str, n: usize) -> usize {
+    let n = n.max(1);
+    let (mut lines, mut used) = (1, 0);
+    for word in s.split_whitespace() {
+        let long: usize = word.chars().map(|c| if c as u32 >= 0x2e80 { 2 } else { 1 }).sum();
+        let gap = usize::from(used > 0);
+        if used + gap + long <= n {
+            used += gap + long;
+        } else {
+            lines += usize::from(used > 0) + (long - 1) / n;
+            used = (long - 1) % n + 1;
+        }
+    }
+    lines
+}
+
 pub fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
     // Chinese and Japanese letters are twice as wide.
     let em = theme::letter(theme::display());
     let room = |size: f32| (2.0 * w / (size * em) * 0.84) as usize;
     let n: usize = s.chars().map(|c| if c as u32 >= 0x2e80 { 2 } else { 1 }).sum();
-    match [1.0, 0.85, 0.72, 0.6].into_iter().map(|k| size * k).find(|z| n <= room(*z)) {
+    let one = |size: f32| (w / (size * em)) as usize;
+    let fits = |z: &f32| n <= room(*z) && lines_of(s, one(*z)) <= 2;
+    match [1.0, 0.85, 0.72, 0.6].into_iter().map(|k| size * k).find(fits) {
         Some(z) => (s.to_string(), z),
         None => {
             let z = size * 0.6;
@@ -229,8 +248,8 @@ pub fn focus(app: &App) -> El<'_> {
     let room = h - above - below;
     let art = (w * 0.31).min(room - 150.0).clamp(160.0, 560.0).round();
     let (name, big) = two_lines(&t.title(), fs::TITLE, art.max(260.0));
-    let wide = name.chars().count() as f32 * big * theme::letter(theme::display());
-    let lines = if wide > art.max(260.0) { 2.0 } else { 1.0 };
+    let fit = (art.max(260.0) / (big * theme::letter(theme::display()))) as usize;
+    let lines = lines_of(&name, fit) as f32;
     let words_h =
         lines * big * theme::natural_line(theme::display()) + 1.3 * (fs::MD + fs::XS) + 8.0;
     let icon_now = match app.flash {
@@ -261,6 +280,36 @@ pub fn focus(app: &App) -> El<'_> {
         }
         Face::Blueprint => super::faces::blueprint::held(app, FRONT, art),
         Face::Cards => super::faces::cards::held(app, FRONT, art),
+        Face::Comic => {
+            super::faces::comic::playing(app, FRONT, &t.thumbnail(), (art * 0.86).round(), -0.05)
+        }
+        Face::Cosmos if !app.film.showing() => {
+            let pic = playing_cover(app, FRONT, &t.thumbnail(), art - 20.0, (art - 20.0) / 2.0);
+            super::faces::cosmos::ringed(l, pic, art, 10.0)
+        }
+        Face::Cinema => {
+            use super::faces::cinema;
+            let wide = (w * 0.35).min(room * 1.2).clamp(200.0, 760.0).round();
+            let size = (wide, (wide / 1.85).round());
+            let pic = cinema::now_showing(app, FRONT, &t.thumbnail(), size);
+            films = super::film::switch(app, 400.0);
+            let edge = || cinema::holes(l, 12.0);
+            column![edge(), pic, edge()].width(wide).into()
+        }
+        Face::Gallery => {
+            films = super::film::switch(app, 400.0);
+            super::faces::gallery::shown(app, FRONT, &t.thumbnail(), (art, art)).0
+        }
+        Face::Pool => {
+            films = super::film::switch(app, 400.0);
+            let px = (art * 0.94).round();
+            let raft = super::faces::pool::shown(app, FRONT, &t.thumbnail(), (px, px), 4.0).0;
+            container(raft).padding(pad(0.0, 0.0, 14.0, 0.0)).into()
+        }
+        Face::Mercury => {
+            films = super::film::switch(app, 400.0);
+            super::faces::mercury::ringed(app, FRONT, &t.thumbnail(), (art, art))
+        }
         _ => playing_cover(app, FRONT, &t.thumbnail(), art, super::theatre::round(art)),
     };
     let cover: El = if app.film.showing() || !square && app.flash.is_empty() {
@@ -624,6 +673,9 @@ mod tests {
     use super::*;
     #[test]
     fn long_titles_shrink_before_they_are_cut() {
+        assert_eq!(lines_of("On Melancholy Hill", 10), 3);
+        assert_eq!(lines_of("On Melancholy Hill", 13), 2);
+        assert_eq!(lines_of("Donaudampfschifffahrt", 10), 3);
         assert_eq!(two_lines("Short", 46.0, 440.0), ("Short".into(), 46.0));
         let (s, z) = two_lines("Seekae - Test & Recognise (Flume Re-work)", 54.0, 440.0);
         assert!(!s.ends_with('\u{2026}') && z < 54.0);
