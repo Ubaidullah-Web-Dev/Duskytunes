@@ -36,7 +36,7 @@ install='duskytunes-bin.install'
 options=('!strip' '!debug')
 noextract=("duskytunes-$pkgver-1-x86_64.pkg.tar.zst")
 source=("https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v$pkgver/duskytunes-$pkgver-1-x86_64.pkg.tar.zst")
-sha256sums=('01f5c7aa4679c1eb2ce4a5551210ba6f08c96cdc2373a17e0ffe2ecf0aa0558c')
+sha256sums=('2568de254a59b3309adeb6d0434640371bf3e5b0d51407238f587eaa510295c4')
 
 package() {
   bsdtar -xf "$srcdir/duskytunes-$pkgver-1-x86_64.pkg.tar.zst" -C "$pkgdir" usr
