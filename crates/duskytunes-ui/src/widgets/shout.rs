@@ -24,7 +24,7 @@ pub struct Shout {
 
 pub fn shout(words: impl Into<String>, size: f32, fill: Color, line: Color) -> Shout {
     Shout {
-        words: words.into(),
+        words: whole(words.into()),
         size,
         font: crate::face::BANG,
         tail: None,
@@ -37,6 +37,31 @@ pub fn shout(words: impl Into<String>, size: f32, fill: Color, line: Color) -> S
         lines: None,
         width: Length::Shrink,
     }
+}
+
+/// Korean words stay in one piece at the end of a line, although a line may end between their letters.
+fn whole(s: String) -> String {
+    let hangul = |c: char| matches!(c as u32, 0xac00..=0xd7a3);
+    if !s.chars().any(hangul) {
+        return s;
+    }
+    let word = |w: &str| {
+        // A very long one has to break somewhere.
+        if w.chars().count() > 7 {
+            return w.to_string();
+        }
+        let mut all = String::new();
+        let mut last = ' ';
+        for c in w.chars() {
+            if hangul(last) && hangul(c) {
+                all.push('\u{2060}');
+            }
+            all.push(c);
+            last = c;
+        }
+        all
+    };
+    s.split_inclusive(' ').map(word).collect()
 }
 
 impl Shout {

@@ -328,7 +328,9 @@ impl FontSystem {
                     .faces()
                     .filter(|face| attrs.matches(face))
                     .map(|face| FontMatchKey {
-                        font_weight_diff: attrs.weight.0.abs_diff(face.weight.0),
+                        // Upright letters in slanted words come after all slanted ones.
+                        font_weight_diff: attrs.weight.0.abs_diff(face.weight.0)
+                            + if face.style == attrs.style { 0 } else { 2000 },
                         font_weight: face.weight.0,
                         id: face.id,
                     })
