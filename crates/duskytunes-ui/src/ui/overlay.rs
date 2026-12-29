@@ -159,7 +159,12 @@ fn menu<'a>(
     let rows = float::menu_rows(l, &m.items);
     let all = m.items.len() as f32 * float::row_h() + float::menu_pad();
     let h = all.min(win.height - 24.0);
-    let rows: El = if all > h { super::frame::vscroll(l, "menu", rows).into() } else { rows };
+    let rows: El = if all > h {
+        super::frame::vscroll(l, "menu", rows).into()
+    } else {
+        // The lines of some frames are thicker than others, but there is as much room above as below.
+        container(rows).height(Fill).align_y(Center).into()
+    };
     // A list of choices is as wide as its button.
     let w = match m.from.button {
         Some(b) if b.width > 110.0 => b.width.max(float::menu_w() * 0.8),
