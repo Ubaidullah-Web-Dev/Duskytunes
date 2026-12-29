@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The linker for a program with a list beside this file (rustc -Clinker=scripts/hot/hot-cc). Links
+# it once to learn the names, and once more with what really runs side by side. Less than a quarter
+# of a program ever does, and only that has to be in memory. If anything for it is missing, the
+# program is linked as always.
+here=$(dirname "$(realpath "$0")")
+first=() out=
+for a in "$@"; do
+  [ "$last" = -o ] && out=$a
+  last=$a
+  # The names are needed for sorting.
+  case $a in -Wl,--strip-*) ;; *) first+=("$a") ;; esac
+done
+name=$(basename "$out"); name=${name%-????????????????}; name=${name//_/-}
+list=$here/$name.gz
+[ -f "$list" ] && command -v llvm-nm llvm-cxxfilt > /dev/null || exec cc "$@"
+cc "${first[@]}" || exit
+readelf -p .comment "$out" | grep -q LLD || exec cc "$@"
+order=$(mktemp) || exec cc "$@"
+trap 'rm -f "$order"' EXIT
+"$here/order.sh" "$out" "$list" > "$order" || : > "$order"
+# With HOT_NAMES set the names stay in, which trace.c and list.sh need.
+[ -z "${HOT_NAMES:-}" ] || set -- "${first[@]}"
+cc "$@" -Wl,--symbol-ordering-file="$order" -Wl,--no-warn-symbol-ordering
