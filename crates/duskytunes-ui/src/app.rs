@@ -1502,6 +1502,16 @@ impl App {
                 if let Some(a) = self.now_art() {
                     a.seen.touch();
                 }
+                let wait = art.as_ref().err().and_then(|why| self.art.again(&url, why));
+                if let Some(wait) = wait {
+                    return Task::perform(
+                        async move {
+                            tokio::time::sleep(wait).await;
+                            art::load(url).await
+                        },
+                        |(u, r)| Message::ArtLoaded(u, r),
+                    );
+                }
                 self.art.insert(url, art);
             }
             Message::RoomReady(spec, handle) => {
@@ -2741,7 +2751,7 @@ impl App {
                 );
                 if self.pb.now.is_some() {
                     add("expand", "Focus", Message::Focus(true));
-                    add("theatre", "Whole screen", Message::Theatre(true));
+                    add("theatre", "Theatre mode", Message::Theatre(true));
                 }
                 for (id, glyph, name) in [
                     ("youtube", "youtube-music", "YouTube Music"),
@@ -3103,7 +3113,7 @@ impl App {
                 self.pending.clear();
                 self.collecting = None;
                 self.radio.tuning.clear();
-                self.art.retry_failed();
+                later = self.lost_covers();
                 self.waves.retain(|_, w| !w.is_empty());
                 self.request("hello", json!({}), Pending::Hello);
                 self.request("subscribe", json!({ "events": ["*"] }), Pending::Snapshot);
@@ -3271,12 +3281,16 @@ impl App {
         if offline {
             return Task::none();
         }
-        self.art.retry_failed();
+        let covers = self.lost_covers();
         self.load_library();
         if self.lyrics.data.is_none() {
             self.lyrics.id.clear();
         }
-        self.say("Back online", ToastKind::Success)
+        Task::batch([covers, self.say("Back online", ToastKind::Success)])
+    }
+    fn lost_covers(&mut self) -> Task<Message> {
+        let load = |u| Task::perform(art::load(u), |(u, r)| Message::ArtLoaded(u, r));
+        Task::batch(self.art.retry_failed().into_iter().map(load))
     }
 
     /// Why this cannot be played now.

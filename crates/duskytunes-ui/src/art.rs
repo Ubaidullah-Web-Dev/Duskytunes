@@ -180,6 +180,7 @@ pub struct Cache {
     loaded: usize,
     inflight: HashSet<String>,
     failed: HashSet<String>,
+    tries: HashMap<String, u8>,
 }
 
 /// How many covers to remember. If more than this are on screen they are all kept, otherwise they
@@ -210,6 +211,7 @@ impl Cache {
             return;
         };
         self.loaded += 1;
+        self.tries.remove(&url);
         self.ready.insert(url, (a, now()));
         if self.ready.len() > MOST {
             self.trim(now(), LAST_DRAWN.load(Relaxed));
@@ -231,8 +233,23 @@ impl Cache {
     pub fn report(&self) -> String {
         format!("{} covers, {} loaded", self.ready.len(), self.loaded)
     }
-    pub fn retry_failed(&mut self) {
-        self.failed.clear();
+    /// How long to wait before asking for this cover again. The internet may only have stumbled, but a
+    /// cover that is not there does not come by asking.
+    pub fn again(&mut self, url: &str, why: &str) -> Option<std::time::Duration> {
+        if why.starts_with("HTTP 4") || url.starts_with("file://") {
+            return None;
+        }
+        let n = self.tries.entry(url.to_string()).or_default();
+        *n += 1;
+        let wait = [2, 8, 30].get(usize::from(*n) - 1)?;
+        Some(std::time::Duration::from_secs(*wait))
+    }
+    /// The covers that did not come, so that they are loaded now.
+    pub fn retry_failed(&mut self) -> Vec<String> {
+        self.tries.clear();
+        let lost: Vec<String> = self.failed.drain().take(80).collect();
+        self.inflight.extend(lost.iter().cloned());
+        lost
     }
 }
 
@@ -616,5 +633,21 @@ mod tests {
         let held: Vec<_> = f.iter().filter(|(k, _)| k.starts_with("waits8")).collect();
         assert_eq!(held.len(), 1, "the newest is there");
         assert!(f.iter().map(|(_, p)| p.2.len()).sum::<usize>() <= FRESH_BYTES);
+    }
+
+    #[test]
+    fn a_cover_that_did_not_come_is_asked_for_again() {
+        let mut c = Cache::default();
+        let u = "https://covers.example/a=w60-h60";
+        assert!(c.begin(u));
+        let waits: Vec<u64> = std::iter::from_fn(|| c.again(u, "timed out")).map(|w| w.as_secs()).collect();
+        assert_eq!(waits, [2, 8, 30]);
+        assert!(c.again("https://covers.example/b", "HTTP 404 Not Found").is_none());
+        c.insert(u.into(), Err("timed out".into()));
+        assert!(!c.begin(u));
+        // The internet is back.
+        assert_eq!(c.retry_failed(), [u]);
+        assert!(!c.begin(u), "it is on its way already");
+        assert!(c.again(u, "timed out").is_some());
     }
 }
