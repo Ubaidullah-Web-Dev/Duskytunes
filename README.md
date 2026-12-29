@@ -11,13 +11,78 @@ YouTube Music, Spotify, SoundCloud, TIDAL, internet radio and your own files in 
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-8fa8d6?style=flat-square)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Arch%20Linux%20x86__64-8fa8d6?style=flat-square)
 
-[Install](#install) · [Features](#features) · [Keyboard](#keyboard) · [Update](#update) · [Changelog](CHANGELOG.md)
+[Install](#install) · [Interfaces](#interfaces) · [Features](#features) · [Keyboard](#keyboard) · [Update](#update) · [Changelog](CHANGELOG.md)
 
 <br>
 
 <img src="docs/assets/home.webp" alt="Home: the song that is playing, an engraved Greek head in front of a striped sun, recent songs and the queue" width="100%">
 
 </div>
+
+## Interfaces
+
+Duskytunes looks the way you want it to. There are 25 interfaces, and none is a recolour of another: each has its own pages, menus, icons, lyrics, mini player and movement, by day and by night. Press `U` to go through them.
+
+<details>
+<summary><b>See all 25 interfaces in motion</b></summary>
+
+<br>
+
+<table>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/assets/interfaces/lithic.webp" alt="Lithic: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Lithic</b><br>Cut stone and statues</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/minimal.webp" alt="Minimal: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Minimal</b><br>Type, space and one thin line</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/material.webp" alt="Material You: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Material You</b><br>Soft shapes and big colour</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/glass.webp" alt="Glass: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Glass</b><br>Clear sheets over coloured light</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/magazine.webp" alt="Magazine: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Magazine</b><br>Large serif headlines, set like print</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/arcade.webp" alt="Arcade: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Arcade</b><br>A game from the cartridge days</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/comic.webp" alt="Comic: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Comic</b><br>Panels, bubbles and loud lettering</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/ink.webp" alt="Ink: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Ink</b><br>Brush, washed mountains and a red sun</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/metro.webp" alt="Metro: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Metro</b><br>A subway map, and your song is the train</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/cosmos.webp" alt="Cosmos: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Cosmos</b><br>A star atlas, and your songs are planets</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/scrapbook.webp" alt="Scrapbook: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Scrapbook</b><br>Polaroids, tape and handwritten lyrics</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/deco.webp" alt="Deco: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Deco</b><br>A theatre in gold and emerald</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/desktop.webp" alt="Desktop: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Desktop</b><br>Windows, folders and a taskbar, as in 1995</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/cinema.webp" alt="Cinema: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Cinema</b><br>Your song as a film on the wide screen</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/chrono.webp" alt="Chrono: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Chrono</b><br>A fine watch, and its large hand is your song</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/prix.webp" alt="Grand Prix: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Grand Prix</b><br>A race, and your song is one lap of it</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/cards.webp" alt="Cards: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Cards</b><br>A deck on a blue table, and your queue is the hand</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/blueprint.webp" alt="Blueprint: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Blueprint</b><br>Your music as a technical drawing</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/dither.webp" alt="Dither: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Dither</b><br>Covers in two colours, until you point at them</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/mercury.webp" alt="Mercury: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Mercury</b><br>Liquid metal that flows around your music</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/gallery.webp" alt="Gallery: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Gallery</b><br>A museum, and every cover hangs in a frame</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/pool.webp" alt="Pool: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Pool</b><br>Covers float, and a swimmer follows the song</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/departures.webp" alt="Departures: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Departures</b><br>An airport, and your song is a taxiing plane</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/piano.webp" alt="Piano: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Piano</b><br>A grand piano, and its keys go down with the music</td>
+    <td width="50%" align="center"><img src="docs/assets/interfaces/summit.webp" alt="Summit: home, an album, the lyrics and the moving lyrics" width="100%"><br><b>Summit</b><br>A snowy mountain, and your song climbs it</td>
+  </tr>
+</table>
+
+</details>
 
 ## Screenshots
 
@@ -83,8 +148,6 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 **Lyrics.** Each word lights up as it is sung. Click a line to jump there, scroll to read ahead, or turn a line into a card you can save and share. Japanese, Chinese and Korean lyrics can be shown with a Latin reading.
 
 **Sound.** Shape the equalizer by dragging its curve over the live spectrum. There are thirteen presets, and you can import profiles from AutoEq, Equalizer APO, GraphicEQ and ArchiveTune. Crossfade, stereo width, headphone blend and a sleep timer are built in.
-
-**Interfaces.** Twenty-five of them, and none is a recolour of another: cut stone, a watch, a race track, a departure board, a grand piano, liquid metal, a mountain your song climbs. Each has its own pages, menus, icons, lyrics, mini player and movement, by day and by night. Switch with `U`.
 
 **Moving lyrics.** Press `T` and the words fill the screen, with a camera that follows them. Every interface films them in its own way.
 
