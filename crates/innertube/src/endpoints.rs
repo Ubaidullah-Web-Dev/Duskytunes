@@ -62,6 +62,9 @@ impl InnerTube {
     }
 
     /// Raw `search` POST. `params` = a filter (None = the mixed, unfiltered search). browse parser.
+    ///
+    /// Never signed in: YouTube writes every signed in search into the history of the account, also
+    /// those the app does by itself to find the video of a song, and half typed words.
     async fn search_raw(
         &self,
         client: &YouTubeClient,
@@ -77,11 +80,11 @@ impl InnerTube {
             params: Option<String>,
         }
         let body = SearchBody {
-            context: self.context_for(client),
+            context: self.context_unknown(client),
             query: query.to_owned(),
             params: params.map(str::to_owned),
         };
-        self.post("search", client, &body, true).await
+        self.post("search", client, &body, false).await
     }
 
     /// Continue a search with YouTube's opaque token. Search continuations use the same query
@@ -97,10 +100,10 @@ impl InnerTube {
         struct ContinuationBody {
             context: Context,
         }
-        let body = ContinuationBody { context: self.context_for(client) };
+        let body = ContinuationBody { context: self.context_unknown(client) };
         let enc = urlencoding::encode(token);
         let path = format!("search?ctoken={enc}&continuation={enc}&type=next");
-        self.post(&path, client, &body, true).await
+        self.post(&path, client, &body, false).await
     }
 
     // --- audio-only product policy ---------------------------------------------------------------

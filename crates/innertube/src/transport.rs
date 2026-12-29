@@ -167,6 +167,15 @@ impl InnerTube {
         client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
     }
 
+    /// For requests that must leave no trace in the account: neither who is signed in, nor the
+    /// visitor id that came with the account.
+    pub(crate) fn context_unknown(
+        &self,
+        client: &YouTubeClient,
+    ) -> crate::models::context::Context {
+        client.to_context(&self.session.read().locale, None, None)
+    }
+
     /// Build a one-off authenticated context for identity validation without changing the shared
     /// session seen by concurrent browse/playback requests. The caller commits the id only after
     /// the validation response succeeds.
@@ -286,7 +295,7 @@ impl InnerTube {
         set(&mut h, "user-agent", &client.user_agent);
 
         let s = self.session.read();
-        if let Some(vd) = &s.visitor_data {
+        if let Some(vd) = s.visitor_data.as_ref().filter(|_| set_login) {
             set(&mut h, "x-goog-visitor-id", vd);
         }
 
@@ -428,6 +437,28 @@ mod tests {
     fn sha1_known_vector() {
         // SHA1("abc") = a9993e364706816aba3e25717850c26c9cd0d89d
         assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    }
+
+    #[test]
+    fn a_search_does_not_say_who_is_signed_in() {
+        let session = Session {
+            visitor_data: Some("VISITOR".into()),
+            data_sync_id: Some("ACCOUNT".into()),
+            cookie: Some("SAPISID=SECRET".into()),
+            ..Session::default()
+        };
+        let it = InnerTube::new(session, None).unwrap();
+        let clients = crate::Clients::bundled();
+        let client = clients.get(crate::METADATA_CLIENT).unwrap();
+        let sent = |context, login| {
+            format!("{:?} {}", it.headers(client, login), serde_json::to_string(&context).unwrap())
+        };
+        let known = sent(it.context_for(client), true);
+        let unknown = sent(it.context_unknown(client), false);
+        for word in ["VISITOR", "ACCOUNT", "SECRET", "authorization"] {
+            assert!(known.contains(word), "{word}");
+            assert!(!unknown.contains(word), "{word}");
+        }
     }
 
     #[test]
