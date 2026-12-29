@@ -63,6 +63,11 @@ enum Act {
     Swells {
         up: f32,
     },
+    /// Somebody has jumped in, at this place of the window.
+    Dives {
+        x: f32,
+        y: f32,
+    },
     /// The lamps go out, and come back on one after the other.
     Lamps,
     /// A ring of metal runs out from the player and breaks into drops. `up`: how far its middle is
@@ -198,6 +203,10 @@ pub fn swells(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Swells { up }, inks }
 }
 
+pub fn dives(key: impl Hash, (x, y): (f32, f32), [foam, shade]: [Color; 2]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Dives { x, y }, inks: [foam, shade, foam] }
+}
+
 pub fn lamps(key: impl Hash, [dark, light]: [Color; 2]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Lamps, inks: [dark, light, light] }
 }
@@ -251,6 +260,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Pool => 900,
                 Face::Gallery => 820,
                 Face::Mercury => 760,
                 Face::Dither => 720,
@@ -272,6 +282,7 @@ impl Flourish {
             Act::Claps { .. } => 1900,
             Act::Deals(_) => 2900,
             Act::Swells { .. } => 1700,
+            Act::Dives { .. } => 1900,
             Act::Lamps => 1700,
             Act::Splashes { .. } => 1500,
             Act::Signs(_) => 3000,
@@ -515,6 +526,10 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         scene(Kind::Swell, &p, &[fade(ink, a)]).paint(r, b);
                     }
                 }
+            }
+            Act::Dives { x, y } => {
+                let p = [s.t, b.width * x, b.height * y];
+                scene(Kind::Dive, &p, &self.inks).paint(r, b);
             }
             Act::Lamps => {
                 let w = b.width;

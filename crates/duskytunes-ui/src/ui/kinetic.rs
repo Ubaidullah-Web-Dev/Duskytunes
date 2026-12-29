@@ -1108,6 +1108,7 @@ impl Kinetic {
         let c = &self.inks;
         match face::now() {
             Face::Cards => vec![c.plain, c.hot],
+            Face::Pool => vec![c.plain, mix(c.plain, c.page, 0.4)],
             Face::Gallery => {
                 vec![face::hall(c.plain, c.plain, c.hot).light, mix(c.hot, c.plain, 0.5)]
             }
@@ -1546,6 +1547,25 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Pool, Some((_, base, wide, size, since))) => {
+                // Rings run away from the strong word, as from anything that floats.
+                if calm {
+                    return;
+                }
+                let k = lands((since - 120.0) / 700.0);
+                if k <= 0.01 {
+                    return;
+                }
+                let room = size * 1.1;
+                let area = Size::new(wide + size * 0.2 + room * 2.0, size * 0.96 + room * 2.0);
+                let gone = 1.0 - 0.6 * lands((since - 900.0) / 2600.0);
+                let foam = alpha(c.plain, 0.5 * k * gone * see);
+                let inks = [foam, alpha(c.dark, 0.34 * k * gone * see)];
+                let loud = crate::ui::viz::flowing().iter().take(6).sum::<f32>() / 6.0;
+                lay(r, eye, &base, v3(0.0, size * 0.03, size * 0.05), area, |r, area| {
+                    scene(Kind::Around, &[room, since / 1000.0, loud, 0.0], &inks).paint(r, area);
+                });
             }
             (Face::Gallery, Some((_, base, wide, size, since))) => {
                 // The strong word is a picture: it gets a frame, and light from a lamp.

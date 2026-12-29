@@ -31,6 +31,11 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        // The red ball that says where not to swim.
+        Face::Pool => {
+            let g = super::faces::pool::basin(l);
+            (g.line, iced::Color::WHITE)
+        }
         Face::Gallery => (l.p.ink, l.p.paper),
         Face::Mercury => (l.p.ink, l.p.paper),
         Face::Dither => (l.p.ink, l.p.paper),

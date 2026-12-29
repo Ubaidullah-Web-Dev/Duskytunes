@@ -149,6 +149,20 @@ pub enum Kind {
     Medal,
     Pool,
     Bound,
+    Water,
+    Deck,
+    Raft,
+    Towel,
+    Lane,
+    Buoys,
+    Basin,
+    Lifebuoy,
+    Wash,
+    Paddling,
+    Filled,
+    Plank,
+    Dive,
+    Around,
     Slab,
     Shine,
     Shaft,
@@ -183,6 +197,7 @@ fn book(i: usize) -> &'static str {
         11 => bound!("dither.wgsl"),
         12 => bound!("mercury.wgsl"),
         13 => bound!("gallery.wgsl"),
+        14 => bound!("pool.wgsl"),
         i if i == BOOKS - 3 => bound!("stage.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
@@ -305,6 +320,20 @@ impl Kind {
             Kind::Medal => (13, 13),
             Kind::Pool => (13, 14),
             Kind::Bound => (13, 15),
+            Kind::Water => (14, 4),
+            Kind::Deck => (14, 5),
+            Kind::Raft => (14, 6),
+            Kind::Towel => (14, 7),
+            Kind::Lane => (14, 8),
+            Kind::Buoys => (14, 9),
+            Kind::Basin => (14, 10),
+            Kind::Lifebuoy => (14, 11),
+            Kind::Wash => (14, 12),
+            Kind::Paddling => (14, 13),
+            Kind::Filled => (14, 14),
+            Kind::Plank => (14, 15),
+            Kind::Dive => (14, 16),
+            Kind::Around => (14, 17),
             Kind::Slab => (BOOKS - 3, 4),
             Kind::Shine => (BOOKS - 3, 5),
             Kind::Shaft => (BOOKS - 3, 6),
@@ -332,6 +361,7 @@ pub fn jumps(f: Face) -> bool {
             | Dither
             | Mercury
             | Gallery
+            | Pool
     )
 }
 
@@ -349,7 +379,7 @@ fn stays(kind: Kind) -> f32 {
             Store::Whole => 0.0,
             _ => 0.012,
         },
-        Kind::Hills | Kind::Land | Kind::Light | Kind::Floor => 0.024,
+        Kind::Hills | Kind::Land | Kind::Light | Kind::Floor | Kind::Water => 0.024,
         _ => 0.0,
     }
 }
@@ -367,7 +397,7 @@ enum Store {
 fn store(kind: Kind) -> Store {
     match kind {
         Kind::Lens => Store::Coarse,
-        Kind::Light => Store::Half,
+        Kind::Light | Kind::Water => Store::Half,
         Kind::Floor
             if matches!(
                 face::now(),
@@ -376,6 +406,7 @@ fn store(kind: Kind) -> Store {
                     | Face::Glass
                     | Face::Mercury
                     | Face::Gallery
+                    | Face::Pool
                     | Face::Material
                     | Face::Cosmos
             ) =>
@@ -389,6 +420,54 @@ fn store(kind: Kind) -> Store {
 /// True while the picture still waits for its shader.
 pub fn waits(kind: Kind) -> bool {
     arrived(kind.place().0) < 1.0
+}
+
+/// The clock of the water in Pool. It slows down with the music, so that nothing jumps when the song
+/// goes on.
+mod tide {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    #[derive(Clone, Copy)]
+    struct Tide {
+        at: f32,
+        rate: f32,
+        goes: bool,
+        last: Option<Instant>,
+    }
+    thread_local! {
+        static TIDE: Cell<Tide> =
+            const { Cell::new(Tide { at: 40.0, rate: 0.0, goes: false, last: None }) };
+    }
+    pub fn set(goes: bool) {
+        TIDE.with(|t| t.set(Tide { goes, ..t.get() }));
+    }
+    pub fn moves() -> bool {
+        TIDE.with(|t| t.get().rate > 0.0)
+    }
+    pub fn now() -> f32 {
+        TIDE.with(|t| {
+            let mut v = t.get();
+            let now = Instant::now();
+            let gone = v.last.map_or(Duration::ZERO, |l| now.saturating_duration_since(l));
+            if gone > Duration::from_millis(2) || v.last.is_none() {
+                let dt = gone.as_secs_f32().min(0.05);
+                let to = if v.goes { 1.0 } else { 0.0 };
+                v.rate += (to - v.rate) * (1.0 - (-dt * 2.2).exp());
+                if !v.goes && v.rate < 0.02 || crate::widgets::fade::still() {
+                    v.rate = 0.0;
+                }
+                v.at = (v.at + dt * v.rate) % 36_000.0;
+                v.last = Some(now);
+                t.set(v);
+            }
+            v.at
+        })
+    }
+}
+/// Whether the water moves, or comes to rest.
+pub fn flood(goes: bool) {
+    tide::set(goes);
 }
 
 #[derive(Debug, Clone)]
@@ -482,7 +561,10 @@ impl Scene {
         // Kind and visibility share a number. Fading each ink instead would leave the pictures
         // with several layers visible for longer than the rest.
         f[4] = number as f32 + seen * 0.5;
-        f[6] = if self.live {
+        let wet = book == Face::Pool as usize + 1 - FIRST;
+        f[6] = if wet {
+            tide::now()
+        } else if self.live {
             START.get_or_init(Instant::now).elapsed().as_secs_f32() % 3600.0
         } else {
             0.0
@@ -506,7 +588,12 @@ impl Scene {
             f[80..112].copy_from_slice(&all[..]);
         }
         let mut bounds = bounds;
-        let mut stays = if self.live { stays(self.kind) } else { f32::INFINITY };
+        let mut stays = match self.kind {
+            // Cheap enough, and a copy of a whole page would take a lot of memory.
+            Kind::Deck => 0.0,
+            kind if self.live || wet && tide::moves() => stays(kind),
+            _ => f32::INFINITY,
+        };
         if let Some(p) = posing::now() {
             // The box it is drawn into, and the picture in there. How large the picture itself is
             // stands where the place of the others does.
@@ -560,6 +647,9 @@ impl Widget<Message, Theme, Renderer> for Scene {
         }
         let frame = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
         if frame && waits(self.kind) {
+            shell.request_redraw();
+        }
+        if frame && self.kind == Kind::Water && !self.live && tide::moves() {
             shell.request_redraw();
         }
         if self.live {

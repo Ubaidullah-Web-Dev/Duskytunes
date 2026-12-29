@@ -200,6 +200,17 @@ impl Look {
                     }
                 }
             }
+            Face::Pool => {
+                // Glasses of water, and the loud ones have the light in them.
+                let w = of(0.64, 42.0);
+                let h = h.max(6.0);
+                let g = crate::face::basin(self.paper, self.ink, c);
+                let lit = if loud || hot { 1.0 } else { 0.0 };
+                let water = if loud || hot { g.water } else { mix(self.paper, g.water, 0.42) };
+                let inks = [water, g.light, g.line];
+                let at = rect(mid - w / 2.0, foot - h, w, h);
+                scene(Kind::Filled, &[lit, i as f32], &inks).paint(r, at);
+            }
             Face::Gallery => {
                 // Plinths. The loud ones are painted.
                 let w = of(0.62, 46.0);

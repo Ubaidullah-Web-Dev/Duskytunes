@@ -45,6 +45,8 @@ enum Manner {
     Gathers,
     /// A drop falls and spreads out until it is a sheet.
     Spreads,
+    /// Comes up out of the water and sways until it lies still.
+    Floats,
     /// Let down on two wires from above.
     Hangs,
     /// A bar races across, and the rest follows behind it.
@@ -66,6 +68,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Pool => (Manner::Floats, 460),
         Face::Gallery => (Manner::Hangs, 380),
         Face::Mercury => (Manner::Spreads, 420),
         Face::Dither => (Manner::Gathers, 360),
@@ -252,8 +255,12 @@ fn uncovered(
                 (c.width, c.height) = (0.0, 0.0);
             }
         }
-        Manner::Grow { .. } | Manner::Tower | Manner::Gathers | Manner::Spreads | Manner::Hangs => {
-        }
+        Manner::Grow { .. }
+        | Manner::Tower
+        | Manner::Gathers
+        | Manner::Spreads
+        | Manner::Hangs
+        | Manner::Floats => {}
     }
     if c.width >= b.width {
         c.width += SHADOW;
@@ -478,6 +485,26 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 iced_wgpu::fading::faded((k - 0.5) / 0.5, || {
                     r.with_layer(*viewport, |r| {
                         c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
+                    });
+                });
+                return;
+            }
+            Manner::Floats => {
+                let left = 1.0 - k;
+                let e = if self.closing { k } else { back(k, 1.9) };
+                let far = (b.height * 0.2).clamp(26.0, 64.0);
+                let side = if self.closing { 0.0 } else { (k * 8.0).sin() * 9.0 * left };
+                let large = 0.965 + 0.035 * e;
+                let (cx, cy) = (b.center_x(), b.center_y());
+                let to = Transformation::translate(side, far * (1.0 - e))
+                    * Transformation::translate(cx * (1.0 - large), cy * (1.0 - large))
+                    * Transformation::scale(large);
+                iced_wgpu::fading::faded((k * 2.4).min(1.0), || {
+                    r.with_layer(*viewport, |r| {
+                        r.with_transformation(to, |r| {
+                            let cursor = mouse::Cursor::Unavailable;
+                            c.draw(t, r, theme, style, layout, cursor, &(*viewport * to.inverse()));
+                        });
                     });
                 });
                 return;

@@ -84,6 +84,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 18: { return strips(v, k); }
         case 19: { return drops(v, k); }
         case 20: { return framed(v, k); }
+        case 21: { return rolling(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -125,6 +126,16 @@ fn drops(v: vec2<f32>, k: f32) -> f32 {
     // Halfway they hang together.
     let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
     return e(d - 0.6 * sin(PI * k));
+}
+/// A soft pennant with a wave through its middle, which parts into two bars.
+fn rolling(v: vec2<f32>, k: f32) -> f32 {
+    let play = four(v, vec2(8.4, 6.4), vec2(18.2, 12.0), vec2(18.2, 12.0), vec2(8.4, 17.6)) - 2.0;
+    let bars = min(reach(v, vec2(8.2, 7.0), vec2(8.2, 17.0)), reach(v, vec2(15.8, 7.0), vec2(15.8, 17.0))) - 2.5;
+    let d = mix(play, bars, ease(0.0, 1.0, k)) - 0.8 * sin(PI * k);
+    if (bare) { return e(d); }
+    let y = 12.0 + 1.05 * sin(v.x * 0.86 + 0.6 + 3.0 * k);
+    let groove = e(abs(v.y - y) - max(0.62, 0.5 / u));
+    return e(d) * (1.0 - groove * ease(0.75, 1.1, u));
 }
 /// A pennant in a thin frame of its own, that is cut into two tall pictures.
 fn framed(v: vec2<f32>, k: f32) -> f32 {
@@ -415,7 +426,8 @@ fn skip(face: i32, v: vec2<f32>) -> f32 {
     }
     bare = true;
     let arrow = turning(face, (v - vec2(9.8, 12.0)) / 0.84 + 12.0, 0.0);
-    bare = false;
+    // A groove in so small a column would only look broken.
+    bare = face == 21;
     var column = 15.9;
     if (face == 4) { column = 7.3; }
     if (abs(v.x - 19.0) > 2.9) { return arrow; }
@@ -569,6 +581,28 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let ring = abs(box(q, vec2(9.4 - 3.4 * g), 0.0)) < 0.5 * g;
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
+        }
+        case 21: {
+            // A board to swim with. It lies in the water and bobs with the music.
+            let sway = 0.05 * sin(t * 1.9) * k * (0.6 + 0.8 * bass());
+            let p = turn(q - vec2(0.0, 0.35 * sin(t * 1.5) * k), -0.09 * (1.0 - h) + sway);
+            let big = 1.0 + 0.035 * h - 0.05 * down;
+            let v_ = p / big;
+            // Round where the arms lie, and nearly straight at the other end.
+            let d = box(v_, vec2(8.7, 9.7), select(3.4, 7.6, v_.y < 0.0)) * big;
+            // Rings around it.
+            var c = none;
+            if (d > 0.0) {
+                let near = 1.0 - clamp(d / 1.9, 0.0, 1.0);
+                c = over(c, vec4(0.0, 0.0, 0.0, 1.0), near * near * 0.28 * ground.a);
+                c = over(c, ground, e(abs(d - 1.3) - 0.22) * (0.25 + 0.4 * h) * (0.55 + 0.45 * sin(t * 3.0 + q.x)));
+            }
+            c = over(c, lit(ground, 0.05 * h), e(d));
+            // Foam in two layers: light above, dark below, and a stripe across its foot.
+            let rim = e(d) * e(-d - 0.9);
+            c = over(c, lit(ground, 0.34), rim * (1.0 - ease(-6.0, 4.0, v_.y)));
+            c = over(c, lit(ground, -0.2), rim * ease(1.0, 9.0, v_.y));
+            return over(c, lit(ground, -0.17), e(abs(v_.y - 7.5) - 0.55) * e(d + 1.6));
         }
         case 20: {
             // A small picture. It hangs a little crooked until somebody comes near.
@@ -932,6 +966,24 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 21: {
+            // Waves that run along the bar, each one as high as its part of the sound.
+            let y = at.y / h;
+            var l = 0.0;
+            for (var i = 0; i < 4; i++) {
+                let n = f32(i);
+                let far = abs(at.x / w - 0.5) * 2.0;
+                let loud = flows(0.03 + 0.24 * n + 0.2 * far);
+                let up = (0.012 + 0.2 * loud) * sin(at.x * (0.012 + 0.004 * n) - t * (1.5 - 0.22 * n) + n * 2.1);
+                let more = 0.03 * sin(at.x * 0.031 + t * 1.1 + n);
+                let d = (y - 0.2 - 0.2 * n - up - more * (0.3 + loud)) * h;
+                // Sharp above, and soft below it.
+                let line = edge(abs(d) - 0.7) * 0.5 + exp(-max(d, 0.0) / 9.0) * step(0.0, d) * 0.24;
+                l += line * (0.2 + 0.95 * loud);
+            }
+            let done = 1.0 - 0.5 * smoothstep(-90.0, 90.0, at.x - x * w);
+            return over(c, a, l * 0.6 * k * done);
+        }
         case 20: {
             // Lamps in a row, and each one is as bright as its part of the sound.
             let n = clamp(round(w / 250.0), 3.0, 8.0);
@@ -1237,6 +1289,17 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 21: {
+            // Four balls on a rope, and a wave runs through below them.
+            var out = 0.0;
+            for (var i = 0; i < 4; i++) {
+                let x_ = (f32(i) - 1.5) * 5.5;
+                let y_ = 3.3 * sin(t * 4.2 - f32(i) * 1.05);
+                out = max(out, e(length(q - vec2(x_, y_)) - 2.35) * select(1.0, 0.5, (i & 1) == 1));
+            }
+            let y = 3.3 * sin(t * 4.2 - (q.x / 5.5 + 1.5) * 1.05);
+            return max(out, e(max(abs(q.y - y) - thin(0.4), abs(q.x) - 10.6)) * 0.5);
+        }
         case 20: {
             // Four strips are put together to a frame, and taken away again in the same order.
             let r = 8.4;
@@ -1360,6 +1423,16 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 21: {
+            // Three waves, as high as it is loud.
+            var d = 99.0;
+            for (var j = 0; j < 3; j++) {
+                let l = heard(0.05 + 0.27 * f32(j));
+                let y = 6.0 + 6.0 * f32(j) + (0.5 + 2.7 * l) * sin(v.x * 0.78 - t * (3.2 - 0.5 * f32(j)) + f32(j) * 1.7);
+                d = min(d, abs(v.y - y) * 0.8 - 1.0);
+            }
+            return e(max(d, abs(v.x - 12.0) - 9.6));
         }
         case 20: {
             // Three lamps, and their light reaches as far as it is loud.

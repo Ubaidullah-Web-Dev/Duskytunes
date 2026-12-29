@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Pool => (54.0, 30.0),
         Face::Gallery => (54.0, 28.0),
         Face::Mercury => (56.0, 30.0),
         Face::Dither => (58.0, 28.0),
@@ -229,6 +230,15 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // A small pool that is filled, and a ball that rolls through it.
+        Face::Pool => {
+            use super::scene::{scene, Kind};
+            let g = crate::face::basin(c.paper, c.ink, c.accent);
+            let dry = mix(c.paper, c.ink, 0.16);
+            let line = if g.night { g.edge } else { mix(c.paper, c.ink, 0.1) };
+            let inks = [g.water, g.light, line, dry, g.red, g.white, alpha(Color::BLACK, 0.34)];
+            scene(Kind::Paddling, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
         // A lamp runs along its track and goes on.
         Face::Gallery => {

@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Pool, People) => "The whole team",
+        (Face::Pool, Lists) => "All the lanes",
+        (Face::Pool, _) => "Dive in",
         (Face::Gallery, People) => "All portraits",
         (Face::Gallery, Lists) => "The whole wall",
         (Face::Gallery, _) => "Into the next room",
@@ -115,6 +118,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Pool => (9.0, 21.0, 15.0),
         Face::Gallery => (9.0, 15.0, 13.0),
         Face::Mercury => (8.0, 17.0, 15.0),
         Face::Dither => (8.0, 2.0, 2.0),
@@ -130,6 +134,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Pool => (10.0, 0.0),
         Face::Gallery => (11.0, 0.0),
         Face::Mercury => (10.0, 0.0),
         Face::Dither => (12.0, 0.0),
@@ -313,6 +318,15 @@ impl<M: Clone> Further<'_, M> {
                 let lit = mix(c.paper, Color::WHITE, 0.16 * k);
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
+            }
+            // A diving board. It gives way under the pointer.
+            Face::Pool => {
+                let g = face::basin(c.paper, c.ink, c.accent);
+                let board = if g.night { mix(g.white, g.deep, 0.08) } else { Color::WHITE };
+                let shade = alpha(Color::BLACK, if g.night { 0.5 } else { 0.3 });
+                let inks = [board, g.red, shade, alpha(g.line, 0.6)];
+                scene(Kind::Plank, &[k, down, 12.0], &inks).paint(r, b.expand(12.0));
+                [face::on(board), g.line]
             }
             // A little card on the wall. Under the pointer a frame is put around it.
             Face::Gallery => {
@@ -504,6 +518,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Pool => waits(Kind::Plank),
                     Face::Gallery => waits(Kind::Bound),
                     Face::Mercury => waits(Kind::Rim),
                     Face::Dither => waits(Kind::Shade),

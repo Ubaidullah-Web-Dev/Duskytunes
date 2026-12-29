@@ -62,6 +62,10 @@ pub struct Drawn<'a> {
     /// As wide as these words are.
     fits: Option<(String, f32, Font)>,
     less: f32,
+    /// How far it is turned.
+    tilt: Option<Box<dyn Fn(Moment) -> f32 + 'a>>,
+    /// It is rolled out from above. The colour of what is still rolled up.
+    rolled: Option<Color>,
 }
 
 /// `paint` gets the moment, and how large the words are.
@@ -82,6 +86,8 @@ pub fn drawn<'a>(kind: Kind, paint: impl Fn(Moment, &[Size]) -> Scene + 'a) -> D
         flows: false,
         fits: None,
         less: 0.0,
+        tilt: None,
+        rolled: None,
     }
 }
 
@@ -123,6 +129,15 @@ impl<'a> Drawn<'a> {
     /// The same for what is large: it follows the music in every frame.
     pub fn flows(mut self, on: bool) -> Self {
         (self.turns, self.runs, self.flows) = (true, on, true);
+        self
+    }
+    /// The picture in it is turned by this around the middle. The scene has to do it itself.
+    pub fn tilts(mut self, angle: impl Fn(Moment) -> f32 + 'a) -> Self {
+        self.tilt = Some(Box::new(angle));
+        self
+    }
+    pub fn unrolls(mut self, back: Color) -> Self {
+        self.rolled = Some(back);
         self
     }
     /// `less`: the empty room beside the letters.
@@ -316,9 +331,6 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
         if !b.expand(self.room).intersects(viewport) {
             return;
         }
-        if let (Some(i), Some(l)) = (&self.inside, layout.children().next()) {
-            i.0.as_widget().draw(&tree.children[0], r, theme, style, l, cursor, viewport);
-        }
         let loud = if s.rate > 0.0 {
             let levels = crate::ui::viz::levels();
             let low = levels.len() / 5;
@@ -330,11 +342,65 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
         };
         let now = Moment { drawn: s.drawn, hot: s.hot.at, turned: s.turned, loud, pace: s.rate };
         let area = b.expand(self.room);
-        let paint = |r: &mut Renderer| (self.paint)(now, &s.sizes()).paint(r, area);
-        match self.inside.is_some().then(|| area.intersection(viewport)).flatten() {
-            // Its lines lie over the picture.
-            Some(clip) => r.with_layer(clip, paint),
-            None => paint(r),
+        let rolling = self.rolled.filter(|_| s.drawn < 1.0);
+        let seen = match rolling {
+            None => *viewport,
+            Some(_) => {
+                let long = area.height * (1.0 - (1.0 - s.drawn).powi(3));
+                let open = Rectangle { height: long, ..area };
+                let Some(open) = open.intersection(viewport) else { return };
+                open
+            }
+        };
+        let viewport = &seen;
+        let all = |r: &mut Renderer| {
+            if let (Some(i), Some(l)) = (&self.inside, layout.children().next()) {
+                let draw = |r: &mut Renderer| {
+                    i.0.as_widget().draw(&tree.children[0], r, theme, style, l, cursor, viewport);
+                };
+                match &self.tilt {
+                    Some(t) => iced_wgpu::tilting::tilted(t(now), b.center(), || draw(r)),
+                    None => draw(r),
+                }
+            }
+            let paint = |r: &mut Renderer| (self.paint)(now, &s.sizes()).paint(r, area);
+            match self.inside.is_some().then(|| area.intersection(viewport)).flatten() {
+                // Its lines lie over the picture.
+                Some(clip) => r.with_layer(clip, paint),
+                None => paint(r),
+            }
+        };
+        match rolling {
+            None => all(r),
+            Some(back) => {
+                r.with_layer(seen, all);
+                let thick = 5.0 + 15.0 * (1.0 - s.drawn);
+                let bounds =
+                    Rectangle { y: (seen.y + seen.height - thick).max(b.y), height: thick, ..b };
+                let roll = |bounds, c: Color, round: f32| {
+                    let border = iced::Border { radius: round.into(), ..iced::Border::default() };
+                    (renderer::Quad { bounds, border, ..renderer::Quad::default() }, c)
+                };
+                r.with_layer(area.expand(20.0), |r| {
+                    let dark = Color { a: 0.24, ..Color::BLACK };
+                    for (q, c) in [
+                        roll(Rectangle { y: bounds.y + 4.0, ..bounds }, dark, thick / 2.0),
+                        roll(bounds, back, thick / 2.0),
+                        roll(
+                            Rectangle {
+                                y: bounds.y + thick * 0.2,
+                                height: thick * 0.22,
+                                x: bounds.x + 3.0,
+                                width: (bounds.width - 6.0).max(1.0),
+                            },
+                            Color { a: 0.45, ..Color::WHITE },
+                            thick * 0.11,
+                        ),
+                    ] {
+                        r.fill_quad(q, c);
+                    }
+                });
+            }
         }
         let k = soft((s.drawn - 0.6) / 0.4);
         for (w, (.., para)) in self.words.iter().zip(&s.set) {

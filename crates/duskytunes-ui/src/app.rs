@@ -1332,6 +1332,7 @@ impl App {
                             | Face::Dither
                             | Face::Mercury
                             | Face::Gallery
+                            | Face::Pool
                     );
                 self.lyrics.held = false;
             }

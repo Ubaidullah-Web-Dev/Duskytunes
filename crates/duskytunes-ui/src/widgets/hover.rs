@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Pool => (380.0, 1.0),
             Face::Gallery => (300.0, 1.0),
             Face::Mercury => (320.0, 2.0),
             Face::Dither => (300.0, 2.0),
@@ -353,6 +354,14 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Pool => {
+                // Water runs over the row from where the pointer is.
+                use super::scene::{scene, Kind};
+                let g_at = g.x.at;
+                let g = crate::face::basin(self.ground, self.ink, self.accent);
+                let inks = [clear(g.water, if g.night { 0.3 } else { 0.17 }), clear(g.light, 0.6)];
+                scene(Kind::Wash, &[g_at - b.x, k], &inks).paint(r, b);
             }
             Face::Gallery => {
                 // A lamp follows the pointer along the row.

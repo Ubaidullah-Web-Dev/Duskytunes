@@ -31,6 +31,7 @@ pub enum Face {
     Dither,
     Mercury,
     Gallery,
+    Pool,
 }
 use Face::*;
 
@@ -96,6 +97,68 @@ pub const PLAN_BOLD: Font = Font::with_name("Dt Plan Bold");
 pub const WALL: Font = face("Dt Wall", Weight::Normal);
 pub const LABEL: Font = face("Dt Label", Weight::Medium);
 pub const LABEL_BOLD: Font = face("Dt Label", Weight::Bold);
+/// Painted on the wall of a pool, and what is read beside it.
+pub const SWIM: Font = face("Dt Swim", Weight::Normal);
+pub const LANE: Font = face("Dt Lane", Weight::Medium);
+pub const LANE_BOLD: Font = face("Dt Lane", Weight::Bold);
+/// What a swimming pool is made of. The water has the colour of the accent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Basin {
+    pub water: Color,
+    pub deep: Color,
+    /// The lines on its ground, and the light on them.
+    pub line: Color,
+    pub light: Color,
+    /// The gaps between the stones beside it, and the white ones at its edge.
+    pub joint: Color,
+    pub edge: Color,
+    pub red: Color,
+    pub white: Color,
+    /// What is loud on the water.
+    pub sun: Color,
+    pub shade: Color,
+    pub skin: Color,
+    pub suit: Color,
+    pub night: bool,
+}
+pub fn basin(paper: Color, ink: Color, accent: Color) -> Basin {
+    use crate::theme::{deep, from_hsl, to_hsl};
+    let night = luma(paper) < luma(ink);
+    let turquoise = hex("#1298bf");
+    let (h, s, _) = to_hsl(accent);
+    // Nobody swims in brown or red water. Such an accent goes into the rope instead.
+    let warm = !(0.23..0.94).contains(&h);
+    let own = if s < 0.12 || warm { turquoise } else { from_hsl(h, s.clamp(0.5, 0.86), 0.42) };
+    let own = mix(own, turquoise, 0.18);
+    let red = match (warm && s >= 0.12, night) {
+        (true, _) => from_hsl(h, s.clamp(0.7, 0.9), if night { 0.6 } else { 0.52 }),
+        (false, false) => hex("#d8402a"),
+        (false, true) => hex("#ef5b40"),
+    };
+    let (hue, _, _) = to_hsl(own);
+    let light = mix(from_hsl(hue, 0.7, 0.86), Color::WHITE, 0.45);
+    let sun = hex("#ffe08a");
+    let (water, low, line) = if night {
+        (deep(own, 4.6), deep(mix(own, Color::BLACK, 0.4), 11.5), deep(own, 14.5))
+    } else {
+        (deep(own, 3.2), deep(own, 6.2), deep(own, 9.0))
+    };
+    Basin {
+        water,
+        deep: low,
+        line: Color { a: if night { 0.8 } else { 0.86 }, ..line },
+        light,
+        joint: mix(paper, if night { Color::BLACK } else { ink }, if night { 0.45 } else { 0.2 }),
+        edge: if night { mix(paper, ink, 0.34) } else { mix(paper, Color::WHITE, 0.82) },
+        red,
+        white: if night { mix(ink, Color::WHITE, 0.2) } else { Color::WHITE },
+        sun,
+        shade: Color { a: if night { 0.5 } else { 0.3 }, ..mix(line, Color::BLACK, 0.5) },
+        skin: hex(if night { "#a06544" } else { "#b9764f" }),
+        suit: mix(line, Color::BLACK, 0.35),
+        night,
+    }
+}
 /// The little card beside a picture.
 pub fn label_card(paper: Color, ink: Color, accent: Color) -> Color {
     if luma(paper) < luma(ink) {
@@ -189,9 +252,9 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 21] = [
+    pub const ALL: [Face; 22] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
-        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury, Gallery,
+        Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool,
     ];
 
     pub fn key(self) -> &'static str {
@@ -217,6 +280,7 @@ impl Face {
             Dither => "dither",
             Mercury => "mercury",
             Gallery => "gallery",
+            Pool => "pool",
         }
     }
     pub fn name(self) -> &'static str {
@@ -242,6 +306,7 @@ impl Face {
             Dither => "Dither",
             Mercury => "Mercury",
             Gallery => "Gallery",
+            Pool => "Pool",
         }
     }
     /// What it draws to the sound on its home page.
@@ -268,6 +333,7 @@ impl Face {
             Dither => "the dots",
             Mercury => "the liquid metal",
             Gallery => "the lamps",
+            Pool => "the water",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -297,6 +363,7 @@ impl Face {
             Dither => "Covers in two colours, until you point at them",
             Mercury => "Liquid metal that flows around your music",
             Gallery => "A museum, and every cover hangs in a frame",
+            Pool => "Covers float on the water, and somebody swims along with the song",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -330,6 +397,7 @@ impl Face {
             Blueprint => cut!("DtPlan-Regular", "DtPlan-Bold"),
             Dither => cut!("DtGrain-Regular", "DtShade-Medium", "DtShade-SemiBold"),
             Gallery => cut!("DtWall-Regular", "DtLabel-Medium", "DtLabel-Bold"),
+            Pool => cut!("DtSwim-Regular", "DtLane-Medium", "DtLane-Bold"),
             Mercury => {
                 cut!("DtChrome-ExtraBold", "DtChrome-Bold", "DtShade-Medium", "DtShade-SemiBold")
             }
@@ -358,6 +426,7 @@ impl Face {
             Dither => SHADE,
             Mercury => SHADE,
             Gallery => LABEL,
+            Pool => LANE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -383,6 +452,7 @@ impl Face {
             Dither => SHADE_BOLD,
             Mercury => SHADE_BOLD,
             Gallery => LABEL_BOLD,
+            Pool => LANE_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -408,6 +478,7 @@ impl Face {
             Dither => GRAIN,
             Mercury => CHROME,
             Gallery => WALL,
+            Pool => SWIM,
         })
     }
 
@@ -418,6 +489,7 @@ impl Face {
             Lithic => return None,
             Mercury => (14.0, 26.0),
             Gallery => (2.0, 3.0),
+            Pool => (8.0, 14.0),
             Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
@@ -529,6 +601,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // Warm stone around the water, and the same place in the evening.
+            Pool => (
+                ["#e9dfcb", "#f8f3e8", "#1f2a2e", "#5a6062", "#0a6488", "#ffffff", "#0a6488"],
+                ["#141d23", "#1f2b33", "#eef4f5", "#a3b3ba", "#5cc8e6", "#05222e", "#5cc8e6"],
             ),
             // A plastered wall by day, and after closing time when only the lamps are on.
             Gallery => (
@@ -675,6 +752,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // Towels in the sun.
+            Pool if t.paper_dark() => {
+                ["#5cc8e6", "#ff7a5e", "#f3c862", "#7fd0ae", "#ffa27a", "#9db4f0"]
+            }
+            Pool => ["#0a6488", "#c93a24", "#b07a12", "#2c7a62", "#c2603a", "#3a4f8f"],
             // The paints of an old master.
             Gallery if t.paper_dark() => {
                 ["#e87b60", "#d9b36a", "#8fb3c7", "#a9ba86", "#cf9db0", "#c9b79c"]

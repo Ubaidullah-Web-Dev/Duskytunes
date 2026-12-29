@@ -219,7 +219,8 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
 }
 
 pub fn focus(app: &App) -> El<'_> {
-    let l = &app.look;
+    let wet = super::faces::pool::afloat(&app.look);
+    let l = if crate::face::now() == Face::Pool { &wet } else { &app.look };
     let Some(now) = &app.pb.now else { return space().into() };
     let t = Track(now);
     let (w, h) = (app.size.width, app.size.height);
@@ -384,6 +385,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Dither
             | Face::Mercury
             | Face::Gallery
+            | Face::Pool
     );
     let behind: El = match &app.room {
         _ if own => {

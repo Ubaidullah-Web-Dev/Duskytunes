@@ -273,6 +273,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Pool => pool(p, s),
         Face::Gallery => gallery(p, s),
         Face::Mercury => mercury(p, s),
         Face::Dither => dither(p, s),
@@ -1113,6 +1114,229 @@ fn dither(p: &mut Print<'_>, s: &Spec) {
     let (b, _) =
         p.fit(&words(s), face::GRAIN, room, if tall { 190.0 } else { 150.0 }, 0.98, Side::Left);
     p.put(&b, M, top + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
+}
+
+/// The net of light on the ground of a pool, as in `scenes/pool.wgsl`.
+fn caustic(x: f32, y: f32, time: f32) -> f32 {
+    let q = (x * 0.0125 - 236.0, y * 0.0125 - 243.0);
+    let t = time * 0.42 + 21.0;
+    let (mut i, mut c) = (q, 1.0);
+    for n in 1..5 {
+        let a = t * (1.0 - 3.5 / n as f32);
+        i = (q.0 + (a - i.0).cos() + (a + i.1).sin(), q.1 + (a - i.1).sin() + (a + i.0).cos());
+        c += 1.0 / (q.0 * 0.005 / (i.0 + a).sin()).hypot(q.1 * 0.005 / (i.1 + a).cos());
+    }
+    let c = 1.17 - (c / 4.0f32).powf(1.4);
+    c.powi(8).min(1.0)
+}
+/// Water down to `high`, and stone below it. `calm`: how much less light there is, at a place.
+pub fn water(p: &mut Print<'_>, s: &Spec, high: f32, calm: impl Fn(f32, f32) -> f32) {
+    let g = face::basin(s.paper, s.ink, s.accent);
+    let edge = 26.0;
+    let u = 1.5;
+    p.all(|x, y| {
+        if y < high {
+            let (a, b) = (x / u, y / u);
+            let ox = (b * 0.021 + 1.7 * (a * 0.0087).sin()).sin() * 3.4 + (b * 0.052).sin() * 1.5;
+            let oy = (a * 0.019 + 1.9 * (b * 0.0093).sin()).sin() * 3.2 + (a * 0.047).sin() * 1.5;
+            let (vx, vy) = (x + ox * u, y + oy * u);
+            let quiet = calm(x, y);
+            let mut c = mix(g.water, g.deep, 0.16 * (1.0 - y / high) + 0.34 * quiet);
+            let tile = 84.0;
+            let gap = |v: f32| (0.5 - ((v / tile).rem_euclid(1.0) - 0.5).abs()) * tile;
+            let joint = (1.6 - gap(vx).min(gap(vy))).clamp(0.0, 1.0);
+            c = mix(c, g.light, joint * 0.13);
+            let net = caustic(a + ox * 0.3, b + oy * 0.3, 3.0);
+            c = mix(
+                c,
+                g.light,
+                (net * (if g.night { 0.5 } else { 0.7 }) * (1.0 - 0.7 * quiet)).min(1.0),
+            );
+            return (c, 1.0);
+        }
+        if y < high + edge {
+            let gap = (x / 144.0).rem_euclid(1.0) * 144.0;
+            let line = f32::from(gap < 2.0 || y > high + edge - 2.5);
+            let dark = (1.0 - (y - high) / 10.0).max(0.0) * 0.12;
+            return (mix(mix(g.edge, g.joint, line * 0.8), Color::BLACK, dark), 1.0);
+        }
+        let (wide, tall) = (230.0, 142.0);
+        let row = ((y - high - edge) / tall).floor();
+        let along = x + wide * 0.5 * row.rem_euclid(2.0);
+        let i = (along / wide).floor();
+        let (fx, fy) = (along - i * wide, y - high - edge - row * tall);
+        let near = fx.min(wide - fx).min(fy.min(tall - fy));
+        let tone = (chance(i as i32 + 7, row as i32) - 0.5) * 0.05
+            + (chance(x as i32, y as i32) - 0.5) * 0.03;
+        let to = if tone > 0.0 { Color::WHITE } else { Color::BLACK };
+        (mix(mix(s.paper, to, tone.abs()), g.joint, f32::from(near < 1.5)), 1.0)
+    });
+}
+/// A lane rope from edge to edge, with the balls in two colours up to `x`, and in two others after it.
+pub fn rope(p: &mut Print<'_>, s: &Spec, y: f32, to: f32) {
+    let g = face::basin(s.paper, s.ink, s.accent);
+    let one = 21.0;
+    let n = (p.w / one).ceil() as usize + 1;
+    p.rect((0.0, y - 1.0, p.w, 2.0), g.line);
+    for i in 0..n {
+        let x = i as f32 * one;
+        let sway = (x * 0.012).sin() * 3.0;
+        p.plate((x + 1.0, y + sway + 20.0, one - 2.0, 9.0), 4.0, alpha(g.shade, 0.22));
+    }
+    for i in 0..n {
+        let x = i as f32 * one;
+        let sway = (x * 0.012).sin() * 3.0;
+        let first = i % 4 < 2;
+        let c = match (x < to, first) {
+            (true, true) => g.red,
+            (false, true) => g.line,
+            _ => g.white,
+        };
+        let at = (x + 1.0, y + sway - 8.5, one - 2.0, 17.0);
+        p.plate(at, 7.0, Color { a: 1.0, ..mix(c, Color::BLACK, 0.12) });
+        p.plate((at.0, at.1, at.2, 13.5), 6.5, Color { a: 1.0, ..c });
+        p.plate((at.0 + 4.0, at.1 + 2.5, at.2 - 9.0, 3.0), 1.5, alpha(Color::WHITE, 0.5));
+    }
+}
+/// Somebody who swims to the right, with one arm ahead. `k`: how many pixels one unit has.
+fn swimmer(p: &mut Print<'_>, s: &Spec, (x, y): (f32, f32), k: f32) {
+    let g = face::basin(s.paper, s.ink, s.accent);
+    let limb = |u: f32, v: f32, a: (f32, f32), b: (f32, f32), ra: f32, rb: f32| {
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let t = (((u - a.0) * ex + (v - a.1) * ey) / (ex * ex + ey * ey).max(0.01)).clamp(0.0, 1.0);
+        (u - a.0 - ex * t).hypot(v - a.1 - ey * t) - ra - (rb - ra) * t
+    };
+    let all = (x - 70.0 * k, y - 34.0 * k, 125.0 * k, 90.0 * k);
+    let legs = move |u: f32, v: f32| {
+        limb(u, v, (-24.0, -3.9), (-61.0, -5.0), 4.4, 1.9).min(limb(
+            u,
+            v,
+            (-24.0, 3.9),
+            (-61.0, 4.4),
+            4.4,
+            1.9,
+        ))
+    };
+    let chest = move |u: f32, v: f32| {
+        limb(u, v, (8.0, -5.0), (8.0, 5.0), 5.0, 5.0).min(limb(
+            u,
+            v,
+            (8.0, 0.0),
+            (-24.0, 0.0),
+            9.4,
+            6.8,
+        ))
+    };
+    let arms = move |u: f32, v: f32| {
+        let ahead = limb(u, v, (12.0, -8.0), (27.0, -14.0), 3.7, 3.0).min(limb(
+            u,
+            v,
+            (27.0, -14.0),
+            (43.0, -13.0),
+            3.0,
+            2.2,
+        ));
+        let back = limb(u, v, (6.0, 9.0), (-6.0, 17.0), 3.7, 3.0).min(limb(
+            u,
+            v,
+            (-6.0, 17.0),
+            (-20.0, 16.0),
+            3.0,
+            2.2,
+        ));
+        ahead.min(back)
+    };
+    let skin = move |u: f32, v: f32| legs(u, v).min(chest(u, v)).min(arms(u, v));
+    let on = move |px: f32, py: f32| ((px - x) / k, (py - y) / k);
+    for i in 0..5 {
+        let grow = 3.0 - 1.5 * i as f32;
+        let low = move |px: f32, py: f32| {
+            let (u, v) = on(px, py);
+            (skin(u - 6.0, v - 24.0) - grow) * k
+        };
+        p.fill(all, low, alpha(g.shade, 0.09));
+    }
+    for (i, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let wake = move |px: f32, py: f32| {
+            let (u, v) = on(px, py);
+            let far = -u - 6.0;
+            let line = (v * side - 14.0 - far * 0.2 - (far * 0.13 + i as f32).sin() * 1.8).abs();
+            (line - 1.2).max(-far).max(far - 62.0) * k
+        };
+        p.fill((x - 90.0 * k, all.1, 120.0 * k, all.3), wake, alpha(g.white, 0.45));
+    }
+    p.fill(
+        all,
+        move |px, py| {
+            let (u, v) = on(px, py);
+            skin(u, v) * k
+        },
+        g.skin,
+    );
+    let suit = move |px: f32, py: f32| {
+        let (u, v) = on(px, py);
+        chest(u, v).min(legs(u, v)).max((u + 23.5).abs() - 9.5) * k
+    };
+    p.fill(all, suit, g.suit);
+    let cap = move |px: f32, py: f32| {
+        let (u, v) = on(px, py);
+        (((u - 20.0) / 8.4).hypot(v / 6.9) - 1.0) * 7.0 * k
+    };
+    p.fill(all, cap, g.red);
+    let shine = move |px: f32, py: f32| {
+        let (u, v) = on(px, py);
+        (limb(u, v, (15.6, -2.4), (23.0, -2.6), 0.8, 0.8)) * k
+    };
+    p.fill(all, shine, alpha(Color::WHITE, 0.55));
+}
+/// The cover on a raft, turned a little. `n`: how wide the raft is.
+fn afloat(p: &mut Print<'_>, s: &Spec, at: (f32, f32), n: f32, turn: f32) {
+    let g = face::basin(s.paper, s.ink, s.accent);
+    let rim = (n * 0.045).round();
+    let air = if g.night { mix(g.white, g.deep, 0.1) } else { Color::from_rgb8(253, 251, 246) };
+    laid(p, (n, n), at, turn, air, |p| {
+        let r = (rim, rim, n - 2.0 * rim, n - 2.0 * rim);
+        p.rect((rim * 0.45, rim * 0.45, n - rim * 0.9, n - rim * 0.9), mix(air, Color::BLACK, 0.1));
+        p.rect((rim * 0.55, rim * 0.55, n - rim * 1.1, n - rim * 1.1), air);
+        p.cover(s, r, boxed(r, 0.0), 0);
+    });
+}
+/// A pool from above: the cover floats, the line of the song is on the water, and somebody swims.
+fn pool(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let g = face::basin(s.paper, s.ink, s.accent);
+    let tall = h > 1500.0;
+    let high = h - if tall { 330.0 } else { 176.0 };
+    let n = if tall { 600.0 } else { (h * 0.36).min(440.0) };
+    let top = if tall { 150.0 } else { M * 0.86 };
+    let from = top + n + if tall { 100.0 } else { 52.0 };
+    let lane = if tall { 190.0 } else { 118.0 };
+    let foot = high - lane;
+    water(p, s, high, |x, y| {
+        let near = ((y - from + 90.0) / 120.0).clamp(0.0, 1.0);
+        near * (1.0 - ((x - w * 0.8) / 260.0).clamp(0.0, 1.0))
+            * (1.0 - ((y - foot) / 50.0).clamp(0.0, 1.0))
+    });
+    afloat(p, s, (w - M - n / 2.0 - 10.0, top + n / 2.0), n, 4.0);
+    let left = w - 2.0 * M - n - 40.0;
+    let own = p.one("Duskytunes", face::LANE_BOLD, 32.0, left, Side::Left);
+    p.put(&own, M, top, g.white);
+    let room = (w - 2.0 * M, foot - from);
+    let most = if tall { 170.0 } else { 118.0 };
+    let (b, size) = p.fit(&words(s), face::SWIM, room, most, 1.04, Side::Left);
+    let y = from + (room.1 - b.tall).max(0.0) * 0.4;
+    p.put(&b, M + size * 0.05, y + size * 0.1, alpha(g.shade, 0.3));
+    p.put(&b, M, y, g.white);
+    let to = w * 0.6;
+    let k = if tall { 2.1 } else { 1.35 };
+    rope(p, s, high - 42.0, to);
+    swimmer(p, s, (to - 26.0 * k, high - lane * 0.62 - 8.0), k);
+    let across = w - 2.0 * M;
+    let title = p.one(&s.title, face::LANE_BOLD, 40.0, across, Side::Left);
+    let by = p.one(&s.artists, face::LANE, 33.0, across, Side::Left);
+    let y = high + 26.0 + (h - high - 26.0 - title.tall - by.tall) / 2.0;
+    p.put(&title, M, y, s.ink);
+    p.put(&by, M, y + title.tall, mix(s.ink, s.paper, 0.2));
 }
 
 /// A wall in the light of three lamps, with a board and a floor below it. Gives the height of the wall.
@@ -2333,6 +2557,7 @@ mod tests {
                     (Face::Ink, true) => (c(242, 235, 222), c(24, 20, 16)),
                     (Face::Comic, true) => (c(255, 244, 214), c(17, 17, 17)),
                     (Face::Gallery, true) => (c(211, 205, 194), c(36, 33, 29)),
+                    (Face::Pool, true) => (c(233, 223, 203), c(31, 42, 46)),
                     (_, true) => (c(248, 248, 246), c(17, 17, 17)),
                     _ => (c(20, 18, 24), c(240, 238, 232)),
                 };
@@ -2348,6 +2573,7 @@ mod tests {
                     paper,
                     ink,
                     accent: match f {
+                        Face::Pool => c(10, 100, 136),
                         Face::Material => c(107, 63, 160),
                         Face::Magazine => c(255, 38, 100),
                         Face::Glass => c(44, 20, 80),

@@ -16,6 +16,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 18: { return dither(at, size); }
         case 19: { return mercury(at, size); }
         case 20: { return gallery(at, size); }
+        case 21: { return pool(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -43,6 +44,37 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+/// The corner of a pool. ink: water, light, edge, stone, red, white, skin, line.
+fn pool(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * vec2(0.5, 0.0)) / u;
+    let w = v + vec2(sin(v.y * 0.16), sin(v.x * 0.13)) * 1.6;
+    let g = 0.5 - abs(fract(w / 17.0) - 0.5);
+    var c = over(s.ink[0], s.ink[1], edge((min(g.x, g.y) * 17.0 - 0.5) * u) * 0.24);
+    let net = sin(w.x * 0.21 + 1.9 * sin(w.y * 0.11)) + sin(w.y * 0.24 + 1.7 * sin(w.x * 0.13 + 1.0));
+    c = over(c, s.ink[1], (1.0 - smoothstep(0.0, 0.24, abs(net))) * 0.5);
+    // Somebody swims, seen from above.
+    let p = turn(v - vec2(8.0, 30.0), -0.06);
+    let low = p - vec2(4.0, 9.0);
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), edge((reach(low, vec2(-28.0, 0.0), vec2(9.0, 0.0)) - 4.0) * u) * 0.16);
+    var d = min(reach(p, vec2(-12.0, -2.4), vec2(-34.0, -3.4)) - 1.9, reach(p, vec2(-12.0, 2.4), vec2(-34.0, 2.6)) - 1.9);
+    d = min(d, reach(p, vec2(-12.0, 0.0), vec2(5.0, 0.0)) - 5.2);
+    d = min(d, min(reach(p, vec2(5.0, -4.0), vec2(15.0, -10.0)), reach(p, vec2(15.0, -10.0), vec2(26.0, -9.0))) - 1.8);
+    d = min(d, min(reach(p, vec2(3.0, 4.0), vec2(-3.0, 11.0)), reach(p, vec2(-3.0, 11.0), vec2(-13.0, 11.0))) - 1.8);
+    c = over(c, s.ink[6], edge(d * u));
+    c = over(c, s.ink[7], edge(max(d, abs(p.x + 11.0) - 4.6) * u));
+    c = over(c, s.ink[4], edge((length((p - vec2(11.0, 0.0)) / vec2(1.15, 1.0)) - 4.6) * u));
+    // The rope, and the stone below it.
+    let i = floor(v.x / 6.4);
+    let m = vec2(v.x - (i + 0.5) * 6.4, v.y - 56.0 - sin(v.x * 0.07) * 1.2);
+    let k = i - 4.0 * floor(i * 0.25);
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), edge((abs(m.y - 6.0) - 1.4) * u) * 0.14);
+    c = over(c, select(s.ink[5], s.ink[4], k < 2.0), edge(box(m, vec2(2.9, 2.6), 2.0) * u));
+    c = over(c, s.ink[3], edge((72.0 - v.y) * u));
+    c = over(c, vec4(0.0, 0.0, 0.0, 1.0), edge((abs(fract(v.x / 34.0) - 0.5) * 34.0 - 0.45) * u) * step(80.0, v.y) * 0.16);
+    return over(c, s.ink[2], edge(max(72.0 - v.y, v.y - 79.0) * u));
 }
 
 /// A picture on a wall, and somebody who looks at it. ink: wall, coat, scarf, floor, board, frame,

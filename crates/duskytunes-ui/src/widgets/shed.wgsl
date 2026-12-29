@@ -162,6 +162,20 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Pool: water runs in over everything, with foam at its front.
+        case 21: {
+            let x = (at.x - s.a.x) / size.x;
+            let ahead = 0.16 * exp(-x * x * 9.0) * sin(3.1416 * t);
+            let e = t * t * (3.0 - 2.0 * t);
+            let wave = 0.026 * sin(x * 9.0 + t * 7.0) + 0.014 * sin(x * 21.0 - t * 11.0) + 0.006 * sin(x * 47.0 + t * 17.0);
+            d = size.y * (1.2 - 1.42 * e - ahead + wave) - at.y;
+            // What lies below the shallow part of it is bent.
+            push = 34.0 * exp(-max(d, 0.0) / 40.0) * (1.0 - t);
+            let foam = noise(at.x * 0.06 + t * 5.0, 1.0) + 0.6 * noise(at.x * 0.17 - t * 7.0, 2.0);
+            wide = (10.0 + 30.0 * foam) * smoothstep(0.0, 0.1, t) * (1.0 - t * t);
+            fade = 0.86;
+            rim = vec3(0.95, 0.985, 1.0);
+        }
         // Gallery: the lamps go on one after the other, first where it was pressed, and in their light
         // hangs what is new.
         case 20: {

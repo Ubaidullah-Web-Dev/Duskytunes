@@ -1167,6 +1167,18 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // A rope with balls in two colours, and its shadow in the water.
+        Face::Pool => {
+            let g = face::basin(pic.p.paper, pic.p.ink, pic.accent);
+            moved(1.5, 6.0, pen(alpha(Color::BLACK, 0.13 * c.a), 5.0));
+            moved(0.0, 0.0, pen(alpha(pic.p.ink, 0.4 * c.a), 1.2));
+            let balls = |c, offset| Stroke {
+                line_dash: canvas::LineDash { segments: &[3.0, 21.0], offset },
+                ..pen(c, 7.4)
+            };
+            moved(0.0, 0.0, balls(c, 0));
+            moved(0.0, 0.0, balls(alpha(g.red, c.a), 12));
+        }
         // A picture wire: twisted, and it hangs a little away from the wall.
         Face::Gallery => {
             let [dark, bright] = face::hall(pic.p.paper, pic.p.ink, pic.accent).brass;
@@ -1332,6 +1344,15 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        Face::Pool => {
+            let g = face::basin(pic.p.paper, pic.p.ink, pic.accent);
+            let r = if chosen { 10.0 } else { 8.0 };
+            let low = Point::new(at.x + 1.0, at.y + 3.0);
+            f.fill(&Path::circle(low, r + 0.5), alpha(Color::BLACK, 0.22));
+            f.fill(&Path::circle(at, r), if chosen { g.red } else { c });
+            f.fill(&Path::circle(at, r * 0.6), g.white);
+            f.fill(&Path::circle(at, r * 0.32), if chosen { g.red } else { c });
         }
         // Small pictures that hang on the wire.
         Face::Gallery => {

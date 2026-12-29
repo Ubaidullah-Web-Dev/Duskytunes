@@ -59,7 +59,13 @@ impl Lyrics {
 }
 
 pub fn view(app: &App, sing: Sing) -> El<'_> {
-    let l = &app.look;
+    let wet = super::faces::pool::afloat(&app.look);
+    let l = match sing {
+        Sing::Stage | Sing::Focus | Sing::Mini if crate::face::now() == crate::face::Face::Pool => {
+            &wet
+        }
+        _ => &app.look,
+    };
     let ly = &app.lyrics;
     let now = app.pb.now.as_ref();
     let get = |k: &str| now.map(|n| text(n, k)).unwrap_or_default();

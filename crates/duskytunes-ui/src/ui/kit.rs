@@ -642,7 +642,8 @@ pub fn bare_cover<'a>(
         base: match crate::face::now() {
             crate::face::Face::Scrapbook
             | crate::face::Face::Cards
-            | crate::face::Face::Gallery => plain_art(app, url, px, radius, "music"),
+            | crate::face::Face::Gallery
+            | crate::face::Face::Pool => plain_art(app, url, px, radius, "music"),
             crate::face::Face::Dither => super::faces::dither::own(app, url, px),
             _ => artwork(app, url, px, radius, "music"),
         },
@@ -682,14 +683,44 @@ pub fn plain_art<'a>(
             let l = &app.look;
             alpha(crate::face::hall(l.p.paper, l.p.ink, l.accent).frame, 0.45)
         }
+        crate::face::Face::Pool => alpha(app.look.p.ink, 0.4),
         _ => alpha(Color::WHITE, 0.4),
     };
     let empty = container(icon(placeholder, (px * 0.36).round()).color(c)).center(px);
+    // A plain towel, or the bare ground of a raft.
+    let empty: El = match crate::face::now() {
+        crate::face::Face::Pool => {
+            // As a picture, because it is turned with what it lies on.
+            let ground = crate::theme::mix(app.look.p.paper_lift, app.look.accent, 0.16);
+            let ground = image(one_colour(ground)).width(px).height(px).border_radius(radius);
+            iced::widget::stack![ground.content_fit(iced::ContentFit::Fill), empty].into()
+        }
+        _ => empty.into(),
+    };
     if src.is_empty() {
-        return empty.into();
+        return empty;
     }
     let want = src.clone();
     sensor(empty).key(src).anticipate(200).on_show(move |_| Message::WantArt(want.clone())).into()
+}
+/// A picture that is only this colour. The last one is kept, or it would be sent again every time.
+fn one_colour(c: Color) -> image::Handle {
+    use std::cell::RefCell;
+    thread_local! {
+        static LAST: RefCell<Option<([u8; 4], image::Handle)>> = const { RefCell::new(None) };
+    }
+    let rgba = c.into_rgba8();
+    LAST.with(|l| {
+        let mut l = l.borrow_mut();
+        match &*l {
+            Some((of, pic)) if *of == rgba => pic.clone(),
+            _ => {
+                let pic = image::Handle::from_rgba(1, 1, rgba.to_vec());
+                *l = Some((rgba, pic.clone()));
+                pic
+            }
+        }
+    })
 }
 
 pub fn artwork<'a>(
@@ -722,6 +753,12 @@ pub fn artwork<'a>(
         && radius.top_left < px / 2.0 - 1.0
     {
         return super::faces::gallery::print(app, url, px, placeholder);
+    }
+    if crate::face::now() == crate::face::Face::Pool
+        && px >= 90.0
+        && radius.top_left < px / 2.0 - 1.0
+    {
+        return super::faces::pool::print(app, url, px, placeholder);
     }
     let deco = crate::face::now() == crate::face::Face::Deco;
     let (radius, line) = match deco && px >= 30.0 && radius.top_left.abs() < 1.0e5 {
@@ -805,6 +842,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Pool => (f::LANE_BOLD, 16.0),
         Face::Gallery => (f::LABEL_BOLD, 16.5),
         Face::Mercury => (f::SHADE_BOLD, 16.5),
         Face::Dither => (f::SHADE_BOLD, 16.5),

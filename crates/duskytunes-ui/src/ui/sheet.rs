@@ -258,6 +258,21 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Pool => {
+                // Deep water, so that small words can be read, and a rope above and below them.
+                super::print::water(p, s, h + 40.0, |_, _| 1.0);
+                let g = face::basin(s.paper, s.ink, s.accent);
+                p.fill((0.0, 0.0, w, h), |_, _| -1.0, alpha(g.deep, 0.56));
+                super::print::rope(p, s, 46.0, w * 0.62);
+                Dress {
+                    area: (M, M + 6.0, w - 2.0 * M, h - 2.0 * M),
+                    ink: g.white,
+                    quiet: mix(g.white, g.deep, 0.22),
+                    accent: g.sun,
+                    num: face::LANE_BOLD,
+                    ..plain(face::SWIM, face::LANE)
+                }
+            }
             Face::Gallery => {
                 // One large picture, and the words are what it shows.
                 super::print::museum(p, s, 0.0, [0.16, 0.5, 0.84]);
@@ -419,6 +434,13 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     let empty = mix(s.paper, s.ink, 0.14);
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
+        Face::Pool => {
+            let g = face::basin(s.paper, s.ink, s.accent);
+            p.plate(at, n * 0.05, Color { a: 1.0, ..g.white });
+            let t = (n * 0.035).clamp(2.0, 9.0);
+            let at = (x + t, y + t, n - 2.0 * t, n - 2.0 * t);
+            p.picture(pic, empty, at, super::print::boxed(at, 2.0), 0);
+        }
         Face::Gallery => {
             p.rect(at, face::hall(s.paper, s.ink, s.accent).frame);
             let t = (n * 0.03).clamp(2.0, 9.0);

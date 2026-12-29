@@ -38,6 +38,14 @@ pub enum Rail {
     Ridge {
         seed: f32,
     },
+    /// A lane with its rope, and somebody who swims in it. `over`: how far the rope runs on over both
+    /// ends. `strip`: with water of its own.
+    Lane {
+        pool: crate::face::Basin,
+        over: f32,
+        swims: bool,
+        strip: bool,
+    },
     /// The way along a wall, and somebody walks it. `hangs`: with little pictures on the wall.
     Visit {
         coat: Color,
@@ -99,6 +107,11 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
+            Rail::Lane { over, .. } if over > 0.0 => (0.0, 0.0),
+            Rail::Lane { swims, .. } => {
+                let long = if swims { swimmer(b).1 } else { 14.0 };
+                (long * 0.7, long * 0.28)
+            }
             Rail::Visit { .. } => (steps_in(b), steps_in(b)),
             Rail::Stream => (flow_end(b.width), flow_end(b.width)),
             Rail::Straight { .. } => (26.0, 14.0),
@@ -110,6 +123,12 @@ impl Rail {
 /// So that whoever walks there is never cut off.
 fn steps_in(b: Rectangle) -> f32 {
     (b.height * 0.26).clamp(8.0, 44.0)
+}
+
+/// How thick the balls of a lane are, and how long whoever swims there.
+fn swimmer(b: Rectangle) -> (f32, f32) {
+    let one = (b.height * 0.17).clamp(8.0, 15.0);
+    (one, ((b.height - one * 2.5) / 0.5).clamp(18.0, 210.0))
 }
 
 pub struct Seek<'a> {
@@ -244,11 +263,14 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Ridge { .. }) && waits(Kind::Ridge)
                     || self.rail == Rail::Stream && waits(Kind::Stream)
                     || matches!(self.rail, Rail::Visit { .. }) && waits(Kind::Visit)
+                    || matches!(self.rail, Rail::Lane { .. }) && waits(Kind::Lane)
                 {
                     shell.request_redraw();
                 }
-                if matches!(self.rail, Rail::Ridge { .. } | Rail::Stream | Rail::Visit { .. })
-                    && self.run > 0.0
+                if matches!(
+                    self.rail,
+                    Rail::Ridge { .. } | Rail::Stream | Rail::Visit { .. } | Rail::Lane { .. }
+                ) && self.run > 0.0
                 {
                     if let Some(a) = crate::ui::viz::beat(true, event) {
                         shell.request_redraw_at(a.into_inner().1);
@@ -290,6 +312,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 | Rail::Ridge { .. }
                 | Rail::Stream
                 | Rail::Visit { .. }
+                | Rail::Lane { .. }
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -415,6 +438,64 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let p = [at, k, near, cell, seed, live, 4.0];
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
+            }
+            Rail::Lane { pool, over, swims, strip } => {
+                let (from, to) = self.rail.ends(b);
+                let wide = b.width - from - to;
+                let (one, long) = swimmer(b);
+                let near = if k > 0.0 && !s.held { over + from + wide * s.at } else { -1.0 };
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                if strip {
+                    let round = (b.height / 2.0).min(16.0);
+                    let edge = Border { radius: (round + 3.0).into(), ..Border::default() };
+                    let q = renderer::Quad {
+                        bounds: b.expand(3.0),
+                        border: edge,
+                        ..renderer::Quad::default()
+                    };
+                    r.fill_quad(q, pool.edge);
+                    let p = [15.0, -400.0, -400.0, 0.34, 0.0, 0.0, 0.0, 3.0];
+                    let inks = [pool.water, pool.deep, pool.line, pool.light];
+                    scene(Kind::Water, &p, &inks).round(round).live(live > 0.0).paint(r, b);
+                }
+                let area = Rectangle { x: b.x - over, width: b.width + 2.0 * over, ..b };
+                let rope = if swims { b.height - one * 2.0 } else { b.height * 0.46 };
+                let swim = if swims { (rope - one * 0.5) / 2.0 } else { -1.0 };
+                let x = over + from + wide * at;
+                let p = [x, k, near, live, over, rope, swim, long];
+                let inks = [
+                    pool.red,
+                    pool.white,
+                    pool.line,
+                    alpha(pool.white, 0.8),
+                    pool.skin,
+                    pool.suit,
+                    pool.white,
+                    pool.shade,
+                ];
+                let draw =
+                    |r: &mut Renderer| scene(Kind::Lane, &p, &inks).live(live > 0.0).paint(r, area);
+                // Above its own water.
+                if strip {
+                    r.with_layer(area, draw);
+                } else {
+                    draw(r);
+                }
+                if !swims {
+                    // The large ball that is pushed.
+                    let d = one * 1.25 + 3.0 * k;
+                    let at = Rectangle {
+                        x: area.x + x - d / 2.0,
+                        y: b.y + rope - d / 2.0,
+                        width: d,
+                        height: d,
+                    };
+                    let border = Border { radius: (d / 2.0).into(), color: pool.red, width: 2.5 };
+                    r.with_layer(at.expand(4.0), |r| {
+                        let q = renderer::Quad { bounds: at, border, ..renderer::Quad::default() };
+                        r.fill_quad(q, pool.white);
+                    });
+                }
             }
             Rail::Visit { coat, mat, shade, hangs } => {
                 let end = steps_in(b);

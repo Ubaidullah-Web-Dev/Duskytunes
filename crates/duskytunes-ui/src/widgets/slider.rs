@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Pool => 10.0,
         Face::Gallery => 10.0,
         Face::Mercury => 11.0,
         Face::Dither => 8.0,
@@ -67,7 +68,8 @@ pub fn height() -> f32 {
         | Face::Blueprint
         | Face::Dither
         | Face::Mercury
-        | Face::Gallery => 26.0,
+        | Face::Gallery
+        | Face::Pool => 26.0,
         _ => 20.0,
     }
 }
@@ -78,6 +80,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Pool => Kind::Buoys,
         Face::Gallery => Kind::Nail,
         Face::Mercury => Kind::Bead,
         Face::Dither => Kind::Sift,
@@ -422,6 +425,20 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Pool => {
+            // A rope with balls, and the large one is pushed.
+            let touched = k.max(f32::from(held));
+            let p = [10.0, long - 10.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
+            let g = face::basin(c.paper, c.ink, c.accent);
+            let paint = alpha(c.accent, 1.0);
+            let quiet = [mix(c.paper, c.ink, 0.3), mix(c.paper, c.ink, 0.16)];
+            let shade = alpha(Color::BLACK, 0.3);
+            // Two colours that can be told apart.
+            let warm = !(0.23..0.94).contains(&crate::theme::to_hsl(c.accent).0);
+            let other = if warm { g.white } else { g.red };
+            let inks = [paint, other, quiet[0], quiet[1], g.white, g.red, shade];
+            super::scene::scene(Kind::Buoys, &p, &inks).paint(h.r, h.b);
         }
         Face::Gallery => {
             let touched = k.max(f32::from(held));

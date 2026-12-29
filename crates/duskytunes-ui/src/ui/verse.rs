@@ -899,6 +899,33 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Pool => {
+                // A lane rope below the line. Its balls turn red as far as it is sung.
+                use crate::widgets::scene::{scene, Kind};
+                if clear < 0.004 {
+                    return;
+                }
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let light = theme::luma(self.ground) < theme::luma(self.ink);
+                let dark = if light { Color::BLACK } else { self.ink };
+                let rest = mix(self.ground, dark, 0.42);
+                let long = if self.song.guess { 1.0 } else { done };
+                let rope = Rectangle {
+                    x: area.x + pad * 0.6,
+                    y: area.y + area.height - 7.0,
+                    width: area.width - pad * 1.2,
+                    height: 20.0,
+                };
+                let p = [rope.width * long, 0.0, -1.0, 0.0, 0.0, 6.0, -1.0, 0.0];
+                let white = if light { Color::WHITE } else { mix(self.ground, self.accent, 0.3) };
+                let white = alpha(white, clear);
+                let rest = alpha(rest, clear);
+                let none = Color::TRANSPARENT;
+                let shade = alpha(Color::BLACK, 0.2 * clear);
+                let inks = [alpha(self.accent, clear), white, rest, white, none, none, none, shade];
+                scene(Kind::Lane, &p, &inks).paint(r, rope);
+                return;
+            }
             Face::Gallery => {
                 // A lamp shines on the line, and a thin line below it says how far it is.
                 use crate::widgets::scene::{scene, Kind};
@@ -1394,6 +1421,7 @@ impl Verse {
                     | Face::Dither
                     | Face::Mercury
                     | Face::Gallery
+                    | Face::Pool
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1470,6 +1498,8 @@ pub enum Voice {
     Drafted(Color),
     /// Made of dots until it is sung. The colour is the paper that shows between them.
     Develops(Color),
+    /// Every word comes up out of the water when it is sung. The colour of its shadow on the ground.
+    Surfaces(Color),
     /// A lamp follows the voice, and what it has shone on can be read. The colour of its light.
     Lit(Color),
     /// Filled with metal as it is sung: the darkest and the brightest tone of the letters.
@@ -2299,6 +2329,12 @@ impl Sung {
         };
         let since = ms - w.from;
         if since < 0.0 {
+            if let Voice::Surfaces(_) = self.voice {
+                // Below the surface everything is a little lower and moves a little.
+                let sway = ((ms / 900.0) as f32 + at.x * 0.02).sin() * size * 0.012;
+                let at = Point::new(at.x + sway, at.y + size * 0.05);
+                return r.fill_paragraph(p.para.raw(), at, alpha(wait, wait.a * come), clip);
+            }
             if let Voice::Drafted(paper) = self.voice {
                 return self.hollow(r, p, at, size, (wait, paper), come, clip);
             }
@@ -2320,6 +2356,31 @@ impl Sung {
                     put(r, wait, 1.0, clip);
                 }
                 put(r, ink, 1.0, if done >= 1.0 { clip } else { part });
+            }
+            Voice::Surfaces(shade) => {
+                let u = (since / 520.0) as f32;
+                let up = soft(u);
+                // Up, a little too far, and it bobs once.
+                let bob = (u * 5.2).sin() * (-u * 1.9).exp() * size * 0.05;
+                let at = Point::new(at.x, at.y + size * 0.05 * (1.0 - up) - bob);
+                let low = Point::new(at.x + size * 0.05 * up, at.y + size * 0.13 * up);
+                let dark = alpha(shade, shade.a * up * come);
+                r.fill_paragraph(p.para.raw(), low, dark, clip);
+                r.fill_paragraph(p.para.raw(), at, alpha(mix(wait, ink, up), come), clip);
+                let k = (since / 1100.0) as f32;
+                if k < 1.0 {
+                    use crate::widgets::scene::{scene, Kind};
+                    let room = size * (0.3 + 0.6 * soft(k));
+                    let area = Rectangle {
+                        x: at.x - room,
+                        y: at.y + size * self.leading * 0.5 - size * 0.4 - room,
+                        width: p.size.width + 2.0 * room,
+                        height: size * 0.8 + 2.0 * room,
+                    };
+                    let a = (1.0 - k) * come;
+                    let inks = [alpha(ink, 0.5 * a), alpha(shade, 0.8 * a)];
+                    scene(Kind::Around, &[room, k * 3.4, 0.4, 0.0], &inks).paint(r, area);
+                }
             }
             Voice::Lit(_) => {
                 let part =

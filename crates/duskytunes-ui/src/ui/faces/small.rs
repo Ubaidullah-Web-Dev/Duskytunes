@@ -14,6 +14,11 @@ fn inks(app: &App) -> [Color; 3] {
     let l = &app.look;
     let ink = match face::now() {
         Face::Material => face::on(face::containers(&l.t, l.accent)[0]),
+        // Everything is in the water.
+        Face::Pool => {
+            let g = pool::basin(l);
+            return [g.white, g.sun, alpha(g.white, 0.84)];
+        }
         _ => l.p.ink,
     };
     [ink, l.accent, alpha(ink, 0.62)]
@@ -47,6 +52,7 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Pool => pool::rail(&app.look, 0.0, h >= 26.0, false),
         Face::Gallery => gallery::rail(&app.look, false),
         Face::Mercury => mercury::rail(&app.look),
         Face::Dither => (dither::ridge(app).0, [hot, ink, ink]),
@@ -136,6 +142,7 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
         // The gold of Deco brings its own shades, and cards are white.
         let own = (!matches!(face::now(), Face::Deco | Face::Cards | Face::Blueprint))
             .then(|| (hot, app.look.on_accent(hot)));
+        let own = if face::now() == Face::Pool { Some(pool::board(&app.look)) } else { own };
         // Its marks reach further out than a button does.
         let big = if face::now() == Face::Blueprint { big * 0.92 } else { big };
         sealed(&app.look, name, big, own, toggle_play())
@@ -167,6 +174,9 @@ fn held<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
     }
     if face::now() == Face::Gallery {
         return gallery::framed_now(app, name, art, px);
+    }
+    if face::now() == Face::Pool {
+        return pool::shown_small(app, name, art, px);
     }
     if face::now() != Face::Scrapbook {
         return playing_cover(app, name, art, px, cut(px));
@@ -208,6 +218,7 @@ fn queue(app: &App, h: f32) -> El<'_> {
         Face::Glass => 16.0,
         Face::Ink => 5.0,
         Face::Cosmos => 3.0,
+        Face::Pool => 9.0,
         Face::Deco => face::steps(5.0),
         _ => 0.0,
     };
@@ -272,6 +283,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Deco => deco::house(app, s, app.playing()).into(),
         Face::Desktop => desktop::mini_ground(app),
         Face::Chrono => chrono::desk(app, true),
+        Face::Pool => pool::sea(app, (s.width, s.height), 0.0).into(),
         Face::Blueprint => blueprint::mini_ground(app),
         _ => space().width(Fill).height(Fill).into(),
     }
@@ -290,6 +302,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Pool => pool::mini(app, s, tools),
         Face::Gallery => gallery::mini(app, s, tools),
         Face::Mercury => mercury::mini(app, s, tools),
         Face::Dither => dither::mini(app, s, tools),
@@ -317,6 +330,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else if m.view == View::Now {
         let w = match face::now() {
             Face::Desktop => desktop::mini_tools(app, s),
+            Face::Pool => pool::mini_tools(s),
             Face::Gallery => gallery::mini_tools(s),
             Face::Mercury => mercury::mini_tools(s),
             Face::Dither => dither::mini_tools(s),
@@ -474,7 +488,7 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
         c.spacing(4).into()
     } else if h >= 108.0 && space_w < 330.0 {
         // The buttons go down to the timeline, or next to them nothing is left for the title.
-        let less = matches!(face::now(), Face::Cinema | Face::Cards | Face::Gallery);
+        let less = matches!(face::now(), Face::Cinema | Face::Cards | Face::Gallery | Face::Pool);
         let big = if less { 32.0 } else { 38.0 };
         let foot = row![keys(app, big), line(app, 16.0)].spacing(8).align_y(Center);
         column![row![name, enlarge(ink, hot)].align_y(Center), space::vertical(), foot]
