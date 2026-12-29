@@ -129,6 +129,8 @@ pub struct Settings {
     discord_name: String,
     proxy: String,
     skins: Vec<SkinFile>,
+    /// The colours of the wallpaper, whatever the window wears right now.
+    desk: Option<theme::Palette>,
     skin_error: String,
     fork: Option<String>,
     folders: Vec<String>,
@@ -309,6 +311,7 @@ impl App {
     }
     pub fn scan_skins(&mut self) {
         (self.settings.skins, self.settings.skin_error) = theme::scan_skins();
+        self.settings.desk = Some(theme::resolve("system", &self.prefs.theme_mode()).p);
     }
     fn enter(&mut self, section: &'static str) {
         self.settings.section = section;
@@ -382,6 +385,16 @@ impl App {
                 self.prefs.save();
                 if k == "videoHeight" {
                     return self.film_again();
+                }
+                let picked = matches!(k, "skin" | "interfaceColours" | "lithicColours");
+                let album = self.prefs.get("albumColors").and_then(Value::as_bool) == Some(true);
+                if picked && album {
+                    // They cover every skin, so nobody would see what was picked.
+                    self.prefs.set("albumColors", false);
+                    self.prefs.save();
+                    self.sync_wear();
+                    self.retheme();
+                    return self.say("Colours from the album cover are off now", ToastKind::Info);
                 }
                 self.retheme();
             }

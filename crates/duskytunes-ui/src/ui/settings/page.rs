@@ -666,7 +666,8 @@ fn skins(app: &App) -> Item<'_> {
     let skin = app.prefs.skin();
     let pick = |id: &str| Message::Set(Set::Pref("skin", json!(id)));
     let desk = "Follow the Dusky desktop";
-    let mut cards = vec![skin_card(l, "System", desk, &l.p, "", skin == "system", pick("system"))];
+    let own = s.desk.unwrap_or(l.p);
+    let mut cards = vec![skin_card(l, "System", desk, &own, "", skin == "system", pick("system"))];
     let chosen = s.skins.iter().position(|f| f.id == skin);
     for (i, f) in s.skins.iter().enumerate() {
         if !s.all_skins && i >= FEW && chosen != Some(i) {

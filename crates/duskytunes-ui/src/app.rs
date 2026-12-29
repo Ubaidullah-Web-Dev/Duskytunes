@@ -1077,7 +1077,7 @@ impl App {
         self.wear.since.is_some()
     }
 
-    fn sync_wear(&mut self) {
+    pub fn sync_wear(&mut self) {
         let on = self.prefs.get("albumColors").and_then(Value::as_bool).unwrap_or(false);
         (self.wear.tint, self.wear.second) = match self.now_art() {
             _ if !on || self.pb.now.is_none() => (None, None),
@@ -3955,8 +3955,7 @@ impl App {
             }
             "poster" => return self.apply(Message::Poster),
             "theme" => {
-                self.prefs.set("skin", arg);
-                return self.apply(Message::ThemeChanged);
+                return self.update(Message::Set(Set::Pref("skin", json!(arg))));
             }
             _ => {}
         }
@@ -4638,6 +4637,19 @@ mod tests {
         a.prefs.set("albumColors", false);
         a.sync_wear();
         assert_eq!(a.wear.goal.paper, a.wear.base.paper);
+    }
+
+    #[test]
+    fn a_skin_that_is_picked_can_be_seen() {
+        let (mut a, _rx) = app();
+        a.prefs.set("albumColors", true);
+        a.pb.now = Some(json!({ "videoId": "v", "thumbnail": "" }));
+        a.wear.tint = Some(iced::Color::from_rgb(0.9, 0.4, 0.1));
+        a.retheme();
+        assert_ne!(a.wear.goal, a.wear.base);
+        let _ = a.update(Message::Set(Set::Pref("skin", json!("ember"))));
+        assert_eq!(a.wear.goal, a.wear.base, "nothing lies over it");
+        assert_eq!(a.prefs.get("albumColors"), Some(&json!(false)));
     }
 
     #[test]
