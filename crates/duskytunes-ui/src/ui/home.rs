@@ -360,7 +360,7 @@ fn hero(app: &App) -> El<'_> {
             .push(
                 ib("theatre")
                     .dia(42.0)
-                    .tip(crate::keys::hint("Whole screen", crate::keys::Act::Whole))
+                    .tip(crate::keys::hint("Theatre mode", crate::keys::Act::Whole))
                     .on(l, Some(Message::Theatre(true))),
             )
             .push(

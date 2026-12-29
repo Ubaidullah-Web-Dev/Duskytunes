@@ -289,7 +289,7 @@ pub const SHEET: &[(&str, &[Row])] = &[
                 &[("V", Act::Style(false)), ("Shift V", Act::Style(true))],
             ),
             row("Colours of the visualizer", &[("Alt V", Act::Tint)]),
-            row("Visualizer on the whole screen", &[("T", Act::Whole)]),
+            row("Theatre mode", &[("T", Act::Whole)]),
             row(
                 "Next statue, previous",
                 &[("G", Act::Statue(false)), ("Shift G", Act::Statue(true))],

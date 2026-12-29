@@ -6,7 +6,7 @@
 ## Next
 
 - dashboard | Twenty-five interfaces | From cut stone to liquid metal, a grand piano and a snowy mountain. Each has its own pages, menus, mini player and movement. | look
-- theatre | Moving lyrics | Press T and the words fly over the whole screen, with a camera, light and depth. Every interface films them its own way.
+- theatre | Theatre mode | Press T and the words fly over the whole screen, with a camera, light and depth. Every interface films them its own way.
 - film | Music videos | Songs that have a video get a switch on the cover. It plays right where the cover was, in step with the song.
 - mic | Lyrics that keep up | Tighter timing, more places to find them, and a style of their own in every interface. | lyrics
 - moon | Twenty-four skins | Fourteen new ones, and every skin has a night and a day. | look

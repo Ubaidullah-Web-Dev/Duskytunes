@@ -1186,7 +1186,7 @@ pub fn lyrics(app: &App) -> El<'_> {
         vec![
             ("Song", Message::NowMenu),
             ("Queue", Message::Panel(false)),
-            ("Moving", Message::Theatre(true)),
+            ("Theatre", Message::Theatre(true)),
             ("Player", Message::Poster),
         ],
     );

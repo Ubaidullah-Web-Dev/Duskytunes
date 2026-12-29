@@ -359,7 +359,7 @@ pub fn focus(app: &App) -> El<'_> {
             .on(l, Some(Message::Card(super::card::C::Open))),
         ib("theatre")
             .dia(36.0)
-            .tip(crate::keys::hint("Whole screen", crate::keys::Act::Whole))
+            .tip(crate::keys::hint("Theatre mode", crate::keys::Act::Whole))
             .on(l, Some(Message::Theatre(true))),
         ib("close")
             .dia(36.0)
