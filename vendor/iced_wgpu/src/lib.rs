@@ -96,6 +96,8 @@ pub fn wear_font(font: Option<Font>) {
 /// [`iced`]: https://github.com/iced-rs/iced
 pub struct Renderer {
     engine: Engine,
+    /// Duskytunes: what is sent together with the frame, before it.
+    ahead: Vec<wgpu::CommandBuffer>,
 
     default_font: Font,
     default_text_size: Pixels,
@@ -149,6 +151,7 @@ impl Renderer {
             ),
 
             engine,
+            ahead: Vec::new(),
         }
     }
 
@@ -165,6 +168,7 @@ impl Renderer {
         );
 
         self.prepare(&mut encoder, viewport);
+        self.ahead = self.engine.ahead();
         self.render(&mut encoder, target, clear_color, viewport);
 
         self.quad.trim();
@@ -195,7 +199,11 @@ impl Renderer {
         let encoder = self.draw(clear_color, frame, viewport);
 
         self.staging_belt.finish();
-        let submission = self.engine.queue.submit([encoder.finish()]);
+        let ahead = std::mem::take(&mut self.ahead);
+        let submission = self
+            .engine
+            .queue
+            .submit(ahead.into_iter().chain([encoder.finish()]));
         self.staging_belt.recall();
         submission
     }
@@ -296,7 +304,11 @@ impl Renderer {
         );
 
         self.staging_belt.finish();
-        let index = self.engine.queue.submit([encoder.finish()]);
+        let ahead = std::mem::take(&mut self.ahead);
+        let index = self
+            .engine
+            .queue
+            .submit(ahead.into_iter().chain([encoder.finish()]));
         self.staging_belt.recall();
 
         let slice = output_buffer.slice(..);

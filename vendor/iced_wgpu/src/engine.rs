@@ -67,6 +67,15 @@ impl Engine {
         )
     }
 
+    /// Duskytunes: what the primitives want done before the frame. In one go with it, because every
+    /// submission costs time and memory of its own.
+    pub(crate) fn ahead(&self) -> Vec<wgpu::CommandBuffer> {
+        self.primitive_storage
+            .write()
+            .expect("primitive storage should be writable")
+            .ahead(&self.queue)
+    }
+
     pub fn trim(&mut self) {
         self.text_pipeline.trim();
 

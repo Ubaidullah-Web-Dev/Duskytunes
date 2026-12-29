@@ -2248,11 +2248,12 @@ impl App {
         self.prefs.set("interface", f.key());
         self.prefs.save();
         let bit = 1 << f as u32;
-        let new = if self.faces_read & bit == 0 { f.fonts() } else { &[] };
+        if self.faces_read & bit == 0 {
+            face::read_fonts(f.fonts());
+        }
         self.faces_read |= bit;
-        let read = new.iter().map(|b| iced::font::load(*b).discard());
         let mini = self.mini.is_some().then(|| Task::future(crate::hypr::round_for(f)).discard());
-        let ready = Task::batch(read).chain(Task::done(Message::FaceReady(f)));
+        let ready = Task::done(Message::FaceReady(f));
         Task::batch([ready, mini.unwrap_or_else(Task::none)])
     }
     fn wear_face(&mut self, f: Face) {

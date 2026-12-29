@@ -175,10 +175,7 @@ impl Press {
         places: u32,
     ) -> Press {
         let label = Some("duskytunes film");
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label,
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let shader = super::scene::shader(device, "duskytunes film", source);
         let numbers = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label,
             entries: &[wgpu::BindGroupLayoutEntry {

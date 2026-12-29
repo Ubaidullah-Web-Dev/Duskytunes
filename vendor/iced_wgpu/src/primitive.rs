@@ -81,6 +81,11 @@ pub trait Pipeline: Any + MaybeSend + MaybeSync {
     where
         Self: Sized;
 
+    /// Duskytunes: work that has to be done before the frame is drawn, once everything is prepared.
+    fn ahead(&mut self, _queue: &wgpu::Queue) -> Option<wgpu::CommandBuffer> {
+        None
+    }
+
     /// Trims any cached data in the [`Pipeline`].
     ///
     /// This will normally be called at the end of a frame.
@@ -231,6 +236,13 @@ impl Storage {
         self.pipelines
             .get_mut(&TypeId::of::<T>())
             .map(|pipeline| pipeline.as_mut() as &mut dyn Any)
+    }
+
+    pub(crate) fn ahead(&mut self, queue: &wgpu::Queue) -> Vec<wgpu::CommandBuffer> {
+        self.pipelines
+            .values_mut()
+            .filter_map(|pipeline| pipeline.ahead(queue))
+            .collect()
     }
 
     /// Trims the cache of all the pipelines in the [`Storage`].

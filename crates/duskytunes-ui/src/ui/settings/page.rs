@@ -572,18 +572,10 @@ fn look(app: &App) -> Vec<Group<'_>> {
         w if w >= 760.0 => 2,
         _ => 1,
     };
-    let previews = Face::ALL.chunks(across).map(|some| {
-        let cards = some.iter().map(|f| face_card(app, *f, *f == worn, 104.0));
-        // The last row may not be full.
-        let rest = (some.len()..across).map(|_| space().width(Fill).into());
-        row(cards.chain(rest)).spacing(14).into()
-    });
+    let previews = bento(app, across);
     let mut out = vec![group(
         "Interface",
-        vec![Item {
-            also: "theme skin layout",
-            ..item("", "", Body::Bare(column(previews).spacing(14).into()))
-        }],
+        vec![Item { also: "theme skin layout", ..item("", "", Body::Bare(previews)) }],
     )];
 
     let colours = [("own", "Its own"), ("skin", "My skin")];
@@ -691,6 +683,86 @@ fn look(app: &App) -> Vec<Group<'_>> {
         out[1].items.push(item("", "", Body::Bare(prose(s.skin_error.clone(), fs::SM, l.p.alert))));
     }
     out
+}
+
+/// How the tiles of the interfaces lie: how wide each one in a row is, in columns. `Tall` is a large
+/// one beside two rows of two small ones, on the left or on the right.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tiles {
+    Row(&'static [u16]),
+    Tall(bool),
+}
+impl Tiles {
+    fn holds(self) -> usize {
+        match self {
+            Tiles::Row(all) => all.len(),
+            Tiles::Tall(_) => 5,
+        }
+    }
+}
+/// Uneven on purpose, and full to the last row for any number of tiles.
+fn tiled(n: usize, across: usize) -> Vec<Tiles> {
+    use Tiles::{Row, Tall};
+    let (all, rest): (&[Tiles], &[Tiles]) = match across {
+        4 => (
+            &[Tall(false), Row(&[1, 1, 2]), Row(&[1, 1, 1, 1]), Tall(true), Row(&[3, 1])],
+            &[Row(&[4]), Row(&[1, 3]), Row(&[1, 2, 1]), Row(&[1, 1, 1, 1])],
+        ),
+        2 => (&[Row(&[2]), Row(&[1, 1]), Row(&[1, 1])], &[Row(&[2])]),
+        _ => (&[Row(&[1])], &[]),
+    };
+    let (mut out, mut left) = (Vec::new(), n);
+    for t in all.iter().cycle() {
+        if left == 0 {
+            break;
+        }
+        // One alone in the last row would be far too wide next to the others.
+        let fits = t.holds() <= left && (across < 4 || left - t.holds() != 1);
+        let t = if fits { *t } else { rest[left.min(rest.len()) - 1] };
+        left -= t.holds();
+        out.push(t);
+    }
+    out
+}
+
+fn bento(app: &App, across: usize) -> El<'_> {
+    const GAP: f32 = 14.0;
+    const LOW: f32 = 104.0;
+    let worn = face::now();
+    // How wide a column is, more or less: only the gaps next to it depend on it.
+    let all = (app.size.width - 330.0).clamp(300.0, 816.0);
+    let one = (all - GAP * (across as f32 - 1.0)) / across as f32;
+    let mut faces = Face::ALL.into_iter();
+    let mut card = |tall: f32| {
+        let f = faces.next().unwrap_or_default();
+        face_card(app, f, f == worn, tall)
+    };
+    let mut col = column![].spacing(GAP);
+    for t in tiled(Face::ALL.len(), across) {
+        col = match t {
+            Tiles::Row(all) => col.push(
+                row(all.iter().map(|w| {
+                    // A wide one also has the gaps it covers, so that the columns stay in line.
+                    let own = one * *w as f32 + GAP * (*w - 1) as f32;
+                    let wide = iced::Length::FillPortion((own * 10.0) as u16);
+                    container(card(LOW)).width(wide).into()
+                }))
+                .spacing(GAP),
+            ),
+            Tiles::Tall(right) => {
+                let high = 2.0 * LOW + GAP + card_words();
+                let mut some =
+                    |tall: f32, n: usize| -> Vec<El<'_>> { (0..n).map(|_| card(tall)).collect() };
+                let first = if right { Vec::new() } else { some(high, 1) };
+                let two = [some(LOW, 2), some(LOW, 2)].map(|t| row(t).spacing(GAP).into());
+                let small = column(two).spacing(GAP).width(Fill);
+                let large = first.into_iter().chain(if right { some(high, 1) } else { Vec::new() });
+                let large = column(large).width(Fill);
+                col.push(if right { row![small, large] } else { row![large, small] }.spacing(GAP))
+            }
+        };
+    }
+    col.into()
 }
 
 fn skins(app: &App) -> Item<'_> {
@@ -1701,4 +1773,24 @@ fn about(app: &App) -> Vec<Group<'_>> {
             ],
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tiles_always_fill_their_rows() {
+        for across in [1, 2, 4] {
+            for n in 1..60 {
+                let all = tiled(n, across);
+                assert_eq!(all.iter().map(|t| t.holds()).sum::<usize>(), n, "{across} {n}");
+                for t in all {
+                    if let Tiles::Row(r) = t {
+                        assert_eq!(r.iter().sum::<u16>() as usize, across, "{across} {n}");
+                    }
+                }
+            }
+        }
+    }
 }

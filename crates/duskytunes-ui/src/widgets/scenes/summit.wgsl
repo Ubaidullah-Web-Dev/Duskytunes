@@ -136,27 +136,46 @@ fn slant(p: vec2<f32>, k: f32, e: f32, n: i32) -> f32 {
 fn range(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let z = size.y / 960.0;
     let g = at / z;
-    let t = clamp(at.y / (0.65 * size.y), 0.0, 1.0);
-    var c = mix(s.ink[0].rgb, s.ink[1].rgb, pow(t, 1.25));
-    let puff = clamp((mist(vec2(g.x * 0.004, g.y * 0.013 + 4.0), 5) - 0.5) * 2.4, 0.0, 1.0);
-    c = mix(c, mix(s.ink[1].rgb, vec3(1.0), mix(0.55, 0.12, s.q.w)), puff * (0.25 + 0.6 * t) * s.q.x);
     let high = min((s.p.z - s.p.y) / z / 484.0, 1.0);
-    for (var i = 3 - i32(s.q.y); i < 3; i++) {
+    // How far each range is above this place. What lies behind a nearer one is not worked out.
+    var above = vec3(-9.0);
+    let least = 3 - i32(s.q.y);
+    var first = least;
+    var hidden = false;
+    for (var i = 2; i >= least; i--) {
         var up = 0.0;
-        var k = 0.0105;
-        var wash = 0.0;
         if (i == 0) {
             up = s.p.z / z - 156.0 - crags(g.x * 0.0042 + 9.0, 6) * 250.0 * high + 60.0 * sin(g.x * 0.003 + 9.0);
-            k = 0.008;
-            wash = 0.5;
         } else if (i == 1) {
             up = s.p.z / z - 76.0 - crags(g.x * 0.0034 + 31.0, 6) * 250.0 * high + 30.0 * sin(g.x * 0.003 + 31.0);
-            k = 0.009;
-            wash = 0.28;
         } else {
             up = slope(at.x, size.x, s.p.xyz) / z;
         }
-        let d = g.y - up;
+        above[i] = g.y - up;
+        if (above[i] * z * s.a.y >= 0.5) {
+            first = i;
+            hidden = true;
+            break;
+        }
+    }
+    var c = vec3(0.0);
+    if (!hidden) {
+        let t = clamp(at.y / (0.65 * size.y), 0.0, 1.0);
+        c = mix(s.ink[0].rgb, s.ink[1].rgb, pow(t, 1.25));
+        let puff = clamp((mist(vec2(g.x * 0.004, g.y * 0.013 + 4.0), 5) - 0.5) * 2.4, 0.0, 1.0);
+        c = mix(c, mix(s.ink[1].rgb, vec3(1.0), mix(0.55, 0.12, s.q.w)), puff * (0.25 + 0.6 * t) * s.q.x);
+    }
+    for (var i = first; i < 3; i++) {
+        var k = 0.0105;
+        var wash = 0.0;
+        if (i == 0) {
+            k = 0.008;
+            wash = 0.5;
+        } else if (i == 1) {
+            k = 0.009;
+            wash = 0.28;
+        }
+        let d = above[i];
         if (d < -1.0) { continue; }
         // Large faces first, and gullies in them that are filled with snow further down.
         let v = vec2(g.x, d);
@@ -193,13 +212,12 @@ fn air(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let g = at / z;
     var c = vec4(0.0);
     if (s.p.w > 0.5 && at.y < s.p.z) {
-        let ridge_ = slope(at.x, size.x, s.p.xyz);
-        // The ranges behind reach up to about here.
-        let clear = smoothstep(0.0, 26.0 * z, ridge_ - at.y) * (1.0 - smoothstep(300.0, 440.0, g.y));
         let cell = floor(g / 34.0);
         let h = hash(cell + 11.0);
-        if (h > 0.6 && clear > 0.0) {
-            let o = (cell + 0.5 + 0.7 * (vec2(hash(cell + 3.0), hash(cell + 7.0)) - 0.5)) * 34.0;
+        let o = (cell + 0.5 + 0.7 * (vec2(hash(cell + 3.0), hash(cell + 7.0)) - 0.5)) * 34.0;
+        if (h > 0.6 && g.y < 440.0 && length(g - o) < 2.0) {
+            // The ranges behind reach up to about here.
+            let clear = smoothstep(0.0, 26.0 * z, slope(at.x, size.x, s.p.xyz) - at.y) * (1.0 - smoothstep(300.0, 440.0, g.y));
             let much = (h - 0.6) * 2.5;
             let blink = 0.62 + 0.38 * sin(t * (0.5 + 1.7 * h) + h * 40.0);
             c = over(c, s.ink[2], (1.0 - smoothstep(0.3, 0.9 + 1.0 * much * much, length(g - o))) * clear * blink * (0.35 + 0.65 * much));
@@ -319,12 +337,18 @@ fn route(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let wide = 0.16 * (m.z - m.y) + 9.0;
     let here = s.p.x * top_;
     let snow = s.ink[6].a > 0.0;
-    if (abs(at.y - rough) < wide || snow) {
+    var off = 1e5;
+    if (abs(at.y - rough) < wide || snow && at.y > rough - wide) {
+        off = at.y - slope(at.x, size.x, m);
+    }
+    if (snow && off >= 34.0 && off < 9e4) {
+        c = s.ink[6];
+    } else if (abs(off) < 34.0) {
         // A rope does not go down into every crack.
         let e = 2.5;
         let y0 = slope(at.x - e, size.x, m);
         let y1 = slope(at.x + e, size.x, m);
-        let y = (y0 + y1) * 0.3 + slope(at.x, size.x, m) * 0.4;
+        let y = (y0 + y1) * 0.3 + (at.y - off) * 0.4;
         let g = (y1 - y0) / (2.0 * e);
         let less = sqrt(1.0 + g * g);
         if (snow) {
@@ -355,8 +379,10 @@ fn route(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[0], edge(length(p) - 4.2 * s.p.y));
         }
     }
-    let far = slope(top_, size.x, m);
-    c = over_it(c, flag((at - vec2(top_, far)) / k, s.a.z, bass() * s.p.w, 0.82 + 0.18 * smoothstep(0.97, 1.0, s.p.x)));
+    let far = m.y + (m.z - m.y) * 0.02;
+    if (abs(at.x - top_) < 90.0 * k + 4.0 && abs(at.y - far) < 110.0 * k + 0.1 * (m.z - m.y)) {
+        c = over_it(c, flag((at - vec2(top_, slope(top_, size.x, m))) / k, s.a.z, bass() * s.p.w, 0.82 + 0.18 * smoothstep(0.97, 1.0, s.p.x)));
+    }
     if (abs(at.x - here) < 130.0 * k) {
         let y = slope(here, size.x, m);
         let g = clamp((slope(here + 7.0 * k, size.x, m) - slope(here - 7.0 * k, size.x, m)) / (14.0 * k), -1.5, 1.0);

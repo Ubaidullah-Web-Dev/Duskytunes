@@ -617,10 +617,10 @@ impl Face {
             Dither => "Covers in two colours, until you point at them",
             Mercury => "Liquid metal that flows around your music",
             Gallery => "A museum, and every cover hangs in a frame",
-            Pool => "Covers float on the water, and somebody swims along with the song",
-            Departures => "An airport, and a plane taxis down the runway with the song",
+            Pool => "Covers float, and a swimmer follows the song",
+            Departures => "An airport, and your song is a taxiing plane",
             Piano => "A grand piano, and its keys go down with the music",
-            Summit => "A mountain in the snow, and the song climbs up to its flag",
+            Summit => "A snowy mountain, and your song climbs it",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -1144,6 +1144,17 @@ pub fn lobes(n: f32, deep: f32) -> iced::border::Radius {
         bottom_right: FLAG * deep / 100.0,
         bottom_left: FLAG,
     }
+}
+
+/// Reads fonts where they lie in the program. iced would copy them first.
+pub fn read_fonts(all: &[&'static [u8]]) {
+    use iced_wgpu::graphics::text::{cosmic_text::fontdb::Source, font_system};
+    let mut fonts = font_system().write().expect("nothing fails while it holds the fonts");
+    for b in all {
+        fonts.raw().db_mut().load_font_source(Source::Binary(std::sync::Arc::new(*b)));
+    }
+    // Nothing, but it tells iced that there are new ones.
+    fonts.load_font(Vec::new().into());
 }
 
 #[cfg(test)]

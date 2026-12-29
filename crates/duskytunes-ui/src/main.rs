@@ -34,7 +34,7 @@ fn main() -> iced::Result {
     prefer_vulkan();
     frugal();
     art::hold_pictures_once();
-    let mut app = iced::daemon(App::new, App::update, App::view)
+    let app = iced::daemon(App::new, App::update, App::view)
         .executor::<Few>()
         .title(
             move |a: &App, id| {
@@ -56,15 +56,11 @@ fn main() -> iced::Result {
             text_color: a.look.p.ink,
         })
         .default_font(theme::UI);
-    for f in theme::FONT_BYTES {
-        app = app.font(f);
-    }
     // Only the font of the interface in use is loaded.
     let face = prefs::Prefs::load().face();
     face::put_on(face);
-    for f in face.fonts() {
-        app = app.font(*f);
-    }
+    face::read_fonts(&theme::FONT_BYTES);
+    face::read_fonts(face.fonts());
     let end = app.run();
     if let Err(e) = &end {
         note(&format!("the window system ended it: {e}"));

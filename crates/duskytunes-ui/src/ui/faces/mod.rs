@@ -232,13 +232,13 @@ pub fn backdrop(app: &App) -> El<'_> {
     }
 }
 
-pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
+pub fn preview<'a>(f: Face, p: &theme::Palette, tall: f32) -> El<'a> {
     use crate::theme::hex;
     let a = p.sun;
     let middle = |s: Scene, w: f32, h: f32| -> El<'a> { iced::widget::center(s.size(w, h)).into() };
     match f {
         Face::Lithic => {
-            let art = iced::widget::center(icon("statue", 78.0).color(p.ink));
+            let art = iced::widget::center(icon("statue", tall * 0.75).color(p.ink));
             stack![
                 art,
                 container(space()).width(Fill).height(Fill).style(plate(

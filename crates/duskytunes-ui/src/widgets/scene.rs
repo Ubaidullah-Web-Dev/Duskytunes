@@ -718,10 +718,11 @@ impl Scene {
             f[5] = p.rows[0][0].hypot(p.rows[1][0]) / mid;
             (bounds, stays) = (b, 0.0);
         }
+        let steps = matches!(self.kind, Kind::Range | Kind::Air | Kind::Light | Kind::Water);
         let (slot, kept) = (AtomicU32::new(0), AtomicU64::new(0));
         r.draw_primitive(
             bounds,
-            Sheet { book, floats: Box::new(f), stays, store: store(self.kind), slot, kept },
+            Sheet { book, floats: Box::new(f), stays, store: store(self.kind), steps, slot, kept },
         );
     }
 }
@@ -793,6 +794,8 @@ struct Sheet {
     stays: f32,
     store: Store,
     slot: AtomicU32,
+    /// Moves in whole pixels, so that its copy still fits.
+    steps: bool,
     /// Which copy to show instead, 0 for none.
     kept: AtomicU64,
 }
@@ -894,6 +897,50 @@ struct Press {
     copies: Vec<Copy>,
     /// The large pictures of this frame and of the one before.
     names: [Vec<u64>; 2],
+    /// Draws the copies of this frame.
+    copying: Option<wgpu::CommandEncoder>,
+}
+
+/// Compiles a shader. Handed over finished where that is possible, because wgpu otherwise keeps what
+/// it found out about it, which is much larger than the shader.
+pub fn shader(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
+    let can = device.features().contains(wgpu::Features::EXPERIMENTAL_PASSTHROUGH_SHADERS);
+    if let Some(words) = can.then(|| finished(source)).flatten() {
+        // SAFETY: naga has checked it and written it, with every index kept inside its array.
+        return unsafe {
+            device.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough {
+                label: Some(label),
+                spirv: Some(words.into()),
+                ..Default::default()
+            })
+        };
+    }
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    })
+}
+fn finished(source: &str) -> Option<Vec<u32>> {
+    use naga::back::spv;
+    use naga::proc::BoundsCheckPolicy::Restrict;
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    let module = naga::front::wgsl::parse_str(source).ok()?;
+    let mut judge = Validator::new(ValidationFlags::all(), Capabilities::empty());
+    let info = judge.validate(&module).ok()?;
+    let how = spv::Options {
+        lang_version: (1, 0),
+        flags: spv::WriterFlags::LABEL_VARYINGS,
+        bounds_check_policies: naga::proc::BoundsCheckPolicies {
+            index: Restrict,
+            buffer: Restrict,
+            image_load: Restrict,
+            binding_array: Restrict,
+        },
+        // All loops here count to a number.
+        force_loop_bounding: false,
+        ..Default::default()
+    };
+    spv::write_vec(&module, &info, &how, None).ok()
 }
 
 fn hold(
@@ -975,10 +1022,7 @@ impl Press {
         ASKED[i].get_or_init(Instant::now);
         std::thread::spawn(move || {
             let device = gpu;
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("duskytunes scenes"),
-                source: wgpu::ShaderSource::Wgsl(book(i).into()),
-            });
+            let shader = shader(&device, "duskytunes scenes", &book(i));
             let made = printing(&device, &all, &shader, "fs", format);
             let _ = slot.set(made);
             READY[i].get_or_init(Instant::now);
@@ -990,15 +1034,15 @@ impl Press {
     /// Writes the numbers of one picture and says where they are.
     fn note(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, f: &[f32; FLOATS]) -> u32 {
         if self.used == self.room {
+            // Copies of this frame may already point into the old one.
+            queue.write_buffer(&self.buffer, 0, &self.written);
             self.room *= 2;
             let size = self.step * self.room as u64;
             (self.buffer, self.group) = hold(device, &self.layout, size);
-            queue.write_buffer(&self.buffer, 0, &self.written);
         }
         let from = self.written.len();
         self.written.extend(f.iter().flat_map(|v| v.to_ne_bytes()));
         self.written.resize(from + self.step as usize, 0);
-        queue.write_buffer(&self.buffer, from as u64, &self.written[from..]);
         self.used += 1;
         self.used - 1
     }
@@ -1032,10 +1076,7 @@ impl Press {
                 bind_group_layouts: &[first, &second],
                 push_constant_ranges: &[],
             });
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("duskytunes copies"),
-                source: wgpu::ShaderSource::Wgsl(copying().into()),
-            });
+            let shader = shader(device, "duskytunes copies", &copying());
             (printing(device, &all, &shader, "copied", format), second)
         })
     }
@@ -1096,7 +1137,8 @@ impl Press {
         let Some(pipeline) = self.books[sheet.book].as_ref().and_then(|b| b.get()) else {
             return 0;
         };
-        let mut all = device.create_command_encoder(&Default::default());
+        let all =
+            self.copying.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
         let mut pass = all.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("duskytunes copies"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1116,7 +1158,6 @@ impl Press {
         pass.set_bind_group(0, &self.group, &[at as u32]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        queue.submit([all.finish()]);
         self.copies[i].made = Instant::now();
         name
     }
@@ -1194,7 +1235,14 @@ impl Pipeline for Press {
             copier: None,
             copies: Vec::new(),
             names: Default::default(),
+            copying: None,
         }
+    }
+    fn ahead(&mut self, queue: &wgpu::Queue) -> Option<wgpu::CommandBuffer> {
+        if !self.written.is_empty() {
+            queue.write_buffer(&self.buffer, 0, &self.written);
+        }
+        self.copying.take().map(|all| all.finish())
     }
     fn trim(&mut self) {
         self.used = 0;
@@ -1233,7 +1281,7 @@ impl Primitive for Sheet {
         } else {
             f[5] = k;
         }
-        if circuit(self.book, &f) {
+        if self.steps || circuit(self.book, &f) {
             // Always on whole pixels, so that one picture is enough while the page slides.
             (f[0], f[1]) = (f[0].round(), f[1].round());
         }
@@ -1305,6 +1353,7 @@ mod tests {
             store: Store::Whole,
             stays: 1.0,
             slot: AtomicU32::new(0),
+            steps: false,
             kept: AtomicU64::new(0),
         };
         let mut f = [0.25f32; FLOATS];

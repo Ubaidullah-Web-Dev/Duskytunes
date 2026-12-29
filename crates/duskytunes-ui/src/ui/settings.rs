@@ -851,6 +851,18 @@ fn skin_card<'a>(
         .into()
 }
 
+/// Wide letters need another line.
+fn card_room() -> f32 {
+    if face::now() == Face::Blueprint {
+        54.0
+    } else {
+        36.0
+    }
+}
+/// How much of a card is not its picture.
+fn card_words() -> f32 {
+    2.0 * 12.0 + 2.0 * 8.0 + (fs::LG * 1.3).round() + card_room()
+}
 /// `low`: only the picture and the name, for where there is little room.
 /// `tall`: how high the picture is. Below 100 there are no words under the name.
 pub fn face_card<'a>(app: &App, f: Face, on: bool, tall: f32) -> El<'a> {
@@ -863,10 +875,8 @@ pub fn face_card<'a>(app: &App, f: Face, on: bool, tall: f32) -> El<'a> {
     if on {
         head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
-    // Wide letters need another line.
-    let room = if face::now() == Face::Blueprint { 54 } else { 36 };
-    let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(room);
-    let pic = container(super::faces::preview(f, &p)).width(Fill).clip(true);
+    let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(card_room());
+    let pic = container(super::faces::preview(f, &p, tall)).width(Fill).clip(true);
     let pic = pic.height(tall);
     let mut all = column![pic.style(bg(p.paper)), head].spacing(8);
     if tall >= 100.0 {

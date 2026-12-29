@@ -195,18 +195,25 @@ impl Compositor {
 
         let mut errors = Vec::new();
 
+        // Duskytunes: wgpu keeps everything it found out about a shader for as long as it is used,
+        // several megabytes. A shader that is handed over finished needs none of that.
+        let finished = adapter.features()
+            & wgpu::Features::EXPERIMENTAL_PASSTHROUGH_SHADERS;
         for required_limits in limits {
             let result = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some(
                         "iced_wgpu::window::compositor device descriptor",
                     ),
-                    required_features: wgpu::Features::empty(),
+                    required_features: finished,
                     required_limits: required_limits.clone(),
                     memory_hints: wgpu::MemoryHints::MemoryUsage,
                     trace: wgpu::Trace::Off,
-                    experimental_features: wgpu::ExperimentalFeatures::disabled(
-                    ),
+                    // SAFETY: only for shaders that naga has checked and written itself.
+                    #[allow(unsafe_code)]
+                    experimental_features: unsafe {
+                        wgpu::ExperimentalFeatures::enabled()
+                    },
                 })
                 .await;
 
