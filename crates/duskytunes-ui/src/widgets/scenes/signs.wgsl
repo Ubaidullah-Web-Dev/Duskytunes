@@ -86,6 +86,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 20: { return framed(v, k); }
         case 21: { return rolling(v, k); }
         case 22: { return flown(v, k); }
+        case 23: { return hammered(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -127,6 +128,25 @@ fn drops(v: vec2<f32>, k: f32) -> f32 {
     // Halfway they hang together.
     let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
     return e(d - 0.6 * sin(PI * k));
+}
+/// The open lid of a grand, and two black keys. They are round where the finger is.
+fn hammered(v: vec2<f32>, k: f32) -> f32 {
+    let a = vec2(6.6, 3.2);
+    let b = vec2(20.6, 12.0);
+    let c_ = vec2(6.6, 20.8);
+    let play = max(four(v, a, b, b, c_) - 0.35, hollow(v, b, c_, 1.7) - 0.35);
+    // One key goes down a moment before the other one.
+    let low = vec2(sin(PI * ease(0.3, 0.9, k)), sin(PI * ease(0.45, 1.0, k))) * 1.5;
+    let l = vec2(v.x - 8.2, v.y - 12.0 - low.x);
+    let r = vec2(v.x - 15.8, v.y - 12.0 - low.y);
+    let half = vec2(2.4, 8.2);
+    let keys = min(max(box(l + vec2(0.0, 2.0), half + vec2(0.0, 2.0), 1.7), -8.2 - l.y),
+                   max(box(r + vec2(0.0, 2.0), half + vec2(0.0, 2.0), 1.7), -8.2 - r.y));
+    let d = mix(play, keys, ease(0.12, 0.88, k));
+    // The flat front of the keys, where there is room for it.
+    let p = vec2(abs(v.x - 12.0) - 3.8, v.y - 17.0);
+    let line = e(max(abs(p.y) - max(0.28, 0.35 / u), abs(p.x) - 1.5)) * ease(0.85, 1.0, k) * ease(1.0, 1.6, u);
+    return e(d) * (1.0 - 0.75 * line);
 }
 /// A swept wing, and two bars cut at the same slant. It turns over a hinge between the two.
 fn flown(v: vec2<f32>, k: f32) -> f32 {
@@ -604,6 +624,40 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 23: {
+            // A grand piano from above, with its keys towards you. They run from left to right when it
+            // is touched, and move with the bass while it plays.
+            let v_ = q / (1.0 + 0.03 * h - 0.05 * down);
+            let x_ = clamp((v_.y + 11.8) / 16.4, 0.0, 1.0);
+            let bend = mix(0.4, 9.8, x_ * x_ * (3.0 - 2.0 * x_));
+            let slope = 9.4 * 6.0 * x_ * (1.0 - x_) / 16.4;
+            let rim_ = (v_.x - bend) / sqrt(1.0 + slope * slope);
+            let block = box(v_, vec2(9.8, 10.5), 2.4);
+            let m = max(2.2 - abs(rim_ - block), 0.0) / 2.2;
+            let d = max(rim_, block) + m * m * 0.55;
+            var c = none;
+            let near = 1.0 - clamp((d + 0.3) / 2.0, 0.0, 1.0);
+            c = over(c, vec4(0.0, 0.0, 0.0, 1.0), near * near * (0.34 + 0.12 * h) * ground.a);
+            c = over(c, lit(ground, -0.32), e(d));
+            // The lid lies on it, a little smaller, with one band of light.
+            let way = v_.x * 0.8 + v_.y - 3.0 + 7.0 * h;
+            let top_ = lit(ground, 0.05 + 0.3 * exp(-way * way / 9.0) - 0.07 * smoothstep(-4.0, 9.0, v_.y));
+            c = over(c, top_, e(d + 0.75));
+            // The keys.
+            let key = vec2((v_.x + 8.4) / 1.68, v_.y - 8.1);
+            let i = floor(key.x);
+            if (i >= 0.0 && i < 10.0) {
+                let run = max(h * exp(-pow((i - fract(t * 0.55) * 16.0 + 2.0) * 0.8, 2.0)), k * band(i32(i) * 3) * step(0.5, hash(vec2(i, floor(t * 2.4)))));
+                let f = (fract(key.x) - 0.5) * 1.68;
+                let there = e(max(abs(f) - 0.76, abs(key.y) - 1.55)) * e(d + 1.0);
+                c = over(c, vec4(0.05, 0.045, 0.05, 1.0), e(max(abs(v_.x) - 8.6, abs(key.y) - 1.75)));
+                c = over(c, vec4(mix(vec3(0.985, 0.965, 0.92), ground.rgb * 0.9, clamp(run, 0.0, 1.0) * 0.75), 1.0), there);
+                let o = i32(i) % 7;
+                if (o != 2 && o != 6 && i < 9.0) { c = over(c, vec4(0.07, 0.06, 0.07, 1.0), e(max(abs(f - 0.84) - 0.45, abs(key.y + 0.95) - 0.8))); }
+                if (o != 3 && o != 0) { c = over(c, vec4(0.07, 0.06, 0.07, 1.0), e(max(abs(f + 0.84) - 0.45, abs(key.y + 0.95) - 0.8))); }
+            }
+            return c;
+        }
         case 22: {
             // Two flaps in a dark box. Touched, the upper one lifts a little.
             let v_ = q / (1.0 - 0.035 * down);
@@ -1009,6 +1063,23 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 23: {
+            // The strings of a grand run side by side, and each one swings as loud as its part of the sound.
+            let n = 11.0;
+            let g = h / n;
+            let i = clamp(floor(at.y / g), 0.0, n - 1.0);
+            let y = at.y / g - i - 0.5;
+            let own = flows(0.05 + 0.8 * i / n);
+            let run = at.x / w;
+            let swing = 0.42 * own * sin(PI * run) * sin(run * (9.0 + 3.1 * i) + i * 1.7) * sin(t * (17.0 + 1.3 * i));
+            let d = abs(y - swing) * g - 0.45;
+            let near = 1.0 - smoothstep(x * w - 30.0, x * w + 30.0, at.x);
+            // Where it is the whole picture, the strings are thicker and catch more light.
+            let full = smoothstep(240.0, 620.0, h);
+            let line = edge(d - 0.35 * full) * (0.1 + 0.42 * own);
+            let on = (line + 0.12 * own * exp(-max(d, 0.0) * mix(0.9, 0.22, full))) * (1.0 + 0.9 * full);
+            return over(c, mix(b, a, near), on * mix(0.5, 1.0, near) * k);
+        }
         case 22: {
             // The lamps of an approach: they stand in rows, and light runs along them to where the song is.
             let cell = vec2(30.0, h / 5.0);
@@ -1346,6 +1417,17 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 23: {
+            // A hand runs over five keys.
+            var out = 0.0;
+            for (var i = 0; i < 5; i++) {
+                let a = fract(t * 0.8 - f32(i) * 0.13);
+                let on = ease(0.0, 0.1, a) * (1.0 - ease(0.16, 0.5, a));
+                let p = vec2(q.x - (f32(i) - 2.0) * 4.5, q.y + 1.0 - 2.4 * on);
+                out = max(out, e(max(box(p + vec2(0.0, 2.0), vec2(1.85, 9.0), 1.0), -6.6 - p.y)) * (0.36 + 0.64 * on));
+            }
+            return out;
+        }
         case 22: {
             // Three flaps that turn one after the other.
             var out = 0.0;
@@ -1495,6 +1577,12 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 23: {
+            // Three black keys that go down as far as it is loud.
+            let long = 6.5 + 12.5 * loud;
+            let p = vec2(x, v.y - 2.6);
+            return e(max(box(p - vec2(0.0, long * 0.5 - 2.0), vec2(2.7, long * 0.5 + 2.0), 1.3), -p.y));
         }
         case 22: {
             // Three stacks of flaps, and the upper one of each is just falling.

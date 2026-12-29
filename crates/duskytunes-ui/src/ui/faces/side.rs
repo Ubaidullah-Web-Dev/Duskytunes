@@ -101,6 +101,14 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![edge(), sheet, edge()].into()
         }
+        // A strip of felt along the side of the lid.
+        Face::Piano => {
+            let g = piano::grand(l);
+            let felt = container(space()).width(5).height(Fill).style(plate_bare(g.felt, 0.0));
+            let line = container(space()).width(1.5).height(Fill).style(plate_bare(g.brass, 0.0));
+            let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
+            row![felt, line, sheet].into()
+        }
         Face::Departures => {
             let g = departures::port(l);
             let head = container(space()).width(Fill).height(6).style(plate_bare(g.sign, 0.0));
@@ -179,6 +187,7 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
         Face::Cosmos => (21.0, l.accent),
         Face::Scrapbook => (33.0, l.p.ink),
         Face::Cinema => (25.0, l.p.ink),
+        Face::Piano => (22.0, l.p.ink),
         Face::Departures => (24.0, l.p.ink),
         Face::Pool => (21.0, l.p.ink),
         Face::Gallery => (23.0, l.p.ink),
@@ -215,6 +224,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Deco => (l.p.ink, 23.0),
         Face::Desktop => (Color::WHITE, 17.0),
         Face::Cinema => (l.p.ink, 26.0),
+        Face::Piano => (l.p.ink, 25.0),
         Face::Departures => (l.p.ink, 24.0),
         Face::Pool => (l.p.ink, 22.0),
         Face::Gallery => (l.p.ink, 24.0),
@@ -270,6 +280,7 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
         Face::Cosmos => card(cosmos::ringed(l, art(56.0, 28.0), 66.0, 5.0)).into(),
         Face::Scrapbook => card(art(66.0, 0.0)).into(),
         Face::Deco => card(deco::framed(l, art(56.0, 0.0), 56.0).into()).into(),
+        Face::Piano => card(art(60.0, 2.0)).into(),
         Face::Departures => card(departures::black(l, art(58.0, 1.0), 2.0)).into(),
         Face::Pool => card(art(60.0, 8.0)).into(),
         Face::Gallery => card(gallery::framed(app, &t.thumbnail(), 66.0, "music")).into(),
@@ -329,6 +340,7 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
         Face::Scrapbook | Face::Deco => art(46.0, 0.0),
         Face::Desktop => art(40.0, 0.0),
         Face::Cinema => cinema::still(app, &t.thumbnail(), (76.0, 43.0), 2.0, "music"),
+        Face::Piano => art(44.0, 2.0),
         Face::Departures => art(44.0, 2.0),
         Face::Pool => artwork(app, &t.thumbnail(), 44.0, 6.0, "music"),
         Face::Gallery => gallery::framed(app, &t.thumbnail(), 46.0, "music"),

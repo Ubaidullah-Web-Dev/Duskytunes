@@ -249,6 +249,8 @@ pub fn view(app: &App) -> El<'_> {
                 super::faces::chrono::watch(app, cover::FRONT, px, app.playing())
             } else if face::now() == Face::Blueprint {
                 super::faces::blueprint::held(app, cover::FRONT, px)
+            } else if face::now() == Face::Piano {
+                super::faces::piano::shown_small(app, cover::FRONT, &t.thumbnail(), px)
             } else if face::now() == Face::Departures {
                 super::faces::departures::shown_small(app, cover::FRONT, &t.thumbnail(), px)
             } else if face::now() == Face::Pool {

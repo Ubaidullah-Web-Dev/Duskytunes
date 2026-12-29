@@ -220,6 +220,7 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
         Face::Scrapbook => 72.0,
         Face::Desktop => 32.0,
         Face::Cinema => 48.0,
+        Face::Piano => 50.0,
         Face::Departures => 54.0,
         Face::Pool => 54.0,
         Face::Gallery => 62.0,
@@ -261,6 +262,10 @@ fn place<'a>(
         Face::Ink => (accent, ink, border(accent, 0.0, 2.0), true),
         Face::Metro => (ink, l.p.paper, border(ink, 0.0, 20.0), false),
         Face::Cinema => (ink, l.p.paper, border(ink, 0.0, 2.0), false),
+        Face::Piano => {
+            let (ground, on_it) = filled(l);
+            (ground, on_it, border(ground, 0.0, 5.0), false)
+        }
         Face::Departures => {
             let (ground, on_it) = filled(l);
             (ground, on_it, border(ground, 0.0, 6.0), false)
@@ -364,6 +369,11 @@ pub fn surface<'a>(
             .into(),
         Face::Ink => body.style(plate(alpha(lift, 0.7), alpha(ink, 0.16), 8.0)).into(),
         Face::Metro => body.style(plate_bare(lift, 6.0)).into(),
+        Face::Piano => {
+            let g = crate::ui::faces::piano::grand(l);
+            let line = alpha(g.brass, if g.night { 0.26 } else { 0.4 });
+            body.style(plate(alpha(lift, 0.94), line, 7.0)).into()
+        }
         Face::Departures => {
             let line = alpha(ink, if l.paper_dark() { 0.14 } else { 0.1 });
             body.style(plate(alpha(lift, 0.96), line, 9.0)).into()
@@ -464,6 +474,8 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
         label(title).font(theme::display()).size(27.0)
     } else if f == Face::Cinema {
         label(title.to_uppercase()).font(theme::display()).size(32.0)
+    } else if f == Face::Piano {
+        label(title).font(theme::display()).size(27.0)
     } else if f == Face::Departures {
         label(title).font(theme::display()).size(29.0)
     } else if f == Face::Pool {

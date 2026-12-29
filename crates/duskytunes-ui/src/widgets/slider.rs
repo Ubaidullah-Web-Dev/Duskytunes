@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Piano => 7.0,
         Face::Departures => 9.0,
         Face::Pool => 10.0,
         Face::Gallery => 10.0,
@@ -71,7 +72,8 @@ pub fn height() -> f32 {
         | Face::Mercury
         | Face::Gallery
         | Face::Pool
-        | Face::Departures => 26.0,
+        | Face::Departures
+        | Face::Piano => 26.0,
         _ => 20.0,
     }
 }
@@ -82,6 +84,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Piano => Kind::Hammer,
         Face::Departures => Kind::Thrust,
         Face::Pool => Kind::Buoys,
         Face::Gallery => Kind::Nail,
@@ -428,6 +431,22 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Piano => {
+            // A hammer that rests on its string.
+            let touched = k.max(f32::from(held));
+            let p = [7.0, long - 7.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
+            let g = face::grand(c.paper, c.ink, c.accent);
+            let head = if g.night { g.ivory } else { mix(g.ivory, g.ebony, 0.1) };
+            let inks = [
+                g.brass,
+                alpha(c.ink, 0.3),
+                alpha(c.ink, 0.4),
+                head,
+                alpha(Color::BLACK, if g.night { 0.6 } else { 0.4 }),
+                g.felt,
+            ];
+            super::scene::scene(Kind::Hammer, &p, &inks).paint(h.r, h.b);
         }
         Face::Departures => {
             // The lever between the seats of the pilots.

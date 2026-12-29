@@ -70,6 +70,10 @@ pub fn natural_line(f: Font) -> f32 {
         1.445
     } else if f.family == face::FLAP.family || f.family == face::GATE.family {
         1.2
+    } else if f.family == face::GRAND.family {
+        1.177
+    } else if f.family == face::SCORE.family {
+        1.32
     } else if f.family == face::CHROME.family {
         1.2
     } else if f.family == face::GRAIN.family {
@@ -123,6 +127,14 @@ pub fn letter(f: Font) -> f32 {
         0.375
     } else if f.family == face::GATE.family {
         0.365
+    } else if f.family == face::GRAND.family {
+        0.479
+    } else if f.family == face::SCORE.family {
+        if f.weight == face::SCORE.weight {
+            0.463
+        } else {
+            0.48
+        }
     } else if f.family == face::CHROME.family {
         if f.weight == face::CHROME.weight {
             0.74

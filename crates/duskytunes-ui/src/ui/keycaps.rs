@@ -4,8 +4,8 @@ use super::float;
 use super::kit::*;
 use crate::app::{App, Message, Page};
 use crate::face::{
-    self, Face, BANG, CHROME_LIGHT, DIDONE_IT, FLAP, GATE_BOLD, GRAIN, LABEL_BOLD, LANE_BOLD,
-    PLAN_BOLD, PRESS, SHADE_BOLD, SWIM, WALL,
+    self, Face, BANG, CHROME_LIGHT, DIDONE_IT, FLAP, GATE_BOLD, GRAIN, GRAND, LABEL_BOLD,
+    LANE_BOLD, PLAN_BOLD, PRESS, SCORE_BOLD, SHADE_BOLD, SWIM, WALL,
 };
 use crate::keys::SHEET;
 use crate::theme::{self, alpha, fs};
@@ -56,6 +56,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
         Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
+        Face::Piano => (SCORE_BOLD, 14.5, super::faces::piano::grand(l).print),
         Face::Departures => (GATE_BOLD, 14.5, super::faces::departures::port(l).letter),
         Face::Pool => (LANE_BOLD, 13.5, l.p.ink),
         Face::Gallery => (LABEL_BOLD, 14.0, l.p.ink),
@@ -94,6 +95,11 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // A white key.
+        Face::Piano => {
+            let g = super::faces::piano::grand(l);
+            (g.ivory, edge(alpha(g.ebony, 0.35), 1.0, 4.0), 3.0, theme::mix(g.ivory, g.ebony, 0.42))
+        }
         // One flap.
         Face::Departures => {
             let g = super::faces::departures::port(l);
@@ -228,6 +234,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Piano => title(GRAND, 24.0, l.p.ink).into(),
         Face::Departures => title(FLAP, 25.0, l.p.ink).into(),
         Face::Pool => title(SWIM, 23.0, l.p.ink).into(),
         Face::Gallery => title(WALL, 25.0, l.p.ink).into(),
@@ -258,6 +265,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             | Face::Gallery
             | Face::Pool
             | Face::Departures
+            | Face::Piano
     );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {

@@ -27,6 +27,8 @@ Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock)
 Copyright (c) 2011, Matthew Desmond (http://www.madtype.com | mattdesmond@gmail.com),
 with Reserved Font Name Lustria
 Copyright 2019 The Sofia Sans Project Authors (https://github.com/lettersoup/Sofia-Sans)
+Copyright 2012 The Gilda Display Project Authors (https://github.com/etunni/gilda-display), with Reserved Font Name "Gilda"
+Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

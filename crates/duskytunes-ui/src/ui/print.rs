@@ -273,6 +273,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Piano => piano(p, s),
         Face::Departures => departures(p, s),
         Face::Pool => pool(p, s),
         Face::Gallery => gallery(p, s),
@@ -1664,6 +1665,131 @@ fn departures(p: &mut Print<'_>, s: &Spec) {
     runway(p, s, mid, w * 0.62, if tall { 260.0 } else { 172.0 });
 }
 
+/// Lacquer with a band of light, down to the felt and the keys of a piano. Returns where they begin.
+pub fn lacquered(p: &mut Print<'_>, s: &Spec, deep: f32) -> f32 {
+    let g = face::grand(s.paper, s.ink, s.accent);
+    let (w, h) = (p.w, p.h);
+    let high = h - deep;
+    let much = if g.night { 0.17 } else { 0.8 };
+    p.all(|x, y| {
+        let u = x / w;
+        let e = h * 0.4 + 150.0 * (u * 3.7 - 0.7).sin() + 52.0 * (u * 9.4).sin();
+        let d = y - e;
+        let band = (-((d + 30.0) / 58.0).powi(2)).exp() * (0.35 + 0.65 * u);
+        let second = (-((d - 260.0) / 120.0).powi(2)).exp() * (1.0 - u) * 0.4;
+        let sheen = (d / 280.0).clamp(0.0, 1.0) * 0.16;
+        let c = mix(s.paper, g.gloss, (band + 0.5 * second + sheen) * much);
+        let c = mix(c, g.brass, (band + second) * 0.1);
+        let grain = (chance(x as i32, y as i32) - 0.5) * 0.012;
+        (mix(c, if grain > 0.0 { Color::WHITE } else { Color::BLACK }, grain.abs()), 1.0)
+    });
+    // The line of the song, the felt, and the keys.
+    let felt = 15.0;
+    p.rect((0.0, high, w, felt), g.felt);
+    p.rect((0.0, high, w, 3.0), mix(g.felt, Color::BLACK, 0.35));
+    let top = high + felt;
+    let n = (w / (deep * 0.36)).round().max(10.0);
+    let one = w / n;
+    let pressed = |i: usize| matches!(i % 11, 2 | 6 | 9);
+    for i in 0..n as usize {
+        let x = i as f32 * one;
+        let drop = if pressed(i) { 7.0 } else { 0.0 };
+        p.rect((x, top, one, deep), Color::BLACK);
+        for y in (top + drop) as i32..h as i32 {
+            let v = (y as f32 - top) / deep;
+            let mut c = mix(g.ivory, Color::BLACK, 0.16 * (-v * 7.0).exp());
+            if pressed(i) {
+                c = mix(c, g.brass, 0.85 * v.min(1.0));
+            }
+            p.rect((x + 1.5, y as f32, one - 3.0, 1.0), c);
+        }
+        p.rect((x + 2.0, top + drop, 2.0, deep), alpha(Color::WHITE, 0.7));
+    }
+    for i in 0..n as usize {
+        if matches!(i % 7, 1 | 4) || i + 1 >= n as usize {
+            continue;
+        }
+        let (x, half, long) = ((i + 1) as f32 * one, one * 0.31, deep * 0.6);
+        p.plate(
+            (x - half + 6.0, top - 8.0, 2.0 * half, long + 14.0),
+            6.0,
+            alpha(Color::BLACK, 0.3),
+        );
+        p.plate((x - half, top - 8.0, 2.0 * half, long + 8.0), 6.0, g.ebony);
+        let inner = (x - half * 0.68, top - 8.0, half * 1.36, long - half * 0.9 + 8.0);
+        p.plate(inner, 4.0, mix(g.ebony, Color::WHITE, 0.13));
+        p.rect((x - half, top - 8.0, 2.0, long), alpha(Color::WHITE, 0.22));
+    }
+    for i in 0..18 {
+        let a = 0.3 * (1.0 - i as f32 / 18.0).powi(2);
+        p.rect((0.0, top + i as f32, w, 1.0), alpha(Color::BLACK, a));
+    }
+    // What was above the keys is covered again.
+    p.rect((0.0, high, w, felt), g.felt);
+    p.rect((0.0, high, w, 3.0), mix(g.felt, Color::BLACK, 0.35));
+    high
+}
+/// Up to `to` the line is brass, and there its round knob is.
+fn brass_line(p: &mut Print<'_>, s: &Spec, y: f32, to: f32) {
+    let g = face::grand(s.paper, s.ink, s.accent);
+    p.rect((M, y - 2.0, p.w - 2.0 * M, 4.0), g.track);
+    p.rect((M, y - 3.0, to - M, 6.0), g.brass);
+    p.rect((M, y - 3.0, to - M, 2.0), mix(g.brass, Color::WHITE, 0.4));
+    p.fill((to - 16.0, y - 14.0, 34.0, 34.0), disc(to, y + 3.0, 14.0), alpha(Color::BLACK, 0.3));
+    p.fill((to - 16.0, y - 16.0, 34.0, 34.0), disc(to, y, 13.0), g.brass);
+    p.fill(
+        (to - 16.0, y - 16.0, 34.0, 34.0),
+        disc(to - 3.0, y - 4.0, 5.0),
+        mix(g.brass, Color::WHITE, 0.6),
+    );
+}
+/// The words stand above the keys of a piano, with the cover on the music stand.
+fn piano(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let g = face::grand(s.paper, s.ink, s.accent);
+    let tall = h > 1500.0;
+    let deep = if tall { 400.0 } else { 236.0 };
+    let high = lacquered(p, s, deep);
+    brass_line(p, s, high - 30.0, M + (w - 2.0 * M) * 0.62);
+    let n = if tall { 520.0 } else { (h * 0.32).min(400.0) };
+    let top = if tall { 150.0 } else { M * 0.8 };
+    // Its mirror image fades below the ledge.
+    let r = (M + 22.0, top, n, n);
+    let thick = 16.0;
+    p.cover(s, r, boxed(r, 3.0), 0);
+    let see = if g.night { 0.34 } else { 0.28 };
+    let deep_ = (n * 0.22) as i32;
+    for j in 0..deep_ {
+        let k = 1.0 - j as f32 / deep_ as f32;
+        for x in r.0 as i32..(r.0 + n) as i32 {
+            let from = p.img.get_pixel(x as u32, (top + n) as u32 - 1 - j as u32).0;
+            let c = Color::from_rgb8(from[0], from[1], from[2]);
+            blend(&mut p.img, x, (top + n + thick) as i32 + j, c, see * k * k);
+        }
+    }
+    let wood = mix(g.wood, if g.night { Color::WHITE } else { Color::BLACK }, 0.07);
+    p.plate((M, top + n + 8.0, n + 44.0, thick), 4.0, alpha(Color::BLACK, 0.35));
+    p.plate((M, top + n, n + 44.0, thick), 4.0, wood);
+    p.rect((M + 3.0, top + n, n + 38.0, 2.0), alpha(Color::WHITE, 0.5));
+    for x in [r.0 + n * 0.14, r.0 + n * 0.86] {
+        p.plate((x - 7.0, top + n - 9.0, 14.0, 17.0), 4.0, g.brass);
+    }
+    let left = M + n + 44.0 + 40.0;
+    let room = w - M - left;
+    let (title, _) = p.fit(&s.title, face::GRAND, (room, n * 0.52), 74.0, 1.1, Side::Left);
+    let by = p.one(&s.artists, face::SCORE, 36.0, room, Side::Left);
+    let own = p.one("Duskytunes", face::GRAND, 33.0, room, Side::Left);
+    p.put(&own, left, top - 4.0, s.accent);
+    p.put(&title, left, top + n - by.tall - title.tall - 14.0, s.ink);
+    p.put(&by, left, top + n - by.tall - 2.0, mix(s.ink, s.paper, 0.2));
+    let under = top + n * 1.22 + thick + if tall { 60.0 } else { 18.0 };
+    let foot = high - if tall { 110.0 } else { 74.0 };
+    let long = w - 2.0 * M;
+    let most = if tall { 160.0 } else { 108.0 };
+    let (b, _) = p.fit(&words(s), face::GRAND, (long, foot - under), most, 1.14, Side::Left);
+    p.put(&b, M, under + (foot - under - b.tall).max(0.0) / 2.0, s.ink);
+}
+
 /// A wall in the light of three lamps, with a board and a floor below it. Gives the height of the wall.
 pub fn museum(p: &mut Print<'_>, s: &Spec, deep: f32, lamps: [f32; 3]) -> f32 {
     let g = face::hall(s.paper, s.ink, s.accent);
@@ -2882,6 +3008,7 @@ mod tests {
                     (Face::Ink, true) => (c(242, 235, 222), c(24, 20, 16)),
                     (Face::Comic, true) => (c(255, 244, 214), c(17, 17, 17)),
                     (Face::Gallery, true) => (c(211, 205, 194), c(36, 33, 29)),
+                    (Face::Piano, true) => (c(239, 236, 230), c(27, 24, 21)),
                     (Face::Departures, true) => (c(222, 219, 211), c(28, 29, 32)),
                     (Face::Pool, true) => (c(233, 223, 203), c(31, 42, 46)),
                     (_, true) => (c(248, 248, 246), c(17, 17, 17)),
@@ -2899,6 +3026,7 @@ mod tests {
                     paper,
                     ink,
                     accent: match f {
+                        Face::Piano => c(133, 88, 23),
                         Face::Departures => c(125, 90, 0),
                         Face::Pool => c(10, 100, 136),
                         Face::Material => c(107, 63, 160),

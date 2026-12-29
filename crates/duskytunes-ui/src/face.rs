@@ -33,6 +33,7 @@ pub enum Face {
     Gallery,
     Pool,
     Departures,
+    Piano,
 }
 use Face::*;
 
@@ -106,6 +107,74 @@ pub const LANE_BOLD: Font = face("Dt Lane", Weight::Bold);
 pub const FLAP: Font = face("Dt Flap", Weight::Bold);
 pub const GATE: Font = face("Dt Gate", Weight::Medium);
 pub const GATE_BOLD: Font = face("Dt Gate", Weight::Bold);
+/// The name on the fallboard, and the words around it.
+pub const GRAND: Font = face("Dt Grand", Weight::Normal);
+pub const SCORE: Font = face("Dt Score", Weight::Medium);
+pub const SCORE_BOLD: Font = face("Dt Score", Weight::Bold);
+/// What a grand piano is made of. Its brass has the colour of the accent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grand {
+    pub lacquer: Color,
+    /// The light in it.
+    pub gloss: Color,
+    /// The fallboard and the music stand.
+    pub wood: Color,
+    pub brass: Color,
+    pub on_brass: Color,
+    /// The same colour, to be read on lacquer.
+    pub bright: Color,
+    pub felt: Color,
+    pub ivory: Color,
+    pub ebony: Color,
+    /// The part of the line that is still to come.
+    pub track: Color,
+    /// Sheets of music, and what is printed on them.
+    pub paper: Color,
+    pub print: Color,
+    pub night: bool,
+}
+pub fn grand(paper: Color, ink: Color, accent: Color) -> Grand {
+    use crate::theme::{from_hsl, to_hsl};
+    let night = luma(paper) < luma(ink);
+    let (h, s, _) = to_hsl(accent);
+    // Without a colour it is silver.
+    let brass = if s < 0.12 {
+        hex("#b9b6b0")
+    } else {
+        // Yellow and green look bright much sooner than blue does.
+        let light = if (0.07..0.5).contains(&h) { 0.6 } else { 0.68 };
+        from_hsl(h, s.clamp(0.42, 0.7), if night { light } else { light - 0.06 })
+    };
+    // Felt is red below brass, and otherwise a deep tone of the same colour.
+    let felt = if s < 0.12 || (0.05..0.17).contains(&h) {
+        hex("#8e1626")
+    } else {
+        from_hsl(h, s.clamp(0.45, 0.72), 0.29)
+    };
+    let mut bright = accent;
+    let far = if night { Color::WHITE } else { Color::BLACK };
+    for _ in 0..12 {
+        if crate::theme::contrast(bright, paper) >= 4.6 {
+            break;
+        }
+        bright = mix(bright, far, 0.09);
+    }
+    Grand {
+        lacquer: paper,
+        gloss: if night { mix(ink, Color::WHITE, 0.5) } else { Color::WHITE },
+        wood: if night { mix(paper, Color::WHITE, 0.035) } else { mix(paper, Color::WHITE, 0.42) },
+        brass,
+        on_brass: on(brass),
+        bright,
+        felt,
+        ivory: hex(if night { "#f4eee1" } else { "#fffdf7" }),
+        ebony: hex("#17151a"),
+        track: Color { a: if night { 0.24 } else { 0.22 }, ..ink },
+        paper: hex(if night { "#e9e2d2" } else { "#fdfaf2" }),
+        print: hex("#221e1a"),
+        night,
+    }
+}
 /// What an airport is made of. Its signs have the colour of the accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Airport {
@@ -330,10 +399,10 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 23] = [
+    pub const ALL: [Face; 24] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
         Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool,
-        Departures,
+        Departures, Piano,
     ];
 
     pub fn key(self) -> &'static str {
@@ -361,6 +430,7 @@ impl Face {
             Gallery => "gallery",
             Pool => "pool",
             Departures => "departures",
+            Piano => "piano",
         }
     }
     pub fn name(self) -> &'static str {
@@ -388,6 +458,7 @@ impl Face {
             Gallery => "Gallery",
             Pool => "Pool",
             Departures => "Departures",
+            Piano => "Piano",
         }
     }
     /// What it draws to the sound on its home page.
@@ -416,6 +487,7 @@ impl Face {
             Gallery => "the lamps",
             Pool => "the water",
             Departures => "the signs",
+            Piano => "the brass",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -447,6 +519,7 @@ impl Face {
             Gallery => "A museum, and every cover hangs in a frame",
             Pool => "Covers float on the water, and somebody swims along with the song",
             Departures => "An airport, and a plane taxis down the runway with the song",
+            Piano => "A grand piano, and its keys go down with the music",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -482,6 +555,7 @@ impl Face {
             Gallery => cut!("DtWall-Regular", "DtLabel-Medium", "DtLabel-Bold"),
             Pool => cut!("DtSwim-Regular", "DtLane-Medium", "DtLane-Bold"),
             Departures => cut!("DtFlap-Bold", "DtGate-Medium", "DtGate-Bold"),
+            Piano => cut!("DtGrand-Regular", "DtScore-Medium", "DtScore-Bold"),
             Mercury => {
                 cut!("DtChrome-ExtraBold", "DtChrome-Bold", "DtShade-Medium", "DtShade-SemiBold")
             }
@@ -512,6 +586,7 @@ impl Face {
             Gallery => LABEL,
             Pool => LANE,
             Departures => GATE,
+            Piano => SCORE,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -539,6 +614,7 @@ impl Face {
             Gallery => LABEL_BOLD,
             Pool => LANE_BOLD,
             Departures => GATE_BOLD,
+            Piano => SCORE_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -566,6 +642,7 @@ impl Face {
             Gallery => WALL,
             Pool => SWIM,
             Departures => FLAP,
+            Piano => GRAND,
         })
     }
 
@@ -578,6 +655,7 @@ impl Face {
             Gallery => (2.0, 3.0),
             Pool => (8.0, 14.0),
             Departures => (4.0, 9.0),
+            Piano => (3.0, 6.0),
             Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
@@ -689,6 +767,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // White lacquer by day, and black lacquer in the evening.
+            Piano => (
+                ["#efece6", "#fbf9f5", "#1b1815", "#5e564d", "#855817", "#ffffff", "#855817"],
+                ["#0b0a0b", "#1a1719", "#f3ecdf", "#aca395", "#d8b06a", "#17130c", "#d8b06a"],
             ),
             // The hall of an airport by day, and at night when only the signs are lit.
             Departures => (
@@ -845,6 +928,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // Brass, felt, and the covers of old scores.
+            Piano if t.paper_dark() => {
+                ["#d8b06a", "#d0705f", "#93adc8", "#a3bb8e", "#caa0b6", "#c2a68c"]
+            }
+            Piano => ["#855817", "#8e1626", "#33536f", "#4b683b", "#7a3f5c", "#6a4a2f"],
             // What people travel with.
             Departures if t.paper_dark() => {
                 ["#f5c518", "#7fb4d9", "#e8836a", "#8fc09a", "#d9a86c", "#b9b3d6"]

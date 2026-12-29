@@ -37,6 +37,7 @@ changed font may not carry the original's name. Only the interface in use loads 
 | `DtWall-*`, `DtLabel-*` | Gallery | Newsreader, Familjen Grotesk |
 | `DtSwim-*`, `DtLane-*` | Pool | Jost |
 | `DtFlap-*`, `DtGate-*` | Departures | Sofia Sans Condensed |
+| `DtGrand-*`, `DtScore-*` | Piano | Gilda Display, Alegreya Sans |
 
 All of them are under the SIL OFL 1.1, `faces/OFL.txt`, except Special Elite, which is under the
 Apache License 2.0, `faces/SpecialElite-Apache-2.0.txt`.

@@ -38,6 +38,13 @@ pub enum Rail {
     Ridge {
         seed: f32,
     },
+    /// A line of brass above the keys of a piano, which go down with the music. `over`: how far the keys
+    /// run on over both ends. `keyed`: with keys below it.
+    Keys {
+        grand: crate::face::Grand,
+        over: f32,
+        keyed: bool,
+    },
     /// A runway with a plane on it. `plane`: how long it is for the height. `strip`: with asphalt of its
     /// own.
     Runway {
@@ -114,6 +121,8 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
+            Rail::Keys { over, .. } if over > 0.0 => (0.0, 0.0),
+            Rail::Keys { .. } => (8.0, 8.0),
             Rail::Runway { plane, .. } => {
                 let long = taxiing(b, plane);
                 (long * 0.52, long * 0.52)
@@ -280,6 +289,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Visit { .. }) && waits(Kind::Visit)
                     || matches!(self.rail, Rail::Lane { .. }) && waits(Kind::Lane)
                     || matches!(self.rail, Rail::Runway { .. }) && waits(Kind::Runway)
+                    || matches!(self.rail, Rail::Keys { .. }) && waits(Kind::Keys)
                 {
                     shell.request_redraw();
                 }
@@ -290,6 +300,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                         | Rail::Visit { .. }
                         | Rail::Lane { .. }
                         | Rail::Runway { .. }
+                        | Rail::Keys { keyed: true, .. }
                 ) && self.run > 0.0
                 {
                     if let Some(a) = crate::ui::viz::beat(true, event) {
@@ -334,6 +345,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 | Rail::Visit { .. }
                 | Rail::Lane { .. }
                 | Rail::Runway { .. }
+                | Rail::Keys { .. }
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -459,6 +471,39 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let p = [at, k, near, cell, seed, live, 4.0];
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
+            }
+            Rail::Keys { grand: g, over, keyed } => {
+                let (from, to) = self.rail.ends(b);
+                let long = b.width - from - to;
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                let near = if k > 0.0 && !s.held { over + from + long * s.at } else { -1.0 };
+                // The keys reach to both edges of the window. The knob stands over the edge by itself.
+                let area = Rectangle { x: b.x - over, width: b.width + 2.0 * over, ..b };
+                let felt = if keyed {
+                    b.height * if b.height > 120.0 { 0.13 } else { 0.2 }
+                } else {
+                    // So that the line runs through its middle.
+                    (b.height / 2.0 / 0.78).max(b.height / 2.0 + 3.0)
+                };
+                let felt = if keyed { felt.max(12.0) } else { felt };
+                let tall = b.height - felt;
+                let n = (area.width / (tall * 0.4).clamp(11.0, 34.0)).round().max(7.0);
+                let x = over + from + long * at;
+                let p = [x, k, near, live, over + from, over + from + long, felt, area.width / n];
+                let mut inks = [
+                    g.ivory,
+                    g.ebony,
+                    g.felt,
+                    g.brass,
+                    g.track,
+                    alpha(g.wood, 0.0),
+                    alpha(g.brass, 0.92),
+                ];
+                if !keyed {
+                    inks[0].a = 0.0;
+                    inks[2].a = 0.0;
+                }
+                scene(Kind::Keys, &p, &inks).live(live > 0.0).paint(r, area);
             }
             Rail::Runway { port, plane, strip } => {
                 let (from, to) = self.rail.ends(b);

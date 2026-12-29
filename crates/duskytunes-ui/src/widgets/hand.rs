@@ -30,6 +30,7 @@ fn pen(face: Face) -> Pen {
         Face::Metro => of(2.0, "square", "miter"),
         Face::Desktop => of(1.8, "butt", "miter"),
         Face::Cinema => of(1.75, "butt", "round"),
+        Face::Piano => Pen { nib: Some((0.6, 0.0)), ..of(1.05, "round", "round") },
         Face::Departures => of(1.1, "round", "round"),
         Face::Pool => of(1.12, "round", "round"),
         Face::Gallery => Pen { nib: Some((0.55, 0.0)), ..of(1.0, "butt", "miter") },

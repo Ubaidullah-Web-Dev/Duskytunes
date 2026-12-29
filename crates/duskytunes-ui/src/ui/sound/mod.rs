@@ -1167,6 +1167,19 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // A string wound with copper, with its shadow on the board below.
+        Face::Piano => {
+            let g = face::grand(pic.p.paper, pic.p.ink, pic.accent);
+            moved(1.0, 6.0, pen(alpha(Color::BLACK, 0.2 * c.a), 4.0));
+            moved(0.0, 0.0, pen(alpha(mix(g.brass, Color::BLACK, 0.45), c.a), 4.6));
+            let wound = Stroke {
+                line_dash: canvas::LineDash { segments: &[1.6, 1.4], offset: 0 },
+                line_cap: LineCap::Butt,
+                ..pen(alpha(g.brass, c.a), 3.4)
+            };
+            moved(0.0, 0.0, wound);
+            moved(-0.3, -0.9, pen(alpha(Color::WHITE, 0.4 * c.a), 0.8));
+        }
         // Yellow paint on the ground with a dark edge on both sides, as the way to a gate is drawn.
         Face::Departures => {
             let g = face::airport(pic.p.paper, pic.p.ink, pic.accent);
@@ -1355,6 +1368,25 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // The pins that a string is tuned with.
+        Face::Piano => {
+            let g = face::grand(pic.p.paper, pic.p.ink, pic.accent);
+            let r = if chosen { 10.0 } else { 8.0 };
+            f.fill(&Path::circle(Point::new(at.x + 1.0, at.y + 3.0), r), alpha(Color::BLACK, 0.34));
+            f.fill(&Path::circle(at, r), mix(g.brass, Color::BLACK, 0.34));
+            f.fill(&Path::circle(at, r - 1.2), g.brass);
+            f.fill(
+                &Path::circle(Point::new(at.x - r * 0.2, at.y - r * 0.24), r * 0.62),
+                mix(g.brass, Color::WHITE, 0.3),
+            );
+            let k = r * 0.42;
+            let hole = Path::rounded_rectangle(
+                Point::new(at.x - k, at.y - k),
+                Size::new(2.0 * k, 2.0 * k),
+                1.0.into(),
+            );
+            f.fill(&hole, if chosen { g.felt } else { mix(g.brass, Color::BLACK, 0.72) });
         }
         // The signs beside a taxiway: black on yellow, or the other way round.
         Face::Departures => {

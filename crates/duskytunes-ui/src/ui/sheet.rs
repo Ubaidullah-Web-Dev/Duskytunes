@@ -258,6 +258,17 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Piano => {
+                // Lacquer above the keys, and the rows lie on nothing but light.
+                let deep = if h > w * 1.6 { 240.0 } else { 128.0 };
+                let high = super::print::lacquered(p, s, deep);
+                let m = 80.0;
+                Dress {
+                    area: (m, m - 10.0, w - 2.0 * m, high - m - 16.0),
+                    num: face::SCORE_BOLD,
+                    ..plain(face::GRAND, face::SCORE)
+                }
+            }
             Face::Departures => {
                 // One large board on the wall of the hall.
                 super::print::apron(p, s, h + 40.0);
@@ -450,6 +461,13 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     let empty = mix(s.paper, s.ink, 0.14);
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
+        Face::Piano => {
+            // On its own small ledge.
+            p.plate((x, y + 6.0, n, n), n * 0.02, alpha(Color::BLACK, 0.3));
+            p.picture(pic, empty, at, super::print::boxed(at, 2.0), 0);
+            let g = face::grand(s.paper, s.ink, s.accent);
+            p.rect((x - n * 0.05, y + n, n * 1.1, (n * 0.035).max(3.0)), g.brass);
+        }
         Face::Departures => {
             p.plate(at, n * 0.03, face::airport(s.paper, s.ink, s.accent).gap);
             let t = (n * 0.028).clamp(2.0, 7.0);

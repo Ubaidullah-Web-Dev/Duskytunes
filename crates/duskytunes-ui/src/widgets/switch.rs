@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Piano => (52.0, 30.0),
         Face::Departures => (46.0, 30.0),
         Face::Pool => (54.0, 30.0),
         Face::Gallery => (54.0, 28.0),
@@ -231,6 +232,20 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // A pedal that goes down.
+        Face::Piano => {
+            use super::scene::{scene, Kind};
+            let g = crate::face::grand(c.paper, c.ink, c.accent);
+            let off = mix(c.paper, c.ink, if g.night { 0.42 } else { 0.46 });
+            let inks = [
+                g.brass,
+                alpha(c.ink, 0.2),
+                off,
+                alpha(Color::BLACK, 0.5),
+                alpha(Color::WHITE, 0.7),
+            ];
+            scene(Kind::Pedal, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
         // One flap falls over its hinge: a dash, or a tick.
         Face::Departures => {

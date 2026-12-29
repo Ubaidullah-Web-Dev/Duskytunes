@@ -938,6 +938,26 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Piano => {
+                // One string below the line, brass as far as it is sung.
+                if clear < 0.004 {
+                    return;
+                }
+                use crate::widgets::scene::{scene, Kind};
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let far = if self.song.guess { 1.0 } else { done };
+                let at = Rectangle {
+                    x: area.x + pad * 0.4,
+                    y: area.y + area.height - pad * 0.5 - 9.0,
+                    width: (area.width - pad * 0.8).max(20.0),
+                    height: 18.0,
+                };
+                // It swings while the line moves on.
+                let speed = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
+                let inks = [alpha(self.accent, clear), alpha(self.ink, 0.24 * clear)];
+                scene(Kind::Swing, &[far, 9.0, 0.5 * speed, 1.0], &inks).paint(r, at);
+                return;
+            }
             Face::Departures => {
                 // The row of a board, and a strip of lamps along its foot that go on as it is sung.
                 if clear < 0.004 {
@@ -1493,6 +1513,7 @@ impl Verse {
                     | Face::Gallery
                     | Face::Pool
                     | Face::Departures
+                    | Face::Piano
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1569,6 +1590,8 @@ pub enum Voice {
     Drafted(Color),
     /// Made of dots until it is sung. The colour is the paper that shows between them.
     Develops(Color),
+    /// Every word goes down like a key when it is sung, and strikes the string below it. Its colour.
+    Struck(Color),
     /// Every word comes up out of the water when it is sung. The colour of its shadow on the ground.
     Surfaces(Color),
     /// A lamp follows the voice, and what it has shone on can be read. The colour of its light.
@@ -2451,6 +2474,33 @@ impl Sung {
                     let a = (1.0 - k) * come;
                     let inks = [alpha(ink, 0.5 * a), alpha(shade, 0.8 * a)];
                     scene(Kind::Around, &[room, k * 3.4, 0.4, 0.0], &inks).paint(r, area);
+                }
+            }
+            Voice::Struck(brass) => {
+                use crate::widgets::scene::{scene, Kind};
+                // Down fast, and up again in its own time.
+                let t = (since / 1000.0) as f32;
+                let deep = (t / 0.07).min(1.0) * (-(t - 0.07).max(0.0) * 6.5).exp();
+                let at = Point::new(at.x, at.y + size * 0.05 * deep);
+                let clip = Rectangle { height: clip.height + size * 0.1, ..clip };
+                let part =
+                    Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
+                if done < 1.0 {
+                    r.fill_paragraph(p.para.raw(), at, alpha(wait, wait.a * come), clip);
+                }
+                let full = alpha(mix(ink, brass, 0.55 * deep), come);
+                r.fill_paragraph(p.para.raw(), at, full, if done >= 1.0 { clip } else { part });
+                let gone = 1.0 - soft(((ms - w.to) / 900.0) as f32);
+                if gone > 0.0 {
+                    let tall = (size * 0.3).clamp(9.0, 24.0);
+                    let area = Rectangle {
+                        x: at.x - 3.0,
+                        y: at.y + size * (self.leading * 0.5 + 0.47) - tall / 2.0,
+                        width: p.size.width + 6.0,
+                        height: tall,
+                    };
+                    let inks = [alpha(brass, gone * come), Color::TRANSPARENT];
+                    scene(Kind::Swing, &[done, t], &inks).paint(r, area);
                 }
             }
             Voice::Lit(_) => {

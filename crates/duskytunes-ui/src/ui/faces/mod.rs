@@ -22,6 +22,7 @@ mod material;
 pub mod mercury;
 mod metro;
 mod minimal;
+pub mod piano;
 pub mod pool;
 pub mod prix;
 pub mod scrapbook;
@@ -73,6 +74,7 @@ pub fn top() -> f32 {
         Face::Mercury => 92.0,
         Face::Gallery => 96.0,
         Face::Pool => 92.0,
+        Face::Piano => 94.0,
         Face::Departures => 84.0,
         Face::Dither => 90.0,
         // So that the squares of a page lie on those behind it.
@@ -99,6 +101,7 @@ pub fn foot() -> f32 {
         Face::Mercury => 118.0,
         Face::Gallery => 128.0,
         Face::Pool => 136.0,
+        Face::Piano => 156.0,
         Face::Departures => 146.0,
         Face::Dither => 100.0,
         Face::Blueprint => 90.0,
@@ -141,7 +144,8 @@ pub fn side(w: f32) -> f32 {
         | Face::Mercury
         | Face::Gallery
         | Face::Pool
-        | Face::Departures => 80.0,
+        | Face::Departures
+        | Face::Piano => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -209,6 +213,8 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Cinema => cinema::hall(app),
         Face::Cards => cards::cloth(app),
         Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
+        Face::Piano if app.stage || app.theatre || app.focus => piano::stage(app),
+        Face::Piano => piano::ground(app),
         Face::Departures if app.stage || app.theatre || app.focus => departures::apron(app),
         Face::Departures => departures::hall(app),
         Face::Pool if app.stage || app.theatre || app.focus => pool::ground(app),
@@ -299,6 +305,11 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Piano => {
+            let g = face::grand(p.paper, p.ink, a);
+            let inks = [p.paper, g.gloss, g.wood, g.brass, g.felt, g.ivory, g.ebony, p.ink];
+            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
+        }
         Face::Departures => {
             let g = face::airport(p.paper, p.ink, a);
             let inks = [p.paper, g.sign, g.board, g.letter, g.asphalt, g.line, g.plane, g.on_sign];
@@ -383,6 +394,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Piano => piano::player(app),
             Face::Departures => departures::player(app),
             Face::Pool => pool::player(app),
             Face::Gallery => gallery::player(app),
@@ -408,6 +420,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Piano => piano::lyrics(app),
             Face::Departures => departures::lyrics(app),
             Face::Pool => pool::lyrics(app),
             Face::Gallery => gallery::lyrics(app),
@@ -505,6 +518,8 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         Face::Cards => cards::cloth(app),
         Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
         Face::Desktop => desktop::back(app, app.hero_live()),
+        Face::Piano if app.stage && app.pb.now.is_some() => piano::stage(app),
+        Face::Piano => piano::ground(app),
         Face::Departures if app.stage && app.pb.now.is_some() => departures::apron(app),
         Face::Departures => departures::hall(app),
         Face::Pool if app.stage && app.pb.now.is_some() => ground(pool::basin(l).water).into(),
@@ -552,6 +567,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Piano => piano::gleams(app, &song),
         Face::Departures => departures::takes_off(app, &song),
         Face::Pool => pool::dives(app, &song),
         Face::Gallery => gallery::lamps(app, &song),
@@ -578,6 +594,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Piano => piano::nav(app),
         Face::Departures => departures::nav(app),
         Face::Pool => pool::nav(app),
         Face::Gallery => gallery::nav(app),
@@ -604,6 +621,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Piano => piano::bar(app),
         Face::Departures => departures::bar(app),
         Face::Pool => pool::bar(app),
         Face::Gallery => gallery::bar(app),
@@ -631,6 +649,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Piano => piano::home(app, &day),
         Face::Departures => departures::home(app, &day),
         Face::Pool => pool::home(app, &day),
         Face::Gallery => gallery::home(app, &day),
@@ -663,6 +682,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Piano => piano::list(app, list),
         Face::Departures => departures::list(app, list),
         Face::Pool => pool::list(app, list),
         Face::Gallery => gallery::list(app, list),
@@ -689,6 +709,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Piano => piano::search(app),
         Face::Departures => departures::search(app),
         Face::Pool => pool::search(app),
         Face::Gallery => gallery::search(app),
@@ -720,6 +741,7 @@ fn widest(app: &App) -> f32 {
             | Face::Mercury
             | Face::Pool
             | Face::Departures
+            | Face::Piano
     );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
@@ -773,6 +795,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Piano => Some(piano::line(app, height)),
         Face::Departures => Some(departures::line(app, height)),
         Face::Pool => Some(pool::line(app, height)),
         Face::Gallery => Some(gallery::line(app, height)),
@@ -1444,6 +1467,7 @@ pub fn pattern(app: &App, k: f32) -> Scene {
     let c = face::chord(&l.t, l.accent);
     let main = match face::now() {
         Face::Glass => c[0],
+        Face::Piano => piano::grand(l).brass,
         Face::Departures => departures::port(l).bright,
         Face::Pool => pool::basin(l).light,
         Face::Desktop => mix(desktop::wall(l), Color::WHITE, 0.4),
@@ -1471,6 +1495,7 @@ pub fn sealed<'a>(
     let (hot, on) = (l.accent, l.on_accent(l.accent));
     let (ground, ink) = look.unwrap_or(match f {
         Face::Metro if !playing => (l.p.ink, l.p.paper),
+        Face::Piano => piano::key(l),
         Face::Departures => departures::key(l),
         // Nothing is filled in on a drawing.
         Face::Blueprint => (l.p.ink, l.p.ink),
@@ -1693,6 +1718,7 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
         None => {
             let hot = match face::now() {
                 Face::Pool => pool::basin(l).red,
+                Face::Piano => piano::grand(l).brass,
                 Face::Departures => departures::port(l).sign,
                 _ => hot,
             };

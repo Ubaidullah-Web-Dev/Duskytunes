@@ -67,6 +67,7 @@ pub fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Piano => Way { leading: 1.16, gap: 0.28, most: 0.32, lead: 180.0, ..base },
         Face::Departures => {
             Way { leading: 1.12, gap: 0.3, most: 0.34, capitals: true, lead: 240.0, ..base }
         }
@@ -499,6 +500,28 @@ pub fn style() -> Style {
             glow: 0.4,
             echo: 0.07,
         },
+        // Hammers and strings: notes jump, ring and die away, and the camera walks along the keys.
+        Face::Piano => Style {
+            way,
+            lens: lens(4.6, 1.5, 9.0, 1.0, 0.6, 0.2, 0.05),
+            comes: &[
+                Own,
+                Letters(Hand::Drop),
+                Flare,
+                Letters(Hand::Stretchy),
+                Flag,
+                Letters(Hand::Pop),
+                Letters(Hand::Spark),
+            ],
+            goes: &[Own, Melt, Letters(Hand::Rise), Flare, Letters(Hand::Soft), Smear],
+            beats: &[Jump, Ring, Beat::Wave, Quiet, Gleam],
+            moves: &[Right, DrumDown, BankR, Through, Floor, Climb],
+            short: &[Beside, Below],
+            forms: &[Stairs, Rows, Wave, Steps, Arc, Depth],
+            air: air(&[Sprite::Soft, Sprite::Disc], 40, 4.4, (4.0, -7.0), 0.4),
+            glow: 0.42,
+            echo: 0.03,
+        },
         // Everything turns over a hinge, and the camera taxis, turns off and climbs.
         Face::Departures => Style {
             way,
@@ -671,6 +694,7 @@ pub fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Piano => face::GRAND,
         Face::Departures => face::FLAP,
         Face::Pool => face::SWIM,
         Face::Gallery => face::WALL,
@@ -685,7 +709,7 @@ pub fn font(i: usize, strong: bool) -> Font {
 
 /// The room the strong word needs beside it for what is put around it, in parts of its size.
 pub fn around() -> f32 {
-    if matches!(face::now(), Face::Gallery | Face::Pool | Face::Departures) {
+    if matches!(face::now(), Face::Gallery | Face::Pool | Face::Departures | Face::Piano) {
         0.5
     } else {
         0.0
@@ -786,6 +810,20 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Struck by a hammer: it is there at once, a little too large, and swings like a string.
+        Face::Piano => {
+            let u = t(130.0);
+            let after = (ms - 130.0).max(0.0);
+            let swing = (after * 0.052).sin() * (-after / 190.0).exp() * f32::from(u >= 1.0);
+            let hit = (-after / 120.0).exp() * f32::from(u >= 1.0);
+            Pose {
+                by: Vector::new(0.022 * swing, -0.42 * (1.0 - u * u) + 0.05 * hit),
+                grow: 1.0 + 0.1 * hit,
+                tall: 1.0 - 0.12 * hit,
+                see: seen(90.0),
+                ..REST
+            }
+        }
         // The upper half is there first, then the lower one falls over the hinge and knocks once.
         Face::Departures => {
             let u = t(230.0);
@@ -930,6 +968,14 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             by: Vector::new(chance(seed) * 0.5, 2.0) * heavy,
             turn: (chance(seed) * 34.0).to_radians() * heavy,
             see: 1.0 - soft((u - 0.4) / 0.6),
+            ..REST
+        },
+        // Let go: it sinks back, and the sound dies away.
+        Face::Piano => Pose {
+            by: Vector::new(0.0, 0.34 * heavy),
+            tall: 1.0 - 0.3 * heavy,
+            see: 1.0 - soft((u - 0.2) / 0.8),
+            ghost: soft(u) * 0.7,
             ..REST
         },
         // Turned away, as if the next flight took its place.

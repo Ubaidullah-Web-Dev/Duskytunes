@@ -162,6 +162,23 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Piano: the window is a keyboard, and a hand runs over it to both sides from where it was pressed.
+        case 23: {
+            let n = max(round(size.x / 92.0), 5.0);
+            let one = size.x / n;
+            let i = floor(at.x / one);
+            let reach = max(s.a.x, size.x - s.a.x);
+            let late = abs((i + 0.5) * one - s.a.x) / reach * 0.52;
+            let u = clamp((t - late) / 0.46, 0.0, 1.0);
+            // First it only goes down a little, as a key does.
+            let e = 0.05 * smoothstep(0.0, 0.22, u) + 1.0 * pow(smoothstep(0.16, 1.0, u), 1.6);
+            d = select(at.y - size.y * e, 9999.0, u <= 0.0);
+            if (u >= 1.0) { d = -9999.0; }
+            wide = select(0.0, 3.0, u > 0.0);
+            let side = min(at.x - i * one, (i + 1.0) * one - at.x);
+            // The gaps between the keys that move.
+            if (d > 0.0 && u > 0.0 && side < 1.0) { d = 0.4; }
+        }
         // Departures: long flaps turn over from the top to the bottom, first where it was pressed.
         case 22: {
             let n = max(round(size.y / 84.0), 4.0);

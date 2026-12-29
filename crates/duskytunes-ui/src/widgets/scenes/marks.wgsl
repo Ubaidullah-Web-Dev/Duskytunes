@@ -18,6 +18,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 20: { return gallery(at, size); }
         case 21: { return pool(at, size); }
         case 22: { return departures(at, size); }
+        case 23: { return piano(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -45,6 +46,49 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+/// The music stand over the keys of a grand. ink: lacquer, light, wood, brass, felt, white key, black key,
+/// words.
+fn piano(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * vec2(0.5, 0.0)) / u;
+    let band_ = v.y - 26.0 - 9.0 * sin(v.x * 0.045 + 0.6);
+    let shine = exp(-band_ * band_ / 40.0) + 0.3 * clamp(band_ / 40.0, 0.0, 1.0);
+    let dark = 1.0 - step(0.5, dot(s.ink[0].rgb, vec3(0.33)));
+    var c = vec4(mix(s.ink[0].rgb, s.ink[1].rgb, shine * mix(0.7, 0.16, dark)), 1.0);
+    // Two covers on the ledge.
+    let one = box(v - vec2(13.0, 32.0), vec2(16.0, 16.0), 0.8);
+    let two = box(v - vec2(39.0, 38.5), vec2(8.0, 9.5), 0.8);
+    c = over(c, vec4(mix(s.ink[4].rgb, s.ink[1].rgb, 0.12 + 0.1 * (v.y - 16.0) / 32.0), 1.0), edge(one * u));
+    c = over(c, s.ink[3], edge((abs(length(v - vec2(13.0, 32.0)) - 7.5) - 2.2) * u));
+    c = over(c, vec4(mix(s.ink[7].rgb, s.ink[0].rgb, 0.45), 1.0), edge(two * u));
+    c = over(c, vec4(mix(s.ink[2].rgb, vec3(1.0 - dark * 0.0), 0.12 * dark), 1.0), edge(box(v - vec2(23.0, 49.4), vec2(29.0, 1.4), 0.6) * u));
+    // The name of the song.
+    c = over(c, s.ink[3], edge(box(v - vec2(-43.0, 25.0), vec2(6.0, 1.1), 1.0) * u));
+    c = over(c, s.ink[7], edge(box(v - vec2(-31.5, 33.0), vec2(17.5, 2.8), 1.0) * u));
+    c = over(c, s.ink[7], edge(box(v - vec2(-38.0, 42.0), vec2(11.0, 2.8), 1.0) * u));
+    // The line over the felt, and the keys below.
+    c = over(c, vec4(s.ink[7].rgb, 0.25), edge(max(abs(v.y - 63.5) - 0.5, abs(v.x) - 48.0) * u));
+    c = over(c, s.ink[3], edge(max(abs(v.y - 63.5) - 0.8, max(-48.0 - v.x, v.x - 6.0)) * u));
+    c = over(c, s.ink[3], edge((length(v - vec2(6.0, 63.5)) - 2.5) * u));
+    c = over(c, s.ink[4], edge((67.5 - v.y) * u));
+    if (v.y > 70.5) {
+        let g = 7.4;
+        let i = floor(v.x / g);
+        let f = v.x - i * g;
+        let down = step(0.72, hash(vec2(i, 4.0)));
+        c = vec4(mix(s.ink[5].rgb, s.ink[3].rgb, down * smoothstep(70.0, 100.0, v.y) * 0.95), 1.0);
+        c = over(c, s.ink[6], edge((min(f, g - f) - 0.3) * u));
+        for (var j = 0; j < 2; j++) {
+            let n = i32(i) + j + 700;
+            if (n % 7 != 1 && n % 7 != 4) {
+                c = over(c, s.ink[6], edge(box(v - vec2((i + f32(j)) * g, 78.0), vec2(2.3, 9.6), 0.8) * u));
+            }
+        }
+        c = over(c, vec4(0.0, 0.0, 0.0, 1.0), 0.35 * (1.0 - smoothstep(70.5, 74.0, v.y)));
+    }
+    return c;
 }
 
 /// A board under its sign, and a plane below it. ink: wall, sign, board, letters, asphalt, line, plane,

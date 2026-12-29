@@ -31,6 +31,8 @@ pub fn strip(app: &App) -> El<'_> {
             (back, front)
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
+        // The keys are covered.
+        Face::Piano => super::faces::piano::plate(l),
         // A sign that says that nothing leaves today.
         Face::Departures => {
             let g = super::faces::departures::port(l);

@@ -143,6 +143,12 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // Comes up again like a key that was let go.
+        Face::Piano => {
+            let from = 1.0 - (1.0 - t).powi(4);
+            let after = (t * 9.0).sin() * (1.0 - t).powi(2) * 3.0;
+            (room.expand(40.0), Transformation::translate(0.0, 26.0 * (1.0 - from) - after))
+        }
         // Turned over like a flap, from its upper edge.
         Face::Departures => {
             let open = Rectangle { height: room.height * k.max(0.01), ..room };
@@ -256,6 +262,7 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         let Some(clip) = open.intersection(viewport) else { return };
         let seen = match face::now() {
             Face::Scrapbook => (t * 2.6).min(1.0),
+            Face::Piano => (t * 2.6).min(1.0),
             Face::Departures => (t * 3.0).min(1.0),
             Face::Pool => (t * 2.4).min(1.0),
             // A lamp goes on, and flickers once.

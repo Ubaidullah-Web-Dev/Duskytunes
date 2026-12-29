@@ -68,6 +68,8 @@ enum Act {
         x: f32,
         y: f32,
     },
+    /// Light runs over the lacquer.
+    Gleams,
     /// A plane takes off from this place of the window and flies over it.
     Leaves {
         x: f32,
@@ -212,6 +214,10 @@ pub fn dives(key: impl Hash, (x, y): (f32, f32), [foam, shade]: [Color; 2]) -> F
     Flourish { key: key_of(key), act: Act::Dives { x, y }, inks: [foam, shade, foam] }
 }
 
+pub fn gleams(key: impl Hash, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Gleams, inks }
+}
+
 pub fn takes_off(key: impl Hash, (x, y): (f32, f32), inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Leaves { x, y }, inks }
 }
@@ -269,6 +275,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Piano => 900,
                 Face::Departures => 720,
                 Face::Pool => 900,
                 Face::Gallery => 820,
@@ -293,6 +300,7 @@ impl Flourish {
             Act::Deals(_) => 2900,
             Act::Swells { .. } => 1700,
             Act::Dives { .. } => 1900,
+            Act::Gleams => 1500,
             Act::Leaves { .. } => 2300,
             Act::Lamps => 1700,
             Act::Splashes { .. } => 1500,
@@ -323,8 +331,11 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
     fn diff(&self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
         if s.key != self.key {
-            *s = State { key: self.key, since: None, t: if still() { 1.0 } else { 0.0 } };
-            self.turned();
+            // With another interface the whole window changes already.
+            let page = matches!(self.act, Act::Page);
+            let turned = self.turned();
+            let rests = still() || (page && !turned);
+            *s = State { key: self.key, since: None, t: if rests { 1.0 } else { 0.0 } };
         }
     }
     fn size(&self) -> Size<Length> {
@@ -541,6 +552,9 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
             Act::Dives { x, y } => {
                 let p = [s.t, b.width * x, b.height * y];
                 scene(Kind::Dive, &p, &self.inks).paint(r, b);
+            }
+            Act::Gleams => {
+                scene(Kind::Gleam, &[s.t, 1.0], &self.inks).paint(r, b);
             }
             Act::Leaves { x, y } => {
                 let long = (b.width * 0.13).clamp(90.0, 190.0);

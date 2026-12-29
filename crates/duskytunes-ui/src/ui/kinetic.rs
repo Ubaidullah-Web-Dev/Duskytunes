@@ -1108,6 +1108,7 @@ impl Kinetic {
         let c = &self.inks;
         match face::now() {
             Face::Cards => vec![c.plain, c.hot],
+            Face::Piano => vec![c.hot, mix(c.plain, c.hot, 0.5)],
             Face::Departures => vec![c.hot, mix(c.plain, c.page, 0.5)],
             Face::Pool => vec![c.plain, mix(c.plain, c.page, 0.4)],
             Face::Gallery => {
@@ -1548,6 +1549,26 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Piano, Some((_, base, wide, size, since))) => {
+                // Three strings below the strong word, and it has struck them.
+                let k = lands(since / 260.0);
+                if k <= 0.01 {
+                    return;
+                }
+                let g = face::grand(c.page, c.plain, c.hot);
+                let t = if calm { 9.0 } else { (since / 1000.0).max(0.0) };
+                for i in 0..3 {
+                    let i = i as f32;
+                    let area =
+                        Size::new((wide + size * (0.5 - 0.12 * i)) * (0.4 + 0.6 * k), size * 0.24);
+                    let p = [1.0, t + 0.02 * i, 0.0, 1.0];
+                    let inks = [alpha(g.brass, (0.95 - 0.26 * i) * k * see), Color::TRANSPARENT];
+                    let down = v3(0.0, size * (0.5 + 0.085 * i), size * 0.02);
+                    lay(r, eye, &base, down, area, |r, area| {
+                        scene(Kind::Swing, &p, &inks).paint(r, area);
+                    });
+                }
             }
             (Face::Departures, Some((_, base, wide, size, since))) => {
                 // The strong word stands on a flap of its own.

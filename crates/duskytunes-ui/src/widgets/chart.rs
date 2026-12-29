@@ -200,6 +200,22 @@ impl Look {
                     }
                 }
             }
+            Face::Piano => {
+                // White keys, and the loud ones in brass.
+                let w = of(0.78, 46.0);
+                let g = crate::face::grand(self.paper, self.ink, c);
+                let on = loud || hot;
+                let key = if on {
+                    g.brass
+                } else if g.night {
+                    mix(g.ivory, g.ebony, 0.16)
+                } else {
+                    g.ebony
+                };
+                let inks = [key, Color { a: if hot { 1.0 } else { 0.5 }, ..Color::WHITE }];
+                let at = rect(mid - w / 2.0, foot - h, w, h);
+                scene(Kind::Chord, &[], &inks).paint(r, at);
+            }
             Face::Departures => {
                 // Flaps on top of each other, and the loud ones are turned to yellow.
                 let w = of(0.6, 40.0);

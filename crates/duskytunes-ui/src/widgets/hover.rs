@@ -104,6 +104,7 @@ impl Glide {
             Face::Scrapbook => (170.0, 2.0),
             Face::Deco => (300.0, 2.0),
             Face::Cinema => (380.0, 2.0),
+            Face::Piano => (520.0, 1.0),
             Face::Departures => (340.0, 1.0),
             Face::Pool => (380.0, 1.0),
             Face::Gallery => (300.0, 1.0),
@@ -355,6 +356,17 @@ impl Look {
                     let dots = [clear(Color::from_rgb8(255, 224, 130), k)];
                     scene(Kind::Ants, &[], &dots).live(!still()).paint(r, b);
                 });
+            }
+            Face::Piano => {
+                // Strings are struck below the words, and they swing until they are still.
+                use super::scene::{scene, Kind};
+                let dark = crate::theme::luma(self.ground) < 0.3;
+                let inks = [
+                    clear(self.accent, if dark { 0.8 } else { 0.72 }),
+                    clear(self.ink, if dark { 0.05 } else { 0.04 }),
+                    clear(self.accent, if dark { 0.1 } else { 0.08 }),
+                ];
+                scene(Kind::Strings, &[k, g.x.at - b.x], &inks).paint(r, b);
             }
             Face::Departures => {
                 // A long flap turns over below the words.

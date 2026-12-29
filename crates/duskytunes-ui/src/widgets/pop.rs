@@ -49,6 +49,8 @@ enum Manner {
     Floats,
     /// Long flaps turn over, one below the other, until all of it is there.
     Turns,
+    /// A lid of lacquer lies on it, and is opened.
+    Lid,
     /// Let down on two wires from above.
     Hangs,
     /// A bar races across, and the rest follows behind it.
@@ -70,6 +72,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Piano => (Manner::Lid, 440),
         Face::Departures => (Manner::Turns, 380),
         Face::Pool => (Manner::Floats, 460),
         Face::Gallery => (Manner::Hangs, 380),
@@ -264,6 +267,7 @@ fn uncovered(
         | Manner::Spreads
         | Manner::Hangs
         | Manner::Turns
+        | Manner::Lid
         | Manner::Floats => {}
     }
     if c.width >= b.width {
@@ -489,6 +493,89 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 iced_wgpu::fading::faded((k - 0.5) / 0.5, || {
                     r.with_layer(*viewport, |r| {
                         c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
+                    });
+                });
+                return;
+            }
+            Manner::Lid => {
+                // It is there first, and turns over the hinge that is further away.
+                let see = (k / 0.22).min(1.0);
+                let u = ((k - 0.16) / 0.84).clamp(0.0, 1.0);
+                let u = u * u * (3.0 - 2.0 * u);
+                let rest = (u * std::f32::consts::FRAC_PI_2).cos();
+                let high = b.height * rest;
+                let up = self.from.1 < 0.5;
+                let lid = Rectangle {
+                    y: if up { b.y } else { b.y + b.height - high },
+                    height: high,
+                    ..b
+                };
+                iced_wgpu::fading::faded(see, || {
+                    // Nothing is seen through the lid, only what it has uncovered.
+                    let around = b.expand(48.0);
+                    let open = match high {
+                        h if h < 1.0 => around,
+                        h if up => {
+                            let y = b.y + h - 1.0;
+                            Rectangle { y, height: around.y + around.height - y, ..around }
+                        }
+                        h => Rectangle { height: b.height - h + 49.0, ..around },
+                    };
+                    if let Some(open) = open.intersection(viewport).filter(|_| u > 0.0) {
+                        r.with_layer(open, |r| {
+                            c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, &open);
+                        });
+                    }
+                    if high < 1.0 {
+                        return;
+                    }
+                    let (ground, round) =
+                        self.veil.map_or((self.edge, 6.0), |v| (v.0, v.1.top_left));
+                    let dark = crate::theme::luma(ground) < 0.4;
+                    // It catches the light as it turns.
+                    let light = (u * std::f32::consts::PI).sin();
+                    let to = |k: f32| Color {
+                        a: 1.0,
+                        ..crate::theme::mix(
+                            ground,
+                            if k < 0.0 { Color::BLACK } else { Color::WHITE },
+                            k.abs(),
+                        )
+                    };
+                    let (near, far) = if dark { (0.05, 0.02) } else { (0.3, -0.05) };
+                    let lit = iced::gradient::Linear::new(iced::Degrees(168.0))
+                        .add_stop(0.0, to(far))
+                        .add_stop(
+                            (0.18 + 0.5 * u).min(0.9),
+                            to(near + if dark { 0.22 } else { 0.3 } * light),
+                        )
+                        .add_stop(1.0, to(far));
+                    let border = Border { radius: round.into(), ..Border::default() };
+                    let shadow = iced::Shadow {
+                        color: Color { a: 0.5 * light, ..Color::BLACK },
+                        offset: iced::Vector::new(0.0, if up { 9.0 } else { -9.0 }),
+                        blur_radius: 22.0,
+                    };
+                    r.with_layer(*viewport, |r| {
+                        let q = renderer::Quad {
+                            bounds: lid,
+                            border,
+                            shadow,
+                            ..renderer::Quad::default()
+                        };
+                        r.fill_quad(q, iced::Background::Gradient(lit.into()));
+                        // The strip of brass along its edge.
+                        let y = if up { lid.y + lid.height - 1.6 } else { lid.y };
+                        let bounds = Rectangle {
+                            x: lid.x + round,
+                            y,
+                            width: lid.width - 2.0 * round,
+                            height: 1.6,
+                        };
+                        r.fill_quad(
+                            renderer::Quad { bounds, ..renderer::Quad::default() },
+                            self.edge,
+                        );
                     });
                 });
                 return;

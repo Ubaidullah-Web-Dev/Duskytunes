@@ -299,6 +299,10 @@ pub fn focus(app: &App) -> El<'_> {
             films = super::film::switch(app, 400.0);
             super::faces::gallery::shown(app, FRONT, &t.thumbnail(), (art, art)).0
         }
+        Face::Piano => {
+            films = super::film::switch(app, 400.0);
+            super::faces::piano::shown_small(app, FRONT, &t.thumbnail(), art)
+        }
         Face::Departures => {
             films = super::film::switch(app, 400.0);
             super::faces::departures::shown(app, FRONT, &t.thumbnail(), (art, art)).0
@@ -439,6 +443,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Gallery
             | Face::Pool
             | Face::Departures
+            | Face::Piano
     );
     let behind: El = match &app.room {
         _ if own => {
