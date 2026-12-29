@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 /// Must match `HEAD`, `MAGIC` and `PICTURES` in the helper.
 const HEAD: usize = 64;
 const MAGIC: u32 = 0x4456_4944;
-const PICTURES: usize = 3;
+const PICTURES: usize = 2;
 
 #[derive(Debug)]
 pub struct Reel {
@@ -83,6 +83,17 @@ impl Reel {
         unsafe {
             let from = (self.map as *const u8).add(at);
             std::slice::from_raw_parts(from, s.line as usize * s.h as usize)
+        }
+    }
+    /// Lets go of a picture that is on the graphics card. The helper still has it, and it counted as
+    /// this program's memory too.
+    fn done(&self, s: Shot) {
+        const PAGE: usize = 4096;
+        let from = (self.map as usize + HEAD + s.slot * self.step).next_multiple_of(PAGE);
+        let to = (self.map as usize + HEAD + (s.slot + 1) * self.step) & !(PAGE - 1);
+        if to > from {
+            // SAFETY: whole pages inside of the map, which is shared: they are read again when needed.
+            unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_DONTNEED) };
         }
     }
     fn fps(&self) -> f32 {
@@ -371,6 +382,7 @@ impl Primitive for Picture {
                     },
                     size,
                 );
+                self.reel.done(shot);
             }
         }
         let k = viewport.scale_factor() as f32;

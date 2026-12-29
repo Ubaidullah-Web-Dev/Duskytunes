@@ -20,11 +20,12 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 /// The head of the shared memory, in `u32`s: what it is, then the width, height and bytes a line of
-/// the picture, which of the three pictures is the newest, how many there have been, and
+/// the picture, which of the two pictures is the newest, how many there have been, and
 /// pictures a second times 1000.
 pub const HEAD: usize = 64;
 pub const MAGIC: u32 = 0x4456_4944;
-pub const PICTURES: usize = 3;
+/// One is shown while the other is painted.
+pub const PICTURES: usize = 2;
 
 /// The bytes the file has for pictures of up to `w` by `h`.
 pub fn room(w: usize, h: usize) -> usize {
@@ -270,8 +271,10 @@ fn show(args: &[String]) -> Result<(), String> {
         ("audio", "no"),
         ("hwdec", "no"),
         ("keep-open", "yes"),
-        // Every thread keeps pictures of its own.
-        ("vd-lavc-threads", "2"),
+        // Every thread keeps pictures of its own, and one is quick enough unless they are large. mpv
+        // would take one for every core to turn them into colours, which takes twice the work.
+        ("vd-lavc-threads", if h > 720 { "2" } else { "1" }),
+        ("zimg-threads", "1"),
         ("sws-scaler", "bilinear"),
         ("sws-fast", "yes"),
         ("demuxer-max-bytes", "6MiB"),
@@ -289,6 +292,9 @@ fn show(args: &[String]) -> Result<(), String> {
     if unsafe { mpv::mpv_initialize(core.0) } < 0 {
         return Err("libmpv did not start".into());
     }
+    // Loading the libraries filled megabytes that a film never looks at again.
+    shed::libraries();
+    shed::code();
 
     let mut ctx: *mut mpv::mpv_render_context = ptr::null_mut();
     let mut how = [
@@ -327,12 +333,13 @@ fn show(args: &[String]) -> Result<(), String> {
     let (mut size, mut fps) = ((0usize, 0usize), 0.0);
     let (mut watch, mut looked) = (Watch::default(), std::time::Instant::now());
     loop {
-        if shown > 0 && looked.elapsed() > Watch::EVERY {
+        let every = if shown > 0 { Watch::EVERY } else { Watch::EVERY / 8 };
+        if looked.elapsed() > every {
             looked = std::time::Instant::now();
             watch.look();
         }
         // Empty mpv's event queue now and then. Only a broken stream matters here.
-        let say = from.recv_timeout(Duration::from_millis(500));
+        let say = from.recv_timeout(every.min(Duration::from_millis(500)));
         loop {
             let e = unsafe { &*mpv::mpv_wait_event(core.0, 0.0) };
             match e.event_id {
@@ -461,7 +468,7 @@ mod tests {
         assert_eq!(fitted((640, 360), (1280, 720)), (640, 360), "nothing is blown up");
         assert_eq!(fitted((720, 1280), (1280, 720)), (404, 720));
         assert_eq!(fitted((0, 0), (1280, 720)), (1280, 720));
-        assert!(room(1280, 720) >= HEAD + 3 * 1280 * 720 * 4);
+        assert!(room(1280, 720) >= HEAD + PICTURES * 1280 * 720 * 4);
     }
 
     /// A real libmpv draws its own test picture into the shared memory.
@@ -506,5 +513,33 @@ mod tests {
         if let Ok(f) = std::env::var("DT_VIDEO_FILE") {
             std::process::exit(run(&[f, "640".into(), "360".into()]));
         }
+    }
+
+    /// A wave file whose every sample is known.
+    fn wave(seconds: usize) -> (std::path::PathBuf, Vec<i16>) {
+        let n = 8000 * seconds;
+        let s: Vec<i16> = (0..n).map(|i| ((i as f64 * 0.31).sin() * 9000.0) as i16).collect();
+        let mut b = b"RIFF".to_vec();
+        b.extend((36 + n as u32 * 2).to_le_bytes());
+        b.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        b.extend(8000u32.to_le_bytes());
+        b.extend(16000u32.to_le_bytes());
+        b.extend(b"\x02\0\x10\0data");
+        b.extend((n as u32 * 2).to_le_bytes());
+        b.extend(s.iter().flat_map(|v| v.to_le_bytes()));
+        let file = std::env::temp_dir().join(format!("dt-wave-{}-{seconds}", std::process::id()));
+        std::fs::write(&file, b).unwrap();
+        (file, s)
+    }
+    #[test]
+    fn it_hears_every_sample() {
+        let (file, was) = wave(40);
+        let url = file.to_str().unwrap();
+        let heard = listen("", url, 8000, was.len() + 8000).expect("it hears something");
+        assert!(heard.len().abs_diff(was.len()) < 200, "{} of {}", heard.len(), was.len());
+        let off = heard.iter().zip(&was).filter(|(a, b)| a.abs_diff(**b) > 40).count();
+        assert!(off < was.len() / 1000, "{off} are wrong");
+        assert!(listen("", url, 8000, 8000).is_none(), "longer than wanted");
+        let _ = std::fs::remove_file(file);
     }
 }
