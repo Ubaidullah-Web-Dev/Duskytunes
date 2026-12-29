@@ -324,7 +324,10 @@ fn raft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     // It floats, so its shadow is on the ground a long way below.
     let far = vec2(0.055, 0.105) * min(s.q.x, s.q.y) * (1.0 + 0.25 * s.p.w);
     let bend = vec2(sin(at.y * 0.045 + t * 0.9), sin(at.x * 0.04 - t * 0.8)) * 2.6;
-    var c = vec4(s.ink[2].rgb, s.ink[2].a * soft(box(turn(mid - far + bend, s.p.x), half - 4.0, round_) + 5.0, 24.0));
+    let hole = box(v, half - rim, max(round_ - rim, 3.0));
+    // Not on the cover, which is above the water.
+    let water = edge(-hole);
+    var c = vec4(s.ink[2].rgb, s.ink[2].a * water * soft(box(turn(mid - far + bend, s.p.x), half - 4.0, round_) + 5.0, 24.0));
     if (d > -1.0) {
         // Rings run away from it, further when it is loud.
         let reach_ = s.p.y * (0.34 + 0.5 * s.q.z + 0.2 * s.p.w);
@@ -334,7 +337,6 @@ fn raft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = over(c, s.ink[2], smoothstep(0.6, 1.0, -sin(go)) * fade * 0.3);
         c = over(c, s.ink[3], edge(abs(d - 1.0) - 0.9) * 0.6);
     }
-    let hole = box(v, half - rim, max(round_ - rim, 3.0));
     if (d < 1.0) {
         let k = clamp(-d / rim, 0.0, 1.0);
         let a = abs(v) - half;
@@ -363,7 +365,7 @@ fn towel(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let long = s.q.z;
     let d = box(v, half, 1.5);
     let low = box(turn(mid - vec2(3.0, 5.0) - vec2(3.0, 7.0) * hot, s.p.x), half + vec2(0.0, long * 0.5), 3.0);
-    var c = vec4(s.ink[1].rgb, s.ink[1].a * soft(low, 9.0 + 13.0 * hot));
+    var c = vec4(s.ink[1].rgb, s.ink[1].a * edge(-d) * soft(low, 9.0 + 13.0 * hot));
     // Fringes at both ends. The wind plays with them.
     let end = abs(v.y) - half.y;
     if (end > -1.0 && abs(v.x) < half.x + 3.0) {
@@ -412,7 +414,7 @@ fn lifebuoy(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let big = r + thick;
     let d = abs(l - r - thick * 0.5) - thick * 0.5;
     let q = v - vec2(2.0, 5.0) - vec2(2.0, 5.0) * hot;
-    var c = vec4(s.ink[3].rgb, s.ink[3].a * soft(abs(length(q) - r - thick * 0.5) - thick * 0.5, 9.0 + 9.0 * hot) * there);
+    var c = vec4(s.ink[3].rgb, s.ink[3].a * soft(abs(length(q) - r - thick * 0.5) - thick * 0.5, 9.0 + 9.0 * hot) * there * edge(r - l));
     let a = atan2(v.y, v.x) + s.q.x;
     // A rope around it that hangs loose between the bands.
     let sag = abs(sin(a * 2.0));
