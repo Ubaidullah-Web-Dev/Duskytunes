@@ -224,8 +224,7 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
 }
 /// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
-    let chars = s.chars().count().max(1) as f32;
-    let word = s.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as f32;
+    let (chars, word) = letters(s, 0.55);
     let room = if lines > 1.0 { lines * 0.8 } else { 1.0 };
     (w * room / (chars * 0.55)).min(w / (word * 0.6)).min(most)
 }

@@ -49,6 +49,8 @@ enum Manner {
     Floats,
     /// Long flaps turn over, one below the other, until all of it is there.
     Turns,
+    /// Folded in three like a map, and opened leaf by leaf.
+    Leaves,
     /// A lid of lacquer lies on it, and is opened.
     Lid,
     /// Let down on two wires from above.
@@ -72,6 +74,7 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Deco => (Manner::Tower, 340),
         Face::Desktop => (Manner::Corner, 190),
         Face::Cinema => (Manner::Masks { bar: 5.0 }, 320),
+        Face::Summit => (Manner::Leaves, 460),
         Face::Piano => (Manner::Lid, 440),
         Face::Departures => (Manner::Turns, 380),
         Face::Pool => (Manner::Floats, 460),
@@ -268,6 +271,7 @@ fn uncovered(
         | Manner::Hangs
         | Manner::Turns
         | Manner::Lid
+        | Manner::Leaves
         | Manner::Floats => {}
     }
     if c.width >= b.width {
@@ -493,6 +497,88 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 iced_wgpu::fading::faded((k - 0.5) / 0.5, || {
                     r.with_layer(*viewport, |r| {
                         c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, viewport);
+                    });
+                });
+                return;
+            }
+            Manner::Leaves => {
+                const N: usize = 3;
+                const SHADOW: f32 = 48.0;
+                use crate::theme::mix;
+                let see = (k / 0.16).min(1.0);
+                let up = self.from.1 < 0.5;
+                let one = b.height / N as f32;
+                // How far the leaf `i` has been turned over: a half of it is seen from behind.
+                let far = |i: usize| {
+                    let from = 0.08 + 0.42 * (i as f32 - 1.0);
+                    let u = ((k - from) / 0.5).clamp(0.0, 1.0);
+                    if i == 0 {
+                        1.0
+                    } else {
+                        u * u * (3.0 - 2.0 * u)
+                    }
+                };
+                let place = |y: f32, h: f32| Rectangle {
+                    // `y` is measured from the edge it hangs on.
+                    y: if up { b.y + y } else { b.y + b.height - y - h },
+                    height: h,
+                    ..b
+                };
+                iced_wgpu::fading::faded(see, || {
+                    let mut open = one;
+                    for i in 1..N {
+                        open += one * (-(far(i) * std::f32::consts::PI).cos()).max(0.0);
+                    }
+                    let room = if k >= 1.0 { SHADOW } else { 0.0 };
+                    let clear = place(0.0, open);
+                    let around = Rectangle {
+                        x: clear.x - SHADOW,
+                        width: clear.width + 2.0 * SHADOW,
+                        y: if up { clear.y - SHADOW } else { clear.y - room },
+                        height: clear.height + SHADOW + room,
+                    };
+                    if let Some(open) = around.intersection(viewport) {
+                        r.with_layer(open, |r| {
+                            c.draw(t, r, theme, style, layout, mouse::Cursor::Unavailable, &open);
+                        });
+                    }
+                    let (ground, round) =
+                        self.veil.map_or((self.edge, 4.0), |v| (v.0, v.1.top_left));
+                    let ground = Color { a: 1.0, ..ground };
+                    r.with_layer(*viewport, |r| {
+                        for i in 1..N {
+                            let u = far(i);
+                            if u <= 0.0 && i > 1 && far(i - 1) < 1.0 || u >= 1.0 {
+                                continue;
+                            }
+                            let turn = (u * std::f32::consts::PI).cos();
+                            let line = one * i as f32;
+                            let h = one * turn.abs();
+                            // Before it stands upright its back lies over the leaf before it.
+                            let (at, dark) = if turn > 0.0 {
+                                (place(line - h, h), 0.05 + 0.2 * (1.0 - turn))
+                            } else {
+                                (place(line, h), 0.34 * (1.0 + turn))
+                            };
+                            let shade = |a: f32| Color { a, ..Color::BLACK };
+                            let fill = if turn > 0.0 {
+                                mix(ground, Color::BLACK, dark)
+                            } else {
+                                shade(dark)
+                            };
+                            let border = Border { radius: round.into(), ..Border::default() };
+                            let q =
+                                renderer::Quad { bounds: at, border, ..renderer::Quad::default() };
+                            if h > 0.5 {
+                                r.fill_quad(q, fill);
+                            }
+                            if turn > 0.0 && h > 2.0 {
+                                let y = if up { at.y } else { at.y + at.height - 1.0 };
+                                let bounds = Rectangle { y, height: 1.0, ..at };
+                                let q = renderer::Quad { bounds, ..renderer::Quad::default() };
+                                r.fill_quad(q, Color { a: 0.8, ..self.edge });
+                            }
+                        }
                     });
                 });
                 return;

@@ -68,6 +68,7 @@ pub fn vline<'a>(c: Color, h: impl Into<Length>) -> El<'a> {
 /// What a filled button is made of, and what stands on it.
 pub fn filled(l: &Look) -> (Color, Color) {
     match crate::face::now() {
+        crate::face::Face::Summit => super::faces::summit::key(l),
         crate::face::Face::Piano => super::faces::piano::plate(l),
         crate::face::Face::Departures => super::faces::departures::plate(l),
         _ => (l.accent, l.on_accent(l.accent)),
@@ -655,7 +656,8 @@ pub fn bare_cover<'a>(
             | crate::face::Face::Gallery
             | crate::face::Face::Pool
             | crate::face::Face::Departures
-            | crate::face::Face::Piano => plain_art(app, url, px, radius, "music"),
+            | crate::face::Face::Piano
+            | crate::face::Face::Summit => plain_art(app, url, px, radius, "music"),
             crate::face::Face::Dither => super::faces::dither::own(app, url, px),
             _ => artwork(app, url, px, radius, "music"),
         },
@@ -695,6 +697,7 @@ pub fn plain_art<'a>(
             let l = &app.look;
             alpha(crate::face::hall(l.p.paper, l.p.ink, l.accent).frame, 0.45)
         }
+        crate::face::Face::Summit => alpha(app.look.p.ink, 0.42),
         crate::face::Face::Piano => alpha(app.look.p.ink, 0.42),
         crate::face::Face::Departures => alpha(Color::WHITE, 0.45),
         crate::face::Face::Pool => alpha(app.look.p.ink, 0.4),
@@ -703,7 +706,7 @@ pub fn plain_art<'a>(
     let empty = container(icon(placeholder, (px * 0.36).round()).color(c)).center(px);
     // A plain towel, or the bare ground of a raft.
     let empty: El = match crate::face::now() {
-        crate::face::Face::Piano => {
+        crate::face::Face::Piano | crate::face::Face::Summit => {
             // As a picture too, or the frames around it would lie below.
             let ground = theme::mix(app.look.p.paper, app.look.p.ink, 0.13);
             let ground = image(one_colour(ground)).width(px).height(px).border_radius(radius);
@@ -785,6 +788,12 @@ pub fn artwork<'a>(
         && radius.top_left < px / 2.0 - 1.0
     {
         return super::faces::pool::print(app, url, px, placeholder);
+    }
+    if crate::face::now() == crate::face::Face::Summit
+        && px >= 90.0
+        && radius.top_left < px / 2.0 - 1.0
+    {
+        return super::faces::summit::print(app, url, px, placeholder);
     }
     if crate::face::now() == crate::face::Face::Piano
         && px >= 90.0
@@ -880,6 +889,7 @@ pub fn further_in<'a>(
         Face::Deco => (f::DECO_BOLD, 18.0),
         Face::Desktop => (f::SYSTEM, 16.0),
         Face::Cinema => (f::TITLE, 23.0),
+        Face::Summit => (f::TRAIL_BOLD, 15.5),
         Face::Piano => (f::SCORE_BOLD, 16.0),
         Face::Departures => (f::GATE_BOLD, 17.0),
         Face::Pool => (f::LANE_BOLD, 16.0),

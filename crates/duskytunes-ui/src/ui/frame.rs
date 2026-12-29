@@ -108,6 +108,7 @@ fn above(app: &App) -> f32 {
     match super::faces::foot() {
         bar if face::now() == Face::Desktop => bar,
         _ if app.pb.now.is_none() => 20.0,
+        _ if face::now() == Face::Summit => super::faces::summit::bar_height(app),
         _ if face::now() == Face::Piano => super::faces::piano::bar_height(app),
         // These bars float over the page.
         0.0 => 120.0,
@@ -1056,6 +1057,7 @@ fn scroller() -> (f32, f32) {
         Face::Scrapbook => (4.0, 2.0),
         Face::Deco => (3.0, 0.0),
         Face::Cinema => (5.0, 1.5),
+        Face::Summit => (5.0, 2.5),
         Face::Piano => (5.0, 2.5),
         Face::Departures => (6.0, 3.0),
         Face::Pool => (7.0, 3.5),

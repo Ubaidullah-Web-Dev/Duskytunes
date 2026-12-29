@@ -47,6 +47,7 @@ pub fn inset() -> f32 {
         Face::Deco => 8.0,
         Face::Desktop => 7.0,
         Face::Cinema => 9.0,
+        Face::Summit => 7.0,
         Face::Piano => 7.0,
         Face::Departures => 9.0,
         Face::Pool => 10.0,
@@ -73,7 +74,8 @@ pub fn height() -> f32 {
         | Face::Gallery
         | Face::Pool
         | Face::Departures
-        | Face::Piano => 26.0,
+        | Face::Piano
+        | Face::Summit => 26.0,
         _ => 20.0,
     }
 }
@@ -84,6 +86,7 @@ pub fn waits() -> bool {
         Face::Comic => Kind::Burst,
         Face::Ink => Kind::Stroke,
         Face::Scrapbook => Kind::Pencil,
+        Face::Summit => Kind::Cord,
         Face::Piano => Kind::Hammer,
         Face::Departures => Kind::Thrust,
         Face::Pool => Kind::Buoys,
@@ -431,6 +434,21 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 alpha(c.ink, 0.5),
                 edge(none, 0.0, 0.0),
             );
+        }
+        Face::Summit => {
+            // A rope with a link of metal on it.
+            let touched = k.max(f32::from(held));
+            let p = [7.0, long - 7.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
+            let g = face::alp(c.paper, c.ink, c.accent);
+            let inks = [
+                g.red,
+                alpha(c.ink, 0.28),
+                alpha(c.ink, 0.4),
+                g.metal,
+                alpha(Color::BLACK, if g.night { 0.6 } else { 0.32 }),
+                if g.night { g.halo } else { Color::WHITE },
+            ];
+            super::scene::scene(Kind::Cord, &p, &inks).paint(h.r, h.b);
         }
         Face::Piano => {
             // A hammer that rests on its string.

@@ -68,6 +68,8 @@ enum Act {
         x: f32,
         y: f32,
     },
+    /// The wind takes snow across the window.
+    Gusts,
     /// Light runs over the lacquer.
     Gleams,
     /// A plane takes off from this place of the window and flies over it.
@@ -214,6 +216,9 @@ pub fn dives(key: impl Hash, (x, y): (f32, f32), [foam, shade]: [Color; 2]) -> F
     Flourish { key: key_of(key), act: Act::Dives { x, y }, inks: [foam, shade, foam] }
 }
 
+pub fn gusts(key: impl Hash, inks: [Color; 3]) -> Flourish {
+    Flourish { key: key_of(key), act: Act::Gusts, inks }
+}
 pub fn gleams(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Gleams, inks }
 }
@@ -275,6 +280,7 @@ impl Flourish {
                 Face::Deco => 860,
                 Face::Desktop => 520,
                 Face::Cinema => 780,
+                Face::Summit => 1000,
                 Face::Piano => 900,
                 Face::Departures => 720,
                 Face::Pool => 900,
@@ -300,6 +306,7 @@ impl Flourish {
             Act::Deals(_) => 2900,
             Act::Swells { .. } => 1700,
             Act::Dives { .. } => 1900,
+            Act::Gusts => 1500,
             Act::Gleams => 1500,
             Act::Leaves { .. } => 2300,
             Act::Lamps => 1700,
@@ -552,6 +559,9 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
             Act::Dives { x, y } => {
                 let p = [s.t, b.width * x, b.height * y];
                 scene(Kind::Dive, &p, &self.inks).paint(r, b);
+            }
+            Act::Gusts => {
+                scene(Kind::Gust, &[s.t, 1.0], &self.inks).paint(r, b);
             }
             Act::Gleams => {
                 scene(Kind::Gleam, &[s.t, 1.0], &self.inks).paint(r, b);

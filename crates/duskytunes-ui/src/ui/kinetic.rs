@@ -1108,6 +1108,7 @@ impl Kinetic {
         let c = &self.inks;
         match face::now() {
             Face::Cards => vec![c.plain, c.hot],
+            Face::Summit => vec![c.hot, mix(c.plain, c.hot, 0.35)],
             Face::Piano => vec![c.hot, mix(c.plain, c.hot, 0.5)],
             Face::Departures => vec![c.hot, mix(c.plain, c.page, 0.5)],
             Face::Pool => vec![c.plain, mix(c.plain, c.page, 0.4)],
@@ -1549,6 +1550,30 @@ impl Kinetic {
                 let p = [done, (size * 0.1).clamp(5.0, 15.0), 1.2, 1.0, 1.0, 0.0, 0.0];
                 let inks = [alpha(c.hot, 0.5 * see), alpha(c.plain, 0.9 * see)];
                 figure(&stars, p, inks).paint(r, area);
+            }
+            (Face::Summit, Some((_, base, wide, size, since))) => {
+                // The strong word stands on a ridge, and a flag is planted at its end.
+                let k = lands(since / 420.0);
+                if k <= 0.01 {
+                    return;
+                }
+                let g = face::alp(c.page, c.plain, c.hot);
+                let area = Size::new(wide + size * 0.7, size * 0.34);
+                let inks = [alpha(g.red, 0.95 * see), Color::TRANSPARENT];
+                let p = [k, 0.37, area.height * 0.55];
+                lay(r, eye, &base, v3(0.0, size * 0.56, size * 0.02), area, |r, area| {
+                    scene(Kind::Crest, &p, &inks).paint(r, area);
+                });
+                let out = lands((since - 180.0) / 420.0);
+                if out > 0.01 {
+                    let t = if calm { 0.4 } else { since / 1000.0 };
+                    let area = Size::new(size * 0.34, size * 0.5);
+                    let at = v3(wide * 0.5 + size * 0.19, -size * 0.14, size * 0.04);
+                    let inks = [alpha(g.red, see), alpha(g.cloth, see), alpha(g.snow, 0.0)];
+                    lay(r, eye, &base, at, area, |r, area| {
+                        scene(Kind::Pennant, &[2.0, out, t], &inks).paint(r, area);
+                    });
+                }
             }
             (Face::Piano, Some((_, base, wide, size, since))) => {
                 // Three strings below the strong word, and it has struck them.

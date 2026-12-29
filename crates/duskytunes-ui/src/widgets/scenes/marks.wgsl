@@ -19,6 +19,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 21: { return pool(at, size); }
         case 22: { return departures(at, size); }
         case 23: { return piano(at, size); }
+        case 24: { return summit(at, size); }
         default: { return metro(at, size); }
     }
 }
@@ -46,6 +47,51 @@ fn blueprint(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let ends = max(abs(p.x - 39.0) - 0.4, abs(p.y) - 4.0);
     d = min(min(max(abs(p.y) - 0.5, p.x - 39.0), head), ends);
     return over(c, s.ink[2], edge(d * u));
+}
+
+/// How far down the ridge of the small mountain is.
+fn ridge_of(x: f32) -> f32 {
+    var p = array<vec2<f32>, 8>(vec2(-90.0, 84.0), vec2(-40.0, 79.0), vec2(-14.0, 68.0), vec2(4.0, 60.0),
+        vec2(18.0, 42.0), vec2(28.0, 27.0), vec2(38.0, 47.0), vec2(90.0, 62.0));
+    var y = 62.0;
+    for (var i = 0; i < 7; i++) {
+        if (x <= p[i + 1].x) { y = mix(p[i].y, p[i + 1].y, (x - p[i].x) / (p[i + 1].x - p[i].x)); break; }
+    }
+    return y - 2.4 * (noise(x * 0.35, 3.0) - 0.5) - 1.4 * (noise(x * 0.9, 5.0) - 0.5);
+}
+/// A mountain with the song on its ridge. ink: sky, sky at the horizon, snow in the light and in the
+/// shade, rope, page, words, helmet.
+fn summit(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let u = size.y / 100.0;
+    let v = (at - size * vec2(0.5, 0.0)) / u;
+    var c = vec4(mix(s.ink[0].rgb, s.ink[1].rgb, smoothstep(0.0, 74.0, v.y)), 1.0);
+    // A range behind it, lost in the light.
+    let far = 58.0 - 17.0 * noise(v.x * 0.045 + 4.0, 1.0) - 6.0 * noise(v.x * 0.16, 2.0);
+    let wash = mix(s.ink[1].rgb, mix(s.ink[2].rgb, s.ink[3].rgb, step(0.5, noise(v.x * 0.3 + v.y * 0.1, 7.0)) * 0.5), 0.55);
+    c = over(c, vec4(wash, 1.0), edge((far - v.y) * u));
+    let y = ridge_of(v.x);
+    let d = v.y - y;
+    // Its faces lean away from the ridge to both sides.
+    let face_ = noise((v.x - d * 0.35) * 0.16, 9.0) + 0.45 * noise((v.x - d * 0.2) * 0.5, 11.0);
+    let lit_ = smoothstep(0.5, 0.86, face_ + 0.16 * step(v.x, 28.0 + d * 0.2));
+    let snow = mix(mix(s.ink[3].rgb, s.ink[2].rgb, lit_), s.ink[5].rgb, smoothstep(76.0, 97.0, v.y));
+    c = over(c, vec4(snow, 1.0), edge(-d * u));
+    // The way, red up to the climber, and dots up to the flag.
+    let g = (ridge_of(v.x + 0.6) - ridge_of(v.x - 0.6)) / 1.2;
+    let away = abs(d + 0.6) / sqrt(1.0 + g * g);
+    c = over(c, s.ink[4], edge(max(away - 1.0, v.x + 6.0) * u));
+    let run = fract((v.x - y) / 5.0) - 0.5;
+    c = over(c, s.ink[6], edge(max(max(length(vec2(run * 5.0 * sqrt(1.0 + g * g) / (1.0 + abs(g)), away)) - 0.65, v.x - 27.0), -5.0 - v.x) * u));
+    c = over(c, s.ink[6], edge(box(v - vec2(28.0, 20.0), vec2(0.55, 8.0), 0.0) * u));
+    c = over(c, s.ink[4], edge(four(v, vec2(28.4, 12.0), vec2(37.0, 13.4), vec2(36.0, 19.0), vec2(28.4, 18.6)) * u));
+    let m = v - vec2(-6.0, ridge_of(-6.0));
+    c = over(c, s.ink[6], edge((min(reach(m, vec2(-1.4, 0.0), vec2(0.0, -4.4)), reach(m, vec2(1.6, -0.4), vec2(0.0, -4.4))) - 0.7) * u));
+    c = over(c, s.ink[4], edge((reach(m, vec2(0.0, -5.0), vec2(1.0, -7.6)) - 1.3) * u));
+    c = over(c, s.ink[7], edge((length(m - vec2(1.6, -10.4)) - 1.35) * u));
+    // The name of the song in the sky.
+    c = over(c, s.ink[6], edge(box(v - vec2(-35.0, 21.0), vec2(20.0, 3.4), 0.6) * u));
+    c = over(c, s.ink[6], edge(box(v - vec2(-42.0, 31.5), vec2(13.0, 3.4), 0.6) * u));
+    return over(c, vec4(s.ink[6].rgb, 0.7), edge(box(v - vec2(-46.0, 40.0), vec2(9.0, 1.1), 0.6) * u));
 }
 
 /// The music stand over the keys of a grand. ink: lacquer, light, wood, brass, felt, white key, black key,

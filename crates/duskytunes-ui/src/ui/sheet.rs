@@ -258,6 +258,17 @@ impl Dress {
                     ..plain(face::MARQUEE, face::DECO)
                 }
             }
+            Face::Summit => {
+                // The whole mountain, washed out behind the rows, and the way to its top.
+                let m = super::print::mountain(p, s, h * 0.8, h * 0.95, 0.0);
+                super::print::climbs(p, s, m, 0.62, 1.3);
+                let m = 80.0;
+                Dress {
+                    area: (m, m - 10.0, w - 2.0 * m, h * 0.68 - 6.0 - m),
+                    num: face::PEAK,
+                    ..plain(face::PEAK, face::TRAIL)
+                }
+            }
             Face::Piano => {
                 // Lacquer above the keys, and the rows lie on nothing but light.
                 let deep = if h > w * 1.6 { 240.0 } else { 128.0 };
@@ -461,6 +472,13 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     let empty = mix(s.paper, s.ink, 0.14);
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
+        Face::Summit => {
+            // It stands in the snow.
+            p.plate((x + 2.0, y + 6.0, n, n), n * 0.02, alpha(Color::BLACK, 0.26));
+            p.picture(pic, empty, at, super::print::boxed(at, 2.0), 0);
+            let g = face::alp(s.paper, s.ink, s.accent);
+            p.plate((x - n * 0.03, y + n - n * 0.035, n * 1.06, n * 0.07), n * 0.035, g.snow);
+        }
         Face::Piano => {
             // On its own small ledge.
             p.plate((x, y + 6.0, n, n), n * 0.02, alpha(Color::BLACK, 0.3));

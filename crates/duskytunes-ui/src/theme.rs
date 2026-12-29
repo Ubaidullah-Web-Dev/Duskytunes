@@ -70,6 +70,10 @@ pub fn natural_line(f: Font) -> f32 {
         1.445
     } else if f.family == face::FLAP.family || f.family == face::GATE.family {
         1.2
+    } else if f.family == face::PEAK.family {
+        1.025
+    } else if f.family == face::TRAIL.family {
+        1.323
     } else if f.family == face::GRAND.family {
         1.177
     } else if f.family == face::SCORE.family {
@@ -127,6 +131,14 @@ pub fn letter(f: Font) -> f32 {
         0.375
     } else if f.family == face::GATE.family {
         0.365
+    } else if f.family == face::PEAK.family {
+        0.521
+    } else if f.family == face::TRAIL.family {
+        if f.weight == face::TRAIL.weight {
+            0.464
+        } else {
+            0.485
+        }
     } else if f.family == face::GRAND.family {
         0.479
     } else if f.family == face::SCORE.family {

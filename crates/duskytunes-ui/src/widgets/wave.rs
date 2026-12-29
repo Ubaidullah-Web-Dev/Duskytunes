@@ -143,6 +143,15 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
+        // Climbs up to its place from the lower left.
+        Face::Summit => {
+            let from = 1.0 - (1.0 - t).powi(3);
+            let step = (t * std::f32::consts::PI * 3.0).sin().abs() * (1.0 - t) * 5.0;
+            (
+                room.expand(40.0),
+                Transformation::translate(-26.0 * (1.0 - from), 24.0 * (1.0 - from) - step),
+            )
+        }
         // Comes up again like a key that was let go.
         Face::Piano => {
             let from = 1.0 - (1.0 - t).powi(4);
@@ -262,6 +271,7 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         let Some(clip) = open.intersection(viewport) else { return };
         let seen = match face::now() {
             Face::Scrapbook => (t * 2.6).min(1.0),
+            Face::Summit => (t * 2.4).min(1.0),
             Face::Piano => (t * 2.6).min(1.0),
             Face::Departures => (t * 3.0).min(1.0),
             Face::Pool => (t * 2.4).min(1.0),

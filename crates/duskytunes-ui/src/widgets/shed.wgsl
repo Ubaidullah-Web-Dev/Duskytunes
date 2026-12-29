@@ -44,6 +44,62 @@ fn apart(at: vec2<f32>, size: vec2<f32>, t: f32) -> f32 {
     let q = max(low, high);
     return max(q.x, q.y);
 }
+// Where the front of the snow is that comes down.
+fn front_of(x: f32, size: vec2<f32>, t: f32) -> f32 {
+    let u = x / size.y;
+    let lead = 0.22 * noise(u * 2.2, 3.0) + 0.08 * noise(u * 7.0, 5.0);
+    return size.y * (1.95 * t * t * (1.6 - 0.6 * t) - 0.45 + lead);
+}
+fn powder(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), w.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), w.x), w.y);
+}
+// Clouds of snow that roll over each other, lit from above. The old window lies below them, and behind
+// them the new one comes out of the powder.
+fn avalanche(at: vec2<f32>, size: vec2<f32>, t: f32, k: f32) -> vec4<f32> {
+    let front = front_of(at.x, size, t);
+    let was = textureSampleLevel(old, soft, clamp(at / size, vec2(0.0), vec2(1.0)), 0.0).rgb;
+    let there = clamp((at.y - front) * k + 0.5, 0.0, 1.0);
+    var c = vec4(was * there, there);
+    if (at.y > front + 260.0) { return c; }
+    let big = clamp(size.y / 900.0, 0.6, 1.4);
+    let white = vec3(0.985, 0.992, 1.0);
+    let shade = mix(vec3(0.6, 0.7, 0.84), s.rim.rgb, 0.12);
+    // What still hangs in the air behind it.
+    let grain = powder(at / (90.0 * big) - vec2(0.0, t * 3.0)) * 0.6 + powder(at / (31.0 * big) + vec2(t * 2.0, 0.0)) * 0.4;
+    let veil = (1.0 - smoothstep(0.0, 330.0 * big, front - at.y)) * (1.0 - smoothstep(front - 10.0, front + 14.0, at.y)) * smoothstep(0.1, 0.75, grain + 0.35);
+    c = mix(c, vec4(white, 1.0), veil);
+    for (var j = 0; j < 6; j++) {
+        let n = f32(5 - j);
+        let wide = (92.0 + 25.0 * n) * big;
+        let cell = floor(at.x / wide + n * 0.37);
+        for (var i = -1; i <= 1; i++) {
+            let one = cell + f32(i);
+            let own = hash(vec2(one, n + 11.0));
+            let x = (one + 0.5 - n * 0.37 + 0.5 * (own - 0.5)) * wide;
+            let roll = 7.0 * t + own * 6.0;
+            let mid = vec2(x + 10.0 * sin(roll), front_of(x, size, t) + (44.0 - 46.0 * n + 14.0 * sin(roll * 1.3 + n) + 74.0 * (hash(vec2(one, n + 5.0)) - 0.5)) * big);
+            let r = wide * (0.5 + 0.44 * fract(own * 7.0));
+            let q = (at - mid) / r;
+            // Its outline and its surface are uneven, and turn with it.
+            let rough = powder(q * 2.6 + vec2(own * 40.0, -roll)) * 0.6 + powder(q * 6.5 + vec2(-roll, own * 90.0)) * 0.4;
+            let l = length(q) + 0.42 * (rough - 0.5);
+            if (l >= 1.0) { continue; }
+            let up = clamp(0.62 - 0.62 * q.y - 0.24 * q.x + 0.7 * (rough - 0.5), 0.0, 1.0);
+            let a = (1.0 - smoothstep(0.72, 1.0, l)) * (1.0 - 0.14 * n);
+            c = mix(c, vec4(mix(shade, white, up), 1.0), a);
+        }
+    }
+    // Lumps that fly ahead.
+    let p = vec2(at.x, at.y - front * 1.12) / (24.0 * big);
+    let i = floor(p);
+    let own = hash(i + 3.0);
+    let ahead = 1.0 - smoothstep(20.0, 210.0 * big, at.y - front);
+    let ball = length(p - i - 0.3 - 0.4 * vec2(own, hash(i + 8.0))) - 0.2 * own * own * ahead;
+    return mix(c, vec4(white, 1.0), clamp(0.5 - ball * 24.0 * big * k, 0.0, 1.0) * step(0.35, own) * step(front, at.y) * ahead);
+}
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let k = s.b.x;
@@ -162,6 +218,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             if (d > 16.0 && d < 30.0 && hole < 8.0 && left > 40.0) { wide = 0.0; }
             fade = 0.8;
         }
+        // Summit: snow comes down over the window and takes the old one with it.
+        case 24: { return avalanche(at, size, t, k); }
         // Piano: the window is a keyboard, and a hand runs over it to both sides from where it was pressed.
         case 23: {
             let n = max(round(size.x / 92.0), 5.0);

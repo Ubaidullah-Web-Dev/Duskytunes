@@ -34,6 +34,7 @@ pub enum Face {
     Pool,
     Departures,
     Piano,
+    Summit,
 }
 use Face::*;
 
@@ -107,6 +108,102 @@ pub const LANE_BOLD: Font = face("Dt Lane", Weight::Bold);
 pub const FLAP: Font = face("Dt Flap", Weight::Bold);
 pub const GATE: Font = face("Dt Gate", Weight::Medium);
 pub const GATE_BOLD: Font = face("Dt Gate", Weight::Bold);
+/// Names over the mountain, and the words around them.
+pub const PEAK: Font = face("Dt Peak", Weight::ExtraBold);
+pub const TRAIL: Font = face("Dt Trail", Weight::Medium);
+pub const TRAIL_BOLD: Font = face("Dt Trail", Weight::Bold);
+/// What a mountain is painted with. Rope, jacket and flag have the colour of the accent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Alp {
+    pub sky: Color,
+    /// The sky at the horizon.
+    pub low: Color,
+    /// Snow in the light and in the shade.
+    pub lit: Color,
+    pub shade: Color,
+    pub rock: Color,
+    /// Snow on a page, and its lower side.
+    pub snow: Color,
+    pub snow_shade: Color,
+    pub red: Color,
+    /// Clothes and poles, which are seen before the sky.
+    pub cloth: Color,
+    /// Words on boards.
+    pub dark: Color,
+    /// The helmet and the pack.
+    pub warm: Color,
+    /// A line around the way, so that it is seen on snow and rock.
+    pub halo: Color,
+    pub track: Color,
+    pub metal: Color,
+    pub wood: Color,
+    pub board: Color,
+    /// Maps, and the lines on them.
+    pub map: Color,
+    pub contour: Color,
+    pub night: bool,
+}
+pub fn alp(paper: Color, ink: Color, accent: Color) -> Alp {
+    use crate::theme::{alpha, from_hsl, to_hsl};
+    let night = luma(paper) < luma(ink);
+    let (one, other) = if night { (paper, ink) } else { (ink, paper) };
+    let tint = |c: Color| Some(to_hsl(c)).filter(|c| c.1 > 0.07);
+    let (h, s) = tint(one).or_else(|| tint(other)).map_or((0.6, 0.04), |c| (c.0, c.1.min(0.52)));
+    let of = |k: f32, l: f32| from_hsl(h, s * k, l);
+    let (ah, as_, _) = to_hsl(accent);
+    // Beside red it is yellow, and otherwise a colour from the other side.
+    let away = if (0.09..0.92).contains(&ah) { 0.5 } else { 0.105 };
+    let warm = match as_ < 0.12 {
+        true => hex("#f0a62e"),
+        _ => from_hsl((ah + away).fract(), as_.clamp(0.55, 0.86), 0.58),
+    };
+    let dark = of(1.0, 0.13);
+    if night {
+        Alp {
+            sky: of(0.95, 0.075),
+            low: mix(of(0.85, 0.3), accent, 0.13),
+            lit: of(0.72, 0.68),
+            shade: of(0.95, 0.2),
+            rock: of(0.8, 0.09),
+            snow: of(0.6, 0.76),
+            snow_shade: of(0.75, 0.42),
+            red: accent,
+            cloth: of(0.5, 0.88),
+            dark,
+            warm,
+            halo: of(0.9, 0.08),
+            track: alpha(Color::WHITE, 0.8),
+            metal: of(0.3, 0.74),
+            wood: from_hsl(0.075, 0.24, 0.32),
+            board: of(0.5, 0.86),
+            map: of(0.4, 0.86),
+            contour: alpha(of(0.9, 0.42), 0.62),
+            night,
+        }
+    } else {
+        Alp {
+            sky: of(0.8, 0.7),
+            low: mix(paper, mix(accent, Color::WHITE, 0.72), 0.55),
+            lit: mix(Color::WHITE, accent, 0.03),
+            shade: of(0.72, 0.52),
+            rock: of(0.6, 0.28),
+            snow: Color::WHITE,
+            snow_shade: of(0.72, 0.76),
+            red: accent,
+            cloth: dark,
+            dark,
+            warm,
+            halo: Color::WHITE,
+            track: alpha(dark, 0.68),
+            metal: of(0.3, 0.6),
+            wood: from_hsl(0.075, 0.27, 0.42),
+            board: Color::WHITE,
+            map: mix(Color::WHITE, paper, 0.2),
+            contour: alpha(of(0.8, 0.5), 0.6),
+            night,
+        }
+    }
+}
 /// The name on the fallboard, and the words around it.
 pub const GRAND: Font = face("Dt Grand", Weight::Normal);
 pub const SCORE: Font = face("Dt Score", Weight::Medium);
@@ -399,10 +496,10 @@ macro_rules! cut {
 }
 
 impl Face {
-    pub const ALL: [Face; 24] = [
+    pub const ALL: [Face; 25] = [
         Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook,
         Deco, Desktop, Cinema, Chrono, Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool,
-        Departures, Piano,
+        Departures, Piano, Summit,
     ];
 
     pub fn key(self) -> &'static str {
@@ -431,6 +528,7 @@ impl Face {
             Pool => "pool",
             Departures => "departures",
             Piano => "piano",
+            Summit => "summit",
         }
     }
     pub fn name(self) -> &'static str {
@@ -459,6 +557,7 @@ impl Face {
             Pool => "Pool",
             Departures => "Departures",
             Piano => "Piano",
+            Summit => "Summit",
         }
     }
     /// What it draws to the sound on its home page.
@@ -488,6 +587,7 @@ impl Face {
             Pool => "the water",
             Departures => "the signs",
             Piano => "the brass",
+            Summit => "the rope",
         }
     }
     pub fn step(self, back: bool) -> Face {
@@ -520,6 +620,7 @@ impl Face {
             Pool => "Covers float on the water, and somebody swims along with the song",
             Departures => "An airport, and a plane taxis down the runway with the song",
             Piano => "A grand piano, and its keys go down with the music",
+            Summit => "A mountain in the snow, and the song climbs up to its flag",
         }
     }
     pub fn parse(s: &str) -> Face {
@@ -556,6 +657,7 @@ impl Face {
             Pool => cut!("DtSwim-Regular", "DtLane-Medium", "DtLane-Bold"),
             Departures => cut!("DtFlap-Bold", "DtGate-Medium", "DtGate-Bold"),
             Piano => cut!("DtGrand-Regular", "DtScore-Medium", "DtScore-Bold"),
+            Summit => cut!("DtPeak-ExtraBold", "DtTrail-Medium", "DtTrail-Bold"),
             Mercury => {
                 cut!("DtChrome-ExtraBold", "DtChrome-Bold", "DtShade-Medium", "DtShade-SemiBold")
             }
@@ -587,6 +689,7 @@ impl Face {
             Pool => LANE,
             Departures => GATE,
             Piano => SCORE,
+            Summit => TRAIL,
         })
     }
     pub fn strong(self) -> Option<Font> {
@@ -615,6 +718,7 @@ impl Face {
             Pool => LANE_BOLD,
             Departures => GATE_BOLD,
             Piano => SCORE_BOLD,
+            Summit => TRAIL_BOLD,
         })
     }
     pub fn title(self) -> Option<Font> {
@@ -643,6 +747,7 @@ impl Face {
             Pool => SWIM,
             Departures => FLAP,
             Piano => GRAND,
+            Summit => PEAK,
         })
     }
 
@@ -656,6 +761,7 @@ impl Face {
             Pool => (8.0, 14.0),
             Departures => (4.0, 9.0),
             Piano => (3.0, 6.0),
+            Summit => (3.0, 6.0),
             Minimal | Magazine | Arcade | Comic | Blueprint | Dither => (0.0, 0.0),
             Material => (17.0, 40.0),
             Glass => (17.0, 34.0),
@@ -767,6 +873,11 @@ impl Face {
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
+            ),
+            // A clear morning in the snow, and the hour after the sun has gone.
+            Summit => (
+                ["#eef1f5", "#fbfcfe", "#13233a", "#4a5a72", "#bf2f1c", "#ffffff", "#bf2f1c"],
+                ["#0b1424", "#162238", "#e9eff7", "#a2b0c5", "#ff7b5c", "#230b06", "#ff7b5c"],
             ),
             // White lacquer by day, and black lacquer in the evening.
             Piano => (
@@ -928,6 +1039,11 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
+            // Jackets, tents and ropes.
+            Summit if t.paper_dark() => {
+                ["#ff7b5c", "#7fb8e6", "#f0bd5c", "#8ccf9a", "#c3a3e0", "#a9b9cb"]
+            }
+            Summit => ["#bf2f1c", "#1f5f8f", "#8a6210", "#35683f", "#6b4a86", "#52637a"],
             // Brass, felt, and the covers of old scores.
             Piano if t.paper_dark() => {
                 ["#d8b06a", "#d0705f", "#93adc8", "#a3bb8e", "#caa0b6", "#c2a68c"]

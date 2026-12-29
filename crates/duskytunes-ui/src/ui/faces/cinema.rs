@@ -164,8 +164,7 @@ fn projected<'a>(
 
 /// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
-    let chars = s.chars().count().max(1) as f32;
-    let word = s.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as f32;
+    let (chars, word) = letters(s, 0.405);
     // A second line never gets quite full.
     let room = if lines > 1.0 { lines * 0.84 } else { 1.0 };
     (w * room / (chars * 0.405)).min(w / (word * 0.43)).min(most)

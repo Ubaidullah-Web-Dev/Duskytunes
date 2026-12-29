@@ -141,7 +141,7 @@ impl<M> Widget<M, Theme, Renderer> for Bed<'_, M> {
         let (up, _) = self.heights(tree.state.downcast_ref::<State>().at);
         let all = self.parts.iter().zip(&tree.children).zip(layout.children());
         for (i, ((e, t), l)) in all.enumerate() {
-            let mut draw = |r: &mut Renderer, view: &Rectangle| {
+            let draw = |r: &mut Renderer, view: &Rectangle| {
                 e.as_widget().draw(t, r, theme, style, l, cursor, view);
             };
             if i == 1 || i == 2 {
@@ -173,6 +173,115 @@ impl<M> Widget<M, Theme, Renderer> for Bed<'_, M> {
 impl<'a, M: 'a> From<Bed<'a, M>> for Element<'a, M> {
     fn from(b: Bed<'a, M>) -> Self {
         Element::new(b)
+    }
+}
+
+/// Comes up from the lower edge of the window as far as `to` says: 0 is out of sight.
+pub struct Rise<'a, M> {
+    inside: Element<'a, M>,
+    height: f32,
+    to: f32,
+}
+pub fn rise<'a, M>(inside: impl Into<Element<'a, M>>, height: f32, to: f32) -> Rise<'a, M> {
+    Rise { inside: inside.into(), height, to }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Rise<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(State { at: self.to, goes: false, last: None })
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.inside)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.inside));
+    }
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fixed(self.height))
+    }
+    fn layout(&mut self, tree: &mut Tree, r: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let at = tree.state.downcast_ref::<State>().at;
+        let size = Size::new(limits.max().width, self.height);
+        let limits = layout::Limits::new(size, size);
+        let node = self.inside.as_widget_mut().layout(&mut tree.children[0], r, &limits);
+        let down = (self.height * (1.0 - at)).round();
+        layout::Node::with_children(size, vec![node.move_to(Point::new(0.0, down))])
+    }
+    fn operate(&mut self, tree: &mut Tree, l: Layout<'_>, r: &Renderer, op: &mut dyn Operation) {
+        let Some(inside) = l.children().next() else { return };
+        self.inside.as_widget_mut().operate(&mut tree.children[0], inside, r, op);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        r: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            let s = tree.state.downcast_mut::<State>();
+            let was = s.at;
+            s.step(self.to, *now);
+            if s.goes {
+                shell.request_redraw();
+            }
+            if s.at != was {
+                shell.invalidate_layout();
+            }
+        }
+        let Some(l) = layout.children().next() else { return };
+        let inside = &mut tree.children[0];
+        self.inside.as_widget_mut().update(inside, event, l, cursor, r, clipboard, shell, viewport);
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        r: &Renderer,
+    ) -> mouse::Interaction {
+        let Some(l) = layout.children().next() else { return mouse::Interaction::None };
+        self.inside.as_widget().mouse_interaction(&tree.children[0], l, cursor, viewport, r)
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let Some(l) = layout.children().next() else { return };
+        if l.bounds().y < viewport.y + viewport.height - 0.5 {
+            self.inside.as_widget().draw(&tree.children[0], r, theme, style, l, cursor, viewport);
+        }
+    }
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        r: &Renderer,
+        viewport: &Rectangle,
+        by: Vector,
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let l = layout.children().next()?;
+        self.inside.as_widget_mut().overlay(&mut tree.children[0], l, r, viewport, by)
+    }
+}
+
+impl<'a, M: 'a> From<Rise<'a, M>> for Element<'a, M> {
+    fn from(r: Rise<'a, M>) -> Self {
+        Element::new(r)
     }
 }
 

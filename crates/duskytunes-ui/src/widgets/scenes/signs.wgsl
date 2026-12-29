@@ -87,6 +87,7 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
         case 21: { return rolling(v, k); }
         case 22: { return flown(v, k); }
         case 23: { return hammered(v, k); }
+        case 24: { return planted(v, k); }
         default: { return by_pen(v, k); }
     }
 }
@@ -128,6 +129,20 @@ fn drops(v: vec2<f32>, k: f32) -> f32 {
     // Halfway they hang together.
     let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
     return e(d - 0.6 * sin(PI * k));
+}
+/// A flag on its pole, which is rolled up until two poles stand there.
+fn planted(v: vec2<f32>, k: f32) -> f32 {
+    let g = ease(0.0, 0.85, k);
+    let pole = box(v - vec2(mix(6.9, 8.1, g), 12.0), vec2(mix(1.15, 2.15, g), mix(9.3, 8.0, g)), mix(1.1, 0.7, g));
+    // It flutters while it gets shorter.
+    let w = sin(v.x * 0.9 - k * 9.0) * 1.3 * sin(PI * g) * clamp((v.x - 8.0) / 6.0, 0.0, 1.0);
+    let p = vec2(v.x, v.y + w);
+    let a = mix(vec2(7.4, 3.2), vec2(13.8, 4.0), g);
+    let b = mix(vec2(20.8, 10.9), vec2(18.0, 4.0), g);
+    let c_ = mix(vec2(20.8, 10.9), vec2(18.0, 20.0), g);
+    let d_ = mix(vec2(7.4, 18.6), vec2(13.8, 20.0), g);
+    let sail = four(p, a, b, c_, d_) - mix(0.5, 0.15, g);
+    return e(min(pole, sail));
 }
 /// The open lid of a grand, and two black keys. They are round where the finger is.
 fn hammered(v: vec2<f32>, k: f32) -> f32 {
@@ -624,6 +639,26 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
+        case 24: {
+            // A mountain. While the pointer is near another one comes up behind it, and the snow
+            // reaches further down.
+            let v_ = q / (1.0 + 0.03 * h - 0.05 * down);
+            var c = none;
+            let other = four(v_, vec2(5.7, mix(4.0, -6.6, h)), vec2(10.7, 8.0), vec2(0.0, 8.0), vec2(0.0, 8.0)) - 0.9;
+            c = over(c, lit(ground, 0.42), e(other) * ground.a * step(0.01, h));
+            let d = four(v_, vec2(-0.2, -10.2), vec2(10.6, 8.6), vec2(-10.9, 8.6), vec2(-10.9, 8.6)) - 1.2;
+            let near = 1.0 - clamp((d + 0.3) / 1.8, 0.0, 1.0);
+            c = over(c, vec4(0.0, 0.0, 0.0, 1.0), near * near * 0.2 * ground.a * step(-1.0, v_.y + 11.0));
+            c = over(c, ground, e(d));
+            // The side in the shade begins at a crooked ridge.
+            let ridge_ = v_.x - 0.17 * (v_.y + 10.0) - 0.9 * sin(v_.y * 0.9) * smoothstep(-9.0, 0.0, v_.y);
+            c = over(c, lit(ground, -0.2), e(max(d, -ridge_)));
+            let zig = (abs(fract(v_.x * 0.24 + 0.1) - 0.5) * 4.0 - 1.0) * 0.95;
+            let far = -6.1 + 2.1 * h + 0.35 * k * sin(t * 1.7) + zig;
+            let snow = max(d + 0.05, v_.y - far);
+            let white = mix(vec3(1.0), ground.rgb, 0.04);
+            return over(c, vec4(mix(white, ground.rgb, 0.24 * e(-ridge_)), ground.a), e(snow));
+        }
         case 23: {
             // A grand piano from above, with its keys towards you. They run from left to right when it
             // is touched, and move with the bass while it plays.
@@ -1063,6 +1098,23 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             c = over(c, a, block * near * (0.05 + 0.17 * on) * k);
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
+        case 24: {
+            // Lines of a map. The land rises with the sound, and the lines wander over it.
+            let e_ = 1.5;
+            var f = vec3(0.0);
+            for (var i = 0; i < 3; i++) {
+                let p = at + vec2(select(0.0, e_, i == 1), select(0.0, e_, i == 2));
+                let own = flows(0.03 + 0.9 * p.x / w);
+                let up = 1.0 - 0.75 * abs(p.y / h - 0.7);
+                f[i] = 2.4 * own * up + 2.6 * fog(p * vec2(0.0062, 0.0125) + vec2(t * 0.016, 3.0)) + 0.9 * fog(p * 0.021 + 9.0);
+            }
+            let n = 3.2;
+            let g = length(vec2(f.y - f.x, f.z - f.x)) * n / e_;
+            let away = abs(fract(f.x * n) - 0.5) / max(g, 0.012);
+            let fifth = select(0.0, 0.5, i32(floor(f.x * n)) % 5 == 0);
+            let near = 1.0 - smoothstep(x * w - 40.0, x * w + 40.0, at.x);
+            return over(c, mix(b, a, near), edge(away - 0.35 - fifth) * mix(0.15, 0.3, near) * (0.7 + 0.6 * fifth) * k);
+        }
         case 23: {
             // The strings of a grand run side by side, and each one swings as loud as its part of the sound.
             let n = 11.0;
@@ -1417,6 +1469,22 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             if (run < 1.0) { sand = min(sand, max(abs(p.x) - thin(0.4), max(-p.y - 0.5, p.y - 8.0))); }
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
+        case 24: {
+            // Somebody walks over a ridge again and again: only the last part of the way is seen.
+            var p = array<vec2<f32>, 5>(vec2(1.5, 19.0), vec2(7.0, 11.0), vec2(10.0, 14.6), vec2(16.0, 4.0), vec2(22.5, 19.0));
+            let head = fract(t * 0.62) * 62.0;
+            var gone = 0.0;
+            var out = 0.0;
+            for (var i = 0; i < 4; i++) {
+                let l = length(p[i + 1] - p[i]);
+                let dir = (p[i + 1] - p[i]) / l;
+                let x = clamp(dot(v - p[i], dir), 0.0, l);
+                let on = smoothstep(head - 26.0, head, gone + x) * step(gone + x, head);
+                out = max(out, e(length(v - p[i] - dir * x) - thin(1.15)) * (0.2 + 0.8 * on));
+                gone += l;
+            }
+            return out;
+        }
         case 23: {
             // A hand runs over five keys.
             var out = 0.0;
@@ -1577,6 +1645,13 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
+        }
+        case 24: {
+            // Three mountains side by side, as high as it is loud.
+            let high = 4.5 + 13.5 * loud;
+            let p = vec2(abs(x), 20.6 - v.y);
+            let side = normalize(vec2(high, 3.9));
+            return e(max(dot(vec2(p.x, p.y - high), side), -p.y));
         }
         case 23: {
             // Three black keys that go down as far as it is loud.

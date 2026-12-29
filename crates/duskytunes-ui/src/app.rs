@@ -1335,6 +1335,7 @@ impl App {
                             | Face::Pool
                             | Face::Departures
                             | Face::Piano
+                            | Face::Summit
                     );
                 self.lyrics.held = false;
             }

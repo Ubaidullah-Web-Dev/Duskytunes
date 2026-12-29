@@ -38,6 +38,14 @@ pub enum Rail {
     Ridge {
         seed: f32,
     },
+    /// The way up a mountain. `slope`: where its ridge is. `k`: how large somebody is who walks there.
+    /// `snow`: the colour of what is below, if it is drawn too.
+    Way {
+        alp: crate::face::Alp,
+        slope: super::slope::Slope,
+        k: f32,
+        snow: Option<Color>,
+    },
     /// A line of brass above the keys of a piano, which go down with the music. `over`: how far the keys
     /// run on over both ends. `keyed`: with keys below it.
     Keys {
@@ -121,6 +129,7 @@ impl Rail {
             Rail::Groove | Rail::Scale => (7.0, 7.0),
             Rail::Minutes { .. } => (ENDS, ENDS),
             Rail::Ridge { .. } => (4.0, 4.0),
+            Rail::Way { slope, k, .. } => (0.0, b.width * (1.0 - slope.clear(k, b.width).peak)),
             Rail::Keys { over, .. } if over > 0.0 => (0.0, 0.0),
             Rail::Keys { .. } => (8.0, 8.0),
             Rail::Runway { plane, .. } => {
@@ -209,7 +218,17 @@ fn part(x: f32, b: Rectangle, (first, last): (f32, f32)) -> f64 {
 /// Whether the pointer is on the part that belongs to the song.
 fn on_it(cursor: mouse::Cursor, b: Rectangle, rail: Rail) -> bool {
     let end = b.x + b.width - (rail.ends(b).1 - 24.0).max(0.0);
-    cursor.position_over(b).is_some_and(|p| p.x <= end)
+    let Some(p) = cursor.position_over(b).filter(|p| p.x <= end) else { return false };
+    match rail {
+        // Only near the ridge, or the whole window would belong to it.
+        Rail::Way { slope, k, .. } if b.height > 120.0 => {
+            let slope = slope.clear(k, b.width);
+            let x = p.x - b.x;
+            let near = |by: f32| (p.y - b.y - slope.at((x + by).max(0.0), b.width)).abs() < 24.0;
+            near(0.0) || near(-10.0) || near(10.0)
+        }
+        _ => true,
+    }
 }
 
 impl Widget<Message, Theme, Renderer> for Seek<'_> {
@@ -290,6 +309,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     || matches!(self.rail, Rail::Lane { .. }) && waits(Kind::Lane)
                     || matches!(self.rail, Rail::Runway { .. }) && waits(Kind::Runway)
                     || matches!(self.rail, Rail::Keys { .. }) && waits(Kind::Keys)
+                    || matches!(self.rail, Rail::Way { .. }) && waits(Kind::Route)
                 {
                     shell.request_redraw();
                 }
@@ -301,6 +321,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                         | Rail::Lane { .. }
                         | Rail::Runway { .. }
                         | Rail::Keys { keyed: true, .. }
+                        | Rail::Way { .. }
                 ) && self.run > 0.0
                 {
                     if let Some(a) = crate::ui::viz::beat(true, event) {
@@ -346,6 +367,7 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 | Rail::Lane { .. }
                 | Rail::Runway { .. }
                 | Rail::Keys { .. }
+                | Rail::Way { .. }
         );
         if (over || s.held) != s.over || moved && over && shows {
             shell.request_redraw();
@@ -471,6 +493,17 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let p = [at, k, near, cell, seed, live, 4.0];
                 scene(Kind::Ridge, &p, &[on, off, third]).live(live > 0.0).paint(r, b);
+            }
+            Rail::Way { alp: g, slope: m, k: large, snow } => {
+                let m = m.clear(large, b.width);
+                let live = if super::fade::still() { 0.0 } else { s.glide.alive };
+                let near = if k > 0.0 && !s.held { b.width * m.peak * s.at } else { -1.0 };
+                let p = [at, k, near, live, m.peak, m.high, m.foot, large];
+                let below = snow.unwrap_or(Color::TRANSPARENT);
+                let lamp = alpha(mix(g.warm, Color::WHITE, 0.5), if g.night { 0.8 } else { 0.0 });
+                let rim = mix(below, g.shade, if g.night { 0.55 } else { 0.4 });
+                let inks = [g.red, off, g.cloth, g.warm, alpha(g.halo, 0.85), lamp, below, rim];
+                scene(Kind::Route, &p, &inks).live(live > 0.0).paint(r, b);
             }
             Rail::Keys { grand: g, over, keyed } => {
                 let (from, to) = self.rail.ends(b);

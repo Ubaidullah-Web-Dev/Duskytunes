@@ -938,6 +938,29 @@ impl Verse {
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
+            Face::Summit => {
+                // A low ridge below the line, red as far as it is sung.
+                if clear < 0.004 {
+                    return;
+                }
+                use crate::widgets::scene::{scene, Kind};
+                let area = self.around(b, (top, s.slab.1.at, wide));
+                let far = if self.song.guess { 1.0 } else { done };
+                let high = (pad * 0.9).clamp(6.0, 20.0);
+                let at = Rectangle {
+                    x: area.x + pad * 0.6,
+                    y: area.y + area.height - pad * 0.5 - high * 0.55,
+                    width: (area.width - pad * 1.4).max(20.0),
+                    height: high + 6.0,
+                };
+                let seed = (s.active.unwrap_or(0) % 11) as f32 * 0.09;
+                for (to, ink) in
+                    [(1.0, alpha(self.ink, 0.22 * clear)), (far, alpha(self.accent, clear))]
+                {
+                    scene(Kind::Crest, &[to, seed, high], &[ink, Color::TRANSPARENT]).paint(r, at);
+                }
+                return;
+            }
             Face::Piano => {
                 // One string below the line, brass as far as it is sung.
                 if clear < 0.004 {
@@ -1514,6 +1537,7 @@ impl Verse {
                     | Face::Pool
                     | Face::Departures
                     | Face::Piano
+                    | Face::Summit
             );
             let up = if l.rtl || calm { 0.0 } else { hop(s.ms - w.from) * lit };
             let at = Point::new(p.at.x, p.at.y - up * p.size.height * 0.27);
@@ -1590,6 +1614,8 @@ pub enum Voice {
     Drafted(Color),
     /// Made of dots until it is sung. The colour is the paper that shows between them.
     Develops(Color),
+    /// Light comes down over every word like the sun over a mountain, its top first. Its colour.
+    Dawn(Color),
     /// Every word goes down like a key when it is sung, and strikes the string below it. Its colour.
     Struck(Color),
     /// Every word comes up out of the water when it is sung. The colour of its shadow on the ground.
@@ -2474,6 +2500,35 @@ impl Sung {
                     let a = (1.0 - k) * come;
                     let inks = [alpha(ink, 0.5 * a), alpha(shade, 0.8 * a)];
                     scene(Kind::Around, &[room, k * 3.4, 0.4, 0.0], &inks).paint(r, area);
+                }
+            }
+            Voice::Dawn(sun) => {
+                // The edge of the light lies aslant, so that long words are not lit all at once.
+                let t = (since / 1000.0) as f32;
+                if done < 1.0 {
+                    r.fill_paragraph(p.para.raw(), at, alpha(wait, wait.a * come), clip);
+                }
+                let warm = 1.0 - soft((t - 0.12) / 0.75);
+                let full = alpha(mix(ink, sun, 0.92 * warm), come);
+                if done >= 1.0 {
+                    r.fill_paragraph(p.para.raw(), at, full, clip);
+                    return;
+                }
+                const N: usize = 6;
+                let one = p.size.width / N as f32;
+                for i in 0..N {
+                    let late = 0.45 * i as f32 / (N - 1) as f32;
+                    let k = soft((done - late) / 0.55);
+                    if k <= 0.0 {
+                        continue;
+                    }
+                    let x = at.x + one * i as f32;
+                    let from = if i == 0 { clip.x } else { x };
+                    let to = if i + 1 == N { clip.x + clip.width } else { x + one };
+                    let tall = clip.height * (0.12 + 0.88 * k);
+                    let part =
+                        Rectangle { x: from, width: (to - from).max(0.0), height: tall, ..clip };
+                    r.fill_paragraph(p.para.raw(), at, full, part);
                 }
             }
             Voice::Struck(brass) => {

@@ -27,6 +27,7 @@ fn measure(f: Face) -> Size {
         Face::Deco => (58.0, 26.0),
         Face::Desktop => (60.0, 28.0),
         Face::Cinema => (60.0, 30.0),
+        Face::Summit => (56.0, 27.0),
         Face::Piano => (52.0, 30.0),
         Face::Departures => (46.0, 30.0),
         Face::Pool => (54.0, 30.0),
@@ -232,6 +233,21 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &p, &[c.paper]).paint(r, area);
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
+        }
+        // A snap hook whose sleeve is screwed shut.
+        Face::Summit => {
+            use super::scene::{scene, Kind};
+            let g = crate::face::alp(c.paper, c.ink, c.accent);
+            let off = mix(c.paper, c.ink, if g.night { 0.46 } else { 0.42 });
+            let inks = [
+                g.red,
+                off,
+                g.metal,
+                alpha(Color::BLACK, if g.night { 0.6 } else { 0.34 }),
+                alpha(Color::WHITE, 0.8),
+                alpha(c.ink, 0.06),
+            ];
+            scene(Kind::Link, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
         // A pedal that goes down.
         Face::Piano => {

@@ -1167,6 +1167,19 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
+        // A rope, laid from one top to the next.
+        Face::Summit => {
+            let g = face::alp(pic.p.paper, pic.p.ink, pic.accent);
+            moved(1.0, 5.0, pen(alpha(Color::BLACK, 0.18 * c.a), 5.0));
+            moved(0.0, 0.0, pen(alpha(mix(g.red, Color::BLACK, 0.3), c.a), 5.2));
+            moved(0.0, -0.3, pen(alpha(g.red, c.a), 4.0));
+            let strand = Stroke {
+                line_dash: canvas::LineDash { segments: &[2.2, 5.2], offset: 0 },
+                line_cap: LineCap::Round,
+                ..pen(alpha(mix(g.red, Color::WHITE, 0.6), 0.9 * c.a), 1.7)
+            };
+            moved(0.0, -0.5, strand);
+        }
         // A string wound with copper, with its shadow on the board below.
         Face::Piano => {
             let g = face::grand(pic.p.paper, pic.p.ink, pic.accent);
@@ -1368,6 +1381,42 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let ring = around(16, 0.0, &|i| r + 1.0 + 0.7 * (i as f32 * 1.9).sin());
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
+        }
+        // Small mountains along the way, with snow on their tops.
+        Face::Summit => {
+            let g = face::alp(pic.p.paper, pic.p.ink, pic.accent);
+            let r = if chosen { 12.0 } else { 9.5 };
+            let part = |all: &[(f32, f32)], by: f32| {
+                Path::new(|p| {
+                    for (i, (x, y)) in all.iter().enumerate() {
+                        let at = Point::new(at.x + x * r, at.y + y * r + by);
+                        if i == 0 {
+                            p.move_to(at)
+                        } else {
+                            p.line_to(at)
+                        }
+                    }
+                    p.close();
+                })
+            };
+            let whole = [(0.05, -1.0), (1.05, 0.75), (-1.05, 0.75)];
+            f.fill(&part(&whole, 2.5), alpha(Color::BLACK, 0.3));
+            f.stroke(&part(&whole, 0.0), Stroke::default().with_color(g.halo).with_width(3.0));
+            let rock = if chosen { g.red } else { mix(g.rock, g.shade, 0.35) };
+            f.fill(&part(&whole, 0.0), rock);
+            f.fill(
+                &part(&[(0.05, -1.0), (1.05, 0.75), (0.2, 0.75)], 0.0),
+                mix(rock, Color::BLACK, 0.26),
+            );
+            let snow = [
+                (0.05, -1.0),
+                (0.5, -0.21),
+                (0.27, -0.36),
+                (0.1, -0.08),
+                (-0.14, -0.36),
+                (-0.4, -0.18),
+            ];
+            f.fill(&part(&snow, 0.0), Color::WHITE);
         }
         // The pins that a string is tuned with.
         Face::Piano => {

@@ -67,6 +67,7 @@ pub fn way() -> Way {
         Face::Cosmos => Way { leading: 1.34, gap: 0.42, loose: 0.14, lead: 320.0, ..base },
         Face::Scrapbook => Way { leading: 1.32, gap: 0.36, loose: 0.08, lead: 140.0, ..base },
         Face::Deco => Way { leading: 1.16, gap: 0.32, most: 0.3, lead: 270.0, ..base },
+        Face::Summit => Way { leading: 1.06, gap: 0.27, most: 0.31, lead: 200.0, ..base },
         Face::Piano => Way { leading: 1.16, gap: 0.28, most: 0.32, lead: 180.0, ..base },
         Face::Departures => {
             Way { leading: 1.12, gap: 0.3, most: 0.34, capitals: true, lead: 240.0, ..base }
@@ -500,6 +501,28 @@ pub fn style() -> Style {
             glow: 0.4,
             echo: 0.07,
         },
+        // Up along the ridge and around the top, in the wind and the light of the morning.
+        Face::Summit => Style {
+            way,
+            lens: lens(6.2, 1.9, 8.0, 1.2, 1.0, 0.25, 0.05),
+            comes: &[
+                Own,
+                Zoom,
+                Letters(Hand::Rise),
+                Letters(Hand::Drop),
+                Letters(Hand::Topple),
+                Letters(Hand::Land),
+                Letters(Hand::Stretchy),
+            ],
+            goes: &[Own, Zoom, Letters(Hand::Fly), Rays, Letters(Hand::Spread), Clock],
+            beats: &[Swell, Gleam, Echoes, Jump, Quiet],
+            moves: &[Climb, Up, Behind, BankL, Through, Helix],
+            short: &[Above, Deeper],
+            forms: &[Steps, Rows, Pillar, Depth, Big, Stairs],
+            air: air(&[Sprite::Soft, Sprite::Disc], 110, 3.0, (16.0, 9.0), 0.62),
+            glow: 0.5,
+            echo: 0.05,
+        },
         // Hammers and strings: notes jump, ring and die away, and the camera walks along the keys.
         Face::Piano => Style {
             way,
@@ -694,6 +717,7 @@ pub fn font(i: usize, strong: bool) -> Font {
         Face::Deco => face::MARQUEE,
         Face::Desktop => face::SYSTEM_BOLD,
         Face::Cinema => face::TITLE,
+        Face::Summit => face::PEAK,
         Face::Piano => face::GRAND,
         Face::Departures => face::FLAP,
         Face::Pool => face::SWIM,
@@ -709,7 +733,10 @@ pub fn font(i: usize, strong: bool) -> Font {
 
 /// The room the strong word needs beside it for what is put around it, in parts of its size.
 pub fn around() -> f32 {
-    if matches!(face::now(), Face::Gallery | Face::Pool | Face::Departures | Face::Piano) {
+    if matches!(
+        face::now(),
+        Face::Gallery | Face::Pool | Face::Departures | Face::Piano | Face::Summit
+    ) {
         0.5
     } else {
         0.0
@@ -810,6 +837,20 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
+        // Comes up from below in three steps, as somebody who climbs, and stands.
+        Face::Summit => {
+            let u = t(230.0);
+            let step = (u * 3.0).floor().min(2.0);
+            let part = soft(u * 3.0 - step);
+            let up = ((step + part) / 3.0).min(1.0);
+            Pose {
+                by: Vector::new(-0.12 * (1.0 - up), 0.62 * (1.0 - up)),
+                grow: 0.86 + 0.14 * up,
+                see: seen(110.0),
+                ghost: 0.6 * (1.0 - soft(u)),
+                ..REST
+            }
+        }
         // Struck by a hammer: it is there at once, a little too large, and swings like a string.
         Face::Piano => {
             let u = t(130.0);
@@ -968,6 +1009,15 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             by: Vector::new(chance(seed) * 0.5, 2.0) * heavy,
             turn: (chance(seed) * 34.0).to_radians() * heavy,
             see: 1.0 - soft((u - 0.4) / 0.6),
+            ..REST
+        },
+        // The wind takes it away to the right, thinner and thinner.
+        Face::Summit => Pose {
+            by: Vector::new(0.95 * heavy, -0.16 * heavy + 0.05 * (u * 9.0).sin() * u),
+            grow: 1.0 + 0.12 * heavy,
+            tall: 1.0 - 0.16 * heavy,
+            see: 1.0 - soft((u - 0.1) / 0.8),
+            ghost: soft(u * 1.3) * 0.85,
             ..REST
         },
         // Let go: it sinks back, and the sound dies away.

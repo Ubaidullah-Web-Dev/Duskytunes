@@ -28,6 +28,7 @@ pub mod prix;
 pub mod scrapbook;
 pub mod side;
 pub mod small;
+pub mod summit;
 
 pub(crate) use super::film;
 pub(crate) use super::kit::*;
@@ -74,6 +75,7 @@ pub fn top() -> f32 {
         Face::Mercury => 92.0,
         Face::Gallery => 96.0,
         Face::Pool => 92.0,
+        Face::Summit => 92.0,
         Face::Piano => 94.0,
         Face::Departures => 84.0,
         Face::Dither => 90.0,
@@ -101,6 +103,7 @@ pub fn foot() -> f32 {
         Face::Mercury => 118.0,
         Face::Gallery => 128.0,
         Face::Pool => 136.0,
+        Face::Summit => summit::BAR,
         Face::Piano => 156.0,
         Face::Departures => 146.0,
         Face::Dither => 100.0,
@@ -145,7 +148,8 @@ pub fn side(w: f32) -> f32 {
         | Face::Gallery
         | Face::Pool
         | Face::Departures
-        | Face::Piano => 80.0,
+        | Face::Piano
+        | Face::Summit => 80.0,
     };
     (at_1600 * (w / 1600.0).powf(1.4)).clamp(18.0, at_1600)
 }
@@ -169,6 +173,7 @@ fn nav_on_page(app: &App) -> bool {
             Page::Playlist | Page::Album => super::media::loaded(app, "songs").is_ok(),
             _ => false,
         },
+        Face::Summit => staged && app.poster || !staged && page == Page::Home,
         Face::Gallery => staged || page == Page::Home,
         Face::Mercury => staged && app.poster || !staged && page == Page::Home,
         Face::Dither => staged && app.poster || !staged && page == Page::Home,
@@ -213,6 +218,8 @@ pub fn backdrop(app: &App) -> El<'_> {
         Face::Cinema => cinema::hall(app),
         Face::Cards => cards::cloth(app),
         Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
+        Face::Summit if app.stage || app.theatre || app.focus => summit::stage(app),
+        Face::Summit => summit::ground(app),
         Face::Piano if app.stage || app.theatre || app.focus => piano::stage(app),
         Face::Piano => piano::ground(app),
         Face::Departures if app.stage || app.theatre || app.focus => departures::apron(app),
@@ -305,6 +312,11 @@ pub fn preview<'a>(f: Face, p: &theme::Palette) -> El<'a> {
                 mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
             scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
         }
+        Face::Summit => {
+            let g = face::alp(p.paper, p.ink, a);
+            let inks = [g.sky, g.low, g.lit, g.shade, g.red, p.paper, p.ink, g.warm];
+            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
+        }
         Face::Piano => {
             let g = face::grand(p.paper, p.ink, a);
             let inks = [p.paper, g.gloss, g.wood, g.brass, g.felt, g.ivory, g.ebony, p.ink];
@@ -394,6 +406,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::player(app),
             Face::Desktop => desktop::player(app),
             Face::Cinema => cinema::player(app),
+            Face::Summit => summit::player(app),
             Face::Piano => piano::player(app),
             Face::Departures => departures::player(app),
             Face::Pool => pool::player(app),
@@ -420,6 +433,7 @@ pub fn view(app: &App) -> El<'_> {
             Face::Deco => deco::lyrics(app),
             Face::Desktop => desktop::lyrics(app),
             Face::Cinema => cinema::lyrics(app),
+            Face::Summit => summit::lyrics(app),
             Face::Piano => piano::lyrics(app),
             Face::Departures => departures::lyrics(app),
             Face::Pool => pool::lyrics(app),
@@ -497,6 +511,12 @@ pub fn view(app: &App) -> El<'_> {
     if (app.pb.now.is_none() || poster) && f != Face::Desktop {
         return behind(app, all.into());
     }
+    if f == Face::Summit {
+        // Pages go on behind the ridge on top of the bar.
+        let all = all.push(space().height(summit::solid(app)));
+        let bar = container(bar(app)).width(Fill).height(Fill).align_y(iced::Bottom);
+        return behind(app, stack![all, bar].into());
+    }
     if foot() > 0.0 {
         return behind(app, all.push(bar(app)).into());
     }
@@ -518,6 +538,10 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         Face::Cards => cards::cloth(app),
         Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
         Face::Desktop => desktop::back(app, app.hero_live()),
+        // The mountain is on these pages themselves.
+        Face::Summit if nav_on_page(app) => ground(l.p.paper).into(),
+        Face::Summit if app.stage && app.pb.now.is_some() => summit::stage(app),
+        Face::Summit => summit::ground(app),
         Face::Piano if app.stage && app.pb.now.is_some() => piano::stage(app),
         Face::Piano => piano::ground(app),
         Face::Departures if app.stage && app.pb.now.is_some() => departures::apron(app),
@@ -567,6 +591,7 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         Face::Deco => flourish::crossed(&song, [theme::metal(l.accent)[0], l.accent, l.p.ink]),
         Face::Desktop => desktop::arrives(app, &song),
         Face::Cinema => cinema::claps(app, &song),
+        Face::Summit => summit::blows(app, &song),
         Face::Piano => piano::gleams(app, &song),
         Face::Departures => departures::takes_off(app, &song),
         Face::Pool => pool::dives(app, &song),
@@ -594,6 +619,7 @@ fn nav(app: &App) -> El<'_> {
         Face::Scrapbook => scrapbook::nav(app),
         Face::Deco => deco::nav(app),
         Face::Cinema => cinema::nav(app),
+        Face::Summit => summit::nav(app),
         Face::Piano => piano::nav(app),
         Face::Departures => departures::nav(app),
         Face::Pool => pool::nav(app),
@@ -621,6 +647,7 @@ fn bar(app: &App) -> El<'_> {
         Face::Deco => deco::bar(app),
         Face::Desktop => desktop::bar(app),
         Face::Cinema => cinema::bar(app),
+        Face::Summit => summit::bar(app),
         Face::Piano => piano::bar(app),
         Face::Departures => departures::bar(app),
         Face::Pool => pool::bar(app),
@@ -649,6 +676,7 @@ fn home(app: &App) -> El<'_> {
         Face::Deco => deco::home(app, &day),
         Face::Desktop => desktop::home(app, &day),
         Face::Cinema => cinema::home(app, &day),
+        Face::Summit => summit::home(app, &day),
         Face::Piano => piano::home(app, &day),
         Face::Departures => departures::home(app, &day),
         Face::Pool => pool::home(app, &day),
@@ -682,6 +710,7 @@ fn list(app: &App) -> El<'_> {
         Face::Deco => deco::list(app, list),
         Face::Desktop => desktop::list(app, list),
         Face::Cinema => cinema::list(app, list),
+        Face::Summit => summit::list(app, list),
         Face::Piano => piano::list(app, list),
         Face::Departures => departures::list(app, list),
         Face::Pool => pool::list(app, list),
@@ -709,6 +738,7 @@ fn search(app: &App) -> El<'_> {
         Face::Deco => deco::search(app),
         Face::Desktop => desktop::search(app),
         Face::Cinema => cinema::search(app),
+        Face::Summit => summit::search(app),
         Face::Piano => piano::search(app),
         Face::Departures => departures::search(app),
         Face::Pool => pool::search(app),
@@ -742,6 +772,7 @@ fn widest(app: &App) -> f32 {
             | Face::Pool
             | Face::Departures
             | Face::Piano
+            | Face::Summit
     );
     if whole && app.page() != Page::Settings {
         f32::INFINITY
@@ -795,6 +826,7 @@ pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
         Face::Deco => Some(deco::line(app, height)),
         Face::Desktop => Some(desktop::line(app, height)),
         Face::Cinema => Some(cinema::line(app, height)),
+        Face::Summit => Some(summit::line(app, height)),
         Face::Piano => Some(piano::line(app, height)),
         Face::Departures => Some(departures::line(app, height)),
         Face::Pool => Some(pool::line(app, height)),
@@ -1495,6 +1527,7 @@ pub fn sealed<'a>(
     let (hot, on) = (l.accent, l.on_accent(l.accent));
     let (ground, ink) = look.unwrap_or(match f {
         Face::Metro if !playing => (l.p.ink, l.p.paper),
+        Face::Summit => summit::key(l),
         Face::Piano => piano::key(l),
         Face::Departures => departures::key(l),
         // Nothing is filled in on a drawing.
@@ -1509,6 +1542,7 @@ pub fn sealed<'a>(
     let k = match f {
         Face::Cosmos | Face::Deco => 0.5,
         Face::Blueprint | Face::Dither => 0.5,
+        Face::Summit => 0.47,
         Face::Cards => 0.46,
         Face::Comic => 0.52,
         Face::Lithic | Face::Arcade | Face::Magazine => 0.54,
@@ -1601,6 +1635,28 @@ pub fn table<'a>(cells: Vec<El<'a>>, n: usize, cell: f32, gap: f32, under: f32) 
         col = col.push(row(r.collect::<Vec<_>>()).spacing(gap));
     }
     col.into()
+}
+/// How long a name and its longest word are, counted in letters like `n`, which are `one` of the size
+/// wide. Chinese, Japanese and Korean letters are as wide as they are high, and marks take no room.
+fn letters(s: &str, one: f32) -> (f32, f32) {
+    let (mut all, mut word, mut most) = (0.0f32, 0.0f32, 1.0f32);
+    for c in s.chars() {
+        let long = match c as u32 {
+            0x300..=0x36f | 0x64b..=0x65f | 0x93c..=0x94d => 0.0,
+            0x1100..=0x11ff | 0x2e80..=0xd7ff | 0xf900..=0xfaff | 0xff00..=0xff60 => 1.0 / one,
+            _ => 1.0,
+        };
+        // A line may end after every one of these.
+        let apart = matches!(c as u32, 0x3040..=0x30ff | 0x3400..=0x9fff);
+        word = if c.is_whitespace() || apart { 0.0 } else { word + long };
+        most = most.max(if apart { long } else { word });
+        all += long;
+    }
+    (all.max(1.0), most)
+}
+/// Whether its letters reach far below the line.
+fn deep(s: &str) -> bool {
+    s.chars().any(|c| matches!(c as u32, 0x600..=0x8ff | 0x900..=0xdff | 0xe00..=0xeff))
 }
 pub fn big<'a>(
     s: impl Into<String>,
@@ -1866,5 +1922,20 @@ mod tests {
         assert_eq!(plain("Song [ft. Someone] (Live)"), "Song (Live)");
         assert_eq!(plain("Defeated"), "Defeated");
         assert_eq!(plain("(With Teeth)"), "(With Teeth)");
+    }
+}
+
+#[cfg(test)]
+mod length_tests {
+    use super::{deep, letters};
+
+    #[test]
+    fn wide_letters_count_as_wide() {
+        assert_eq!(letters("Back To Black", 0.5), (13.0, 5.0));
+        // Korean words stay whole, Japanese ones may break anywhere.
+        assert_eq!(letters("아이와 나의", 0.5), (11.0, 6.0));
+        assert_eq!(letters("打上花火", 0.5), (8.0, 2.0));
+        assert_eq!(letters("", 0.5), (1.0, 1.0));
+        assert!(deep("تاجدار") && !deep("Creep"));
     }
 }

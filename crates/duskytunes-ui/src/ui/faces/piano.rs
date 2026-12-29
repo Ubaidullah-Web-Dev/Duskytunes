@@ -48,8 +48,7 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
 }
 /// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
-    let chars = s.chars().count().max(1) as f32;
-    let word = s.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as f32;
+    let (chars, word) = letters(s, 0.53);
     (1..=lines.max(1))
         .map(|n| {
             let n = n as f32;
@@ -426,7 +425,7 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
         app.size.height - top() - large_keys(app).unwrap_or(if plays { foot() } else { 0.0 });
     let open = if plays { Message::Poster } else { t.play.clone() };
     let by = |size: f32| label(t.by.clone()).size(size).line_height(1.25).color(l.p.ink).fill();
-    let hello = |size: f32| label(t.hello.clone()).font(SCORE).size(size).color(l.accent);
+    let hello = |size: f32| label(t.hello).font(SCORE).size(size).color(l.accent);
     let own = chosen_in(app, 54.0, (l.p.ink, l.accent));
     if full < 860.0 {
         let (size, lines) = fits(&t.title, (w, if slim(app) { 96.0 } else { 130.0 }), 2, 72.0);

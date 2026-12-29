@@ -56,6 +56,7 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Lithic => (theme::ui(), 13.0, l.p.ink),
         Face::Desktop => (theme::ui(), 14.0, l.p.ink),
         Face::Cinema => (theme::bold(), 14.0, super::faces::cinema::screen(l).0),
+        Face::Summit => (crate::face::TRAIL_BOLD, 13.5, super::faces::summit::alp(l).dark),
         Face::Piano => (SCORE_BOLD, 14.5, super::faces::piano::grand(l).print),
         Face::Departures => (GATE_BOLD, 14.5, super::faces::departures::port(l).letter),
         Face::Pool => (LANE_BOLD, 13.5, l.p.ink),
@@ -95,6 +96,16 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
+        // A small board.
+        Face::Summit => {
+            let g = super::faces::summit::alp(l);
+            (
+                g.board,
+                edge(alpha(g.dark, 0.3), 1.0, 3.0),
+                3.0,
+                crate::theme::mix(g.board, g.shade, 0.6),
+            )
+        }
         // A white key.
         Face::Piano => {
             let g = super::faces::piano::grand(l);
@@ -234,6 +245,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
         }
         Face::Material | Face::Glass => title(theme::bold(), 16.0, l.accent).into(),
         Face::Desktop => title(theme::bold(), 16.0, l.p.ink).into(),
+        Face::Summit => title(crate::face::PEAK, 20.0, l.p.ink).into(),
         Face::Piano => title(GRAND, 24.0, l.p.ink).into(),
         Face::Departures => title(FLAP, 25.0, l.p.ink).into(),
         Face::Pool => title(SWIM, 23.0, l.p.ink).into(),
@@ -266,6 +278,7 @@ fn group<'a>(l: &Look, n: usize) -> El<'a> {
             | Face::Pool
             | Face::Departures
             | Face::Piano
+            | Face::Summit
     );
     let mut c = column![head, space().height(if f == Face::Magazine { 2 } else { 10 })];
     for r in rows.iter().filter(|r| r.listed()) {

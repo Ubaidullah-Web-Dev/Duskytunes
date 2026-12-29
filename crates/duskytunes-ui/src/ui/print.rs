@@ -4,6 +4,7 @@
 use super::card::{blend, slab, Spec};
 use crate::face::{self, Face};
 use crate::theme::{alpha, deep, hex, mix};
+use crate::widgets::slope::Slope;
 use iced::advanced::graphics::text::{cosmic_text as ct, font_system};
 use iced::font::{Family, Style, Weight};
 use iced::{Color, Font};
@@ -273,6 +274,7 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
         Face::Deco => deco(p, s),
         Face::Desktop => desktop(p, s),
         Face::Cinema => cinema(p, s),
+        Face::Summit => summit(p, s),
         Face::Piano => piano(p, s),
         Face::Departures => departures(p, s),
         Face::Pool => pool(p, s),
@@ -1665,6 +1667,147 @@ fn departures(p: &mut Print<'_>, s: &Spec) {
     runway(p, s, mid, w * 0.62, if tall { 260.0 } else { 172.0 });
 }
 
+/// A mountain as large as the card. Returns its ridge.
+pub fn mountain(p: &mut Print<'_>, s: &Spec, high: f32, foot: f32, lost: f32) -> Slope {
+    use crate::widgets::slope;
+    let g = face::alp(s.paper, s.ink, s.accent);
+    let m = Slope { peak: 0.8, high, foot };
+    let of = |c: Color| [c.r, c.g, c.b];
+    let paints = slope::Paints {
+        sky: of(g.sky),
+        low: of(g.low),
+        lit: of(g.lit),
+        shade: of(g.shade),
+        rock: of(g.rock),
+        mist: of(s.paper),
+        night: g.night,
+    };
+    let at = slope::picture((p.w, p.h), m, paints);
+    p.all(|x, y| {
+        let [r, g, b] = at(x, y);
+        let c = mix(Color::from_rgb(r, g, b), s.paper, lost);
+        let grain = (chance(x as i32, y as i32) - 0.5) * 0.012;
+        (mix(c, if grain > 0.0 { Color::WHITE } else { Color::BLACK }, grain.abs()), 1.0)
+    });
+    m
+}
+/// The way along the ridge up to `to`, who climbs there, and the flag on the top. `k`: how large.
+pub fn climbs(p: &mut Print<'_>, s: &Spec, m: Slope, to: f32, k: f32) {
+    let g = face::alp(s.paper, s.ink, s.accent);
+    let w = p.w;
+    let line = |a: (f32, f32), b: (f32, f32), ra: f32, rb: f32| {
+        move |x: f32, y: f32| {
+            let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+            let t = ((x - a.0) * ex + (y - a.1) * ey) / (ex * ex + ey * ey).max(0.001);
+            let t = t.clamp(0.0, 1.0);
+            (x - a.0 - ex * t).hypot(y - a.1 - ey * t) - ra - (rb - ra) * t
+        }
+    };
+    let limb = |p: &mut Print<'_>, a: (f32, f32), b: (f32, f32), ra: f32, rb: f32, c: Color| {
+        let r = ra.max(rb) + 1.0;
+        let (x, y) = (a.0.min(b.0) - r, a.1.min(b.1) - r);
+        let size = ((a.0 - b.0).abs() + 2.0 * r, (a.1 - b.1).abs() + 2.0 * r);
+        p.fill((x, y, size.0, size.1), line(a, b, ra, rb), c);
+    };
+    let (top, here) = (w * m.peak, w * m.peak * to);
+    let ridge = |x: f32| (x, m.at(x, w) - 2.0);
+    for (wide, c) in [(5.4 * k, alpha(g.halo, 0.8)), (2.8 * k, g.red)] {
+        let mut x = 0.0;
+        while x < here {
+            limb(p, ridge(x), ridge((x + 4.0).min(here)), wide / 1.6, wide / 1.6, c);
+            x += 4.0;
+        }
+    }
+    let (mut x, mut last) = (here + 10.0 * k, ridge(here));
+    while x < top {
+        let at = ridge(x);
+        if (at.0 - last.0).hypot(at.1 - last.1) >= 13.0 * k {
+            p.fill((at.0 - 4.0, at.1 - 4.0, 8.0, 8.0), disc(at.0, at.1, 1.8 * k), g.track);
+            last = at;
+        }
+        x += 1.0;
+    }
+    // The flag.
+    let (fx, fy) = ridge(top);
+    limb(p, (fx, fy + 2.0), (fx, fy - 60.0 * k), 1.6 * k, 1.3 * k, g.cloth);
+    p.fill(
+        (fx, fy - 66.0 * k, 54.0 * k, 40.0 * k),
+        move |x: f32, y: f32| {
+            let u = ((x - fx) / (47.0 * k)).clamp(0.0, 1.0);
+            let up = fy - (59.0 - 4.0 * (u * 5.4).sin() * u - 2.0 * u * u) * k;
+            let tall = (27.0 - 3.0 * u) * k;
+            let mid = (y - up - tall / 2.0).abs() / (tall / 2.0);
+            (up - y).max(y - up - tall).max(fx + k - x).max(x - fx - (47.0 - 9.0 * (1.0 - mid)) * k)
+        },
+        g.red,
+    );
+    // Who climbs.
+    let (ox, oy) = ridge(here);
+    let lean = ((m.at(here - 8.0, w) - m.at(here + 8.0, w)) / 16.0).clamp(-0.7, 1.0);
+    let v = move |x: f32, y: f32| (ox + x * k, oy + y * k);
+    let hip = (-0.5 + lean * 3.0, -21.5);
+    let neck = (hip.0 + 4.6 + lean * 4.0, hip.1 - 16.5);
+    for (fore, c) in [(-7.5f32, mix(g.cloth, Color::BLACK, 0.2)), (7.5, g.cloth)] {
+        let foot = (fore, -fore * lean * 1.1 - 1.4);
+        let knee = ((hip.0 + foot.0) / 2.0 + 3.4, (hip.1 + foot.1) / 2.0 - 1.0);
+        limb(p, v(hip.0, hip.1), v(knee.0, knee.1), 3.0 * k, 2.5 * k, c);
+        limb(p, v(knee.0, knee.1), v(foot.0, foot.1), 2.4 * k, 1.9 * k, c);
+        limb(
+            p,
+            v(foot.0 - 0.8, foot.1),
+            v(foot.0 + 3.0, foot.1 - 0.4 - lean * 2.0),
+            1.9 * k,
+            1.5 * k,
+            c,
+        );
+    }
+    limb(p, v(hip.0 - 5.6, hip.1 - 4.0), v(neck.0 - 7.2, neck.1 + 1.0), 4.4 * k, 3.8 * k, g.warm);
+    limb(p, v(hip.0 + 0.4, hip.1 - 1.4), v(neck.0, neck.1), 5.4 * k, 4.6 * k, g.red);
+    let hand = (neck.0 + 11.5, neck.1 + 6.6 - lean * 3.0);
+    let elbow = (neck.0 + 4.4, neck.1 + 8.0);
+    let tip = (hand.0 + 1.5, -(hand.0 + 1.5) * lean * 1.1);
+    limb(p, v(hand.0 + 0.6, hand.1 - 4.0), v(tip.0, tip.1), 0.8 * k, 0.6 * k, g.cloth);
+    let sleeve = mix(g.red, Color::BLACK, 0.16);
+    limb(p, v(neck.0 + 0.4, neck.1 + 2.6), v(elbow.0, elbow.1), 2.5 * k, 2.2 * k, sleeve);
+    limb(p, v(elbow.0, elbow.1), v(hand.0, hand.1), 2.2 * k, 1.7 * k, sleeve);
+    let (hx, hy) = v(neck.0 + 3.0, neck.1 - 8.6);
+    let around = (hx - 7.0 * k, hy - 7.0 * k, 14.0 * k, 14.0 * k);
+    p.fill(around, disc(hx, hy, 4.8 * k), g.cloth);
+    p.fill(
+        around,
+        move |x: f32, y: f32| ((x - hx).hypot(y - hy + 0.6 * k) - 5.7 * k).max(y - hy + 0.4 * k),
+        g.warm,
+    );
+}
+/// The words stand in the sky, and the song has climbed most of the way below them.
+fn summit(p: &mut Print<'_>, s: &Spec) {
+    let (w, h) = (p.w, p.h);
+    let tall = h > 1500.0;
+    let (high, foot) = if tall { (h * 0.68, h * 0.89) } else { (h * 0.665, h * 0.92) };
+    let m = mountain(p, s, high, foot, 0.0);
+    let n = if tall { 330.0 } else { (h * 0.2).min(250.0) };
+    let top = if tall { 150.0 } else { M * 0.8 };
+    let at = (M, top, n, n);
+    p.plate((M + 6.0, top + 12.0, n, n), 4.0, alpha(Color::BLACK, 0.2));
+    p.cover(s, at, boxed(at, 3.0), 0);
+    let left = M + n + 38.0;
+    let room = w - M - left;
+    let (title, _) = p.fit(&s.title, face::PEAK, (room, n * 0.6), 66.0, 1.04, Side::Left);
+    let by = p.one(&s.artists, face::TRAIL, 34.0, room, Side::Left);
+    let own = p.one("Duskytunes", face::PEAK, 29.0, room, Side::Left);
+    p.put(&own, left, top - 2.0, s.ink);
+    p.put(&title, left, top + n - by.tall - title.tall - 10.0, s.ink);
+    p.put(&by, left, top + n - by.tall - 2.0, s.ink);
+    let under = top + n + if tall { 90.0 } else { 34.0 };
+    // The flag stays clear.
+    let k = if tall { 2.0 } else { 1.5 };
+    let end = high - 66.0 * k - 14.0;
+    let most = if tall { 150.0 } else { 104.0 };
+    let (b, _) = p.fit(&words(s), face::PEAK, (w - 2.0 * M, end - under), most, 1.06, Side::Left);
+    p.put(&b, M, under + (end - under - b.tall).max(0.0) / 2.0, s.ink);
+    climbs(p, s, m, 0.72, k);
+}
+
 /// Lacquer with a band of light, down to the felt and the keys of a piano. Returns where they begin.
 pub fn lacquered(p: &mut Print<'_>, s: &Spec, deep: f32) -> f32 {
     let g = face::grand(s.paper, s.ink, s.accent);
@@ -3008,6 +3151,7 @@ mod tests {
                     (Face::Ink, true) => (c(242, 235, 222), c(24, 20, 16)),
                     (Face::Comic, true) => (c(255, 244, 214), c(17, 17, 17)),
                     (Face::Gallery, true) => (c(211, 205, 194), c(36, 33, 29)),
+                    (Face::Summit, true) => (c(238, 241, 245), c(19, 35, 58)),
                     (Face::Piano, true) => (c(239, 236, 230), c(27, 24, 21)),
                     (Face::Departures, true) => (c(222, 219, 211), c(28, 29, 32)),
                     (Face::Pool, true) => (c(233, 223, 203), c(31, 42, 46)),
@@ -3026,6 +3170,7 @@ mod tests {
                     paper,
                     ink,
                     accent: match f {
+                        Face::Summit => c(191, 47, 28),
                         Face::Piano => c(133, 88, 23),
                         Face::Departures => c(125, 90, 0),
                         Face::Pool => c(10, 100, 136),

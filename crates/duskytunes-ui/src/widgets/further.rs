@@ -54,6 +54,9 @@ fn words(about: About) -> &'static str {
         (Face::Cinema, People) => "MEET THE CAST",
         (Face::Cinema, Lists) => "ALL SHOWINGS",
         (Face::Cinema, _) => "KEEP ROLLING",
+        (Face::Summit, People) => "The whole rope",
+        (Face::Summit, Lists) => "All the maps",
+        (Face::Summit, _) => "Follow the marks",
         (Face::Piano, People) => "All the players",
         (Face::Piano, Lists) => "All the scores",
         (Face::Piano, _) => "Lift the lid",
@@ -124,6 +127,7 @@ fn room() -> Padding {
         Face::Deco => (9.0, 20.0, 18.0),
         Face::Desktop => (6.0, 13.0, 11.0),
         Face::Cinema => (8.0, 2.0, 2.0),
+        Face::Summit => (10.0, 35.0, 12.0),
         Face::Piano => (9.0, 17.0, 14.0),
         Face::Departures => (9.0, 15.0, 13.0),
         Face::Pool => (9.0, 21.0, 15.0),
@@ -142,6 +146,7 @@ fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
         Face::Minimal => (30.0, 0.0),
+        Face::Summit => (12.0, 0.0),
         Face::Piano => (13.0, 0.0),
         Face::Departures => (25.0, 0.0),
         Face::Pool => (10.0, 0.0),
@@ -328,6 +333,14 @@ impl<M: Clone> Further<'_, M> {
                 let lit = mix(c.paper, Color::WHITE, 0.16 * k);
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
+            }
+            // Red, white, red: the marks along a way. The paint runs on below the words.
+            Face::Summit => {
+                let g = face::alp(c.paper, c.ink, c.accent);
+                let white = if g.night { g.snow } else { Color::WHITE };
+                scene(Kind::Blaze, &[k, down, 6.0, 24.0], &[g.red, white]).paint(r, b.expand(6.0));
+                let on = ((k - 0.35) / 0.4).clamp(0.0, 1.0);
+                [mix(c.ink, face::on(g.red), on), mix(g.red, face::on(g.red), on)]
             }
             // The lid over the keys. It is lifted under the pointer, and they are seen below it.
             Face::Piano => {
@@ -545,6 +558,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
                     Face::Ink => waits(Kind::Stroke),
                     Face::Cosmos => waits(Kind::Star),
                     Face::Scrapbook => waits(Kind::Marker),
+                    Face::Summit => waits(Kind::Blaze),
                     Face::Piano => waits(Kind::Lid),
                     Face::Departures => waits(Kind::Arrow),
                     Face::Pool => waits(Kind::Plank),

@@ -299,9 +299,15 @@ pub fn focus(app: &App) -> El<'_> {
             films = super::film::switch(app, 400.0);
             super::faces::gallery::shown(app, FRONT, &t.thumbnail(), (art, art)).0
         }
+        Face::Summit => {
+            films = super::film::switch(app, 400.0);
+            let px = (art * 0.96).round();
+            let pic = super::faces::summit::shown(app, FRONT, &t.thumbnail(), (px, px)).0;
+            container(pic).padding(pad(0.0, 0.0, 14.0, 0.0)).into()
+        }
         Face::Piano => {
             films = super::film::switch(app, 400.0);
-            super::faces::piano::shown_small(app, FRONT, &t.thumbnail(), art)
+            bare_cover(app, FRONT, &t.thumbnail(), art, 2.0)
         }
         Face::Departures => {
             films = super::film::switch(app, 400.0);
@@ -444,6 +450,7 @@ pub fn focus(app: &App) -> El<'_> {
             | Face::Pool
             | Face::Departures
             | Face::Piano
+            | Face::Summit
     );
     let behind: El = match &app.room {
         _ if own => {

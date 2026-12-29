@@ -200,6 +200,18 @@ impl Look {
                     }
                 }
             }
+            Face::Summit => {
+                // Mountains with snow on them, and the loud ones in the colour of the rope.
+                let w = of(0.98, 74.0);
+                let g = crate::face::alp(self.paper, self.ink, c);
+                let on = loud || hot;
+                let rock =
+                    if on { g.red } else { mix(g.shade, g.rock, if g.night { 0.0 } else { 0.4 }) };
+                let snow = Color { a: if hot { 1.0 } else { 0.94 }, ..g.lit };
+                let inks = [rock, mix(rock, Color::BLACK, 0.24), snow];
+                let at = rect(mid - w / 2.0, foot - h, w, h);
+                scene(Kind::Tops, &[i as f32 * 0.37], &inks).paint(r, at);
+            }
             Face::Piano => {
                 // White keys, and the loud ones in brass.
                 let w = of(0.78, 46.0);

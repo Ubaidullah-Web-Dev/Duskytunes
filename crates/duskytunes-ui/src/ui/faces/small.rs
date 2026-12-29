@@ -57,6 +57,7 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
         Face::Cosmos => (Rail::Ruler, [hot, ink, alpha(hot, 0.5)]),
         Face::Scrapbook => (Rail::Squiggle, [c[1], ink, c[2]]),
         Face::Deco => (Rail::Gems { ground }, [hot, alpha(hot, 0.5), ink]),
+        Face::Summit => summit::low_rail(&app.look, h, false),
         Face::Piano => piano::rail(&app.look, 0.0, h >= 34.0),
         Face::Departures => departures::rail(&app.look, 1.0, false),
         Face::Pool => pool::rail(&app.look, 0.0, h >= 26.0, false),
@@ -151,6 +152,7 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
             .then(|| (hot, app.look.on_accent(hot)));
         let own = match face::now() {
             Face::Pool => Some(pool::board(&app.look)),
+            Face::Summit => Some(summit::key(&app.look)),
             Face::Piano => Some(piano::key(&app.look)),
             Face::Departures => Some(departures::key(&app.look)),
             _ => own,
@@ -186,6 +188,9 @@ fn held<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
     }
     if face::now() == Face::Gallery {
         return gallery::framed_now(app, name, art, px);
+    }
+    if face::now() == Face::Summit {
+        return summit::shown_small(app, name, art, px);
     }
     if face::now() == Face::Piano {
         return piano::shown_small(app, name, art, px);
@@ -236,6 +241,7 @@ fn queue(app: &App, h: f32) -> El<'_> {
         Face::Glass => 16.0,
         Face::Ink => 5.0,
         Face::Cosmos => 3.0,
+        Face::Summit => 3.0,
         Face::Piano => 3.0,
         Face::Departures => 4.0,
         Face::Pool => 9.0,
@@ -303,6 +309,7 @@ fn ground(app: &App, s: Size) -> El<'_> {
         Face::Deco => deco::house(app, s, app.playing()).into(),
         Face::Desktop => desktop::mini_ground(app),
         Face::Chrono => chrono::desk(app, true),
+        Face::Summit => summit::sky(app, s),
         Face::Piano => piano::stage(app),
         Face::Departures => departures::apron(app),
         Face::Pool => pool::sea(app, (s.width, s.height), 0.0).into(),
@@ -324,6 +331,7 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         Face::Deco => deco::mini(app, s, tools),
         Face::Desktop => desktop::mini(app, s, tools),
         Face::Cinema => cinema::mini(app, s, tools),
+        Face::Summit => summit::mini(app, s, tools),
         Face::Piano => piano::mini(app, s, tools),
         Face::Departures => departures::mini(app, s, tools),
         Face::Pool => pool::mini(app, s, tools),
@@ -359,6 +367,7 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     } else if m.view == View::Now {
         let w = match face::now() {
             Face::Desktop => desktop::mini_tools(app, s),
+            Face::Summit => summit::mini_tools(s),
             Face::Piano => piano::mini_tools(s),
             Face::Departures => departures::mini_tools(s),
             Face::Pool => pool::mini_tools(s),
@@ -527,6 +536,7 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
                 | Face::Pool
                 | Face::Departures
                 | Face::Piano
+                | Face::Summit
         );
         let big = if less { 32.0 } else { 38.0 };
         let foot = row![keys(app, big), line(app, 16.0)].spacing(8).align_y(Center);

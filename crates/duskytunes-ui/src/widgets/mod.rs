@@ -68,6 +68,7 @@ pub mod seek;
 pub mod shed;
 pub mod shout;
 pub mod slider;
+pub mod slope;
 pub mod stroke;
 pub mod tap;
 pub mod thing;

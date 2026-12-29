@@ -74,8 +74,7 @@ fn title<'a>(app: &App, s: &str, ink: Color) -> El<'a> {
 }
 /// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
-    let chars = s.chars().count().max(1) as f32;
-    let word = s.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as f32;
+    let (chars, word) = letters(s, 0.42);
     (1..=lines.max(1))
         .map(|n| {
             let n = n as f32;

@@ -22,6 +22,8 @@ pub fn corner(l: &Look, large: bool) -> f32 {
     match face::now() {
         Face::Material if large => 32.0,
         Face::Material => 22.0,
+        Face::Summit if large => 6.0,
+        Face::Summit => 4.0,
         Face::Piano if large => 9.0,
         Face::Piano => 6.0,
         Face::Departures if large => 11.0,
@@ -66,6 +68,12 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
         Face::Cinema => {
             let dark = if l.paper_dark() { 0.55 } else { 0.24 };
             (edge(alpha(l.p.ink, 0.2), 1.0), soft(dark, 14.0, 40.0))
+        }
+        // A sheet of a map.
+        Face::Summit => {
+            let g = super::faces::summit::alp(l);
+            let (dark, line) = if g.night { (0.66, 0.2) } else { (0.24, 0.16) };
+            (edge(alpha(l.p.ink, line), 1.0), soft(dark, 16.0, 44.0))
         }
         // Lacquer with a thin edge of brass.
         Face::Piano => {
@@ -217,6 +225,7 @@ pub fn opening<'a>(
         | Face::Pool
         | Face::Departures
         | Face::Piano
+        | Face::Summit
         | Face::Prix => l.accent,
         // The wires it is let down on.
         Face::Gallery => l.p.ink,
@@ -268,6 +277,7 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
         Face::Desktop => bar(l, words, None),
         Face::Cinema => loud(face::TITLE, 36.0, l.p.ink).fill().into(),
+        Face::Summit => set(face::PEAK, 21.0).into(),
         Face::Piano => set(face::GRAND, 27.0).into(),
         Face::Departures => set(face::FLAP, 31.0).into(),
         Face::Pool => set(face::SWIM, 28.0).into(),
@@ -369,6 +379,7 @@ pub fn menu_pad() -> f32 {
         Face::Cosmos | Face::Deco => 24.0,
         Face::Scrapbook => 26.0,
         Face::Cinema => 34.0,
+        Face::Summit => 24.0,
         Face::Piano => 24.0,
         Face::Departures => 24.0,
         Face::Pool => 25.0,
@@ -401,6 +412,7 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Desktop => icon("check", fs::LG).color(on).into(),
         // The dot in the corner of a film that calls for the next reel.
         Face::Cinema => dot(9.0, 9.0, l.accent, 4.5),
+        Face::Summit => super::faces::summit::pin(l, 17.0),
         Face::Piano => super::faces::piano::pin(l, 11.0),
         Face::Departures => super::faces::departures::lamp(l, 11.0),
         Face::Pool => super::faces::pool::ball(l, 13.0),
@@ -509,6 +521,7 @@ pub fn extra() -> f32 {
         Face::Desktop => 8.0,
         Face::Cosmos | Face::Deco => 12.0,
         Face::Cinema => 18.0,
+        Face::Summit => 13.0,
         Face::Piano => 13.0,
         Face::Departures => 11.0,
         Face::Pool => 12.0,
@@ -548,6 +561,7 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         Face::Comic => Border { color: Color::BLACK, width: 2.0, radius: 0.0.into() },
         Face::Desktop => Border { color: Color::BLACK, width: 1.0, radius: 0.0.into() },
         Face::Cinema => Border { radius: 2.0.into(), ..Border::default() },
+        Face::Summit => Border { radius: 3.0.into(), ..Border::default() },
         Face::Piano => Border { radius: 4.0.into(), ..Border::default() },
         Face::Departures => Border { radius: 4.0.into(), ..Border::default() },
         Face::Pool => Border { radius: 9.0.into(), ..Border::default() },
@@ -661,6 +675,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(if hot { accent } else { alpha(t.p.ink, 0.3) }, 1.0, 2.0),
                     Shadow::default(),
                 ),
+                Face::Summit => (
+                    if hot { mix(t.p.paper_lift, accent, 0.1) } else { alpha(t.p.ink, 0.06) },
+                    edge(if hot { accent } else { alpha(t.p.ink, 0.2) }, 1.0, 3.0),
+                    Shadow::default(),
+                ),
                 Face::Piano => (
                     if hot { mix(t.p.paper_lift, accent, 0.1) } else { alpha(t.p.ink, 0.06) },
                     edge(if hot { accent } else { alpha(t.p.ink, 0.2) }, 1.0, 4.0),
@@ -753,6 +772,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
         }
         Face::Deco => (l.accent, edge(Color::TRANSPARENT, 0.0, face::steps(4.0)), None),
         Face::Cinema => (l.accent, edge(Color::TRANSPARENT, 0.0, 2.0), None),
+        Face::Summit => (filled(l).0, edge(Color::TRANSPARENT, 0.0, 3.0), None),
         Face::Piano => (filled(l).0, edge(Color::TRANSPARENT, 0.0, 5.0), None),
         Face::Departures => (filled(l).0, edge(Color::TRANSPARENT, 0.0, 5.0), None),
         Face::Pool => (l.accent, edge(Color::TRANSPARENT, 0.0, 10.0), None),

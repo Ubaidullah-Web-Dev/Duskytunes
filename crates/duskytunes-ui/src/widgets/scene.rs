@@ -195,6 +195,21 @@ pub enum Kind {
     Stave,
     Swing,
     Sharp,
+    Range,
+    Air,
+    Route,
+    Drift,
+    Fold,
+    Patch,
+    Post,
+    Prints,
+    Link,
+    Cord,
+    Blaze,
+    Tops,
+    Gust,
+    Pennant,
+    Crest,
     Slab,
     Shine,
     Shaft,
@@ -232,6 +247,7 @@ fn book(i: usize) -> &'static str {
         14 => bound!("pool.wgsl"),
         15 => bound!("departures.wgsl"),
         16 => bound!("piano.wgsl"),
+        17 => bound!("summit.wgsl"),
         i if i == BOOKS - 3 => bound!("stage.wgsl"),
         i if i == BOOKS - 2 => bound!("signs.wgsl"),
         _ => bound!("marks.wgsl"),
@@ -400,6 +416,21 @@ impl Kind {
             Kind::Stave => (16, 16),
             Kind::Swing => (16, 17),
             Kind::Sharp => (16, 18),
+            Kind::Range => (17, 4),
+            Kind::Air => (17, 5),
+            Kind::Route => (17, 6),
+            Kind::Drift => (17, 7),
+            Kind::Fold => (17, 8),
+            Kind::Patch => (17, 9),
+            Kind::Post => (17, 10),
+            Kind::Prints => (17, 11),
+            Kind::Link => (17, 12),
+            Kind::Cord => (17, 13),
+            Kind::Blaze => (17, 14),
+            Kind::Tops => (17, 15),
+            Kind::Gust => (17, 16),
+            Kind::Pennant => (17, 17),
+            Kind::Crest => (17, 18),
             Kind::Slab => (BOOKS - 3, 4),
             Kind::Shine => (BOOKS - 3, 5),
             Kind::Shaft => (BOOKS - 3, 6),
@@ -430,6 +461,7 @@ pub fn jumps(f: Face) -> bool {
             | Pool
             | Departures
             | Piano
+            | Summit
     )
 }
 
@@ -447,6 +479,8 @@ fn stays(kind: Kind) -> f32 {
             Store::Whole => 0.0,
             _ => 0.012,
         },
+        // Mist and flakes. Half as many pictures are enough for them.
+        Kind::Air => 0.03,
         Kind::Hills | Kind::Land | Kind::Light | Kind::Floor | Kind::Water => 0.024,
         _ => 0.0,
     }
@@ -465,7 +499,7 @@ enum Store {
 fn store(kind: Kind) -> Store {
     match kind {
         Kind::Lens => Store::Coarse,
-        Kind::Light | Kind::Water => Store::Half,
+        Kind::Light | Kind::Water | Kind::Air => Store::Half,
         Kind::Floor
             if matches!(
                 face::now(),
