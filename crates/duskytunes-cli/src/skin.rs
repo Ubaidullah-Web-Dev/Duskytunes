@@ -332,7 +332,8 @@ fn validate(m: &Manifest, folder: &str, dir: &Path) -> Report {
         }
     }
 
-    if !dir.join("preview.png").exists() {
+    // Only the store shows it, and there a licence lies beside it.
+    if dir.join("LICENSE").exists() && !dir.join("preview.png").exists() {
         r.warn("preview.png is missing (recommended: 800x500, scripts/dev/skin-preview.sh)".into());
     }
 
