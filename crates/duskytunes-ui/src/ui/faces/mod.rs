@@ -232,164 +232,18 @@ pub fn backdrop(app: &App) -> El<'_> {
     }
 }
 
-pub fn preview<'a>(f: Face, p: &theme::Palette, tall: f32) -> El<'a> {
-    use crate::theme::hex;
-    let a = p.sun;
-    let middle = |s: Scene, w: f32, h: f32| -> El<'a> { iced::widget::center(s.size(w, h)).into() };
-    match f {
-        Face::Lithic => {
-            let art = iced::widget::center(icon("statue", tall * 0.75).color(p.ink));
-            stack![
-                art,
-                container(space()).width(Fill).height(Fill).style(plate(
-                    Color::TRANSPARENT,
-                    alpha(p.ink, 0.25),
-                    -12.0
-                ))
-            ]
-            .into()
-        }
-        Face::Minimal => {
-            let block = container(space()).width(40).height(40).style(bg(p.ink));
-            let line = container(space()).width(Fill).height(2).style(bg(p.ink));
-            container(
-                column![row![space::horizontal(), block], space::vertical(), line].height(Fill),
-            )
-            .padding(16)
-            .into()
-        }
-        Face::Material => {
-            let [one, _, two, _] = ["#ecdcff", "#270058", "#ffd8e6", "#3b0720"].map(hex);
-            let big = container(scene(Pic::Cookie, &[12.0, 0.03], &[a]).size(72.0, 72.0));
-            let left = container(big).center(Fill).style(plate_bare(one, 22.0));
-            let right = container(space()).width(56).height(Fill).style(plate_bare(two, 22.0));
-            container(row![left, right].spacing(8)).padding(8).into()
-        }
-        Face::Glass => {
-            let c = ["#51306b", "#ff3d81", "#7b3cff", "#ff9a3d", "#2f5bff", "#e23b9c", "#7b3cff"];
-            let back = scene(Pic::Light, &[1.3], &c.map(hex));
-            let pane = scene(Pic::Pane, &[0.4, 0.14, 0.24], &[Color::WHITE, Color::TRANSPARENT]);
-            stack![back, container(pane.round(18.0)).padding([26, 34])].into()
-        }
-        Face::Magazine => {
-            let rule = |h: f32, c: Color| container(space()).width(Fill).height(h).style(bg(c));
-            let stems = scene(Pic::Bars, &[22.0, 0.3, 0.9], &[p.ink, p.ink]).size(Fill, 52.0);
-            let c = column![rule(3.0, p.ink), stems, rule(1.0, p.ink), rule(5.0, a)];
-            container(c.spacing(9)).padding(14).into()
-        }
-        Face::Arcade => {
-            let c = [
-                "#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b", "#4a2a86",
-                "#2b1a5e",
-            ];
-            scene(Pic::Land, &[6.0, 8.0, 0.68, 14.0, 2.0, 1.0, 0.0, 0.0], &c.map(hex)).into()
-        }
-        Face::Comic => {
-            let blue = hex("#17aef5");
-            let dots = alpha(hex("#0a6fae"), 0.33);
-            let rays = [0.5, 0.5, 15f32.to_radians(), 1.0, 10.0, 0.32];
-            let back = scene(Pic::Rays, &rays, &[blue, hex("#58c6fb"), dots]);
-            let star = scene(Pic::Burst, &[14.0, 0.66, 4.0], &[a, p.ink]);
-            stack![back, middle(star, 116.0, 92.0)].into()
-        }
-        Face::Ink => {
-            let r = [4.0, 3.4, 0.0, 0.0, 160.0, 34.0, 17.0, 420.0];
-            scene(Pic::Hills, &r, &[p.ink, p.paper, a]).into()
-        }
-        Face::Metro => {
-            let c = ["#e1251b", "#0a59c4", "#f7b500"].map(hex);
-            scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, c[0], c[1], c[2]]).into()
-        }
-        Face::Cosmos => scene(Pic::Mark, &[f as u8 as f32], &[a, p.ink, p.paper]).into(),
-        Face::Scrapbook => {
-            let [tape, blue, pic, sun] = ["#f6cf4a", "#2747c8", "#4b8fd0", "#ffd98a"].map(hex);
-            let white =
-                if theme::luma(p.paper) < 0.3 { mix(p.ink, p.paper, 0.07) } else { p.paper_lift };
-            scene(Pic::Mark, &[f as u8 as f32], &[p.ink, white, tape, blue, pic, sun]).into()
-        }
-        Face::Deco => {
-            let green =
-                mix(p.paper, hex("#2f9a7c"), if theme::luma(p.paper) < 0.3 { 0.34 } else { 0.2 });
-            scene(Pic::Mark, &[f as u8 as f32], &[a, a, green, p.paper]).into()
-        }
-        Face::Summit => {
-            let g = face::alp(p.paper, p.ink, a);
-            let inks = [g.sky, g.low, g.lit, g.shade, g.red, p.paper, p.ink, g.warm];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Piano => {
-            let g = face::grand(p.paper, p.ink, a);
-            let inks = [p.paper, g.gloss, g.wood, g.brass, g.felt, g.ivory, g.ebony, p.ink];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Departures => {
-            let g = face::airport(p.paper, p.ink, a);
-            let inks = [p.paper, g.sign, g.board, g.letter, g.asphalt, g.line, g.plane, g.on_sign];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Pool => {
-            let g = face::basin(p.paper, p.ink, a);
-            let inks = [g.water, g.light, g.edge, p.paper, g.red, g.white, g.skin, g.line];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Gallery => {
-            let g = face::hall(p.paper, p.ink, a);
-            let inks = [p.paper, p.ink, a, g.floor, g.board, g.frame, g.mat, g.light];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Mercury => {
-            let [dark, bright] = face::metal(a);
-            scene(Pic::Mark, &[f as u8 as f32], &[p.paper, dark, bright]).into()
-        }
-        Face::Dither => scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, a]).into(),
-        Face::Blueprint => scene(Pic::Mark, &[f as u8 as f32], &[p.paper, p.ink, a]).into(),
-        Face::Cards => {
-            let dark = theme::luma(p.paper) < 0.3;
-            let paper = if dark { mix(p.ink, Color::WHITE, 0.32) } else { Color::WHITE };
-            let black = mix(if dark { p.paper } else { p.ink }, Color::BLACK, 0.5);
-            let (red, back) = (cards::rich(a, 5.2), cards::rich(a, 7.4));
-            let lines = alpha(paper, 0.8);
-            scene(Pic::Mark, &[f as u8 as f32], &[paper, black, red, back, lines]).into()
-        }
-        Face::Prix => {
-            let dark = theme::luma(p.paper) < 0.3;
-            let road = if dark { mix(p.paper_lift, p.ink, 0.2) } else { mix(p.ink, p.paper, 0.1) };
-            let inks = [road, a, if dark { p.ink } else { Color::WHITE }, hex("#d6202f"), p.paper];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Chrono => {
-            let dark = theme::luma(p.paper) < 0.3;
-            let face = if dark { mix(p.ink, Color::WHITE, 0.3) } else { Color::WHITE };
-            let blue = theme::deep(if dark { hex("#6f9be0") } else { a }, 6.4);
-            let ring = mix(if dark { p.paper } else { p.ink }, Color::BLACK, 0.3);
-            let inks = [
-                hex("#6c737b"),
-                hex("#f2f5f8"),
-                face,
-                ring,
-                if dark { a } else { hex("#8fb0e0") },
-                blue,
-            ];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Cinema => {
-            let dark = theme::luma(p.paper) < 0.3;
-            let bars = if dark { mix(p.paper, Color::BLACK, 0.35) } else { p.ink };
-            let inks =
-                [bars, a, hex("#1f6e6d"), hex("#ffd9a0"), if dark { p.ink } else { p.paper }];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-        Face::Desktop => {
-            let dark = theme::luma(p.paper) < 0.3;
-            let (wall, grey) = if dark { ("#123f40", "#3a3d42") } else { ("#1f7a78", "#c6c6c2") };
-            let light = if dark { "#777b82" } else { "#ffffff" };
-            let inks = [wall, grey, light].map(hex);
-            let bar = theme::deep(a, 6.5);
-            let field = if dark { p.paper } else { Color::WHITE };
-            let inks = [inks[0], inks[1], field, bar, hex("#16181c"), inks[2]];
-            scene(Pic::Mark, &[f as u8 as f32], &inks).into()
-        }
-    }
+/// A small scene that stands for an interface. It moves while the card is touched, of which `card` is
+/// the room around the picture.
+pub fn preview<'a>(f: Face, p: &theme::Palette, dark: bool, card: iced::Padding) -> El<'a> {
+    let inks = [p.paper, p.ink, p.sun, p.paper_lift];
+    let night = if dark { 1.0 } else { 0.0 };
+    crate::widgets::drawn::drawn(Pic::Mark, move |m, _| {
+        scene(Pic::Mark, &[f as u8 as f32, m.hot, m.turned, night], &inks)
+    })
+    .turns(false)
+    .when(0.0, 0.01)
+    .near(card)
+    .into()
 }
 
 pub fn view(app: &App) -> El<'_> {

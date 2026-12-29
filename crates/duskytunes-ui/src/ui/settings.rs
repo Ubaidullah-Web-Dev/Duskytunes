@@ -899,7 +899,9 @@ pub fn face_card<'a>(app: &App, f: Face, on: bool, tall: f32) -> El<'a> {
         head = head.push(icon("check-circle", fs::MD).color(l.accent));
     }
     let words = container(para(f.words()).size(fs::SM).color(l.ink_muted())).height(card_room());
-    let pic = container(super::faces::preview(f, &p, tall)).width(Fill).clip(true);
+    let below = if tall >= 100.0 { card_words() - 12.0 } else { 46.0 };
+    let around = iced::Padding { top: 12.0, right: 12.0, bottom: below, left: 12.0 };
+    let pic = container(super::faces::preview(f, &p, dark, around)).width(Fill).clip(true);
     let pic = pic.height(tall);
     let mut all = column![pic.style(bg(p.paper)), head].spacing(8);
     if tall >= 100.0 {

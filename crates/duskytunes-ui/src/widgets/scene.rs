@@ -718,7 +718,8 @@ impl Scene {
             f[5] = p.rows[0][0].hypot(p.rows[1][0]) / mid;
             (bounds, stays) = (b, 0.0);
         }
-        let steps = matches!(self.kind, Kind::Range | Kind::Air | Kind::Light | Kind::Water);
+        let steps =
+            matches!(self.kind, Kind::Range | Kind::Air | Kind::Light | Kind::Water | Kind::Mark);
         let (slot, kept) = (AtomicU32::new(0), AtomicU64::new(0));
         r.draw_primitive(
             bounds,
@@ -827,7 +828,9 @@ impl Sheet {
 const LARGE: f32 = 300_000.0;
 /// A circuit takes much more work, and so do sculptures, so small ones are kept as well.
 fn large(book: usize, f: &[f32; FLOATS]) -> bool {
-    f[2] * f[3] >= if circuit(book, f) || works(book, f) { 12_000.0 } else { LARGE }
+    // The pictures of the interfaces follow rays into small scenes.
+    let much = circuit(book, f) || works(book, f) || book == BOOKS - 1;
+    f[2] * f[3] >= if much { 6_000.0 } else { LARGE }
 }
 fn works(book: usize, f: &[f32; FLOATS]) -> bool {
     // The sculptures, and the wall with its floor, which a bar has as well.
