@@ -147,7 +147,8 @@ pub fn hall(paper: Color, ink: Color, accent: Color) -> Hall {
         Hall {
             frame: mix(ink, Color::BLACK, 0.1),
             mat: mix(paper, Color::WHITE, 0.86),
-            floor: mix(paper, oak, 0.74),
+            // Pale, so that keys and small words on it are easy to see.
+            floor: mix(mix(paper, oak, 0.74), Color::WHITE, 0.3),
             board: mix(paper, Color::WHITE, 0.72),
             light: mix(warm, Color::WHITE, 0.3),
             brass,

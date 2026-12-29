@@ -165,6 +165,9 @@ fn held<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
     if face::now() == Face::Deco && !app.film.showing() {
         return deco::framed_now(app, name, art, px);
     }
+    if face::now() == Face::Gallery {
+        return gallery::framed_now(app, name, art, px);
+    }
     if face::now() != Face::Scrapbook {
         return playing_cover(app, name, art, px, cut(px));
     }
@@ -471,7 +474,8 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
         c.spacing(4).into()
     } else if h >= 108.0 && space_w < 330.0 {
         // The buttons go down to the timeline, or next to them nothing is left for the title.
-        let big = if matches!(face::now(), Face::Cinema | Face::Cards) { 32.0 } else { 38.0 };
+        let less = matches!(face::now(), Face::Cinema | Face::Cards | Face::Gallery);
+        let big = if less { 32.0 } else { 38.0 };
         let foot = row![keys(app, big), line(app, 16.0)].spacing(8).align_y(Center);
         column![row![name, enlarge(ink, hot)].align_y(Center), space::vertical(), foot]
             .height(h - 2.0 * edge)

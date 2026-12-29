@@ -640,9 +640,9 @@ pub fn bare_cover<'a>(
     let pic = crate::widgets::cover::Cover {
         name,
         base: match crate::face::now() {
-            crate::face::Face::Scrapbook | crate::face::Face::Cards => {
-                plain_art(app, url, px, radius, "music")
-            }
+            crate::face::Face::Scrapbook
+            | crate::face::Face::Cards
+            | crate::face::Face::Gallery => plain_art(app, url, px, radius, "music"),
             crate::face::Face::Dither => super::faces::dither::own(app, url, px),
             _ => artwork(app, url, px, radius, "music"),
         },
@@ -676,7 +676,14 @@ pub fn plain_art<'a>(
         let pic = image(a.handle.clone()).width(px).height(px).border_radius(radius);
         return crate::widgets::shown(&a.seen, pic.content_fit(iced::ContentFit::Cover)).into();
     }
-    let c = alpha(Color::WHITE, 0.4);
+    // In Gallery it lies on the white paper of a frame.
+    let c = match crate::face::now() {
+        crate::face::Face::Gallery => {
+            let l = &app.look;
+            alpha(crate::face::hall(l.p.paper, l.p.ink, l.accent).frame, 0.45)
+        }
+        _ => alpha(Color::WHITE, 0.4),
+    };
     let empty = container(icon(placeholder, (px * 0.36).round()).color(c)).center(px);
     if src.is_empty() {
         return empty.into();
@@ -708,6 +715,13 @@ pub fn artwork<'a>(
         && radius.top_left < px / 2.0 - 1.0
     {
         return super::faces::cards::cover(app, url, px, placeholder);
+    }
+    // And in a museum it hangs in a frame.
+    if crate::face::now() == crate::face::Face::Gallery
+        && px >= 90.0
+        && radius.top_left < px / 2.0 - 1.0
+    {
+        return super::faces::gallery::print(app, url, px, placeholder);
     }
     let deco = crate::face::now() == crate::face::Face::Deco;
     let (radius, line) = match deco && px >= 30.0 && radius.top_left.abs() < 1.0e5 {

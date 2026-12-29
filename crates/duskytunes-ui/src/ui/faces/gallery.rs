@@ -88,15 +88,40 @@ impl<'a> Hung<'a> {
         self.frame.holds(pic, Point::new(self.off, self.off)).into()
     }
 }
+/// A cover for a frame, without one of its own.
+fn own<'a>(app: &App, it: &Value, px: f32) -> El<'a> {
+    plain_art(app, text(it, "thumbnail"), px, 0.0, "music")
+}
 fn inside(px: f32) -> f32 {
     let (thick, mat) = mount(px);
     px - 2.0 * (thick + mat)
 }
 /// A small cover in a frame, for rows.
 pub fn framed<'a>(app: &App, url: &str, px: f32, kind: &'static str) -> El<'a> {
-    let g = hall(&app.look);
-    let (thick, mat) = ((px * 0.045).clamp(2.0, 3.0), (px * 0.08).clamp(3.0, 6.0));
+    let (thick, mat) = small_mount(px);
     let pic = artwork(app, url, px - 2.0 * (thick + mat), 0.0, kind);
+    in_frame(app, pic, (thick, mat))
+}
+/// The same for the song that plays, or its video.
+pub fn framed_now<'a>(app: &App, name: &'static str, url: &str, px: f32) -> El<'a> {
+    let (thick, mat) = small_mount(px);
+    let pic = playing_cover(app, name, url, px - 2.0 * (thick + mat), 0.0);
+    in_frame(app, pic, (thick, mat))
+}
+/// A large cover on the pages that all interfaces share.
+pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
+    let (thick, mat) = ((px * 0.024).clamp(3.0, 6.0).round(), (px * 0.065).round());
+    let g = hall(&app.look);
+    let shadow =
+        iced::Shadow { color: g.shade, offset: iced::Vector::new(0.0, 3.0), blur_radius: 9.0 };
+    let pic = in_frame(app, plain_art(app, url, px - 2.0 * (thick + mat), 0.0, kind), (thick, mat));
+    container(pic).style(move |_| container::Style { shadow, ..Default::default() }).into()
+}
+fn small_mount(px: f32) -> (f32, f32) {
+    ((px * 0.045).clamp(2.0, 3.0), (px * 0.08).clamp(3.0, 6.0))
+}
+fn in_frame<'a>(app: &App, pic: El<'a>, (thick, mat): (f32, f32)) -> El<'a> {
+    let g = hall(&app.look);
     let paper = container(pic).padding(mat).style(plate_bare(g.mat, 0.0));
     container(paper).padding(thick).style(plate_bare(g.frame, 0.0)).into()
 }
@@ -287,11 +312,14 @@ fn next_one<'a>(app: &'a App, px: f32) -> Option<El<'a>> {
     let (i, it) = coming(app, 1).into_iter().next()?;
     let l = &app.look;
     let t = Track(it);
-    let pic = artwork(app, &t.thumbnail(), inside(px), 0.0, "music");
+    let pic = plain_art(app, &t.thumbnail(), inside(px), 0.0, "music");
     let pic = hung(l, (px, px), pad(0.0, 0.0, 90.0, 0.0), 0.3, 0.35).with(pic);
     let words = on_card(app, [&t.title(), &t.artists(), "Next on the wall"], 14.5);
     let card = card(l, words, (px * 0.86).min(200.0));
-    Some(tap_next(app, i, column![pic, card].spacing(24)))
+    // Its lamp says that it is pointed at.
+    let all = reachable(app, it, column![pic, card].spacing(24));
+    let next = mouse_area(all).on_press(Message::Call("play_index", json!({ "index": i })));
+    Some(next.interaction(iced::mouse::Interaction::Pointer).into())
 }
 
 fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
@@ -376,7 +404,7 @@ fn below(h: f32) -> Padding {
 fn piece<'a>(app: &'a App, it: &Value, px: f32, late: f32) -> El<'a> {
     let l = &app.look;
     let person = text(it, "kind") == "artist";
-    let pic = hung(l, (px, px), below(76.0), 0.0, late).with(cover(app, it, inside(px), 0.0));
+    let pic = hung(l, (px, px), below(76.0), 0.0, late).with(own(app, it, inside(px)));
     let by = if person { "Artist" } else { text(it, "subtitle") };
     let words = card(l, on_card(app, [text(it, "title"), by, ""], 15.0), (px * 0.9).min(250.0));
     tap_still(app, it, column![pic, words].spacing(18).width(px))
@@ -614,7 +642,7 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     // The keys below must be there without scrolling.
     let px = left_w.min(room_ - 260.0).round();
     let pic = (px >= 90.0).then(|| {
-        let art = artwork(app, list.art, inside(px), 0.0, "playlist");
+        let art = plain_art(app, list.art, inside(px), 0.0, "playlist");
         hung(l, (px, px), Padding::ZERO, 0.7, 0.0).with(art)
     });
     let (size, lines) = fits(list.title, (left_w, 104.0), 3, 54.0);
@@ -717,7 +745,7 @@ fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let title = text(t, "title").to_string();
     let (size, lines) = fits(&title, (w, 104.0), 2, 48.0);
-    let pic = hung(l, (w, w), below(100.0), 0.7, 0.0).with(cover(app, t, inside(w), 0.0));
+    let pic = hung(l, (w, w), below(100.0), 0.7, 0.0).with(own(app, t, inside(w)));
     let words = column![
         name(app, &title, size.max(26.0), lines),
         label(text(t, "subtitle")).size(16.0).color(quiet(app)).fill()
@@ -733,10 +761,12 @@ pub fn lyrics(app: &App) -> El<'_> {
     let t = top_song(app);
     let tools = container(lyric_tools(app, l.p.ink, l.accent)).width(Fill).align_x(iced::Right);
     let alone = full < 900.0;
-    let choose = film::switch(app, 260.0);
+    // In a low window the picture hangs alone, or it would be tiny.
+    let low = h < 330.0;
+    let choose = film::switch(app, 260.0).filter(|_| !low);
     let space_ = h - 44.0 - if choose.is_some() { 60.0 } else { 0.0 };
     let most = if app.film.showing() { w * 0.42 } else { w * 0.34 };
-    let (pic, px) = shown(app, spot::FRONT, &t.art, (most, space_ - 90.0));
+    let (pic, px) = shown(app, spot::FRONT, &t.art, (most, space_ - if low { 14.0 } else { 90.0 }));
     let inside = w - if alone { 0.0 } else { px + 60.0 };
     let body: El = if sings(app) {
         let size = (inside * 0.092).min(h * 0.135).clamp(30.0, 92.0);
@@ -772,8 +802,8 @@ pub fn lyrics(app: &App) -> El<'_> {
         return stack![column![nav(app), all]].push_under(back).into();
     }
     let words = on_card(app, [&t.title, &t.by, ""], 15.0);
-    let pic = column![to_stage(pic, Message::Poster), card(l, words, px.min(230.0))].spacing(22);
-    let pic = pic.push(choose);
+    let words = (!low).then(|| card(l, words, px.min(230.0)));
+    let pic = column![to_stage(pic, Message::Poster)].push(words).push(choose).spacing(22);
     let words = container(body).width(Fill).height(Fill).clip(true);
     let all = row![words, container(pic).height(Fill).align_y(Center)].spacing(60);
     let all = container(column![tools.height(44), all]).padding([0.0, edge]).height(Fill);
@@ -823,7 +853,7 @@ pub fn player(app: &App) -> El<'_> {
     };
     // What hangs on the wall ends above the head of whoever walks past.
     let clear = feet - tall - top();
-    if w < 860.0 {
+    if w < if low { 600.0 } else { 860.0 } {
         let d = if low { 54.0 } else { 74.0 };
         let (size, lines) = fits(&t.title, (w, 96.0), if low { 1 } else { 2 }, 58.0);
         let size = size.max(26.0);

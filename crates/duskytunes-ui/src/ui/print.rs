@@ -1244,7 +1244,8 @@ fn g_coat(s: &Spec) -> Color {
     if s.light {
         mix(s.ink, Color::BLACK, 0.1)
     } else {
-        mix(s.paper, Color::BLACK, 0.55)
+        // Lit by the lamps, as in the window.
+        mix(s.paper, s.ink, 0.66)
     }
 }
 
@@ -2315,7 +2316,11 @@ mod tests {
         let art = art
             .map(|a| a.to_rgba8())
             .unwrap_or_else(|| RgbaImage::from_pixel(60, 40, image::Rgba([0, 255, 0, 255])));
-        let faces: Vec<Face> = Face::ALL.into_iter().filter(|f| *f != Face::Lithic).collect();
+        // `CARD_ONLY` draws a single interface.
+        let only = std::env::var("CARD_ONLY").ok();
+        let asked = |f: &Face| only.as_ref().is_none_or(|o| format!("{f:?}").to_lowercase() == *o);
+        let faces: Vec<Face> =
+            Face::ALL.into_iter().filter(|f| *f != Face::Lithic && asked(f)).collect();
         if let Ok(mut fonts) = font_system().write() {
             for b in faces.iter().flat_map(|f| f.fonts()) {
                 fonts.load_font(std::borrow::Cow::Borrowed(b));
@@ -2327,6 +2332,7 @@ mod tests {
                 let (paper, ink) = match (f, light) {
                     (Face::Ink, true) => (c(242, 235, 222), c(24, 20, 16)),
                     (Face::Comic, true) => (c(255, 244, 214), c(17, 17, 17)),
+                    (Face::Gallery, true) => (c(211, 205, 194), c(36, 33, 29)),
                     (_, true) => (c(248, 248, 246), c(17, 17, 17)),
                     _ => (c(20, 18, 24), c(240, 238, 232)),
                 };

@@ -64,6 +64,8 @@ fn room(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let c = s.ink[0].rgb * l + s.ink[3].rgb * lit * s.q.y * low * there;
         return vec4(clamp(c, vec3(0.0), vec3(1.0)), 1.0);
     }
+    // No floor: the page goes on.
+    if (s.q.z <= 0.0) { return vec4(s.ink[0].rgb, 1.0); }
     let board = s.q.z;
     if (at.y < high + board) {
         let y = at.y - high;
@@ -193,7 +195,12 @@ fn medal(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[4], edge(wire - 0.35));
     c = over(c, s.ink[1], edge(length(at - hook) - 2.4));
     let d = length(v) - r;
-    c = over(c, vec4(s.ink[2].rgb, 1.0), soft(length(v - vec2(0.0, thick * 1.1)) - r, thick * 2.0) * s.ink[2].a * come);
+    c = over(c, vec4(s.ink[2].rgb, 1.0), soft(length(v - vec2(0.0, thick * 0.7)) - r, thick * 1.7) * s.ink[2].a * come
+        * smoothstep(0.0, thick * 1.5, size.y - at.y));
+    // The face is clear. Only the upper rim throws a thin shade on it.
+    let hole = edge(d + thick);
+    let rim = soft(-(length(v - vec2(0.0, thick * 0.35)) - r + thick), thick * 0.8);
+    c = mix(c, vec4(0.0, 0.0, 0.0, 0.3 * rim * come), hole);
     // A round moulding: two swells with a groove between them, and the light from above.
     let n = v / max(length(v), 0.01);
     let k = clamp(-d / thick, 0.0, 1.0);
