@@ -347,6 +347,8 @@ pub fn account_menu(app: &App, from: crate::app::Spot, closing: bool) -> El<'_> 
     let l = &app.look;
     let pb = &app.pb;
     let is = |v: &Value| v.get("signedIn").and_then(Value::as_bool).unwrap_or(false);
+    let has = |k: &str| pb.auth.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let halfway = has("selectionRequired");
     let who = |v: &Value| match (is(v), text(v, "name")) {
         (true, n) if !n.is_empty() => n.to_string(),
         (true, _) => "Signed in".into(),
@@ -389,13 +391,24 @@ pub fn account_menu(app: &App, from: crate::app::Spot, closing: bool) -> El<'_> 
             .into()
     };
     let (yt, sp, td) = (is(&pb.auth), is(&pb.spotify), is(&pb.tidal));
-    let avatar = text(&pb.auth, "avatar");
+    let avatar = text(&pb.auth, "thumbnail");
     let face: El = if yt && !avatar.is_empty() {
         artwork(app, avatar, 32.0, 16.0, "account")
     } else {
         icon("youtube-music", fs::LG).color(l.ink_muted()).into()
     };
-    let yt_sub = if yt { "YouTube Music" } else { "Sign in to sync your library" };
+    let yt_sub = match (halfway, yt) {
+        (true, _) => "One step left: choose your channel",
+        (_, true) => "YouTube Music",
+        _ => "Sign in to sync your library",
+    };
+    let channels = (yt && (halfway || has("canSwitch"))).then(|| {
+        let name = if halfway { "Choose your channel" } else { "Switch channel" };
+        let c = if halfway { l.accent } else { l.p.ink };
+        let r = row![icon("group", fs::MD).color(c), label(name).size(fs::MD).color(c).fill()];
+        let r = container(r.spacing(8).align_y(Center)).padding([0, 8]);
+        row_btn(l, r, 36.0, None, None, Message::Channels)
+    });
     let me = container(
         row![
             face,
@@ -409,24 +422,28 @@ pub fn account_menu(app: &App, from: crate::app::Spot, closing: bool) -> El<'_> 
         .align_y(Center),
     )
     .padding(4);
-    let mut col = column![
-        me,
-        act(yt, "account", "Sign in with Google", ("sign_in", "sign_out")),
-        hline(l.line()),
-        head(
-            brand("spotify", sp),
-            who(&pb.spotify),
-            match (sp, super::settings::free(&pb.spotify)) {
-                (false, _) => "Premium or free",
-                (_, true) => "Free \u{b7} plays from YouTube Music",
-                _ => "Premium",
-            }
-            .into()
-        ),
-        act(sp, "spotify", "Sign in to Spotify", ("spotify_sign_in", "spotify_sign_out")),
-        hline(l.line()),
-    ]
-    .spacing(4);
+    let mut col = column![me]
+        .push(channels)
+        .push(
+            column![
+                act(yt, "account", "Sign in with Google", ("sign_in", "sign_out")),
+                hline(l.line()),
+                head(
+                    brand("spotify", sp),
+                    who(&pb.spotify),
+                    match (sp, super::settings::free(&pb.spotify)) {
+                        (false, _) => "Premium or free",
+                        (_, true) => "Free \u{b7} plays from YouTube Music",
+                        _ => "Premium",
+                    }
+                    .into()
+                ),
+                act(sp, "spotify", "Sign in to Spotify", ("spotify_sign_in", "spotify_sign_out")),
+                hline(l.line()),
+            ]
+            .spacing(4),
+        )
+        .spacing(4);
     let code = text(&pb.tidal, "code");
     if td || !code.is_empty() {
         let or = |k: &str, d: &str| {

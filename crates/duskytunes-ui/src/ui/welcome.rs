@@ -190,6 +190,11 @@ impl App {
     }
     pub fn news(&mut self, go: Option<Go>) -> Task<Message> {
         let Some(go) = go else {
+            // Something is being asked already. The news can wait for the answer.
+            if self.dialog.is_some() {
+                self.news_due = true;
+                return self.tell_news();
+            }
             self.news_from = self.prefs.news_seen();
             self.prefs.set("newsSeen", news::latest());
             self.prefs.save();

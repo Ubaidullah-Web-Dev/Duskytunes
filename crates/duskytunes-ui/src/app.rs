@@ -161,6 +161,8 @@ pub enum Dialog {
     Shortcuts,
     Card,
     News,
+    /// Which channel of the Google account to use.
+    Channels,
 }
 
 struct Adding {
@@ -387,6 +389,7 @@ pub enum Message {
     Blurred(Handle),
     AccountMenu,
     AccountPick(&'static str),
+    Channels,
     Scope(Result<live::Scope, String>),
     Stage(bool),
     Poster,
@@ -1307,6 +1310,7 @@ impl App {
                 }
                 self.request(method, json!({}), Pending::Report);
             }
+            Message::Channels => self.ask_channel(),
             Message::Scope(s) => self.scope = s,
             Message::Stage(on) => {
                 self.stage = on && self.pb.now.is_some();
@@ -3195,6 +3199,7 @@ impl App {
                     "personal-changed" if self.personal_saves == 0 => {
                         self.request("get_personal", json!({}), Pending::Personal)
                     }
+                    "account-selection-required" => self.ask_channel(),
                     "part-skipped" => {
                         return self.say("Skipped a part without music", ToastKind::Info);
                     }
@@ -3362,6 +3367,9 @@ impl App {
                     self.downloads.apply(d);
                 }
                 self.load_home(self.home.selected.clone());
+                if self.pb.auth.get("selectionRequired") == Some(&json!(true)) {
+                    self.ask_channel();
+                }
             }
             (Pending::Snapshot, Err(e)) => return self.say(e, ToastKind::Error),
             (Pending::Home(req), res) if req == self.home.request => {
@@ -3778,7 +3786,11 @@ impl App {
             return Task::none();
         };
         if self.welcome.is_some() {
-            return self.welcome_key(&ev);
+            return match key.as_ref() {
+                _ if self.dialog.is_none() => self.welcome_key(&ev),
+                Key::Named(Named::Escape) => self.apply(Message::CloseOverlay),
+                _ => Task::none(),
+            };
         }
         let there = self.page() == Page::Settings && self.dialog.is_none() && !self.quick_open();
         if !there {
@@ -4791,6 +4803,56 @@ mod tests {
         }
         let _ = a.reply(Pending::Library, Ok(json!([])));
         assert_eq!(a.library_tries, 0);
+    }
+
+    #[test]
+    fn an_account_with_several_channels_asks_which_one() {
+        let (mut a, mut rx) = app();
+        let push = |a: &mut App, name: &str, v: Value| {
+            let _ = a.daemon_event(daemon::Event::Push(name.into(), v));
+        };
+        push(&mut a, "account-selection-required", Value::Null);
+        assert!(matches!(a.dialog, Some(Dialog::Channels)));
+        assert!(sent(&mut rx).iter().any(|m| m["method"] == "get_account_identities"));
+        let two = json!([
+            { "selectionKey": "one", "name": "Empty", "selected": false },
+            { "selectionKey": "two", "name": "Music", "handle": "@music", "selected": false },
+        ]);
+        let _ = a.settings_reply(ui::settings::Got::Identities, Ok(two));
+        let _ = a.set(Set::UseAccount("two".into()));
+        let asked = sent(&mut rx);
+        assert_eq!(asked[0]["method"], "switch_account");
+        assert_eq!(asked[0]["params"]["selectionKey"], "two");
+        // An error leaves the question open, so another one can be tried.
+        let _ = a.settings_reply(ui::settings::Got::Switched, Err("no".into()));
+        assert!(matches!(a.dialog, Some(Dialog::Channels)));
+        let who = json!({ "signedIn": true, "name": "Music", "channelId": "b", "thumbnail": "u" });
+        push(&mut a, "auth-changed", who);
+        assert!(sent(&mut rx).iter().any(|m| m["method"] == "get_library"));
+        let _ = a.settings_reply(ui::settings::Got::Switched, Ok(Value::Null));
+        assert!(a.dialog.is_none());
+        assert_eq!(text(&a.pb.auth, "thumbnail"), "u", "the picture of the account");
+    }
+
+    #[test]
+    fn a_sign_in_that_stopped_halfway_goes_on_at_the_next_start() {
+        let (mut a, mut rx) = app();
+        let half = json!({ "auth": { "signedIn": true, "selectionRequired": true } });
+        let _ = a.reply(Pending::Snapshot, Ok(half));
+        assert!(matches!(a.dialog, Some(Dialog::Channels)));
+        assert!(sent(&mut rx).iter().any(|m| m["method"] == "get_account_identities"));
+        let _ = a.news(None);
+        assert!(matches!(a.dialog, Some(Dialog::Channels)), "the news waits");
+        let (mut a, _rx) = app();
+        let _ = a.reply(Pending::Snapshot, Ok(json!({ "auth": { "signedIn": true } })));
+        assert!(a.dialog.is_none());
+    }
+
+    #[test]
+    fn a_failed_sign_in_says_why() {
+        let (mut a, _rx) = app();
+        let _ = a.daemon_event(daemon::Event::Push("login-error".into(), json!("No session")));
+        assert_eq!(a.toast.as_ref().unwrap().0, "No session");
     }
 
     #[test]

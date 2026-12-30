@@ -367,7 +367,7 @@ pub fn view(app: &App) -> El<'_> {
         ib("previous").dia(48.0).plated().on(l, call("prev_track")),
         ib("next").dia(48.0).plated().on(l, call("next_track")),
         between,
-        super::film::switch(app, if slim { 200.0 } else { 400.0 })
+        super::film::switch_in_bar(app, if slim { 200.0 } else { 400.0 })
             .filter(|_| !few || moves)
             .unwrap_or_else(|| space().into()),
         ib("mic")
@@ -503,7 +503,7 @@ fn watch<'a>(app: &'a App, t: Track<'_>, w: f32, h: f32) -> El<'a> {
         keys = keys.push(volume(app, white, l.accent));
     }
     let keys = keys
-        .push(super::film::switch(app, if w >= 800.0 { 400.0 } else { 100.0 }))
+        .push(super::film::switch_in_bar(app, if w >= 800.0 { 400.0 } else { 100.0 }))
         .push(mic)
         .push(key("close", 22.0, Message::Theatre(false)));
     let time = |s: f64| label(fmt_time(s)).size(fs::MD).color(white);

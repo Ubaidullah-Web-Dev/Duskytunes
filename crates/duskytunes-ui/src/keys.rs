@@ -34,6 +34,7 @@ pub enum Act {
     Card,
     Words(i64),
     Video,
+    Switch,
     Sound,
     Lab,
     Sidebar,
@@ -267,6 +268,7 @@ pub const SHEET: &[(&str, &[Row])] = &[
             row("Lyric card", &[("Shift L", Act::Card)]),
             row("Lyrics earlier, later", &[("[", Act::Words(-100)), ("]", Act::Words(100))]),
             row("Watch the video", &[("W", Act::Video)]),
+            row("Cover and video switch", &[("Shift W", Act::Switch)]),
             row("Equalizer and sound", &[("E", Act::Sound)]),
             row("Audio lab", &[("A", Act::Lab)]),
             row("Sidebar", &[("B", Act::Sidebar)]),
@@ -564,6 +566,17 @@ impl App {
             }
             Act::Colours(back) => return self.next_colours(back),
             Act::Tone => return self.day_or_night(),
+            Act::Switch => {
+                use crate::ui::film::Shown;
+                let next = self.prefs.film_switch().next();
+                let put = Message::Set(Set::Pref("videoSwitch", json!(next.key())));
+                let say = match next {
+                    Shown::Always => "Cover and video switch: always there",
+                    Shown::Near => "Cover and video switch: when you point at the cover",
+                    Shown::Never => "Cover and video switch: hidden",
+                };
+                return Task::batch([self.update(put), self.say(say, ToastKind::Info)]);
+            }
             Act::Style(back) => return self.next_style(back),
             Act::Tint => {
                 self.viz.tint = self.viz.tint.next();

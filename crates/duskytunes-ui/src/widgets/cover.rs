@@ -13,7 +13,7 @@ use iced::{
     window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Transformation, Vector,
 };
 use iced_wgpu::{dotting, tilting};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,11 @@ struct Sky {
 }
 thread_local! {
     static SKY: RefCell<Sky> = RefCell::default();
+    static POINTED: Cell<u32> = const { Cell::new(0) };
+}
+/// The pointer is over a cover of the playing song that is large enough for a video.
+pub fn pointed() -> bool {
+    POINTED.get() > 0
 }
 
 impl Sky {
@@ -130,7 +135,23 @@ struct State {
     lit: f32,
     /// Pointed at. Dotted videos are shown as they are then.
     hot: super::fade::Fade,
-    over: bool,
+    over: Over,
+}
+/// Counts itself among the covers that are pointed at, also when its cover goes away meanwhile.
+#[derive(Default)]
+struct Over(bool);
+impl Over {
+    fn set(&mut self, over: bool) {
+        if over != self.0 {
+            self.0 = over;
+            POINTED.set(if over { POINTED.get() + 1 } else { POINTED.get().saturating_sub(1) });
+        }
+    }
+}
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.set(false);
+    }
 }
 
 pub(super) fn draw(
@@ -222,7 +243,7 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
             }
             if self.film && dotting::is_dotted(&self.radius) {
                 let s = &mut *s;
-                if s.hot.step(s.over, *now, MELT) {
+                if s.hot.step(s.over.0, *now, MELT) {
                     shell.request_redraw();
                 }
             }
@@ -274,9 +295,9 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
         }
         if let Event::Mouse(_) = event {
             let s = tree.state.downcast_mut::<State>();
-            let over = self.film && cursor.is_over(layout.bounds());
-            if over != s.over {
-                s.over = over;
+            let over = !little(self.name) && cursor.is_over(layout.bounds());
+            if over != s.over.0 {
+                s.over.set(over);
                 shell.request_redraw();
             }
         }

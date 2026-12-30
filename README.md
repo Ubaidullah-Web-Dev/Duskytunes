@@ -181,6 +181,7 @@ Then open Duskytunes from your launcher, or run `duskytunes`.
 | `Q` | Queue |
 | `I` | Mini player |
 | `W` | Watch the video |
+| `Shift W` | Cover and video switch |
 | `E` | Equalizer and sound |
 | `U` `Shift U` | Next interface, previous |
 | `C` `Shift C` | Next colours, previous |

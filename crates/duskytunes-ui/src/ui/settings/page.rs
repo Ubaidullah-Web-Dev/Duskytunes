@@ -4,6 +4,7 @@
 use super::*;
 use crate::keys::{self, Act};
 use crate::theme::alpha;
+use crate::ui::film::Shown;
 use crate::ui::float::{choose, segments};
 use crate::ui::keycaps;
 use crate::widgets::pill::pill as marker;
@@ -1016,7 +1017,21 @@ fn lyrics(app: &App) -> Vec<Group<'_>> {
         ),
         group(
             "Video",
-            vec![item(
+            vec![
+                item(
+                    "Cover and video switch",
+                    "On the cover of songs that have a video. ".to_string()
+                        + &press(Act::Switch, "to change this anywhere."),
+                    Body::Side(segments(
+                        l,
+                        "set-switch",
+                        choices(&Shown::ALL, app.prefs.film_switch().key(), |k| {
+                            Set::Pref("videoSwitch", json!(k))
+                        }),
+                    )),
+                )
+                .also("hide show hover button music video toggle"),
+                item(
                 "Video quality",
                 "At most. Lower needs less internet and memory; the sound always comes from the song.",
                 Body::Side(segments(
@@ -1247,21 +1262,78 @@ fn accounts(app: &App) -> Vec<Group<'_>> {
         return out;
     }
     let rows = ids.iter().map(|id| {
-        let on = id.get("selected").and_then(Value::as_bool).unwrap_or(false);
-        let mut words = column![title(l, text(id, "name"))].width(Fill);
-        if !text(id, "handle").is_empty() {
-            words = words.push(small(l, text(id, "handle")));
-        }
-        let go = (!on).then(|| Message::Set(Set::UseAccount(text(id, "selectionKey").into())));
-        let r = row![
-            artwork(app, text(id, "thumbnail"), 36.0, 18.0, "account"),
-            words,
-            pill(l, None, if on { "In use" } else { "Use" }, false, go)
-        ];
-        item("", "", Body::Bare(r.spacing(12).align_y(Center).into())).also("channel brand account")
+        item("", "", Body::Bare(channel(app, id))).also("channel brand account library playlists")
     });
     out.push(group("YouTube channels", rows.collect()));
     out
+}
+
+fn channel<'a>(app: &'a App, id: &'a Value) -> El<'a> {
+    let (l, s) = (&app.look, &app.settings);
+    let on = id.get("selected").and_then(Value::as_bool).unwrap_or(false);
+    let key = text(id, "selectionKey");
+    let mut words = column![title(l, text(id, "name"))].width(Fill);
+    let more = [text(id, "handle"), text(id, "email")];
+    if let Some(m) = more.into_iter().find(|m| !m.is_empty()) {
+        words = words.push(small(l, m));
+    }
+    let free = !on && s.switching.is_empty();
+    let go = free.then(|| Message::Set(Set::UseAccount(key.into())));
+    let word = match on {
+        true => "In use",
+        _ if s.switching == key => "One moment\u{2026}",
+        _ => "Use",
+    };
+    let r = row![
+        artwork(app, text(id, "thumbnail"), 36.0, 18.0, "account"),
+        words,
+        pill(l, None, word, false, go)
+    ];
+    r.spacing(12).align_y(Center).into()
+}
+
+/// Asked after signing in to a Google account with several channels.
+pub fn channels(app: &App) -> El<'_> {
+    let (l, s) = (&app.look, &app.settings);
+    let again = || btn(l, None, "Try again", false, Message::Channels);
+    let list: El = if !s.identities.is_empty() {
+        let high = s.identities.len() as f32 * 56.0;
+        let rows = column(
+            s.identities
+                .iter()
+                .map(|id| container(channel(app, id)).height(56).align_y(Center).into()),
+        );
+        let room = (app.size.height - 330.0).clamp(112.0, 392.0);
+        if high > room {
+            let rows = container(rows).padding(iced::Padding::ZERO.right(14.0));
+            container(super::super::frame::vscroll(l, "channels", rows)).height(room).into()
+        } else {
+            rows.into()
+        }
+    } else if s.identities_wait {
+        container(small(l, "Looking for your channels\u{2026}")).center_y(56).into()
+    } else if s.identities_error.is_empty() {
+        let none = small(l, "YouTube did not name any channel.");
+        column![none, again()].spacing(12).into()
+    } else {
+        again()
+    };
+    let mut col = column![
+        super::super::float::head(l, "Which channel is yours?", Message::CloseOverlay),
+        prose(
+            "Your Google account has more than one YouTube channel, and each has its own \
+             playlists and likes. Take the one you listen with. You can change it later in \
+             Settings \u{25b8} Accounts.",
+            fs::MD,
+            l.ink_muted()
+        ),
+        list,
+    ]
+    .spacing(14);
+    if !s.identities_error.is_empty() {
+        col = col.push(prose(s.identities_error.clone(), fs::SM, l.p.alert));
+    }
+    col.into()
 }
 
 /// The music services alone, for the welcome.
@@ -1287,7 +1359,7 @@ fn services<'a>(app: &'a App) -> Vec<Item<'a>> {
         (true, n) => n.to_string(),
         _ => guest.to_string(),
     };
-    let avatar = text(&pb.auth, "avatar");
+    let avatar = text(&pb.auth, "thumbnail");
     let (yt, sp, sc, td) = (is(&pb.auth), is(&pb.spotify), is(&pb.soundcloud), is(&pb.tidal));
     let err = |v: &Value| text(v, "error").to_string();
     let row = |glyph: El<'a>,
@@ -1320,8 +1392,12 @@ fn services<'a>(app: &'a App) -> Vec<Item<'a>> {
             },
             "YouTube Music",
             named(&pb.auth, "Not signed in"),
-            if yt { "Your library, likes and mixes" } else { "Sign in to bring your library" }
-                .into(),
+            match (yt, pb.auth.get("selectionRequired").and_then(Value::as_bool)) {
+                (true, Some(true)) => "One step left: choose your channel",
+                (true, _) => "Your library, likes and mixes",
+                _ => "Sign in to bring your library",
+            }
+            .into(),
             false,
             yt,
             ("sign_in", "sign_out"),

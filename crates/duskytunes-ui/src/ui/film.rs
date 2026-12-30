@@ -16,7 +16,7 @@ use std::io::{BufRead, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// After this many seconds without anyone watching, the helper pauses. After the second number it
 /// quits.
@@ -30,10 +30,41 @@ pub enum F {
     Nudge(f64),
 }
 
+/// When the switch between cover and video can be seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Always,
+    /// While one points at the cover, and for a moment when there is something new.
+    Near,
+    Never,
+}
+impl Shown {
+    pub const ALL: [(&'static str, &'static str); 3] =
+        [("always", "Always"), ("near", "On hover"), ("never", "Hidden")];
+
+    pub fn parse(s: &str) -> Shown {
+        match s {
+            "always" => Shown::Always,
+            "never" => Shown::Never,
+            _ => Shown::Near,
+        }
+    }
+    pub fn key(self) -> &'static str {
+        Shown::ALL[self as usize].0
+    }
+    pub fn next(self) -> Shown {
+        Shown::parse(Shown::ALL[(self as usize + 1) % 3].0)
+    }
+}
+/// How long the switch shows itself with a new song.
+const HELLO: Duration = Duration::from_secs(5);
+
 #[derive(Default)]
 pub struct Film {
     id: String,
     there: bool,
+    /// Until then the switch is seen without pointing at anything.
+    hello: Option<Instant>,
     on: bool,
     asking: bool,
     parts: Vec<(f64, f64, f64)>,
@@ -292,6 +323,7 @@ impl App {
     pub fn film_there(&mut self, id: String, res: Result<Value, String>) -> Task<Message> {
         if id == self.film.id {
             self.film.there = res.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+            self.film.hello = self.film.there.then(|| Instant::now() + HELLO);
             film::put(None);
             return self.film_follow();
         }
@@ -309,6 +341,7 @@ impl App {
             }
             F::Show(on) => {
                 self.film.on = on;
+                self.film.hello = Some(Instant::now() + HELLO);
                 self.film.failed = 0;
                 if on {
                     film::put(None);
@@ -398,8 +431,17 @@ pub fn cut_screen<'a>(
     .into()
 }
 
+/// For a cover, or a place near one.
 pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
-    if !app.film.there() || room < 150.0 {
+    let s = switch_in_bar(app, room)?;
+    if app.prefs.film_switch() == Shown::Always {
+        return Some(s);
+    }
+    Some(crate::widgets::shy(s, false, 0.0).near_cover(app.film.hello).into())
+}
+/// Among other buttons, which come and go together.
+pub fn switch_in_bar<'a>(app: &App, room: f32) -> Option<El<'a>> {
+    if !app.film.there() || room < 150.0 || app.prefs.film_switch() == Shown::Never {
         return None;
     }
     let l = &match face::now() {
@@ -477,16 +519,12 @@ pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
 }
 /// `top`: how far below the upper edge the switch is.
 pub fn switched_below<'a>(app: &App, pic: impl Into<El<'a>>, w: f32, top: f32) -> El<'a> {
-    match switch(app, w) {
-        Some(s) => {
-            let s = container(s).center_x(Fill).padding(pad(top, 0.0, 0.0, 0.0));
-            if app.film.showing() {
-                return crate::widgets::reveal(pic, s).from(0.0, -8.0).into();
-            }
-            stack![pic.into(), s].into()
-        }
-        None => pic.into(),
-    }
+    let Some(s) = switch_in_bar(app, w) else { return pic.into() };
+    // As large as the picture, so all of it can be pointed at.
+    let s = container(s).center_x(Fill).height(Fill).padding(pad(top, 0.0, 0.0, 0.0));
+    let always = app.prefs.film_switch() == Shown::Always;
+    let s = crate::widgets::shy(s, always, 0.0).near_cover(app.film.hello);
+    stack![pic.into(), s].into()
 }
 
 pub fn floating(app: &App) -> Option<El<'_>> {
@@ -526,6 +564,16 @@ pub fn floating(app: &App) -> Option<El<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_switch_goes_through_its_three_ways() {
+        let ways = [Shown::Always, Shown::Near, Shown::Never];
+        for (w, (key, _)) in ways.into_iter().zip(Shown::ALL) {
+            assert_eq!((Shown::parse(key), w.key()), (w, key));
+        }
+        assert_eq!(ways.map(Shown::next), [Shown::Near, Shown::Never, Shown::Always]);
+        assert_eq!(Shown::parse(""), Shown::Near);
+    }
+
     #[test]
     fn a_moment_of_the_song_is_one_of_the_video() {
         assert_eq!(at(&[], 30.0), 30.0);

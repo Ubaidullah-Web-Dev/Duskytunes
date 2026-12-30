@@ -7,16 +7,32 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell};
 use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use std::time::Instant;
 
 pub struct Shy<'a, M> {
     content: Element<'a, M>,
     always: bool,
     way: f32,
+    /// Seen while one points at the cover or at itself, and until this moment.
+    cover: Option<Option<Instant>>,
 }
 
 /// `way`: how far to the right it starts.
 pub fn shy<'a, M>(content: impl Into<Element<'a, M>>, always: bool, way: f32) -> Shy<'a, M> {
-    Shy { content: content.into(), always, way }
+    Shy { content: content.into(), always, way, cover: None }
+}
+
+impl<M> Shy<'_, M> {
+    pub fn near_cover(mut self, until: Option<Instant>) -> Self {
+        self.cover = Some(until);
+        self
+    }
+    fn wanted(&self, over: bool, now: Instant) -> bool {
+        let near = |until: Option<Instant>| {
+            over || super::cover::pointed() || until.is_some_and(|u| now < u)
+        };
+        self.always || self.cover.is_some_and(near)
+    }
 }
 
 impl<M> Widget<M, Theme, Renderer> for Shy<'_, M> {
@@ -55,11 +71,20 @@ impl<M> Widget<M, Theme, Renderer> for Shy<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        let kept = tree.state.downcast_mut::<Fade>();
+        let over = self.cover.is_some() && cursor.is_over(layout.bounds());
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
-            let kept = tree.state.downcast_mut::<Fade>();
-            if kept.step(self.always, *now, EASY) {
+            if kept.step(self.wanted(over, *now), *now, EASY) {
                 shell.request_redraw();
             }
+            if let Some(until) = self.cover.flatten().filter(|u| now < u) {
+                shell.request_redraw_at(until);
+            }
+        } else if self.cover.is_some()
+            && matches!(event, Event::Mouse(_))
+            && self.wanted(over, Instant::now()) != kept.on()
+        {
+            shell.request_redraw();
         }
         let (c, t) = (self.content.as_widget_mut(), &mut tree.children[0]);
         c.update(t, event, layout, cursor, r, clipboard, shell, viewport);

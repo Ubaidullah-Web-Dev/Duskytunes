@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v3.5.1 - 2026-12-30
+
+- Signing in to a Google account with several YouTube channels now asks which one is yours. Before, the sign-in stopped halfway without a word, and the library stayed empty. If that happened to you, the question comes up at the next start. The account menu can switch channels too.
+- A Google sign-in that fails says why.
+- The picture of your YouTube account is back in the account menu.
+- The switch between cover and video behaves the same in every interface: it shows itself when a song with a video starts, then only while you point at the cover. Settings ▸ Lyrics and video, or `Shift W`, can keep it there or hide it. `W` still changes between the two.
+
 ## v3.5.0 - 2026-12-30
 
 - Twenty-four new interfaces beside Lithic: Minimal, Material You, Glass, Magazine, Arcade, Comic, Ink, Metro, Cosmos, Scrapbook, Deco, Desktop, Cinema, Chrono, Grand Prix, Cards, Blueprint, Dither, Mercury, Gallery, Pool, Departures, Piano and Summit. Each has its own pages, menus, dialogs, lyrics, mini player, icons, sliders and movement, light and dark. Change them in Settings or with `U`, and their colours with `C`.

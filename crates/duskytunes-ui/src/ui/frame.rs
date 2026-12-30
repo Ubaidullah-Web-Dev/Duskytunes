@@ -273,7 +273,7 @@ fn title_bar(app: &App) -> El<'_> {
                 .tip(crate::keys::hint("Mini player", crate::keys::Act::Mini))
                 .on(l, Some(Message::Mini(super::mini::M::Toggle))),
         );
-    let avatar = text(&app.pb.auth, "avatar");
+    let avatar = text(&app.pb.auth, "thumbnail");
     let account: El = if avatar.is_empty() {
         ib("account").dia(36.0).outlined().on(l, Some(Message::AccountMenu))
     } else {

@@ -66,6 +66,9 @@ impl Prefs {
             "interfaceColours"
         }
     }
+    pub fn film_switch(&self) -> crate::ui::film::Shown {
+        crate::ui::film::Shown::parse(&self.str_or("videoSwitch", ""))
+    }
     pub fn animations(&self) -> bool {
         self.bool_or("animations", true)
     }

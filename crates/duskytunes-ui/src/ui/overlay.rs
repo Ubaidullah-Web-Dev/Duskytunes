@@ -213,6 +213,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
     let body: El = match d {
         Dialog::Keys => super::keycaps::view(app),
         Dialog::News => super::welcome::news_view(app),
+        Dialog::Channels => super::settings::page::channels(app),
         Dialog::Card => super::card::view(app),
         Dialog::Shortcuts => super::shortcuts::dialog(app),
         Dialog::EditPlaylist { name, public, device, .. } => {
@@ -323,6 +324,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         Dialog::News => super::welcome::NEWS_W.min(app.size.width - 48.0),
         Dialog::Card => super::card::SHEET_W.min(app.size.width - 48.0),
         Dialog::EditPlaylist { .. } => 400.0,
+        Dialog::Channels => 460f32.min(app.size.width - 48.0),
         _ => 360.0,
     };
     // The bar of a window reaches almost to its edge.

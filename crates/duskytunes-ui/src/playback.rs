@@ -339,13 +339,14 @@ impl Playback {
             "playback-notice" => toast(msg_of(data), ToastKind::Info),
             "cover-error" => toast(msg_of(data), ToastKind::Error),
             "auth-changed" => {
-                self.auth = json!({
-                    "signedIn": data.get("signedIn").and_then(Value::as_bool).unwrap_or(false),
-                    "name": data.get("name").cloned().unwrap_or(Value::Null),
-                    "avatar": data.get("avatar").cloned().unwrap_or(Value::Null),
-                });
+                self.auth = data.clone();
                 None
             }
+            "account-selection-required" => {
+                self.auth = json!({ "signedIn": true, "selectionRequired": true });
+                None
+            }
+            "login-error" => toast(msg_of(data), ToastKind::Error),
             "lt-state" => {
                 self.lt = data.clone();
                 None

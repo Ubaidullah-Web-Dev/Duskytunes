@@ -4,7 +4,7 @@
 use super::frame::scroll_bare;
 use super::kit::*;
 use super::sound::Snd;
-use crate::app::{text, App, Lab, Message, Page, Pending};
+use crate::app::{text, App, Dialog, Lab, Message, Page, Pending};
 use crate::face::{self, Face};
 use crate::playback::ToastKind;
 use crate::theme::{self, fs, Palette, SkinFile};
@@ -134,7 +134,12 @@ pub struct Settings {
     skin_error: String,
     fork: Option<String>,
     folders: Vec<String>,
-    identities: Vec<Value>,
+    pub(super) identities: Vec<Value>,
+    /// Still asking for them, or why they did not come.
+    pub(super) identities_wait: bool,
+    pub(super) identities_error: String,
+    /// The one just clicked.
+    pub(super) switching: String,
     clearing: bool,
     /// How many covers and lyrics lie beside the songs, and their size.
     extra: (u64, u64),
@@ -293,6 +298,19 @@ impl App {
         self.request(method, params, Pending::Set(got));
     }
 
+    fn ask_channels(&mut self) {
+        self.settings.identities_wait = true;
+        self.settings.identities_error.clear();
+        self.ask("get_account_identities", json!({}), Got::Identities);
+    }
+    /// A Google account can have several YouTube channels, each with a library of its own.
+    pub fn ask_channel(&mut self) {
+        self.account = None;
+        self.settings.switching.clear();
+        self.ask_channels();
+        self.dialog = Some(Dialog::Channels);
+    }
+
     pub fn open_settings(&mut self) {
         let want = text(&self.route().params, "section").to_string();
         let section = page::section(&want);
@@ -321,7 +339,7 @@ impl App {
         match section {
             "sound" => self.ask_playing(),
             "desktop" => self.ask("discord_status", json!({}), Got::Discord),
-            "accounts" => self.ask("get_account_identities", json!({}), Got::Identities),
+            "accounts" => self.ask_channels(),
             "library" => {
                 self.ask("get_local_library", json!({}), Got::Folders);
                 self.ask("get_extra_files", json!({}), Got::Extra);
@@ -486,7 +504,10 @@ impl App {
                 let next = toggled(self.setting("disabled_stream_clients"), &name);
                 self.put("disabled_stream_clients", &next, Pending::Report);
             }
+            Set::UseAccount(_) if !s.switching.is_empty() => {}
             Set::UseAccount(key) => {
+                s.switching = key.clone();
+                s.identities_error.clear();
                 self.ask("switch_account", json!({ "selectionKey": key }), Got::Switched)
             }
             Set::Browse(what) => {
@@ -611,7 +632,16 @@ impl App {
                 match got {
                     Got::Values => s.loaded = true,
                     Got::Clients | Got::Discord | Got::Extra => {}
-                    Got::Identities => s.identities.clear(),
+                    Got::Identities => {
+                        s.identities.clear();
+                        s.identities_wait = false;
+                        s.identities_error = e;
+                    }
+                    Got::Switched => {
+                        s.switching.clear();
+                        s.identities_error = e.clone();
+                        return self.say(e, ToastKind::Error);
+                    }
                     Got::Autostart(before) => {
                         self.apply_setting("autostart", &before);
                         return self.say(e, ToastKind::Error);
@@ -693,11 +723,19 @@ impl App {
             }
             Got::Identities => {
                 s.identities = v.as_array().cloned().unwrap_or_default();
+                s.identities_wait = false;
                 return Task::none();
             }
             Got::Switched => {
-                self.ask("get_account_identities", json!({}), Got::Identities);
-                "Account switched".into()
+                s.switching.clear();
+                if matches!(self.dialog, Some(Dialog::Channels)) {
+                    self.dialog = None;
+                }
+                self.ask_channels();
+                match text(&self.pb.auth, "name") {
+                    "" => "Channel switched".into(),
+                    name => format!("Signed in as {name}"),
+                }
             }
             Got::Folders => {
                 s.folders = v.get("folders").map(strings).unwrap_or_default();

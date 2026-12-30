@@ -3,6 +3,11 @@
      Buttons: look, keys, lyrics, settings, welcome.
      Write the next release under "## Next". sync-version.sh gives it its number. -->
 
+## 3.5.1
+
+- account | Which channel is yours? | Google accounts with several YouTube channels now get asked after signing in, so your playlists and likes show up.
+- film | A quieter video switch | It shows up when you point at the cover. Shift W keeps it there or hides it, in every interface. | lyrics
+
 ## 3.5.0
 
 - dashboard | Twenty-five interfaces | From cut stone to liquid metal, a grand piano and a snowy mountain. Each has its own pages, menus, mini player and movement. | look

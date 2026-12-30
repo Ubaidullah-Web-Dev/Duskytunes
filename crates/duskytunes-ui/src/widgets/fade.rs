@@ -38,6 +38,10 @@ impl Fade {
     pub fn resting(on: bool) -> Self {
         Self { on, from: 0.0, since: None, at: if on { 1.0 } else { 0.0 } }
     }
+    /// Where it is going, or already is.
+    pub fn on(&self) -> bool {
+        self.on
+    }
     pub fn step(&mut self, on: bool, now: Instant, over: Duration) -> bool {
         if on != self.on {
             *self = Self { on, from: self.at, since: Some(now), at: self.at };
