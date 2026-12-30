@@ -131,13 +131,13 @@ pub fn show(sink: &Arc<SocketSink>) {
     }
 }
 
-/// Register the tray. Registration with the StatusNotifierWatcher is async and can fail (no
-/// watcher on the bus); that costs the tray, not the daemon, so it is logged, not propagated.
+/// Register the tray. A desktop without one, or whose bar starts later, is no error: the icon
+/// appears once there is a tray. Anything else costs the tray, not the daemon, so it is only logged.
 pub fn spawn(state: Arc<AppState>, quit: UnboundedSender<()>, sink: Arc<SocketSink>) {
     let tint = tray_icon::colour();
     let tray = DuskytunesTray { state, quit, sink, playing: false, tint };
     tokio::spawn(async move {
-        match tray.spawn().await {
+        match tray.assume_sni_available(true).spawn().await {
             Ok(handle) => {
                 let _ = HANDLE.set(handle);
                 tokio::spawn(follow_palette());

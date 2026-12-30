@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The tray icon appears by itself when the desktop's bar starts after Duskytunes, and a desktop without a tray no longer fills the log with errors.
+
 ## v3.5.1 - 2026-12-30
 
 - Signing in to a Google account with several YouTube channels now asks which one is yours. Before, the sign-in stopped halfway without a word, and the library stayed empty. If that happened to you, the question comes up at the next start. The account menu can switch channels too.
