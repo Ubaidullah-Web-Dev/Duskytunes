@@ -9,6 +9,8 @@
 - In Cinema the light of the projector no longer hides the chosen option, and in Desktop everything on a selected row stays readable.
 - Clicking the speaker or another small button no longer flashes a square in Material You.
 - The speaker stays still when you mute, only its waves and cross change.
+- If settings or playlists cannot be saved, for example on a full disk, the log now says so.
+- `duskytunes-cli` reports a lost connection to the daemon instead of crashing or ending without a word.
 
 ## v3.5.1 - 2026-12-30
 
