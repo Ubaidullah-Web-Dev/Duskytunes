@@ -799,12 +799,8 @@ fn log_line(e: &Value) -> String {
 }
 
 fn prose<'a>(s: impl Into<String>, size: f32, c: Color) -> El<'a> {
-    para(s.into())
-        .size(size)
-        .line_height(theme::natural_line(theme::ui()))
-        .color(c)
-        .width(Fill)
-        .into()
+    let text = para(s.into()).size(size).line_height(theme::natural_line(theme::ui())).width(Fill);
+    crate::widgets::hover::words(c, text).into()
 }
 fn small<'a>(l: &Look, s: impl Into<String>) -> El<'a> {
     prose(s, fs::SM, l.ink_muted())

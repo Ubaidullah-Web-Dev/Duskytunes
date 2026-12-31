@@ -11,6 +11,7 @@ use iced::{
     window, Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme,
     Transformation, Vector,
 };
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 pub const OPEN: Duration = Duration::from_millis(210);
@@ -161,6 +162,8 @@ struct State {
     closing: bool,
     since: Option<Instant>,
     at: f32,
+    /// Tells its rows from those of the page behind it.
+    place: u32,
 }
 
 /// The part of `b` that shows at `k`, and the bars on its moving edges.
@@ -362,13 +365,18 @@ impl<M> Pop<'_, M> {
     }
 }
 
+fn next() -> u32 {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
         let at = if self.closing { 1.0 } else { 0.0 };
-        tree::State::new(State { closing: self.closing, since: None, at })
+        tree::State::new(State { closing: self.closing, since: None, at, place: next() })
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
@@ -376,7 +384,7 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
     fn diff(&self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
         if s.closing != self.closing {
-            *s = State { closing: self.closing, since: None, at: s.at };
+            *s = State { closing: self.closing, since: None, at: s.at, place: s.place };
         }
         tree.diff_children(std::slice::from_ref(&self.content));
     }
@@ -417,6 +425,7 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
         if self.closing {
             return;
         }
+        let _here = super::hover::place(tree.state.downcast_ref::<State>().place);
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -438,7 +447,8 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let k = tree.state.downcast_ref::<State>().at;
+        let State { at: k, place, .. } = *tree.state.downcast_ref::<State>();
+        let _here = super::hover::place(place);
         let (c, t) = (self.content.as_widget(), &tree.children[0]);
         if k >= 1.0 {
             return c.draw(t, r, theme, style, layout, cursor, viewport);
@@ -858,12 +868,12 @@ impl<M> Widget<M, Theme, Renderer> for Shade {
     }
     fn state(&self) -> tree::State {
         let at = if self.closing { 1.0 } else { 0.0 };
-        tree::State::new(State { closing: self.closing, since: None, at })
+        tree::State::new(State { closing: self.closing, since: None, at, place: next() })
     }
     fn diff(&self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
         if s.closing != self.closing {
-            *s = State { closing: self.closing, since: None, at: s.at };
+            *s = State { closing: self.closing, since: None, at: s.at, place: s.place };
         }
     }
     fn size(&self) -> Size<Length> {

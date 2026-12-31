@@ -48,12 +48,28 @@ struct Glide {
     was_held: bool,
     last: Option<Instant>,
     moving: bool,
+    place: u32,
 }
 
 thread_local! {
     static GLIDE: RefCell<Glide> = RefCell::default();
     /// How far the row being drawn is lit, for the parts inside it that move along.
     static HOT: Cell<f32> = const { Cell::new(0.0) };
+}
+
+thread_local! {
+    static PLACE: Cell<u32> = const { Cell::new(0) };
+}
+/// A menu or a dialog lies over the page, and the page may be scrolled. A highlight in one of them
+/// must not show in the other, even where both have a row at the same coordinates.
+pub struct Place(u32);
+pub fn place(id: u32) -> Place {
+    Place(PLACE.replace(id))
+}
+impl Drop for Place {
+    fn drop(&mut self) {
+        PLACE.set(self.0);
+    }
 }
 
 /// Draws something while the parts inside it know how lit it is.
@@ -148,7 +164,8 @@ impl Glide {
         let near = goal[1] < self.goal[3] + b.height * 2.0
             && goal[3] > self.goal[1] - b.height * 2.0
             && (goal[0] - self.goal[0]).abs() < 4.0
-            && (worn() != Face::Scrapbook || goal == self.goal);
+            && (worn() != Face::Scrapbook || goal == self.goal)
+            && self.place == PLACE.get();
         // Far away or gone for a while: open where the pointer is instead of flying there.
         if self.clear.at <= 0.02 || !near {
             let mid = b.y + b.height / 2.0;
@@ -172,7 +189,11 @@ impl Glide {
         }
         self.goal = goal;
         self.goal_x = x;
+        self.place = PLACE.get();
         self.held = true;
+    }
+    fn is_on(&self, row: &Rectangle) -> bool {
+        self.place == PLACE.get() && self.clear.at > 0.0 && self.shape().intersects(row)
     }
     fn shape(&self) -> Rectangle {
         let [x, y, r, b] =
@@ -786,7 +807,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
         let light = |r: &mut Renderer| {
             GLIDE.with_borrow(|g| {
                 let b = layout.bounds();
-                if g.clear.at > 0.0 && g.shape().intersects(&b) {
+                if g.is_on(&b) {
                     self.look.draw(r, b, g, viewport);
                 }
             });
@@ -815,14 +836,18 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             light(r);
         }
         let bulb = GLIDE.with_borrow(|g| {
-            let on = worn() == Face::Cinema && g.clear.at > 0.0;
-            (on && g.shape().intersects(&layout.bounds())).then(|| self.look.projected(g))
+            let on = worn() == Face::Cinema && g.is_on(&layout.bounds());
+            on.then(|| self.look.projected(g))
         });
         let shine = |draw: &mut dyn FnMut()| match bulb {
             Some(light) => shining::lit(light, draw),
             None => draw(),
         };
-        lit(k, || {
+        // Pictures are drawn after all plain surfaces of a layer. In a layer of its own the row keeps
+        // its buttons in front of the highlight.
+        let here = GLIDE.with_borrow(|g| g.is_on(&layout.bounds()));
+        let above = !solid && (here || worn() == Face::Scrapbook && k > 0.0);
+        let content = |r: &mut Renderer| {
             let aside = if self.firm { 0.0 } else { self.look.aside() * k };
             let aside = Vector::new(aside, 0.0);
             if aside.x == 0.0 {
@@ -833,6 +858,10 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
                     c.draw(t, r, theme, style, layout, cursor, &(*viewport - aside));
                 });
             });
+        };
+        lit(k, || match above {
+            true => r.with_layer(*viewport, content),
+            false => content(r),
         });
         if solid {
             r.with_layer(*viewport, light);
@@ -935,6 +964,55 @@ impl<M> Widget<M, Theme, Renderer> for Swap<'_, M> {
     }
 }
 
+/// Words over several lines that change colour on a selected row, as a `label` does by itself.
+/// The text inside must not have a colour of its own.
+pub struct Words<'a, M> {
+    text: Element<'a, M>,
+    color: Color,
+}
+pub fn words<'a, M>(color: Color, text: impl Into<Element<'a, M>>) -> Words<'a, M> {
+    Words { text: text.into(), color }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Words<'_, M> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.text)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.text));
+    }
+    fn size(&self) -> Size<Length> {
+        self.text.as_widget().size()
+    }
+    fn size_hint(&self) -> Size<Length> {
+        self.text.as_widget().size_hint()
+    }
+    fn layout(&mut self, tree: &mut Tree, r: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.text.as_widget_mut().layout(&mut tree.children[0], r, limits)
+    }
+    fn operate(&mut self, tree: &mut Tree, l: Layout<'_>, r: &Renderer, op: &mut dyn Operation) {
+        self.text.as_widget_mut().operate(&mut tree.children[0], l, r, op);
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        theme: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let style = renderer::Style { text_color: chosen(self.color) };
+        self.text.as_widget().draw(&tree.children[0], r, theme, &style, layout, cursor, viewport);
+    }
+}
+impl<'a, M: 'a> From<Words<'a, M>> for Element<'a, M> {
+    fn from(w: Words<'a, M>) -> Self {
+        Element::new(w)
+    }
+}
+
 impl<'a, M: 'a> From<Swap<'a, M>> for Element<'a, M> {
     fn from(s: Swap<'a, M>) -> Self {
         Element::new(s)
@@ -971,6 +1049,21 @@ mod tests {
             g.tick(ms(i * 16));
         }
         assert_eq!(g.clear.at, 0.0, "it goes when nobody points at a row");
+    }
+
+    #[test]
+    fn it_stays_in_the_menu_it_is_in() {
+        let mut g = Glide::default();
+        let t = Instant::now();
+        {
+            let _menu = place(7);
+            for i in 0..40 {
+                g.tick(t + Duration::from_millis(i * 16));
+                g.aim(row(1.0), 400.0);
+            }
+            assert!(g.is_on(&row(1.0)));
+        }
+        assert!(!g.is_on(&row(1.0)), "the page behind has a row there too");
     }
 
     #[test]

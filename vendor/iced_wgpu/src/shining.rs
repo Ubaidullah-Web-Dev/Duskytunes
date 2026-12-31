@@ -28,6 +28,14 @@ pub fn lit<T>(light: Light, draw: impl FnOnce() -> T) -> T {
     out
 }
 
+/// For words on a ground of their own.
+pub fn unlit<T>(draw: impl FnOnce() -> T) -> T {
+    let was = LIGHT.replace(None);
+    let out = draw();
+    LIGHT.set(was);
+    out
+}
+
 /// How wide the pieces of a word are that have one colour each.
 const PIECE: f32 = 9.0;
 

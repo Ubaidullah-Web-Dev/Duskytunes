@@ -25,6 +25,7 @@ pub struct Button<'a, M> {
     padding: Padding,
     style: Looks<'a>,
     quiet: bool,
+    grounded: bool,
     seal: Option<Seal>,
 }
 
@@ -49,6 +50,7 @@ pub fn button<'a, M>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
         padding: Padding::ZERO,
         style: Box::new(|_, _| Style::default()),
         quiet: false,
+        grounded: false,
         seal: None,
     }
 }
@@ -81,6 +83,11 @@ impl<'a, M> Button<'a, M> {
     /// No click effect, what is inside has its own.
     pub fn quiet(mut self, on: bool) -> Self {
         self.quiet = on;
+        self
+    }
+    /// It lies on something solid, so a highlight behind it does not colour its words.
+    pub fn grounded(mut self) -> Self {
+        self.grounded = true;
         self
     }
     pub fn style(mut self, f: impl Fn(&Theme, Status) -> Style + 'a) -> Self {
@@ -320,8 +327,9 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
         if pushed {
             s.border.radius = crate::face::SUNK.into();
         }
-        let opaque = crate::face::now() == crate::face::Face::Desktop
-            && matches!(s.background, Some(Background::Color(c)) if c.a > 0.6);
+        let opaque =
+            self.grounded || matches!(s.background, Some(Background::Color(c)) if c.a > 0.6);
+        let desktop = crate::face::now() == crate::face::Face::Desktop;
         let face = |r: &mut Renderer| {
             if let Some(seal) = &self.seal {
                 let b = layout.bounds();
@@ -352,11 +360,11 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
                     true => r.with_translation(Vector::new(1.0, 1.0), &mut draw),
                     false => draw(r),
                 };
-                if opaque {
-                    // A key in a row that is selected keeps its own colours.
-                    super::hover::lit(0.0, || moved(r));
-                } else {
-                    moved(r);
+                // On a row that is selected or lit it keeps its own colours.
+                match opaque {
+                    true if desktop => super::hover::lit(0.0, || moved(r)),
+                    true => iced_wgpu::shining::unlit(|| moved(r)),
+                    false => moved(r),
                 }
             }
         };

@@ -808,6 +808,7 @@ pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Messag
             .padding([0, 14])
             .height(32)
             .on_press(msg)
+            .grounded()
             .style(move |_, st| looks::Style {
                 background: None,
                 text_color: match (on, st) {

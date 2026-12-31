@@ -5,6 +5,8 @@
 - The tray icon appears by itself when the desktop's bar starts after Duskytunes, and a desktop without a tray no longer fills the log with errors.
 - The highlight under the pointer keeps its shape while it glides from row to row, in menus and lists of every interface. Before, its corners jumped between round and square, and outlines were cut in two.
 - In Settings every row lights up under the pointer, and the highlight fits the corners of its panel.
+- An open menu no longer leaves a second highlight on the page behind it when that page is scrolled.
+- In Cinema the light of the projector no longer hides the chosen option, and in Desktop everything on a selected row stays readable.
 - Clicking the speaker or another small button no longer flashes a square in Material You.
 - The speaker stays still when you mute, only its waves and cross change.
 
