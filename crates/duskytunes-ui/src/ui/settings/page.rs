@@ -53,6 +53,8 @@ struct Item<'a> {
     body: Body<'a>,
     /// What a click anywhere on the row does.
     click: Option<Message>,
+    /// Lights up under the pointer.
+    lit: bool,
 }
 struct Group<'a> {
     title: &'static str,
@@ -60,11 +62,17 @@ struct Group<'a> {
 }
 
 fn item<'a>(name: &str, desc: impl Into<String>, body: Body<'a>) -> Item<'a> {
-    Item { name: name.into(), desc: desc.into(), also: "", body, click: None }
+    let lit = !matches!(body, Body::Bare(_));
+    Item { name: name.into(), desc: desc.into(), also: "", body, click: None, lit }
 }
 impl Item<'_> {
     fn also(mut self, words: &'static str) -> Self {
         self.also = words;
+        self
+    }
+    /// For a whole gallery or list, which is too large to light up.
+    fn unlit(mut self) -> Self {
+        self.lit = false;
         self
     }
     fn matches(&self, group: &str, find: &str) -> bool {
@@ -561,10 +569,11 @@ fn line<'a>(l: &Look, it: Item<'a>, side: f32, ends: (f32, f32)) -> El<'a> {
     };
     let body = container(body).width(Fill).padding([14.0, side.max(4.0)]);
     match it.click {
-        Some(msg) => mouse_area(firm_row(l, body, ends))
+        Some(msg) => mouse_area(firm_row(l, body, ends, false))
             .on_press(msg)
             .interaction(iced::mouse::Interaction::Pointer)
             .into(),
+        None if it.lit => firm_row(l, body, ends, true),
         None => body.into(),
     }
 }
@@ -876,7 +885,7 @@ fn skins(app: &App) -> Item<'_> {
     let about = "The palette of the window. System follows your Dusky desktop and its wallpaper. "
         .to_string()
         + &press(Act::Colours(false), "to go through them.");
-    item("Skin", about, Body::Under(col.into())).also("theme matugen palette")
+    item("Skin", about, Body::Under(col.into())).also("theme matugen palette").unlit()
 }
 
 // --- sound --------------------------------------------------------------------------------------
@@ -1716,7 +1725,7 @@ fn log(app: &App) -> Item<'_> {
         let m = format!("The newest 200 of {}. The filters or the file show the rest.", runs.len());
         col = col.push(faint(l, m));
     }
-    item("Log", counts, Body::Under(col.into())).also("diagnostics errors warnings")
+    item("Log", counts, Body::Under(col.into())).also("diagnostics errors warnings").unlit()
 }
 
 // --- about --------------------------------------------------------------------------------------

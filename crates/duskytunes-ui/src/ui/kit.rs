@@ -566,8 +566,14 @@ pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     hovered(l, content).into()
 }
 /// The same, but the content does not move aside. `ends`: the corners of the panel around it.
-pub fn firm_row<'a>(l: &Look, content: impl Into<El<'a>>, (above, below): (f32, f32)) -> El<'a> {
-    hovered(l, content).firm().ends(above, below).into()
+/// `calm`: only what is on the row can be clicked.
+pub fn firm_row<'a>(
+    l: &Look,
+    content: impl Into<El<'a>>,
+    (above, below): (f32, f32),
+    calm: bool,
+) -> El<'a> {
+    hovered(l, content).firm().ends(above, below).calm(calm).into()
 }
 fn hovered<'a>(l: &Look, content: impl Into<El<'a>>) -> crate::widgets::hover::Hover<'a, Message> {
     let look = crate::widgets::hover::Look {

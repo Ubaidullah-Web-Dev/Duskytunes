@@ -205,6 +205,7 @@ pub struct Hover<'a, M> {
     content: Element<'a, M>,
     look: Look,
     firm: bool,
+    calm: bool,
 }
 impl<M> Hover<'_, M> {
     /// The corners of the panel that the row lies in.
@@ -217,9 +218,14 @@ impl<M> Hover<'_, M> {
         self.firm = true;
         self
     }
+    /// A click on the row itself does nothing, so it does not answer one either.
+    pub fn calm(mut self, on: bool) -> Self {
+        self.calm = on;
+        self
+    }
 }
 pub fn hover<'a, M>(look: Look, content: impl Into<Element<'a, M>>) -> Hover<'a, M> {
-    Hover { content: content.into(), look, firm: false }
+    Hover { content: content.into(), look, firm: false, calm: false }
 }
 
 #[derive(Default)]
@@ -757,7 +763,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             viewport,
         );
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
-            if let Some(at) = here.filter(|_| !shell.is_event_captured()) {
+            if let Some(at) = here.filter(|_| !self.calm && !shell.is_event_captured()) {
                 let (above, below) = self.look.corners(b.height);
                 super::tap::tapped(at, b, above.max(below));
                 shell.request_redraw();
