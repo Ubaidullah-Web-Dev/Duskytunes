@@ -54,6 +54,12 @@ impl Shape {
             n => Shape::Drawn(n.into()),
         }
     }
+    /// The same sign with another detail, like a speaker with and without its sound.
+    fn kin(&self, other: &Shape) -> bool {
+        let (Shape::Drawn(a), Shape::Drawn(b)) = (self, other) else { return false };
+        let more = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|x| x.starts_with('-'));
+        more(a, b) || more(b, a)
+    }
 }
 
 pub struct Icon {
@@ -83,7 +89,8 @@ impl Icon {
     }
 }
 
-/// When the icon changes, the old one turns away and the new one turns in.
+/// When the icon changes, the old one turns away and the new one turns in. If only a detail is
+/// different it stays where it is and the detail fades.
 struct State {
     now: (Shape, Option<Handle>),
     was: Option<(Shape, Option<Handle>)>,
@@ -179,9 +186,11 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for Icon {
             return;
         }
         let s = tree.state.downcast_ref::<State>();
+        let kin = s.was.as_ref().is_some_and(|w| w.0.kin(&s.now.0));
         let mut one = |(shape, handle): &(Shape, Option<Handle>), k: f32, turn: f32| {
             // Between two pixels a thin line can disappear, so use whole ones.
-            let mut size = if k < 1.0 { (b.width * (0.5 + 0.5 * k)).round() } else { b.width };
+            let mut size =
+                if k < 1.0 && !kin { (b.width * (0.5 + 0.5 * k)).round() } else { b.width };
             if face::now() == Face::Arcade && matches!(shape, Shape::Drawn(_)) {
                 // Squares are only sharp if each has the same whole number of pixels.
                 let n = super::hand::SQUARES;
@@ -212,7 +221,12 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for Icon {
             Face::Arcade | Face::Minimal | Face::Magazine | Face::Metro => 0.0,
             _ => 1.2,
         };
-        if s.t < 0.4 {
+        if let Some(was) = s.was.as_ref().filter(|_| kin && s.t < 1.0) {
+            // Together they stay as bright as one.
+            let (new, old) = (s.t * std::f32::consts::FRAC_PI_2).sin_cos();
+            one(was, old, 0.0);
+            one(&s.now, new, 0.0);
+        } else if s.t < 0.4 {
             if let Some(was) = &s.was {
                 let k = 1.0 - s.t / 0.4;
                 one(was, k, turn * (1.0 - k));
@@ -232,6 +246,12 @@ impl<'a, Message: 'a, Theme: 'a> From<Icon> for Element<'a, Message, Theme, Rend
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_detail_changes_between_kin() {
+        let kin = |a, b| super::Shape::of(a).kin(&super::Shape::of(b));
+        assert!(kin("volume", "volume-mute") && kin("repeat-one", "repeat"));
+        assert!(!kin("heart", "download") && !kin("volume", "volume"));
+    }
     #[test]
     fn every_icon_the_ui_names_exists() {
         for n in [
