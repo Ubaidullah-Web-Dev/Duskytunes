@@ -1,6 +1,3 @@
-//! Something drawn by hand: a line under a title, a circle around a word, a highlighter. It is
-//! drawn when it first appears, and again when its key changes.
-
 use super::fade::still;
 use super::scene::{waits, Kind, Scene};
 use crate::app::Message;
@@ -19,7 +16,6 @@ pub struct Stroke {
     over: f32,
 }
 
-/// `slot`: which number of the scene says how much of it is drawn.
 pub fn stroke(kind: Kind, slot: usize, scene: Scene) -> Stroke {
     Stroke { scene, kind, slot, key: 0, late: 0.0, over: 0.55 }
 }
@@ -29,7 +25,6 @@ impl Stroke {
         self.key = k;
         self
     }
-    /// Begins this many seconds later and takes this long.
     pub fn time(mut self, late: f32, over: f32) -> Self {
         (self.late, self.over) = (late, over);
         self
@@ -79,11 +74,9 @@ impl Widget<Message, Theme, Renderer> for Stroke {
     ) {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             let s = tree.state.downcast_mut::<State>();
-            // What is further down the page is drawn when one gets there.
             if s.at < 1.0 && layout.bounds().intersects(viewport) && !waits(self.kind) {
                 let gone = now.saturating_duration_since(*s.since.get_or_insert(*now));
                 let t = ((gone.as_secs_f32() - self.late) / self.over).clamp(0.0, 1.0);
-                // The hand is slow at both ends.
                 s.at = t * t * (3.0 - 2.0 * t);
                 shell.request_redraw();
             }

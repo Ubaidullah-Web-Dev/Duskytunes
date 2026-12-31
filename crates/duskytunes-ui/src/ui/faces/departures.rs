@@ -1,6 +1,3 @@
-//! Departures: an airport. The song stands on a split-flap board, what comes next is listed below it,
-//! and a plane taxis down the runway for as long as the song lasts.
-
 use super::super::flaps::{self, flaps, Skin};
 use super::*;
 use crate::face::{Airport, FLAP, GATE, GATE_BOLD};
@@ -10,17 +7,14 @@ use crate::widgets::scene::{scene, Kind as Pic};
 use iced::widget::column;
 use iced::{Padding, Point, Size};
 
-/// The shadow of the board, its frame, and its corners.
 const ROOM: f32 = 26.0;
 const FRAME: f32 = 8.0;
 const ROUND: f32 = 12.0;
-/// How thick the white line along the asphalt is.
 const EDGE: f32 = 7.0;
 
 pub fn port(l: &Look) -> Airport {
     face::airport(l.p.paper, l.p.ink, l.accent)
 }
-/// The colours for everything that is on the board.
 pub fn aboard(l: &Look) -> Look {
     let g = port(l);
     let mut w = l.clone();
@@ -32,7 +26,6 @@ pub fn aboard(l: &Look) -> Look {
     w.accent = g.bright;
     w
 }
-/// The colours for everything that is on the asphalt.
 pub fn outside(l: &Look) -> Look {
     let g = port(l);
     let mut w = aboard(l);
@@ -49,12 +42,10 @@ pub fn skin(l: &Look) -> Skin {
     let g = port(l);
     Skin { upper: g.upper, lower: g.lower, gap: g.gap, ink: g.letter, hot: g.bright }
 }
-/// The key that plays, and the sign on it.
 pub fn key(l: &Look) -> (Color, Color) {
     let g = port(l);
     (g.sign, g.on_sign)
 }
-/// A sign that is on: the page that is open, and what is chosen.
 pub fn plate(l: &Look) -> (Color, Color) {
     sign_bar(l).2
 }
@@ -72,7 +63,6 @@ fn title<'a>(app: &App, s: &str, ink: Color) -> El<'a> {
     let size = if slim(app) { 28.0 } else { 38.0 };
     label(s).font(FLAP).size(size).line_height(1.1).color(ink).fill().into()
 }
-/// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
     let (chars, word) = letters(s, 0.42);
     (1..=lines.max(1))
@@ -88,27 +78,21 @@ fn name<'a>(s: &str, size: f32, lines: f32, ink: Color) -> El<'a> {
     big(s.to_string(), size, FLAP, 1.04, ink, lines)
 }
 
-/// A lamp of a runway.
 pub fn lamp<'a>(l: &Look, d: f32) -> El<'a> {
     let g = port(l);
     let inner = d * 0.62;
     let light = container(space()).width(inner).height(inner).style(plate_bare(g.sign, inner));
     container(light).center(d).style(plate_bare(g.frame, d / 2.0)).into()
 }
-/// In a thin black frame.
 pub fn black<'a>(l: &Look, pic: El<'a>, e: f32) -> El<'a> {
     container(pic).padding(e).style(plate_bare(port(l).gap, 3.0)).into()
 }
 
-// ---- walls, ground and boards ----
-
-/// The wall of the hall behind every page.
 pub fn hall(app: &App) -> El<'_> {
     let g = port(&app.look);
     let p = [392.0, 236.0, 420.0];
     scene(Pic::Terminal, &p, &[app.look.p.paper, g.joint, g.day]).into()
 }
-/// Asphalt. `line`: where its white edge is, below 0 none. `worn`: where the wheels run.
 pub fn ground(app: &App, line: f32, worn: f32) -> Scene {
     let g = port(&app.look);
     let lamps = if app.pb.now.is_some() { 0.8 } else { 0.35 };
@@ -116,7 +100,6 @@ pub fn ground(app: &App, line: f32, worn: f32) -> Scene {
     let joint = Color { a: 0.3, ..Color::BLACK };
     scene(Pic::Tarmac, &p, &[g.asphalt, g.line, g.bright, joint]).live(app.playing())
 }
-/// The view of the lyrics and of the whole screen.
 pub fn apron(app: &App) -> El<'_> {
     ground(app, -1.0, 0.0).into()
 }
@@ -126,7 +109,6 @@ fn hull(l: &Look, room: f32, thick: f32, round: f32) -> Scene {
     let light = Color { a: 1.0, ..Color::WHITE };
     scene(Pic::Hull, &[room, thick, round, 1.0], &[g.board, g.frame, shade, light])
 }
-/// A board with something on it. Its shadow is part of its size.
 fn board<'a>(l: &Look, all: impl Into<El<'a>>, inner: f32) -> El<'a> {
     let all = container(all).padding(ROOM + FRAME + inner).width(Fill);
     stack![all].push_under(hull(l, ROOM, FRAME, ROUND)).into()
@@ -135,7 +117,6 @@ fn heading<'a>(l: &Look, s: &str) -> El<'a> {
     label(s).font(GATE_BOLD).size(18.0).line_height(1.2).color(port(l).bright).into()
 }
 
-/// The cover in a frame of the board, or the video.
 pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> (El<'a>, f32) {
     let e = (w.min(h) * 0.02).clamp(3.0, 7.0).round();
     let black = port(&app.look).gap;
@@ -148,16 +129,12 @@ pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) 
     let px = w.min(h).max(40.0).round();
     (framed(bare_cover(app, place, url, px - 2.0 * e, 1.0)), px)
 }
-/// The same for rows and other small places.
 pub fn shown_small<'a>(app: &App, place: &'static str, url: &str, px: f32) -> El<'a> {
     let e = (px * 0.045).clamp(2.0, 6.0).round();
     let pic = playing_cover(app, place, url, px - 2.0 * e, 1.0);
     container(pic).padding(e).style(plate_bare(port(&app.look).gap, 3.0)).into()
 }
 
-// ---- the song ----
-
-/// `plane`: how long the plane is for the height of its lane.
 pub fn rail(l: &Look, plane: f32, strip: bool) -> (Rail, [Color; 3]) {
     let g = port(l);
     (Rail::Runway { port: g, plane, strip }, [g.sign, g.line, g.plane])
@@ -166,13 +143,11 @@ fn runway(app: &App, h: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look, 1.0, false);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     let outside = app.stage || app.theatre || app.focus || app.mini.is_some();
     let (rail, inks) = rail(&app.look, 0.96, !outside);
     seek(app, rail, h.min(76.0), inks)
 }
-/// How far the song is, on flaps.
 fn clock<'a>(app: &App, tall: f32) -> El<'a> {
     let one = |s: f64, hot: bool| {
         let s = time(s);
@@ -201,7 +176,6 @@ fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     r.into()
 }
 
-/// What comes next, as on every board: when, where to, with whom, and whether it is on time.
 fn table_of<'a>(app: &'a App, w: f32, tall: f32, rows: usize) -> El<'a> {
     let l = &app.look;
     let k = skin(l);
@@ -245,7 +219,6 @@ fn table_of<'a>(app: &'a App, w: f32, tall: f32, rows: usize) -> El<'a> {
     column![top, all].spacing(7).into()
 }
 
-/// The large board: the cover, the title on flaps, and what comes next. `w` and `h` are its whole size.
 fn departing<'a>(app: &'a App, t: &Top, (w, h): (f32, f32), open: Message, keyed: bool) -> El<'a> {
     let l = &app.look;
     let k = skin(l);
@@ -273,7 +246,6 @@ fn departing<'a>(app: &'a App, t: &Top, (w, h): (f32, f32), open: Message, keyed
             .filter(|_| near && (choose.is_none() || rw >= 760.0));
         let foot = if keyed { d + 20.0 } else { 0.0 };
         let rest = high - 32.0 - small - 14.0 - foot;
-        // Where a row of its own would push something out, the switch stands next to the heading.
         let above = choose.is_some() && !near && rest < 130.0;
         let more = match choose {
             Some(_) if above => 14.0,
@@ -308,7 +280,6 @@ fn departing<'a>(app: &'a App, t: &Top, (w, h): (f32, f32), open: Message, keyed
             .width(Fill)
     };
     let upper: El = if iw < 660.0 {
-        // The cover stands above the title.
         let least = 26.0 + 14.0 + small + 2.0 * 44.0 + if keyed { d + 26.0 } else { 0.0 };
         let least = least + if choose.is_some() { 52.0 } else { 0.0 } + 26.0;
         let (pic, px) = shown(app, spot::FRONT, &t.art, (iw, (up - least).max(90.0)));
@@ -325,9 +296,6 @@ fn departing<'a>(app: &'a App, t: &Top, (w, h): (f32, f32), open: Message, keyed
     board(l, column![upper].push(table).spacing(24), inner)
 }
 
-// ---- pages ----
-
-/// The sign over the hall. At night it is a dark one with letters that shine.
 fn sign_bar(l: &Look) -> (Color, Color, (Color, Color)) {
     let g = port(l);
     if g.night {
@@ -384,7 +352,6 @@ pub fn nav(app: &App) -> El<'_> {
         .into()
 }
 
-/// The runway along the lower edge of the window.
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let g = port(l);
@@ -456,9 +423,7 @@ fn grid<'a>(
     let cards = cards.map(|(i, it)| one(it, cell, 0.08 * (i % n) as f32));
     table(cards.collect(), n, cell, gap, under)
 }
-/// The colour that belongs to a name.
 fn paint(l: &Look, name: &str) -> Color {
-    // Cloth and leather are never as bright as light is.
     let c = face::chord(&l.t, l.accent)[number(name) as usize % 6];
     let c = mix(c, mix(c, Color::BLACK, 0.4), 0.2);
     let c = mix(c, crate::theme::hex("#6b6660"), 0.24);
@@ -469,7 +434,6 @@ fn paint(l: &Look, name: &str) -> Color {
     }
 }
 
-/// A cover as a suitcase. `standing`: it can be taken by its handle.
 fn suitcase<'a>(app: &App, pic: El<'a>, px: f32, name: &str, near: Padding) -> Drawn<'a> {
     let l = &app.look;
     let g = port(l);
@@ -491,12 +455,10 @@ fn suitcase<'a>(app: &App, pic: El<'a>, px: f32, name: &str, near: Padding) -> D
 fn rim(px: f32) -> f32 {
     (px * 0.052).clamp(5.0, 13.0).round()
 }
-/// A large cover on the pages that all interfaces share.
 pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
     let pic = plain_art(app, url, px - 2.0 * rim(px), 2.0, kind);
     suitcase(app, pic, px, url, Padding::ZERO).when(-1.0, 0.5).into()
 }
-/// Suitcases that come in on their belt.
 fn claim<'a>(app: &'a App, all: &[Value], full: f32, edge: f32) -> El<'a> {
     let l = &app.look;
     let g = port(l);
@@ -521,7 +483,6 @@ fn claim<'a>(app: &'a App, all: &[Value], full: f32, edge: f32) -> El<'a> {
     });
     column(rows.collect::<Vec<El>>()).spacing(20).into()
 }
-/// Boarding passes with the cover on them.
 fn passes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let g = port(l);
@@ -548,7 +509,6 @@ fn passes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         tap_still(app, it, stack![card, front])
     })
 }
-/// Labels as they hang on suitcases.
 fn labels<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let g = port(l);
@@ -581,7 +541,6 @@ fn labels<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         tap_still(app, it, column![label, words].spacing(12).width(cell))
     })
 }
-/// As high as a window of a cabin, so that the sides of the picture are cut off.
 fn portrait<'a>(app: &App, url: &str, (w, h): (f32, f32), round: f32) -> El<'a> {
     let src = cover_key(app, url, h);
     if let Some(a) = app.art.get(&src) {
@@ -598,7 +557,6 @@ fn portrait<'a>(app: &App, url: &str, (w, h): (f32, f32), round: f32) -> El<'a> 
     let empty = iced::widget::sensor(empty).key(src).anticipate(200);
     empty.on_show(move |_| Message::WantArt(want.clone())).into()
 }
-/// Somebody behind the window of a cabin.
 fn window<'a>(app: &App, it: &Value, w: f32, late: f32) -> El<'a> {
     let g = port(&app.look);
     let thick = (w * 0.085).round();
@@ -633,7 +591,6 @@ fn crew<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     container(row(cards.collect::<Vec<_>>())).center_x(Fill).into()
 }
 
-/// One line of a list. `on`: the look it has, which is another one on a board.
 fn song<'a>(
     app: &App,
     on: &Look,
@@ -704,7 +661,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     container(board(l, all, inner)).padding(-ROOM).into()
 }
 
-/// The sign of a gate: its letter, its number, and an arrow that shows the way.
 fn gates<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let g = port(l);
@@ -715,7 +671,6 @@ fn gates<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let which = apart(all.iter().map(|m| number(&m.0) as usize % 8), 8);
     let cards = all.into_iter().zip(which).enumerate().map(|(i, (m, way))| {
         let shade = Color { a: if g.night { 0.55 } else { 0.28 }, ..Color::BLACK };
-        // Every third one is a dark sign.
         let (plate, on) = if i % 3 == 1 { (g.frame, g.bright) } else { (g.sign, g.on_sign) };
         let inks = [plate, on, shade, g.steel];
         let room = 20.0;
@@ -741,7 +696,6 @@ fn gates<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 26.0)
 }
-/// The moods in a row, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let g = port(&app.look);
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -774,7 +728,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     let plays = app.pb.now.is_some();
     let open = if plays { Message::Poster } else { t.play.clone() };
     let there = app.size.height - top() - if plays { foot() } else { 0.0 };
-    // The board reaches further out than everything else, and the title below it can be seen.
     let out = (edge * 0.4).min(30.0);
     let bw = full - 2.0 * (edge - out) + 2.0 * ROOM;
     let least = if full < 760.0 { 560.0 } else { 430.0 };
@@ -834,7 +787,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let all = beside(app, &list, left_w, gap, 20.0, space().into(), right);
         return container(all).height(Fill).width(Fill).into();
     }
-    // The keys below must be there without scrolling.
     let px = left_w.min(room - 296.0).round();
     let pic = (px >= 90.0).then(|| {
         let art = plain_art(app, list.art, px - 2.0 * rim(px), 2.0, "playlist");
@@ -858,7 +810,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let filter = super::super::media::filter(app, "Find a song");
     let left = column![space().height(8)].push(pic);
     let left = left.push(words).push(keys).push(filter).spacing(14).width(left_w);
-    // The board stays, and the lines move on it.
     let (up, inner) = (22.0, FRAME + 8.0);
     let all = beside(app, &list, left_w, gap, 10.0, left.into(), right);
     let all = container(all).padding(pad(up + FRAME, 0.0, up + FRAME, 0.0)).height(Fill);
@@ -944,7 +895,6 @@ fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     tap_still(app, t, column![pic, words.spacing(6)].spacing(16).width(w))
 }
 
-/// The line that is sung on the large board, and the next ones below it.
 fn sung_board<'a>(app: &'a App, (w, h): (f32, f32)) -> El<'a> {
     let l = &app.look;
     let k = skin(l);
@@ -1140,7 +1090,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         let rows = if title_h > 60.0 { 2 } else { 1 };
         column![pic, grip(names(rows, title_h, 40.0))].spacing(gap).into()
     } else {
-        // Too low for a large picture, so a small one stands beside the name.
         let pic = shown_small(app, spot::MINI, &t.art, 62.0);
         let names = container(names(1, 34.0, 34.0)).padding(pad(0.0, 26.0, 0.0, 0.0));
         grip(row![pic, names].spacing(14).align_y(Center))
@@ -1157,7 +1106,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let all = container(all).padding(pad(14.0, edge, 6.0, edge)).height(Fill).width(Fill);
     stack![all, open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 54.0
@@ -1169,7 +1117,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height - 40.0).min(s.width - 270.0).max(100.0).round()
 }
 
-/// The plane of the new song takes off.
 pub fn takes_off(app: &App, song: &str) -> flourish::Flourish {
     let g = port(&app.look);
     let y = 1.0 - (foot() - EDGE - 31.0) / app.size.height.max(1.0);

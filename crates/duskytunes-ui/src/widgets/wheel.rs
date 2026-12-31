@@ -1,6 +1,3 @@
-//! Smooth scrolling with the user's scroll speed. A wheel starts softly and keeps its speed from
-//! notch to notch, a touchpad follows the fingers and rolls out when they leave it.
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
@@ -9,16 +6,12 @@ use iced::{window, Element, Event, Length, Rectangle, Size, Vector};
 use std::time::Instant;
 
 const NOTCH: f32 = 75.0;
-/// How quickly the page follows a wheel and fingers.
 const WHEEL: f32 = 26.0;
 const FINGERS: f32 = 80.0;
-/// Fingers that say nothing for so long have left the touchpad.
 const GONE: f32 = 0.03;
-/// How long it rolls, and from which speed on.
 const ROLLS: f32 = 0.27;
 const SLOW: f32 = 260.0;
 const FAST: f32 = 5000.0;
-/// The speed of the fingers is what they did in this time.
 const LATELY: f32 = 0.06;
 
 pub struct Wheel<'a, M, T, R> {
@@ -36,9 +29,7 @@ pub fn wheel<'a, M, T, R>(
 #[derive(Default)]
 struct Glide {
     left: Vector,
-    /// In pixels per second.
     speed: Vector,
-    /// How fast it goes on without anybody.
     rolls: Vector,
     fingers: Vec<(Instant, Vector)>,
     pull: f32,
@@ -47,14 +38,13 @@ struct Glide {
 
 impl Glide {
     fn push(&mut self, by: Vector, pull: f32) {
-        // Turning the other way stops the glide at once.
         let along = self.speed + self.rolls;
         let back = |a: f32, b: f32| a * b < 0.0;
         if back(self.left.y, by.y) || back(self.left.x, by.x) || back(along.y, by.y) {
             (self.left, self.speed) = (Vector::ZERO, Vector::ZERO);
         }
         self.rolls = Vector::ZERO;
-        self.left = self.left + by;
+        self.left += by;
         self.pull = pull;
     }
     fn wheel(&mut self, by: Vector) {
@@ -72,7 +62,6 @@ impl Glide {
     fn stop(&mut self) {
         *self = Glide::default();
     }
-    /// How fast the fingers were when they left, once they have.
     fn left_behind(&mut self, now: Instant) -> Option<Vector> {
         let (first, last) = (self.fingers.first()?.0, self.fingers.last()?.0);
         if now.saturating_duration_since(last).as_secs_f32() < GONE {
@@ -83,7 +72,6 @@ impl Glide {
         if all.len() < 3 || long < 0.012 {
             return None;
         }
-        // The first one tells what happened before the time that is measured.
         let sum = all[1..].iter().fold(Vector::ZERO, |sum, f| sum + f.1);
         let speed = sum * (1.0 / long);
         let much = speed.x.hypot(speed.y);
@@ -97,7 +85,6 @@ impl Glide {
         if let Some(v) = self.left_behind(now) {
             self.rolls = v;
         }
-        // A spring that never swings back, worked out exactly, so that slow frames change nothing.
         let (w, fade) = (self.pull, (-self.pull * dt).exp());
         let one = |left: f32, v: f32| {
             let k = v - w * left;
@@ -106,16 +93,16 @@ impl Glide {
         let (x, vx) = one(self.left.x, self.speed.x);
         let (y, vy) = one(self.left.y, self.speed.y);
         let mut by = Vector::new(x, y);
-        self.left = self.left - by;
+        self.left -= by;
         self.speed = Vector::new(vx, vy);
         if self.left.x.abs() + self.left.y.abs() < 0.5 && vx.abs() + vy.abs() < 30.0 {
-            by = by + self.left;
+            by += self.left;
             (self.left, self.speed) = (Vector::ZERO, Vector::ZERO);
         }
         if self.rolls != Vector::ZERO {
             let slower = (-dt / ROLLS).exp();
-            by = by + self.rolls * (ROLLS * (1.0 - slower));
-            self.rolls = self.rolls * slower;
+            by += self.rolls * (ROLLS * (1.0 - slower));
+            self.rolls *= slower;
             if self.rolls.x.hypot(self.rolls.y) < 14.0 {
                 self.rolls = Vector::ZERO;
             }
@@ -177,7 +164,6 @@ impl<M, T, R: renderer::Renderer> Widget<M, T, R> for Wheel<'_, M, T, R> {
                 }
                 return;
             }
-            // A press holds the page.
             Event::Mouse(mouse::Event::ButtonPressed(_)) => glide.stop(),
             Event::Window(window::Event::RedrawRequested(now)) if glide.moves() => {
                 let by = glide.step(*now);
@@ -264,7 +250,6 @@ mod tests {
     fn down(y: f32) -> Vector {
         Vector::new(0.0, -y)
     }
-    /// What each frame moves until it rests.
     fn run(g: &mut Glide, mut now: Instant) -> Vec<f32> {
         let mut all = Vec::new();
         while g.moves() {
@@ -302,7 +287,6 @@ mod tests {
         assert!(g.step(now + FRAME).y > 0.0);
     }
 
-    /// Fingers that move this far eight times, 8 ms apart, and then leave.
     fn swipe(px: f32) -> f32 {
         let (mut g, mut now) = (Glide::default(), Instant::now());
         for _ in 0..8 {

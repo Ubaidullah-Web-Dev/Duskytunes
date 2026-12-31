@@ -1,7 +1,3 @@
-//! Every keyboard shortcut. [`SHEET`] is the only place that says which key does what: the list on
-//! screen, the hints on the buttons and the keys themselves all read it. [`Own`] holds what the
-//! user changed about it.
-
 use crate::app::{App, Dialog, Message, Page, Pending};
 use crate::face::{self, Face};
 use crate::playback::ToastKind;
@@ -12,7 +8,6 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-/// What a key does. `true` goes backwards.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Act {
     Play,
@@ -54,11 +49,9 @@ pub enum Act {
 }
 
 impl Act {
-    /// Goes on while the key is held.
     fn repeats(self) -> bool {
         matches!(self, Act::Seek(_) | Act::Louder(_) | Act::Words(_))
     }
-    /// Also there in the mini player.
     fn small(self) -> bool {
         use Act::*;
         matches!(
@@ -79,14 +72,12 @@ impl Act {
 
 pub struct Row {
     pub what: &'static str,
-    /// Shown instead of all the keys, for the ones that belong together.
     short: &'static str,
     keys: &'static [(&'static str, Act)],
 }
 pub const NO_KEY: &str = "\u{2013}";
 
 impl Row {
-    /// Two spaces part keys that do different things, one space keys that are pressed together.
     pub fn shown(&self) -> String {
         let own = own();
         if !self.short.is_empty() && !self.keys.iter().any(|k| own.changed(k.0)) {
@@ -95,7 +86,6 @@ impl Row {
         if self.keys.iter().all(|k| own.key(k.0).is_empty()) {
             return String::new();
         }
-        // With "next, previous" the place of a missing key says which of them has none.
         let same = self.keys.iter().all(|k| k.1 == self.keys[0].1);
         let keys = self.keys.iter().map(|k| own.key(k.0)).filter(|k| !same || !k.is_empty());
         let keys = keys.map(|k| if k.is_empty() { NO_KEY } else { k });
@@ -104,19 +94,15 @@ impl Row {
     pub fn listed(&self) -> bool {
         !matches!(self.keys[0].1, Act::Statue(_)) || face::now() == Face::Lithic
     }
-    /// The usual keys, which also name the places where the user's own go. Empty where they
-    /// cannot be changed.
     pub fn places(&self) -> impl Iterator<Item = &'static str> {
         self.keys.iter().filter(|k| !fixed(k.1)).map(|k| k.0)
     }
 }
 
-/// Esc always gets one out of everything, and the digits belong together.
 fn fixed(act: Act) -> bool {
     matches!(act, Act::Close | Act::Tenth(_))
 }
 
-/// Keys the user chose, by the usual key for the same thing. An empty one is switched off.
 #[derive(Default)]
 pub struct Own(BTreeMap<&'static str, String>);
 
@@ -129,7 +115,6 @@ fn own_mut() -> RwLockWriteGuard<'static, Own> {
 }
 
 impl Own {
-    /// Takes over what was saved. What makes no sense any more is left out.
     fn from(saved: &Value) -> Self {
         let mut own = Self::default();
         for (place, key) in saved.as_object().into_iter().flatten() {
@@ -154,7 +139,6 @@ impl Own {
     fn find(&self, key: &str) -> Option<(&'static str, Act)> {
         usual().find(|k| self.key(k.0) == key).copied()
     }
-    /// Gives `key` to a place. If something else had it, that has none now and is returned.
     fn give(&mut self, place: &'static str, key: &str) -> Result<Option<Act>, &'static str> {
         if let Some(why) = taken(key).filter(|_| key != place) {
             return Err(why);
@@ -175,7 +159,6 @@ impl Own {
     }
 }
 
-/// Text fields need these. Undo is on one of them, and only works outside of a field.
 fn taken(key: &str) -> Option<&'static str> {
     let rest = key.strip_prefix("Ctrl ")?;
     let rest = rest.strip_prefix("Shift ").unwrap_or(rest);
@@ -186,7 +169,6 @@ fn place_of(key: &str) -> Option<&'static str> {
     usual().find(|k| k.0 == key && !fixed(k.1)).map(|k| k.0)
 }
 
-/// Reads the user's own keys at the start.
 pub fn wear(saved: &Value) {
     *own_mut() = Own::from(saved);
 }
@@ -199,7 +181,6 @@ pub fn changed(place: &str) -> bool {
 pub fn any_changed() -> bool {
     !own().0.is_empty()
 }
-/// What does this, in the words of the list.
 fn name_of(act: Act) -> &'static str {
     let rows = SHEET.iter().flat_map(|g| g.1);
     rows.into_iter().find(|r| r.keys.iter().any(|k| k.1 == act)).map_or("", |r| r.what)
@@ -327,21 +308,18 @@ fn usual() -> impl Iterator<Item = &'static (&'static str, Act)> {
     SHEET.iter().flat_map(|g| g.1).flat_map(|r| r.keys)
 }
 
-/// "Queue \u{b7} Q", for the hint on a button.
 pub fn hint(what: &str, act: Act) -> String {
     match key_of(act).as_str() {
         "" => what.into(),
         key => format!("{what} \u{b7} {key}"),
     }
 }
-/// The first key that does it. Empty if the user switched it off.
 pub fn key_of(act: Act) -> String {
     let own = own();
     let mut keys = usual().filter(|k| k.1 == act).map(|k| own.key(k.0));
     keys.find(|k| !k.is_empty()).unwrap_or_default().to_string()
 }
 
-/// How [`SHEET`] writes this combination.
 fn written(key: &Key, typed: &Key, physical: Physical, mods: Modifiers) -> Option<String> {
     if mods.logo() {
         return None;
@@ -378,8 +356,6 @@ fn written(key: &Key, typed: &Key, physical: Physical, mods: Modifiers) -> Optio
         }
         .to_string(),
         Key::Character(_) => {
-            // Symbols and digits sit elsewhere on other keyboards, so what counts is what was
-            // typed. A letter counts by its key, also where that types another alphabet.
             let sign = match typed.as_ref() {
                 Key::Character(t) if t.len() == 1 => {
                     t.chars().next().filter(|c| !c.is_ascii_alphabetic())
@@ -387,7 +363,6 @@ fn written(key: &Key, typed: &Key, physical: Physical, mods: Modifiers) -> Optio
                 _ => None,
             };
             match sign {
-                // Ctrl with the number row, on keyboards that type digits with Shift.
                 Some(c) if mods.control() && !c.is_ascii_digit() && c != ',' => {
                     Key::Character("\u{400}".into()).to_latin(physical)?.to_string()
                 }
@@ -409,7 +384,6 @@ fn written(key: &Key, typed: &Key, physical: Physical, mods: Modifiers) -> Optio
     Some(s + &name)
 }
 
-/// What this key press does. Shift is ignored where it has no meaning of its own.
 pub fn find(ev: &Event) -> Option<Act> {
     let Event::KeyPressed { key, modified_key, physical_key, modifiers, .. } = ev else {
         return None;
@@ -423,7 +397,6 @@ pub fn find(ev: &Event) -> Option<Act> {
     get(&name).or_else(|| get(&name.replacen("Shift ", "", 1)))
 }
 
-/// The key that was pressed, for choosing a new one. Shift or Ctrl alone is not one yet.
 fn pressed(ev: &Event) -> Option<String> {
     let Event::KeyPressed { key, modified_key, physical_key, modifiers, repeat: false, .. } = ev
     else {
@@ -432,7 +405,6 @@ fn pressed(ev: &Event) -> Option<String> {
     written(key, modified_key, *physical_key, *modifiers)
 }
 
-/// Works while typing too, so a text field must not take it.
 pub fn even_typing(ev: &Event) -> bool {
     let Event::KeyPressed { key, modifiers, .. } = ev else { return false };
     let types = !modifiers.control() && !modifiers.alt();
@@ -446,13 +418,11 @@ pub fn even_typing(ev: &Event) -> bool {
     );
     (!types || high) && !(moves && types) && !for_the_field(ev) && find(ev).is_some()
 }
-/// A key that belongs to the text field it is pressed in.
 pub fn for_the_field(ev: &Event) -> bool {
     pressed(ev).is_some_and(|k| taken(&k).is_some())
 }
 
 impl App {
-    /// The next key is for `place`: what it usually has, as in [`SHEET`].
     pub fn choose_key(&mut self, ev: &Event) -> Option<Task<Message>> {
         let place = self.settings.hearing?;
         let Event::KeyPressed { key, modifiers, .. } = ev else { return None };
@@ -474,7 +444,6 @@ impl App {
                         let from = format!("{new}, taken from \u{201c}{}\u{201d}", name_of(act));
                         (from, ToastKind::Info)
                     }
-                    // Keep listening for another one.
                     Err(why) => return Some(self.say(why, ToastKind::Error)),
                 }
             }
@@ -487,7 +456,6 @@ impl App {
         self.prefs.set("keys", own().saved());
         self.prefs.save();
     }
-    /// Back to the usual key, everywhere or in one place.
     pub fn usual_key(&mut self, place: Option<&'static str>) -> Task<Message> {
         let taken = {
             let mut own = own_mut();
@@ -594,7 +562,6 @@ impl App {
                 Message::Nav(p, if p == Page::Library { tab } else { json!({}) })
             }
 
-            // Everything from here on needs a song.
             Act::Like if playing => Message::ToggleLike,
             Act::Whole if playing => Message::Theatre(!self.theatre),
             Act::Video if playing => Message::Film(crate::ui::film::F::Toggle),
@@ -617,7 +584,6 @@ impl App {
         self.update(msg)
     }
 
-    /// The interface's own colours, the desktop's, then every skin.
     fn next_colours(&mut self, back: bool) -> Task<Message> {
         self.scan_skins();
         let mut all = vec![("own".to_string(), "its own".to_string())];
@@ -726,7 +692,6 @@ mod tests {
         for (key, act) in usual() {
             assert!(seen.insert(key, act).is_none(), "{key} is listed twice");
         }
-        // Text fields need these.
         for key in ["Ctrl A", "Ctrl C", "Ctrl V", "Ctrl X", "Ctrl \u{2190}"] {
             assert!(!seen.contains_key(&key), "{key} belongs to text fields");
         }
@@ -779,7 +744,6 @@ mod tests {
         assert_eq!(own.give("N", "J"), Ok(None));
         assert_eq!(own.find("J").map(|k| k.1), Some(Act::Next));
         assert_eq!(own.find("N").map(|k| k.1), None);
-        // Mute loses its key, and gets it back when Next goes back to the usual one.
         assert_eq!(own.give("N", "M"), Ok(Some(Act::Mute)));
         assert_eq!((own.key("M"), own.find("M").map(|k| k.1)), ("", Some(Act::Next)));
         assert_eq!(own.give("N", "N"), Ok(None));
@@ -801,14 +765,12 @@ mod tests {
         let odd = json!({ "5": "J", "Esc": "", "gone": "K", "L": 3, "H": "Ctrl V", "S": "F6" });
         assert_eq!(Own::from(&odd).0, BTreeMap::from([("S", "F6".to_string())]));
         assert!(Own::from(&json!(null)).0.is_empty());
-        // Two places with the same key: only one of them keeps it.
         let twice = Own::from(&json!({ "N": "J", "P": "J" }));
         assert_eq!(usual().filter(|k| twice.key(k.0) == "J").count(), 1);
     }
 
     #[test]
     fn keys_work_on_other_keyboards() {
-        // Russian, Arabic and Greek: the letter in that place.
         for (key, code, act) in [
             ("\u{43b}", Code::KeyK, Act::Play),
             ("\u{62d}", Code::KeyP, Act::Previous),
@@ -816,16 +778,13 @@ mod tests {
         ] {
             assert_eq!(find(&press(key, key, code, NONE)), Some(act));
         }
-        // French: digits need Shift, and Ctrl with the same key goes to a page.
         assert_eq!(find(&press("(", "5", Code::Digit5, Modifiers::SHIFT)), Some(Act::Tenth(5)));
         assert_eq!(
             find(&press("&", "&", Code::Digit1, Modifiers::CTRL)),
             Some(Act::Go(Page::Home))
         );
-        // Caps Lock, and Shift held for a key that has no second meaning.
         assert_eq!(find(&press("n", "N", Code::KeyN, NONE)), Some(Act::Next));
         assert_eq!(find(&press("n", "N", Code::KeyN, Modifiers::SHIFT)), Some(Act::Next));
-        // Symbols of the desktop's own shortcuts are not ours.
         assert_eq!(find(&press("n", "n", Code::KeyN, Modifiers::LOGO)), None);
         assert_eq!(find(&press("5", "%", Code::Digit5, Modifiers::SHIFT)), None);
     }

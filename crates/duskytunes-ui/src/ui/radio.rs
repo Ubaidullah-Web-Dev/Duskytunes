@@ -1,5 +1,3 @@
-//! The radio page, with stations from the Radio Browser directory.
-
 use super::frame::vscroll;
 use super::home::page_width;
 use super::kit::*;
@@ -17,7 +15,6 @@ const CELL: f32 = 296.0;
 
 #[derive(Default)]
 pub struct Radio {
-    /// Which request the page waits for. Replies to older ones are ignored.
     pub request: u64,
     pub input: String,
     pub query: String,

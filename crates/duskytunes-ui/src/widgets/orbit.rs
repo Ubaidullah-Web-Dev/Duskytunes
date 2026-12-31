@@ -1,6 +1,3 @@
-//! The dial of Cosmos: the cover in the middle, the song as a light that travels once around it, and
-//! the next songs as planets on their orbits. When a song ends, the next planet takes the middle.
-
 use super::fade::{still, Fade, QUICK};
 use super::glide::Glide;
 use super::scene::{scene, waits, Kind};
@@ -17,17 +14,13 @@ use iced::{
 };
 use std::time::Instant;
 
-/// Planets are laid out this large and scaled down from it.
 pub const PLANET: f32 = 88.0;
-/// For each planet: its orbit, where it starts (degrees), its size (both as parts of the cover's
-/// radius) and how fast it goes.
 const WAYS: [(f32, f32, f32, f32); 4] = [
     (1.72, -30.0, 0.47, 1.0),
     (1.36, 158.0, 0.33, 1.5),
     (1.72, 52.0, 0.34, 1.0),
     (1.72, 128.0, 0.28, 1.0),
 ];
-/// How far a planet travels in a second, in radians.
 const PACE: f32 = 0.022;
 
 pub struct Planet<'a> {
@@ -40,7 +33,6 @@ pub struct Planet<'a> {
 
 pub struct Orbit<'a> {
     pub key: String,
-    /// The radius of the cover, and how thick the lines are.
     pub radius: f32,
     pub thick: f32,
     pub middle: Element<'a, Message>,
@@ -49,12 +41,10 @@ pub struct Orbit<'a> {
     pub value: f64,
     pub run: f64,
     pub live: bool,
-    /// Gold, light, ink, paper.
     pub inks: [Color; 4],
     pub font: Font,
 }
 
-/// How much room it needs around a cover of this radius.
 pub fn room(radius: f32, thick: f32) -> f32 {
     (2.0 * (radius * 2.1 + 44.0 * thick)).ceil()
 }
@@ -81,7 +71,6 @@ impl Spring {
     }
 }
 
-/// Where something is: its orbit, its place on it, its size, and how visible it is.
 #[derive(Debug, Clone, Copy)]
 struct Pose {
     far: Spring,
@@ -95,7 +84,6 @@ impl Pose {
         let at = Spring::at;
         Pose { far: at(far), turn: at(deg.to_radians()), size: at(size), seen: at(1.0) }
     }
-    /// Where a new planet comes from.
     fn outside(i: usize) -> Pose {
         let mut p = Pose::way(i);
         p.far.at = 2.5;
@@ -124,9 +112,7 @@ struct State {
     keys: Vec<String>,
     poses: Vec<Pose>,
     hot: Vec<Fade>,
-    /// The middle: 0 at rest, 1 where the planet was that became it.
     came: Option<(Pose, Spring)>,
-    /// How far everything has travelled around.
     gone: f32,
     glide: Glide,
     held: bool,
@@ -155,7 +141,6 @@ impl State {
     }
 }
 
-/// Turns a new list of planets into where each of them comes from.
 fn follow(old: &[String], poses: &[Pose], new: &[String]) -> Vec<Pose> {
     let was = |k: &String| old.iter().position(|o| o == k).and_then(|i| poses.get(i));
     new.iter().enumerate().map(|(i, k)| was(k).copied().unwrap_or(Pose::outside(i))).collect()
@@ -165,7 +150,6 @@ impl Orbit<'_> {
     fn turned(&self, s: &State, i: usize) -> f32 {
         s.gone * WAYS[i % WAYS.len()].3
     }
-    /// Where a planet is now, from the middle, and its radius.
     fn planet(&self, s: &State, i: usize) -> (Vector, f32) {
         let mut p = s.poses[i];
         p.turn.at += self.turned(s, i);
@@ -179,7 +163,6 @@ impl Orbit<'_> {
         let v = p - b.center();
         self.max > 0.01 && (v.x.hypot(v.y) - self.dial()).abs() < 13.0 + 9.0 * self.thick
     }
-    /// How far along the song a place is.
     fn part(&self, b: Rectangle, p: Point) -> f64 {
         let v = p - b.center();
         (v.x.atan2(-v.y) as f64 / std::f64::consts::TAU).rem_euclid(1.0)
@@ -213,13 +196,11 @@ impl Widget<Message, Theme, Renderer> for Orbit<'_> {
             s.moves = true;
         }
         if s.keys != keys {
-            // Every orbit has its own speed, so what was travelled is settled before they change.
             for (i, p) in s.poses.iter_mut().enumerate() {
                 let to = keys.iter().position(|k| *k == s.keys[i]).unwrap_or(i);
                 p.turn.at += s.gone * (WAYS[i % WAYS.len()].3 - WAYS[to % WAYS.len()].3);
             }
             s.poses = follow(&s.keys, &s.poses, &keys);
-            // The short way round.
             for (i, p) in s.poses.iter_mut().enumerate() {
                 let to = Pose::way(i).turn.at;
                 let half = std::f32::consts::PI;
@@ -305,7 +286,6 @@ impl Widget<Message, Theme, Renderer> for Orbit<'_> {
             Event::Mouse(mouse::Event::CursorMoved { .. }) if s.held => {
                 if let Some(p) = cursor.land().position() {
                     let was = s.glide.at / self.max.max(0.001);
-                    // It cannot be pulled over the top from the end to the beginning.
                     let to = match self.part(b, p) {
                         to if to - was > 0.5 => 0.0,
                         to if was - to > 0.5 => 1.0,
@@ -339,7 +319,6 @@ impl Widget<Message, Theme, Renderer> for Orbit<'_> {
                             s.came = None;
                         }
                     }
-                    // Under the pointer they wait.
                     if over.is_none() {
                         s.gone += dt * PACE * s.glide.alive;
                     }
@@ -360,7 +339,6 @@ impl Widget<Message, Theme, Renderer> for Orbit<'_> {
         if over != s.over || (near || s.held) != (s.near.at > 0.5) && !s.moves {
             shell.request_redraw();
         }
-        // The planets only pass on what loads their covers.
         let mut all = tree.children.iter_mut().zip(layout.children());
         if let Some((t, l)) = all.next() {
             let m = self.middle.as_widget_mut();
@@ -439,7 +417,6 @@ impl Widget<Message, Theme, Renderer> for Orbit<'_> {
                 None => m.draw(t, r, theme, style, l, cursor, viewport),
             }
         }
-        // The name of the planet under the pointer.
         for (i, planet) in self.planets.iter().enumerate() {
             let k = s.hot[i].at;
             if k < 0.02 {

@@ -1,6 +1,3 @@
-//! The like button's heart. Liking a song plays an animation that belongs to the interface; at rest
-//! it is the plain icon.
-
 use super::fade::still;
 use super::icon::icon;
 use super::scene::{scene, Kind};
@@ -16,7 +13,6 @@ use std::time::{Duration, Instant};
 
 const UP: f32 = 0.72;
 const DOWN: f32 = 0.5;
-/// The picture reaches this many icon widths from the middle.
 const REACH: f32 = 1.7;
 
 thread_local! {
@@ -27,7 +23,6 @@ pub fn key(id: &str) -> u64 {
     BuildHasherDefault::<DefaultHasher>::default().hash_one(id)
 }
 
-/// The user just liked this. A rating that only arrives with the next song plays no animation.
 pub fn pressed(id: &str) {
     PRESSED.set(Some((key(id), Instant::now())));
 }
@@ -39,7 +34,6 @@ pub struct Heart {
     full: Color,
 }
 
-/// `full` is its colour once liked, before that it takes the colour of the text around it.
 pub fn heart(id: &str, on: bool, size: f32, full: Color) -> Heart {
     Heart { key: key(id), on, size, full }
 }
@@ -114,7 +108,6 @@ impl<M> Widget<M, Theme, Renderer> for Heart {
     ) {
         let (s, b) = (tree.state.downcast_ref::<State>(), layout.bounds());
         if s.t >= 1.0 {
-            // The filled icon alone would be smaller than the outline.
             let line = if self.on { self.full } else { style.text_color };
             let mut one = |name: &str| {
                 let i = icon(name, self.size).color(line);

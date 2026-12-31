@@ -1,5 +1,3 @@
-//! Context menus and dialogs.
-
 use super::float;
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message, Spot};
@@ -8,19 +6,14 @@ use crate::widgets::{label, shade};
 use iced::widget::{column, container, mouse_area, opaque, row, space, stack, text as para};
 use iced::{Center, Color, Fill};
 
-/// Where a menu goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hung {
     pub x: f32,
-    /// Its top edge, or its bottom edge if it opens upwards.
     pub y: f32,
     pub up: bool,
-    /// The point it grows out of, from 0 to 1 over its width and height.
     pub from: (f32, f32),
 }
 
-/// Hangs a menu of this size from what opened it: below a button, above it where there is no room,
-/// beside it in a rail of this width at the left. Without a button it opens at the pointer.
 pub fn hang(s: Spot, (w, h): (f32, f32), win: iced::Size, rail: f32) -> Hung {
     const GAP: f32 = 6.0;
     const EDGE: f32 = 8.0;
@@ -34,7 +27,6 @@ pub fn hang(s: Spot, (w, h): (f32, f32), win: iced::Size, rail: f32) -> Hung {
     } else {
         let (above, below) = (s.at.y - gap, s.at.y + b.height + gap);
         let up = below + h > win.height - EDGE && above > win.height - below;
-        // On the right half of the window it lines up with the button's right side.
         let right = s.button.is_some() && mid_x > win.width / 2.0;
         let x = if right { s.at.x + b.width - w } else { s.at.x };
         (x, if up { above } else { below }, up)
@@ -109,7 +101,6 @@ pub fn view(app: &App) -> El<'_> {
     }
 }
 
-/// Catches clicks outside the menu. While it closes the page can be used again.
 fn catcher<'a>(tint: Color, msg: Message, closing: bool) -> El<'a> {
     let tint = shade(tint, closing);
     if closing {
@@ -135,12 +126,10 @@ pub fn modal<'a>(app: &'a App, scrim: f32, close: Message, front: impl Into<El<'
             .into(),
         None => space().into(),
     };
-    // Without the blurred picture the page would show through, so cover it more.
     let tint = alpha(l.scrim(), if app.backdrop.is_some() { scrim } else { 0.72 });
     stack![behind, catcher(tint, close, false), front.into()].width(Fill).height(Fill).into()
 }
 
-/// A small, soft picture of the window. Stretched out, it looks like a blur.
 pub fn soften(shot: iced::window::Screenshot) -> Option<iced::widget::image::Handle> {
     let (w, h) = (shot.size.width, shot.size.height);
     let full = image::RgbaImage::from_raw(w, h, shot.rgba.to_vec())?;
@@ -162,10 +151,8 @@ fn menu<'a>(
     let rows: El = if all > h {
         super::frame::vscroll(l, "menu", rows).into()
     } else {
-        // The lines of some frames are thicker than others, but there is as much room above as below.
         container(rows).height(Fill).align_y(Center).into()
     };
-    // A list of choices is as wide as its button.
     let w = match m.from.button {
         Some(b) if b.width > 110.0 => b.width.max(float::menu_w() * 0.8),
         _ => float::menu_w(),
@@ -327,7 +314,6 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog, closing: bool) -> El<'a> {
         Dialog::Channels => 460f32.min(app.size.width - 48.0),
         _ => 360.0,
     };
-    // The bar of a window reaches almost to its edge.
     let around = if crate::face::now() == crate::face::Face::Desktop { 8.0 } else { 24.0 };
     let body = float::frame(l, true, container(body).padding(around)).width(wide);
     stack![

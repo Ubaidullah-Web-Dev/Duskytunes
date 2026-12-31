@@ -1,6 +1,3 @@
-//! Saving a song from the stream Duskytunes would play. YouTube sometimes refuses yt-dlp where
-//! playing still works, and a download over a bad connection goes on where it stopped.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -12,23 +9,17 @@ use tokio::process::Command;
 
 use crate::downloads::DownloadFormat;
 
-/// Google slows down one long request, so ask piece by piece.
 const PIECE: u64 = 4 * 1024 * 1024;
-/// Longer than any song or concert should be.
 const LARGEST: u64 = 2 * 1024 * 1024 * 1024;
-/// How often in a row nothing may arrive before somebody should look at the connection.
 const TRIES: u32 = 2;
 
 #[derive(Debug, PartialEq)]
 pub enum Failed {
-    /// The link is refused or too old. A new one may work.
     Link,
-    /// The connection is gone.
     Network,
     Other(String),
 }
 
-/// What is here of a file already.
 pub struct Part {
     pub path: PathBuf,
     pub have: u64,
@@ -40,8 +31,6 @@ impl Part {
     }
 }
 
-/// Downloads the rest of `part` from `url`. `progress` hears how many bytes are there, and how
-/// many there will be.
 pub async fn fetch(
     url: &str,
     headers: &HashMap<String, String>,
@@ -110,7 +99,6 @@ async fn piece(
             }
             *total = Some(size);
         }
-        // No pieces here: it sends everything, from the start.
         200 => {
             file.set_len(0).await.map_err(|e| Failed::Other(e.to_string()))?;
             file.rewind().await.map_err(|e| Failed::Other(e.to_string()))?;
@@ -138,13 +126,11 @@ async fn piece(
     file.flush().await.map_err(|e| Failed::Other(e.to_string()))
 }
 
-/// `bytes 0-99/1234` as where it starts and how large the whole file is.
 fn content_range(value: &str) -> Option<(u64, u64)> {
     let (range, size) = value.strip_prefix("bytes ")?.split_once('/')?;
     Some((range.split_once('-')?.0.parse().ok()?, size.parse().ok()?))
 }
 
-/// Turns the raw stream into the file that is kept, `audio.<ext>` in the same folder.
 pub async fn convert(raw: &Path, format: DownloadFormat) -> Result<PathBuf, String> {
     let codec = codec_of(raw).await?;
     let (ext, args) = recipe(&codec, format).ok_or(format!("Unknown audio format: {codec}"))?;
@@ -156,7 +142,7 @@ pub async fn convert(raw: &Path, format: DownloadFormat) -> Result<PathBuf, Stri
         .args(["-map", "0:a:0", "-vn", "-map_metadata", "-1", "-threads", "1"])
         .args(args)
         .arg(&out);
-    // Only async-signal-safe operations execute between fork and exec.
+    // SAFETY: only async-signal-safe operations execute between fork and exec.
     unsafe {
         command.pre_exec(|| {
             libc::nice(10);
@@ -192,7 +178,6 @@ async fn run(mut command: Command) -> Result<String, String> {
     Err(format!("FFmpeg: {}", said.lines().last().unwrap_or("no reason given")))
 }
 
-/// The file's ending and what FFmpeg has to do. What is already in the wanted format is copied.
 fn recipe(codec: &str, format: DownloadFormat) -> Option<(&'static str, &'static [&'static str])> {
     const COPY: &[&str] = &["-c:a", "copy"];
     Some(match (format, codec) {
@@ -204,7 +189,6 @@ fn recipe(codec: &str, format: DownloadFormat) -> Option<(&'static str, &'static
         (DownloadFormat::Original, _) => return None,
         (DownloadFormat::Mp3, _) => ("mp3", &["-c:a", "libmp3lame", "-b:a", "320k"]),
         (DownloadFormat::Opus, _) => ("opus", &["-c:a", "libopus", "-b:a", "160k"]),
-        // The source has lost more than 24 bits could show, so they would only take up space.
         (DownloadFormat::Flac, _) => ("flac", &["-c:a", "flac", "-sample_fmt", "s16"]),
     })
 }
@@ -216,7 +200,6 @@ mod tests {
     use std::sync::Arc;
     use tokio::io::AsyncReadExt;
 
-    /// A server for one file. `answer` gets the number of the request and the range asked for.
     async fn server(
         answer: impl Fn(u32, u64, u64) -> Vec<u8> + Send + Sync + 'static,
     ) -> (String, Arc<AtomicU32>) {
@@ -266,7 +249,6 @@ mod tests {
         let sent = bytes.clone();
         let (url, count) = server(move |n, a, b| {
             let all = (b - a + 1) as usize;
-            // The first answer breaks off after 1000 bytes.
             part(&sent, a, if n == 0 { 1000 } else { all }, all)
         })
         .await;
@@ -307,7 +289,6 @@ mod tests {
         .await;
         let mut part = Part::new(&to);
         assert_eq!(fetch(&url, &HashMap::new(), &mut part, |_, _| ()).await, Err(Failed::Link));
-        // Nothing of the first file may end up in the second.
         assert_eq!((part.have, part.total), (0, None));
         fetch(&url, &HashMap::new(), &mut part, |_, _| ()).await.unwrap();
         assert!(std::fs::read(&to).unwrap() == second);
@@ -317,7 +298,6 @@ mod tests {
     async fn another_link_goes_on_with_what_is_there() {
         let bytes = song();
         let mut part = Part::new(&tempfile::tempdir().unwrap().keep().join("raw"));
-        // The first link dies after one piece.
         let sent = bytes.clone();
         let (url, _) = server(move |n, a, b| match n {
             0 => super::tests::part(&sent, a, (b - a + 1) as usize, (b - a + 1) as usize),

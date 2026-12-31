@@ -1,9 +1,4 @@
 //! Spotify provider state, held for the daemon.
-//!
-//! A thin wrapper around [`duskytunes_spotify::SpotifyProvider`] plus the currently signed-in
-//! [`duskytunes_spotify::Client`], behind a [`tokio::sync::RwLock`] so many readers (playback,
-//! browsing) share one client. The daemon adds the actual command methods on top of this (see the
-//! `## Daemon wiring` section of `crates/spotify/README.md`); this file deliberately wires none.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,9 +7,6 @@ use anyhow::Result;
 use duskytunes_spotify::{Client, SpotifyProvider};
 use tokio::sync::RwLock;
 
-/// Which catalogue the browsing commands (search, home, library, album, artist, playlist) read
-/// from. YouTube Music and Spotify are peers: the queue may hold tracks from both, told apart by
-/// their ids (`spotify:track:…` vs a video id), and playback of either goes through the one mpv.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
@@ -46,12 +38,10 @@ impl Provider {
 
 pub const SPOTIFY_TRACK_PREFIX: &str = "spotify:track:";
 
-/// True for any id the daemon minted for a Spotify item (`spotify:<kind>:<base62>`).
 pub fn is_spotify_id(id: &str) -> bool {
     id.starts_with("spotify:")
 }
 
-/// The bare base62 id of a Spotify track id, or None for anything else.
 pub fn spotify_track_id(id: &str) -> Option<&str> {
     id.strip_prefix(SPOTIFY_TRACK_PREFIX).filter(|s| !s.is_empty())
 }
@@ -61,29 +51,22 @@ pub const SC_USER_PREFIX: &str = "sc:user:";
 pub const SC_PLAYLIST_PREFIX: &str = "sc:playlist:";
 pub const SC_SYSTEM_PREFIX: &str = "sc:system:";
 
-/// True for any id the daemon minted for a SoundCloud item (`sc:<kind>:<num>`). SoundCloud tracks
-/// stream over plain HTTPS (an HLS m3u8), not the Spotify FIFO — see `AppState::resolve`.
 pub fn is_sc_id(id: &str) -> bool {
     id.starts_with("sc:")
 }
 
-/// The numeric id of a SoundCloud track id (`sc:track:<num>`), or None for anything else.
 pub fn sc_track_id(id: &str) -> Option<u64> {
     id.strip_prefix(SC_TRACK_PREFIX)?.parse().ok()
 }
 
-/// The numeric id of a SoundCloud user id (`sc:user:<num>`).
 pub fn sc_user_id(id: &str) -> Option<u64> {
     id.strip_prefix(SC_USER_PREFIX)?.parse().ok()
 }
 
-/// The numeric id of a SoundCloud playlist/album id (`sc:playlist:<num>`).
 pub fn sc_playlist_id(id: &str) -> Option<u64> {
     id.strip_prefix(SC_PLAYLIST_PREFIX)?.parse().ok()
 }
 
-/// The permalink of a SoundCloud system-playlist id (`sc:system:<permalink>`) — a curated/charts
-/// playlist keyed by permalink rather than a numeric id. `None` for anything else.
 pub fn sc_system_id(id: &str) -> Option<&str> {
     id.strip_prefix(SC_SYSTEM_PREFIX).filter(|s| !s.is_empty())
 }
@@ -93,52 +76,35 @@ pub const TIDAL_ARTIST_PREFIX: &str = "tidal:artist:";
 pub const TIDAL_ALBUM_PREFIX: &str = "tidal:album:";
 pub const TIDAL_PLAYLIST_PREFIX: &str = "tidal:playlist:";
 
-/// True for any id the daemon minted for a TIDAL item (`tidal:<kind>:<id>`). TIDAL tracks stream
-/// over plain HTTPS, either a progressive file or a DASH presentation written to disk, so they take
-/// the same mpv path SoundCloud does rather than the Spotify FIFO.
 pub fn is_tidal_id(id: &str) -> bool {
     id.starts_with("tidal:")
 }
 
-/// The numeric id of a TIDAL track id (`tidal:track:<num>`), or None for anything else.
 pub fn tidal_track_id(id: &str) -> Option<u64> {
     id.strip_prefix(TIDAL_TRACK_PREFIX)?.parse().ok()
 }
 
-/// The numeric id of a TIDAL artist id (`tidal:artist:<num>`).
 pub fn tidal_artist_id(id: &str) -> Option<u64> {
     id.strip_prefix(TIDAL_ARTIST_PREFIX)?.parse().ok()
 }
 
-/// The numeric id of a TIDAL album id (`tidal:album:<num>`).
 pub fn tidal_album_id(id: &str) -> Option<u64> {
     id.strip_prefix(TIDAL_ALBUM_PREFIX)?.parse().ok()
 }
 
-/// The uuid of a TIDAL playlist id (`tidal:playlist:<uuid>`). TIDAL keys playlists by uuid rather
-/// than a number, so this one stays a string.
 pub fn tidal_playlist_id(id: &str) -> Option<&str> {
     id.strip_prefix(TIDAL_PLAYLIST_PREFIX).filter(|s| !s.is_empty())
 }
 
 const RECOVERY_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Owns the Spotify sign-in, the current client and the catalogue selector. Construct once with the
-/// daemon's data directory; `spotify` credentials land under `<data_dir>/spotify`.
 pub struct SpotifyState {
     provider: SpotifyProvider,
     client: RwLock<Option<Arc<Client>>>,
     last_recovery: parking_lot::Mutex<Option<std::time::Instant>>,
-    /// Set when the stored credentials were refused for a reason no retry fixes (out
-    /// of region, revoked). Recovery then stays off until a sign-in or sign-out, instead of
-    /// reconnecting librespot once per cooldown for an account that can never play.
     refused: std::sync::atomic::AtomicBool,
-    /// Serialises session restores so an on-demand recovery never runs a second librespot
-    /// connect against the same cached credentials while the startup restore is mid-flight.
     recover_lock: tokio::sync::Mutex<()>,
     selected: parking_lot::RwLock<Provider>,
-    /// The signed-in account streams from Spotify itself. A free one's songs play from their
-    /// match on YouTube Music.
     premium: std::sync::atomic::AtomicBool,
 }
 
@@ -155,7 +121,6 @@ impl SpotifyState {
         }
     }
 
-    /// The catalogue the browsing commands read from right now.
     pub fn selected(&self) -> Provider {
         *self.selected.read()
     }
@@ -163,7 +128,6 @@ impl SpotifyState {
     pub fn premium(&self) -> bool {
         self.premium.load(std::sync::atomic::Ordering::Relaxed)
     }
-    /// Whether `id` plays through librespot's FIFO rather than from a URL.
     pub fn pipes(&self, id: &str) -> bool {
         is_spotify_id(id) && self.premium()
     }
@@ -176,35 +140,26 @@ impl SpotifyState {
         *self.selected.write() = p;
     }
 
-    /// Whether browsing should go to Spotify: selected AND signed in. Selected without a session
-    /// is the sign-in state the client shows, not a catalogue.
     pub async fn browsing_spotify(&self) -> bool {
         self.selected() == Provider::Spotify && self.status().await
     }
 
-    /// Whether browsing should go to SoundCloud. SoundCloud is guest-only (no account), so this
-    /// is just the selection — there is no sign-in gate like [`Self::browsing_spotify`].
     pub fn browsing_soundcloud(&self) -> bool {
         self.selected() == Provider::Soundcloud
     }
 
-    /// Whether browsing should go to TIDAL. Unlike SoundCloud there is no guest catalogue, so the
-    /// caller still has to check that a session exists before it asks for anything.
     pub fn browsing_tidal(&self) -> bool {
         self.selected() == Provider::Tidal
     }
 
-    /// Whether a credential file exists to restore from (no network).
     pub fn stored(&self) -> bool {
         self.provider.stored()
     }
 
-    /// Whether a usable client exists.
     pub async fn status(&self) -> bool {
         self.client().await.is_some()
     }
 
-    /// The signed-in client, cloned out for use without holding the lock.
     pub async fn client(&self) -> Option<Arc<Client>> {
         if let Some(client) = self.live_client().await {
             return Some(client);
@@ -237,7 +192,6 @@ impl SpotifyState {
         true
     }
 
-    /// A session that is both present and still connected; drops (and logs) one that died.
     async fn live_client(&self) -> Option<Arc<Client>> {
         let live = {
             let guard = self.client.read().await;
@@ -248,8 +202,6 @@ impl SpotifyState {
             }
         };
         if live.is_none() {
-            // Drops a session librespot invalidated; `restore_locked` serialises actual
-            // (re)connects so this never races a connect in flight.
             let dead = self.client.write().await.take();
             if dead.is_some() {
                 tracing::warn!("spotify: the session was invalidated; treating as signed out");
@@ -258,17 +210,11 @@ impl SpotifyState {
         live
     }
 
-    /// Restore a client from cached credentials. Returns whether one was restored (or was
-    /// already live). Serialized on `recover_lock`: a startup restore still connecting and an
-    /// on-demand recovery racing over one credential cache is how a good session gets
-    /// invalidated — and under the lock the restore we waited for may already have landed, in
-    /// which case this simply returns true.
     pub async fn restore(&self) -> Result<bool> {
         let _guard = self.recover_lock.lock().await;
         self.restore_locked().await
     }
 
-    /// The caller holds `recover_lock`.
     async fn restore_locked(&self) -> Result<bool> {
         if self.live_client().await.is_some() {
             return Ok(true);
@@ -287,8 +233,6 @@ impl SpotifyState {
         }
     }
 
-    /// Run the OAuth flow. `on_url` receives the authorization URL to hand to the client; on success
-    /// the resulting client is stored, and a fresh credential lifetime arms recovery again.
     pub async fn sign_in<F>(&self, on_url: F) -> Result<()>
     where
         F: FnOnce(String) + Send + 'static,
@@ -300,7 +244,6 @@ impl SpotifyState {
         Ok(())
     }
 
-    /// Forget the cached credentials and drop the current client.
     pub async fn sign_out(&self) {
         self.provider.sign_out();
         *self.client.write().await = None;
@@ -310,7 +253,6 @@ impl SpotifyState {
     }
 }
 
-/// Whether a failed restore is about the account itself rather than the connection.
 fn retry_cannot_fix(e: &anyhow::Error) -> bool {
     use duskytunes_spotify::{SignInFailure, SignInProblem};
     matches!(

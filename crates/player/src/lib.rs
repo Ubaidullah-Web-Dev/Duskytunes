@@ -1,6 +1,3 @@
-//! libmpv wrapper. YouTube-agnostic: takes a fully-resolved URL + headers, never
-//! a videoId. Gapless via mpv's internal playlist (1-track lookahead fed by the orchestrator).
-
 pub mod video;
 
 use std::collections::HashMap;
@@ -15,38 +12,22 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 pub enum Error {
     #[error("{}", friendly_error(.0))]
     Mpv(#[from] libmpv2::Error),
-    /// mpv refused a chain carrying the pitch filter, which means this libmpv was built without
-    /// librubberband. Its own answer is `Raw(-9)`, so it needs saying in words: this one reaches
-    /// the user as a toast.
     #[error("Pitch shifting isn't available in this build")]
     NoPitchFilter,
 }
 
-/// Events pumped from mpv's event thread.
 #[derive(Debug, Clone)]
 pub enum PlayerEvent {
     Position(f64),
     Duration(f64),
-    /// Playback started or stopped, emitted only on a real change.
-    ///
-    /// Derived from mpv's `pause` **and** `idle-active`, because `pause` alone is a trap: it starts
-    /// out `false` and a `loadfile` doesn't touch it, so starting a track sets `false` → `false`
-    /// and fires **no** property event at all. `idle-active` is the one that actually flips when a
-    /// file starts (and when the playlist runs dry). Anything reading playback state off `pause`
-    /// alone never hears that a track began, and only recovers on a manual pause/unpause.
     Playing(bool),
-    /// One track finished normally (EOF) — orchestrator advances the queue.
     TrackEnded,
-    /// One track died (end-file with error, e.g. its URL 403'd). mpv may have auto-advanced
-    /// into the next playlist entry or gone idle — the orchestrator asks [`Player::is_idle`].
     TrackFailed(String),
     Error(String),
 }
 
-/// mpv end-file reasons (from `mpv_end_file_reason`).
 const EOF: i32 = 0;
 
-/// User-facing message for a failed track — raw mpv codes ("Raw(-13)") mean nothing to users.
 fn friendly_error(e: &libmpv2::Error) -> String {
     use libmpv2::mpv_error;
     match e {
@@ -92,32 +73,20 @@ impl Default for ParametricEq {
     }
 }
 
-/// The user-tunable audio effects the Sound dialog drives (spec section 7). Applied as one mpv
-/// `af` chain alongside the loudness gain; `speed` is mpv's `speed` property, not part of the
-/// chain. Serialized `{speed, semitones, reverb, bass, width}` for the socket — `bass_db` is
-/// `bass` on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AudioFx {
-    /// Tempo multiplier, 0.25–2.0 (mpv `speed`: time-stretch, pitch preserved).
     pub speed: f64,
-    /// Pitch shift in semitones, −12..=12, via the rubberband filter.
     pub semitones: i32,
-    /// Reverb depth 0..1: scales the echo decays; 0 omits the filter.
     pub reverb: f64,
-    /// Bass shelf gain, −6..+12 dB; 0 omits the filter.
     #[serde(rename = "bass")]
     pub bass_db: f64,
-    /// Stereo width 0..1; 0 omits the filter.
     pub width: f64,
     #[serde(default)]
     pub eq: ParametricEq,
-    /// Output level in dB, −12..+12, on top of the automatic headroom.
     #[serde(default)]
     pub preamp: f64,
-    /// Lower the level before boosting, so loud parts do not clip.
     #[serde(default = "yes")]
     pub headroom: bool,
-    /// For headphones, 0 to 1: how much of each side the other ear hears, like with speakers.
     #[serde(default)]
     pub crossfeed: f64,
 }
@@ -127,7 +96,6 @@ fn yes() -> bool {
 }
 
 impl AudioFx {
-    /// How far the equaliser and the bass shelf lift the loudest part of the spectrum, in dB.
     pub fn boost(&self) -> f64 {
         let bands: Vec<_> = self.eq.bands.iter().filter(|b| b.gain != 0.0).collect();
         let eq = self.eq.enabled && !bands.is_empty();
@@ -142,8 +110,6 @@ impl AudioFx {
             })
             .fold(0.0, f64::max)
     }
-    /// The level everything starts from. Most of a boost is taken off here and the limiter handles
-    /// the few peaks left. Taking all of it off would just make the music quieter.
     pub fn level(&self) -> f64 {
         self.preamp - if self.headroom { self.boost() * HEADROOM } else { 0.0 }
     }
@@ -152,7 +118,6 @@ impl AudioFx {
 const HEADROOM: f64 = 0.65;
 const RATE: f64 = 48_000.0;
 
-/// |H| in dB of a two-pole filter at `hz`.
 fn response(b: [f64; 3], a: [f64; 3], hz: f64) -> f64 {
     let w = std::f64::consts::TAU * hz / RATE;
     let size = |c: [f64; 3]| {
@@ -162,14 +127,12 @@ fn response(b: [f64; 3], a: [f64; 3], hz: f64) -> f64 {
     };
     10.0 * (size(b) / size(a)).log10()
 }
-/// ffmpeg's `equalizer` with `t=q`.
 fn peak_db(band: &EqBand, hz: f64) -> f64 {
     let w = std::f64::consts::TAU * band.frequency / RATE;
     let (k, amp) = (w.sin() / (2.0 * band.q), 10f64.powf(band.gain / 40.0));
     let mid = -2.0 * w.cos();
     response([1.0 + k * amp, mid, 1.0 - k * amp], [1.0 + k / amp, mid, 1.0 - k / amp], hz)
 }
-/// ffmpeg's `bass` as [`af_chain`] sets it up.
 fn shelf_db(gain: f64, hz: f64) -> f64 {
     if gain == 0.0 {
         return 0.0;
@@ -186,8 +149,6 @@ const BASS_HZ: f64 = 110.0;
 const BASS_Q: f64 = 0.6;
 
 impl Default for AudioFx {
-    /// Everything off: speed 1×, no pitch shift, no effects — the same filterless path playback
-    /// took before the Sound dialog existed.
     fn default() -> Self {
         AudioFx {
             speed: 1.0,
@@ -203,7 +164,6 @@ impl Default for AudioFx {
     }
 }
 
-/// One libmpv core and the thread that reads its events.
 struct Deck {
     mpv: Arc<Mpv>,
     stop: Arc<AtomicBool>,
@@ -220,10 +180,6 @@ impl Drop for Deck {
     }
 }
 
-/// The player: one mpv core, and a second one only once a crossfade needs it. Everything below
-/// speaks to the deck that is *on air*; the other only ever fades out. Each deck's event loop runs
-/// on a dedicated OS thread and pumps [`PlayerEvent`]s, while its deck is on air, into a channel
-/// taken once via [`Player::take_events`].
 pub struct Player {
     decks: parking_lot::RwLock<[Option<Deck>; 2]>,
     on_air: Arc<AtomicUsize>,
@@ -233,26 +189,18 @@ pub struct Player {
     /// Event-driven mirror of mpv `idle-active`. Lifecycle code must not synchronously query mpv
     /// from the async event pump: that can race/stall during pause and gapless transitions.
     idle_active: Arc<AtomicBool>,
-    /// `(loudness gain dB, audio-fx)`. mpv's `af` is one global chain, so everything that writes
-    /// to it — the loudness gain and every effect in [`AudioFx`] — has to be re-applied together:
-    /// a bare `set_property("af", ...)` from any one of them would drop the others' filters.
     af: parking_lot::Mutex<(Option<f64>, AudioFx)>,
     level: Arc<Level>,
     looping: AtomicBool,
 }
 
-/// What the volume is made of: the slider, the sleep timer's fade, and which fade is running.
 struct Level {
-    /// `(slider as mpv's volume, how much of it the sleep timer leaves)`.
     set: parking_lot::Mutex<(f64, f64)>,
-    /// Goes up by one to cancel a running crossfade.
     fade: AtomicU64,
-    /// A crossfade is setting the volumes, step by step.
     fading: AtomicBool,
 }
 
 impl Level {
-    /// mpv's `volume` for a deck heard at `gain` (0–1). mpv cubes the property.
     fn at(&self, gain: f64) -> f64 {
         let (slider, duck) = *self.set.lock();
         slider * (gain * duck).clamp(0.0, 1.0).cbrt()
@@ -260,11 +208,8 @@ impl Level {
 }
 
 impl Player {
-    /// Create a player with a disk audio cache under `cache_dir`.
     pub fn new(cache_dir: &str) -> Result<Self, Error> {
         let (tx, rx) = unbounded_channel();
-        // mpv starts idle. `load()` flips this eagerly after a successful loadfile command and the
-        // observed `idle-active` property remains authoritative thereafter.
         let player = Player {
             decks: parking_lot::RwLock::new([None, None]),
             on_air: Arc::new(AtomicUsize::new(0)),
@@ -294,8 +239,6 @@ impl Player {
             libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
         }
 
-        // mpv's own scripts are for its window, and each costs memory and a thread. If this mpv
-        // does not know an option, play anyway.
         let mpv = Mpv::with_initializer(|init| {
             for (name, value) in [
                 ("load-scripts", "no"),
@@ -308,12 +251,9 @@ impl Player {
                 ("load-positioning", "no"),
                 ("load-commands", "no"),
                 ("load-context-menu", "no"),
-                // Ten minutes of music either way; the default is sized for video.
                 ("demuxer-max-bytes", "16MiB"),
                 ("demuxer-max-back-bytes", "8MiB"),
-                // mpv sets 4 MiB aside for the download alone. A song needs far less.
                 ("curl-buffer-size", "512KiB"),
-                // Weak connections need more than the usual five tries.
                 ("curl-max-retries", "12"),
             ] {
                 let _ = init.set_option(name, value);
@@ -322,7 +262,7 @@ impl Player {
             init.set_option("ao", "null")?;
             Ok(())
         })?;
-        mpv.set_property("vid", "no")?; // audio only
+        mpv.set_property("vid", "no")?;
         mpv.set_property("gapless-audio", "yes")?;
         mpv.set_property("cache", "yes")?;
         mpv.set_property("cache-on-disk", "yes")?;
@@ -346,15 +286,11 @@ impl Player {
         Ok(Deck { mpv, stop, thread: Some(thread) })
     }
 
-    /// The core on air.
     fn mpv(&self) -> Arc<Mpv> {
         let decks = self.decks.read();
         decks[self.on_air.load(Ordering::Acquire)].as_ref().expect("a deck is on air").mpv.clone()
     }
 
-    /// Start `url` on the other deck and let the two songs overlap for `secs`: the new one is the
-    /// current track from here on, for every method and event. The old one fades out by itself and
-    /// is let go; [`Self::load`], pausing, seeking and stopping cut it short.
     pub fn crossfade(
         &self,
         url: &str,
@@ -392,7 +328,6 @@ impl Player {
             Ok(())
         };
         if let Err(e) = begin() {
-            // The old song is still playing, untouched.
             self.on_air.store(old, Ordering::Release);
             self.af.lock().0 = before;
             return Err(e);
@@ -403,8 +338,6 @@ impl Player {
         let spawned = std::thread::Builder::new().name("crossfade".into()).spawn(move || {
             let mine = || level.fade.load(Ordering::Acquire) == turn;
             let step = std::time::Duration::from_millis(30);
-            // The new song may still be loading. Keep the old one at its level until it can be
-            // heard.
             let asked = std::time::Instant::now();
             while mine()
                 && asked.elapsed().as_secs() < 4
@@ -423,7 +356,6 @@ impl Player {
                 }
                 std::thread::sleep(step);
             }
-            // It was cancelled, so something else controls both players now.
             if mine() {
                 level.fading.store(false, Ordering::Release);
                 let _ = from.command("stop", &[]);
@@ -435,7 +367,6 @@ impl Player {
         Ok(())
     }
 
-    /// End a running crossfade now: the song on air at its own level, the other silent.
     fn cut(&self) {
         self.level.fade.fetch_add(1, Ordering::AcqRel);
         self.level.fading.store(false, Ordering::Release);
@@ -446,20 +377,17 @@ impl Player {
         let _ = self.mpv().set_property("volume", self.level.at(1.0));
     }
 
-    /// Let go of the second core. For when crossfading is turned off.
     pub fn drop_spare(&self) {
         self.cut();
         let spare = self.decks.write()[1 - self.on_air.load(Ordering::Acquire)].take();
         drop(spare);
     }
 
-    /// How much of the volume is left, 0–1, under the slider: the sleep timer's fade.
     pub fn duck(&self, left: f64) -> Result<(), Error> {
         self.level.set.lock().1 = left.clamp(0.0, 1.0);
         self.show_level()
     }
 
-    /// The slider moved. A running crossfade reads it on its next step by itself.
     fn show_level(&self) -> Result<(), Error> {
         if !self.level.fading.load(Ordering::Acquire) {
             self.mpv().set_property("volume", self.level.at(1.0))?;
@@ -467,14 +395,10 @@ impl Player {
         Ok(())
     }
 
-    /// Take the event receiver (once).
     pub fn take_events(&mut self) -> Option<UnboundedReceiver<PlayerEvent>> {
         self.events.take()
     }
 
-    /// Load and play a fresh URL, replacing the playlist. `title` names the stream for mpv
-    /// (and so for the PipeWire node); without it mpv uses the URL, which for a signed
-    /// googlevideo link puts the whole token into the audio graph.
     pub fn load(
         &self,
         url: &str,
@@ -488,44 +412,31 @@ impl Player {
         self.set_gain(gain_db)?;
         self.mpv()
             .command("loadfile", &[&quoted(url), "replace", "-1", &file_options(title, options)])?;
-        // Close→pause can happen before mpv's property notification reaches the event thread.
-        // Mark the session loaded immediately so background lifecycle can never mistake that tiny
-        // transition window for an empty player. The observed property corrects this on failure/EOF.
+        // Close→pause can happen before mpv's property notification reaches the event thread. Mark the
+        // session loaded immediately so background lifecycle can never mistake that tiny transition
+        // window for an empty player.
         self.idle_active.store(false, Ordering::Release);
         Ok(())
     }
 
-    /// Append the next track for a gapless transition (the one-track lookahead).
-    ///
-    /// Note: mpv's `http-header-fields`/`user-agent` are global properties, so appended tracks
-    /// inherit the currently-set headers. Ordinary direct-URL streams do not require per-track
-    /// cookies; upload-specific headers are handled before a track is loaded.
     pub fn enqueue(&self, url: &str, title: &str) -> Result<(), Error> {
         self.mpv().command("loadfile", &[&quoted(url), "append", "-1", &title_option(title)])?;
         Ok(())
     }
 
-    /// Clear the mpv playlist (e.g. when the user jumps to a new track).
     pub fn clear_playlist(&self) -> Result<(), Error> {
         self.mpv().command("playlist-clear", &[])?;
         Ok(())
     }
 
-    /// True when mpv has nothing loaded (playlist exhausted or the last load failed). The
-    /// orchestrator uses this after a track ends/fails to tell "gaplessly advanced into the
-    /// lookahead" apart from "stalled — load the next track explicitly".
     pub fn is_idle(&self) -> bool {
         self.mpv().get_property::<bool>("idle-active").unwrap_or(true)
     }
 
-    /// The title mpv reports for the current file (the per-file `force-media-title` once set).
     pub fn media_title(&self) -> Option<String> {
         self.mpv().get_property::<String>("media-title").ok()
     }
 
-    /// Cheap event-driven loaded-media state for background lifecycle decisions. Unlike
-    /// [`Self::is_idle`], this never takes mpv's core lock and therefore cannot turn a transient
-    /// property-query failure during Pause into a false "nothing loaded" result.
     pub fn has_loaded_media(&self) -> bool {
         !self.idle_active.load(Ordering::Acquire)
     }
@@ -541,13 +452,9 @@ impl Player {
         Ok(())
     }
 
-    /// Stop the current mpv session without destroying the player. Used only for an explicit
-    /// application quit: unlike Pause, Stop means there is no resumable background session.
     pub fn stop(&self) -> Result<(), Error> {
         self.cut();
         self.mpv().command("stop", &[])?;
-        // The observed idle-active event remains authoritative, but flip eagerly so shutdown and
-        // lifecycle code cannot race the event thread during an explicit quit.
         self.idle_active.store(true, Ordering::Release);
         Ok(())
     }
@@ -558,21 +465,16 @@ impl Player {
         Ok(())
     }
 
-    /// Loop the current file seamlessly (repeat-one). mpv restarts the file at EOF *without*
-    /// emitting end-file, so the queue logic upstream never advances while this is on — by design.
     pub fn set_loop_file(&self, on: bool) -> Result<(), Error> {
         self.looping.store(on, Ordering::Relaxed);
         self.mpv().set_property("loop-file", if on { "inf" } else { "no" })?;
         Ok(())
     }
 
-    /// Read the current mpv position for an explicit state snapshot. This is intentionally not
-    /// used by the event pump; it is a low-frequency recovery path for newly opened or stale UIs.
     pub fn position(&self) -> Option<f64> {
         self.mpv().get_property::<f64>("time-pos").ok().filter(|p| p.is_finite())
     }
 
-    /// The codec, bits a second and sample rate of what is being decoded.
     pub fn decoding(&self) -> (Option<String>, Option<f64>, Option<i64>) {
         let mpv = self.mpv();
         (
@@ -582,25 +484,19 @@ impl Player {
         )
     }
 
-    /// Absolute seek in seconds.
     pub fn seek(&self, position_secs: f64) -> Result<(), Error> {
         self.cut();
         self.mpv().command("seek", &[&position_secs.to_string(), "absolute"])?;
         Ok(())
     }
 
-    /// Set output volume (0–100). The slider percent is perceptual, not mpv's raw scale:
-    /// mpv cubes its `volume` property (gain = (v/100)³), which makes a 10-step drag near
-    /// the bottom jump ~18 dB while the same drag near the top moves ~3 dB. Map the percent
-    /// onto a 60 dB loudness range instead (see [`perceptual_to_mpv`]), so steps stay roughly
-    /// the same size and the bottom of the slider is actually quiet rather than just near-floor.
+    /// Set output volume (0–100).
     pub fn set_volume(&self, volume: i64) -> Result<(), Error> {
         self.level.set.lock().0 = perceptual_to_mpv(volume);
         self.show_level()
     }
 
     fn apply_headers(&self, headers: &HashMap<String, String>) -> Result<(), Error> {
-        // User-Agent has its own mpv property; everything else joins http-header-fields.
         if let Some(ua) = headers.get("User-Agent").or_else(|| headers.get("user-agent")) {
             self.mpv().set_property("user-agent", ua.as_str())?;
         }
@@ -614,35 +510,18 @@ impl Player {
         Ok(())
     }
 
-    /// Apply a per-track loudness gain (dB) as an mpv `volume` audio filter. Kept
-    /// YouTube-agnostic: the caller computes the gain from `loudnessDb` (see `state::loudness_gain`);
-    /// this just applies whatever dB it's handed.
-    ///
-    /// `af` is a **global** mpv property, not a per-playlist-entry one, so a gaplessly-advanced
-    /// track keeps whatever the last [`Self::load`] set. The orchestrator has to call this itself
-    /// on a gapless advance or every track after the first plays at the first track's gain.
     // Note: set on advance, so the head of a gapless track carries the old gain for the event
-    // round-trip (a few ms) and the filter chain reinits mid-stream. If that ever clicks audibly,
-    // keep one labelled filter (`af=@gain:lavfi=[volume=0dB]`) and retune it with `af-command`.
+    // round-trip (a few ms) and the filter chain reinits mid-stream.
     pub fn set_gain(&self, gain_db: Option<f64>) -> Result<(), Error> {
         self.af.lock().0 = gain_db;
         self.apply_af()
     }
 
-    /// Tempo, 0.25–2.0. Pitch is unaffected: `audio-pitch-correction` (mpv's default) time-stretches
-    /// rather than resamples, so this is Metrolist's `PlaybackParameters.speed` exactly.
     pub fn set_speed(&self, speed: f64) -> Result<(), Error> {
         self.mpv().set_property("speed", speed.clamp(0.25, 2.0))?;
         Ok(())
     }
 
-    /// Apply the full [`AudioFx`] set. Speed is mpv's own `speed` property; the pitch shift and
-    /// the reverb/bass/width filters share the one `af` chain, applied together with the loudness
-    /// gain. Pitch is the only part that can fail — a libmpv built without librubberband rejects
-    /// the whole chain — so a rejection rolls the fx back to what was playing and re-applies it,
-    /// exactly as the old pitch setter did, and surfaces [`Error::NoPitchFilter`] to the user.
-    // Note: native `rubberband` only. If a Windows/macOS build ever turns up without it, wire the
-    // `lavfi=[rubberband=pitch=...]` fallback here.
     pub fn set_fx(&self, fx: &AudioFx) -> Result<(), Error> {
         self.set_speed(fx.speed)?;
         let previous = std::mem::replace(&mut self.af.lock().1, *fx);
@@ -664,15 +543,8 @@ impl Player {
     }
 }
 
-/// The whole `af` chain: loudness gain with the headroom, then the [`AudioFx`] filters in order —
-/// equaliser, pitch (rubberband), reverb (`aecho`), bass shelf (`bass`), stereo width
-/// (`extrastereo`), headphone blend (`crossfeed`) — and a limiter where something is boosted. Empty when
-/// nothing is in play, so the default path stays exactly the filterless one it was before any of
-/// this existed. Each effect is omitted at its neutral value, so a lone gain or a lone reverb is
-/// just that one filter.
 fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
     let mut chain = Vec::new();
-    // Rounded to two decimals, so tiny changes do not rebuild the filter.
     let level = (fx.level() * 100.0).round() / 100.0;
     let start = gain_db.unwrap_or(0.0) + level;
     if gain_db.is_some() || level != 0.0 {
@@ -691,7 +563,6 @@ fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
         }
     }
     if fx.semitones != 0 {
-        // Semitones → frequency multiplier (equal temperament).
         chain.push(format!(
             "{}=pitch-scale={}",
             pitch_filter(),
@@ -699,8 +570,6 @@ fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
         ));
     }
     if fx.reverb > 0.0 {
-        // Three taps at 40/80/120 ms; their decays fall 0.4/0.3/0.2 at full depth, scaled down
-        // toward silence as the depth drops.
         chain.push(format!(
             "lavfi=[aecho=0.8:0.9:40|80|120:{}|{}|{}]",
             0.4 * fx.reverb,
@@ -712,15 +581,12 @@ fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
         chain.push(format!("lavfi=[bass=g={}:f={BASS_HZ}:w={BASS_Q}]", fx.bass_db));
     }
     if fx.width > 0.0 {
-        // Widens only what differs between left and right. Voices in the middle and mono sound
-        // stay as they are.
         chain.push(format!("lavfi=[extrastereo=m={}:c=0]", 1.0 + fx.width));
     }
     if fx.crossfeed > 0.0 {
         chain.push(format!("lavfi=[crossfeed=strength={}:level_in=1]", 0.6 * fx.crossfeed));
     }
     if level > 0.0 || fx.boost() > 0.0 || fx.width > 0.0 {
-        // A limiter for the last few peaks.
         chain.push("lavfi=[alimiter=limit=0.97:attack=5:release=80:level=0:latency=1]".into());
     }
     // Otherwise ffmpeg starts one thread per core for each filter, for almost no work.
@@ -731,9 +597,6 @@ fn af_chain(gain_db: Option<f64>, fx: &AudioFx) -> String {
 }
 const ONE_THREAD: &str = ":o=[threads=1]";
 
-/// Test seam. Set it to reproduce a libmpv built without librubberband: mpv then rejects the whole
-/// `af` chain, loudness gain included, which is the failure [`Player::set_fx`] rolls back from.
-/// A machine that has the filter can't reach that path any other way. Not compiled into the app.
 #[cfg(test)]
 static NO_RUBBERBAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -757,10 +620,6 @@ fn event_loop(
     // synchronously on its core lock, so asking it from the app's async event pump can stall that
     // pump exactly when mpv is busiest (a gapless transition opening the next stream) — and a
     // stalled pump stops draining mpv's events, so track-end is never handled and playback wedges.
-    // These arrive as events; nothing has to ask.
-    //
-    // mpv reports the initial value of an observed property immediately, so both are seeded here
-    // before anything is loaded: `pause: false`, `idle-active: true` ⇒ not playing.
     let mut paused = false;
     let mut idle = true;
     let mut playing = false;
@@ -797,23 +656,16 @@ fn event_loop(
                     }
                     Event::EndFile(reason) => match reason as i32 {
                         EOF => Some(PlayerEvent::TrackEnded),
-                        // STOP/QUIT/REDIRECT are deliberate (loadfile replace, shutdown) — ignore.
-                        // ERROR never reaches this arm: libmpv2 surfaces end-file-with-error as
-                        // Err from wait_event (see below).
                         _ => None,
                     },
                     _ => None,
                 };
-                // The song that is fading out reports nothing.
                 let heard = on_air.load(Ordering::Acquire) == me;
                 if let Some(e) = out.filter(|_| heard) {
-                    // Receiver dropped ⇒ player gone ⇒ stop the thread.
                     if tx.send(e).is_err() {
                         break;
                     }
                 }
-                // A gapless advance never touches either property, so no spurious stop/start is
-                // emitted between tracks.
                 let now = !paused && !idle;
                 if now != playing {
                     playing = now;
@@ -837,30 +689,14 @@ fn event_loop(
     }
 }
 
-/// Quote a filename/URL for mpv's command parser.
-///
-/// libmpv2's `command` builds one space-joined string and hands it to `mpv_command_string`, which
-/// splits it back apart on whitespace. So `loadfile /music/My music/a, b.mp3 replace` reaches mpv
-/// as six arguments and fails with INVALID_PARAMETER (-4) — which is every local file whose path
-/// has a space in it. Inside double quotes mpv only treats `\` specially, so escaping those two
-/// characters is the whole job (verified against libmpv: quotes, commas, `$` and backslashes all
-/// round-trip byte for byte through `playlist/0/filename`).
 fn quoted(arg: &str) -> String {
     format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Per-file `force-media-title` for `loadfile`'s options argument. Two parsers see it: the
-/// command-string parser (libmpv2 joins the args into one line) needs the token quoted, and the
-/// comma-separated option list inside needs the value length-prefixed (`%len%...`), which takes
-/// any bytes verbatim. A per-file option also leaves the gapless lookahead's title untouched.
 fn title_option(title: &str) -> String {
     quoted(&format!("force-media-title=%{}%{}", title.len(), title))
 }
 
-/// The per-file options argument: the media title plus any extra `key=value` pairs (a raw PCM
-/// FIFO's demuxer settings), comma-joined inside one quoted token.
-/// The option that lets a file begin `secs` in. A seek right after `loadfile` is refused: mpv only
-/// takes one once the file is open.
 pub fn starting_at(secs: f64) -> String {
     format!("start={secs:.3}")
 }
@@ -877,14 +713,9 @@ fn file_options(title: &str, extra: &[String]) -> String {
     quoted(&list)
 }
 
-/// Slider percent → mpv `volume` value, over a 60 dB range. mpv applies gain = (v/100)³,
-/// i.e. 60·log10(v/100) dB, so v = 100·10^(−(1−s/100)^1.5) yields −60·(1−s/100)^1.5 dB:
-/// 50% is −21 dB, 25% is −39 dB, 1% is −59 dB. 0 stays a hard mute.
-///
-/// The 1.5 exponent buys the low end its range without moving anyone's saved setting much
-/// (the old linear-in-dB curve put 50% at −20 dB, this one at −21). Steps are 0.9 dB at the
-/// quiet end and 0.3 dB near the top, which is the right way round: fine control is wanted
-/// where a dB is loud, and the bottom of the slider needs to reach somewhere quiet.
+/// Slider percent → mpv `volume` value, over a 60 dB range. mpv applies gain = (v/100)³, i.e.
+/// 60·log10(v/100) dB, so v = 100·10^(−(1−s/100)^1.5) yields −60·(1−s/100)^1.5 dB: 50% is −21
+/// dB, 25% is −39 dB, 1% is −59 dB. 0 stays a hard mute.
 fn perceptual_to_mpv(percent: i64) -> f64 {
     if percent <= 0 {
         return 0.0;
@@ -896,8 +727,6 @@ fn perceptual_to_mpv(percent: i64) -> f64 {
 mod tests {
     use super::{af_chain, perceptual_to_mpv, quoted, AudioFx};
 
-    /// Two tones on a real libmpv: the second takes over at once for every caller, both sound for a
-    /// while, and the first ends without its end being reported.
     #[test]
     fn a_crossfade_overlaps_two_songs() {
         use super::{Player, PlayerEvent};
@@ -926,7 +755,6 @@ mod tests {
         assert_eq!(volume(&two), 100.0);
         assert!(one.get_property::<bool>("idle-active").unwrap(), "the old song was let go");
         assert!(p.has_loaded_media());
-        // Another one right behind it, cut short by a pause: back on the first deck, at full level.
         p.crossfade(&tone(880, 60), &none, None, "three", &[], 5.0).unwrap();
         wait(500);
         p.crossfade(&tone(220, 60), &none, None, "four", &[], 5.0).unwrap();
@@ -945,20 +773,15 @@ mod tests {
 
     #[test]
     fn chain_builds_each_effect() {
-        // Every lavfi filter runs on one thread; without that said, for reading:
         let plain = |gain, fx: &AudioFx| {
             let c = af_chain(gain, fx);
             assert_eq!(c.matches("lavfi=[").count(), c.matches(super::ONE_THREAD).count(), "{c}");
             c.replace(super::ONE_THREAD, "")
         };
-        // All off: the filterless path is preserved exactly.
         assert_eq!(plain(None, &AudioFx::default()), "");
-        // Gain alone.
         assert_eq!(plain(Some(-3.5), &AudioFx::default()), "lavfi=[volume=-3.5dB]");
-        // Pitch alone: one semitone up is the twelfth root of two, an octave up is ×2.
         assert_eq!(plain(None, &fx(0.0, 0.0, 0.0, 12)), "rubberband=pitch-scale=2");
         assert!(plain(None, &fx(0.0, 0.0, 0.0, 1)).ends_with("1.0594630943592953"));
-        // Reverb alone: decays 0.4/0.3/0.2 scaled by the depth.
         assert_eq!(
             plain(None, &fx(1.0, 0.0, 0.0, 0)),
             "lavfi=[aecho=0.8:0.9:40|80|120:0.4|0.3|0.2]"
@@ -967,14 +790,11 @@ mod tests {
             plain(None, &fx(0.5, 0.0, 0.0, 0)),
             "lavfi=[aecho=0.8:0.9:40|80|120:0.2|0.15|0.1]"
         );
-        // Bass alone.
         assert_eq!(plain(None, &fx(0.0, -8.0, 0.0, 0)), "lavfi=[bass=g=-8:f=110:w=0.6]");
-        // Width alone, and the limiter behind it.
         assert_eq!(
             plain(None, &fx(0.0, 0.0, 0.5, 0)),
             format!("lavfi=[extrastereo=m=1.5:c=0],{LIMIT}")
         );
-        // Everything at once, in chain order: gain, pitch, reverb, bass, width.
         assert_eq!(
             plain(Some(-6.0), &fx(1.0, -6.0, 0.5, -12)),
             "lavfi=[volume=-6dB],rubberband=pitch-scale=0.5,\
@@ -989,7 +809,6 @@ mod tests {
 
     #[test]
     fn a_boost_makes_its_own_room() {
-        // The filters' own curves: full gain at the band, nothing far from it.
         let band = super::EqBand { frequency: 1000.0, gain: 6.0, q: 1.0 };
         assert!((super::peak_db(&band, 1000.0) - 6.0).abs() < 1e-6);
         assert!(super::peak_db(&band, 60.0).abs() < 0.1);
@@ -1002,33 +821,24 @@ mod tests {
         fx.eq.bands[10].gain = 6.0;
         assert!((fx.boost() - 6.0).abs() < 0.05, "{}", fx.boost());
         assert!((fx.level() + 6.0 * super::HEADROOM).abs() < 0.05);
-        // Neighbours add up.
         fx.eq.bands[11].gain = 6.0;
         assert!(fx.boost() > 8.0);
         assert!(af_chain(None, &fx).ends_with(&format!("{LIMIT}{}", super::ONE_THREAD)));
         fx.headroom = false;
         assert_eq!(fx.level(), 0.0);
-        // Cuts need no room and no limiter.
         fx.headroom = true;
         fx.eq.bands.iter_mut().for_each(|b| b.gain = -3.0);
         assert_eq!(fx.boost(), 0.0);
         assert!(!af_chain(None, &fx).contains("alimiter"));
-        // What older versions saved is still read.
         let old = r#"{"speed":1,"semitones":0,"reverb":0,"bass":4,"width":0}"#;
         let old: AudioFx = serde_json::from_str(old).unwrap();
         assert!(old.headroom && old.preamp == 0.0 && old.crossfeed == 0.0);
     }
 
-    /// A convenience constructor: every field but the four under test at its neutral value.
     fn fx(reverb: f64, bass_db: f64, width: f64, semitones: i32) -> AudioFx {
         AudioFx { semitones, reverb, bass_db, width, ..AudioFx::default() }
     }
 
-    /// Everything above is string-building; this drives a real libmpv and reads `af` back out of
-    /// it, because the questions that matter ("is the gain still in the chain", "what does mpv keep
-    /// when it rejects a chain") are answered by mpv, not by us. Nothing is played, so no audio
-    /// device is opened. One test rather than four: `NO_RUBBERBAND` is process-global and cargo
-    /// runs tests in parallel.
     #[test]
     fn mpv_keeps_the_gain_through_pitch_changes_and_failures() {
         use super::{AudioFx, Error, Player, NO_RUBBERBAND};
@@ -1040,7 +850,6 @@ mod tests {
         let af = || p.mpv().get_property::<String>("af").unwrap();
         let pitch = |semitones| AudioFx { semitones, ..AudioFx::default() };
 
-        // 1. Loudness normalization, then a pitch round trip. The gain has to survive both steps.
         p.set_gain(Some(-7.7)).unwrap();
         assert!(af().contains("volume=-7.7dB"), "gain missing: {}", af());
         p.set_fx(&pitch(2)).unwrap();
@@ -1050,34 +859,25 @@ mod tests {
         assert!(af().contains("volume=-7.7dB"), "reset dropped the gain: {}", af());
         assert!(!af().contains("rubberband"), "pitch 0 left a filter behind: {}", af());
 
-        // 2. Gapless advance: the orchestrator retunes the gain for the next track. A pitch the
-        // user set must not fall out of the chain when it does.
         p.set_fx(&pitch(-5)).unwrap();
         p.set_gain(Some(-2.5)).unwrap();
         assert!(af().contains("volume=-2.5dB"), "retune missed: {}", af());
         assert!(af().contains("rubberband"), "retune dropped the pitch: {}", af());
         p.set_fx(&pitch(0)).unwrap();
 
-        // 3. A libmpv without librubberband. mpv rejects the chain wholesale, so this is also the
-        // case where loudness normalization could silently disappear.
         let before = af();
         NO_RUBBERBAND.store(true, Ordering::Relaxed);
         let err = p.set_fx(&pitch(3)).unwrap_err();
         NO_RUBBERBAND.store(false, Ordering::Relaxed);
-        // The user is told, in words. mpv's own answer is `Raw(-9)`, which says nothing.
         assert!(matches!(err, Error::NoPitchFilter), "rejection must surface: {err}");
         assert_eq!(err.to_string(), "Pitch shifting isn't available in this build");
-        // mpv never applied the bad chain, and the rollback re-applied the good one either way.
         assert_eq!(af(), before, "a rejected pitch changed the live chain");
         assert!(af().contains("volume=-2.5dB"), "normalization lost: {}", af());
-        // And the rolled-back state is clean: the next per-track retune is gain-only.
         p.set_gain(Some(-4.0)).unwrap();
-        let after = af(); // mpv hands the chain back in its own escaped form, hence `contains`
+        let after = af();
         assert!(after.contains("volume=-4dB"), "retune after a rejection failed: {after}");
         assert!(!after.contains("rubberband"), "stored pitch survived the rollback: {after}");
 
-        // 4. The reverb/bass/width filters reach the live chain and mpv accepts their syntax
-        // (set_property would error otherwise — this is the only proof they parse on this build).
         p.set_gain(None).unwrap();
         p.set_fx(&AudioFx {
             reverb: 1.0,
@@ -1111,12 +911,9 @@ mod tests {
 
     #[test]
     fn paths_survive_mpvs_command_parser() {
-        // The bug this exists for: a space used to end the argument.
         assert_eq!(quoted("/music/My music/a, b.mp3"), "\"/music/My music/a, b.mp3\"");
-        // Only backslash and double quote mean anything inside the quotes.
         assert_eq!(quoted(r#"/m/say "hi".mp3"#), r#""/m/say \"hi\".mp3""#);
         assert_eq!(quoted(r"C:\Music\x.mp3"), r#""C:\\Music\\x.mp3""#);
-        // A stream URL is unchanged apart from the wrapper.
         assert_eq!(quoted("https://x/y?a=1&b=2"), "\"https://x/y?a=1&b=2\"");
     }
 
@@ -1146,13 +943,10 @@ mod tests {
     #[test]
     fn volume_curve() {
         let db = |s| 60.0 * (perceptual_to_mpv(s) / 100.0).log10();
-        assert_eq!(perceptual_to_mpv(0), 0.0); // hard mute, not just very quiet
+        assert_eq!(perceptual_to_mpv(0), 0.0);
         assert_eq!(perceptual_to_mpv(100), 100.0);
         assert!((db(50) + 21.21).abs() < 0.01);
-        // The point of the curve: 1% has somewhere to go. The old 40 dB range bottomed out
-        // here, which left anyone listening quietly pinned to the floor.
         assert!((db(1) + 59.10).abs() < 0.01);
-        // Monotonic, and finer steps at the loud end than the quiet one.
         assert!((1..=100).all(|s| perceptual_to_mpv(s) > perceptual_to_mpv(s - 1)));
         assert!(db(100) - db(99) < db(2) - db(1));
     }

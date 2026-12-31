@@ -128,7 +128,7 @@ fn album_from(uri: &str, album: &AlbumMessage) -> Album {
         cover: cover(album),
         cover_large: cover_large(album),
         release_type: release_type(album.type_()),
-        year: album.date.as_ref().map(|date| date.year()).unwrap_or(0),
+        year: album.date.as_ref().map(librespot_protocol::metadata::Date::year).unwrap_or(0),
         track_count: track_ids(album).len() as u32,
         release_date: album
             .date

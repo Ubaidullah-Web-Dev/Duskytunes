@@ -1,5 +1,3 @@
-//! The track table. Only rows near the visible part are built, so long lists stay fast.
-
 use super::home::page_width;
 use super::kit::*;
 use crate::app::{text, App, MenuFor, Message};
@@ -27,8 +25,6 @@ impl Default for Opts {
     }
 }
 
-/// The rows to build: the visible ones plus some extra, which also covers the page header above the
-/// table.
 pub fn window(n: usize, row_h: f32, scroll: f32, view_h: f32) -> Range<usize> {
     let first = ((scroll - 600.0) / row_h).floor().max(0.0) as usize;
     let count = ((view_h + 1200.0) / row_h).ceil() as usize;

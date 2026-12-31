@@ -1,5 +1,3 @@
-//! Lithic's Home page.
-
 use super::frame::{hscroll, vscroll};
 use super::kit::*;
 use super::viz::Shape;
@@ -24,7 +22,6 @@ pub fn greeting(hour: u32) -> &'static str {
 }
 
 const SIDE: f32 = 40.0;
-/// Wider than this the page stops growing and stays centred.
 pub const WIDEST: f32 = 1480.0;
 const TOP: f32 = 16.0;
 const SEARCH_H: f32 = 44.0;
@@ -204,7 +201,6 @@ fn picture(app: &App, h: f32) -> El<'_> {
     let pic_shape = pic.shape;
     let pic = pic.view(h);
     let paper = l.p.paper;
-    // Wide pictures are dimmed more than the sun, because text runs over them.
     let (edge, words) = if pic_shape == Shape::Helios { (0.82, 0.62) } else { (0.94, 0.84) };
     let small = w < 760.0;
     let (edge, words, far) = if small { (0.95, 0.88, 0.45) } else { (edge, words, 0.0) };
@@ -254,7 +250,6 @@ fn picture(app: &App, h: f32) -> El<'_> {
 }
 
 pub const MAT: f32 = 12.0;
-/// The cover in a cut stone frame, standing on two steps where the statue would be.
 pub fn on_plinth<'a>(l: &Look, pic: El<'a>, wide: f32) -> El<'a> {
     let slab = |w: f32, h: f32, top: Color, foot: Color| {
         container(space()).width(w).height(h).style(move |_| {
@@ -378,7 +373,6 @@ fn hero(app: &App) -> El<'_> {
     column![song, line, acts].spacing(22).width(wide).into()
 }
 
-/// Placeholders for the shelves. They stand still, so a waiting page uses no CPU.
 pub fn waiting(app: &App) -> El<'_> {
     let l = &app.look;
     let block = |w: f32, h: f32| {
@@ -634,17 +628,14 @@ fn see_all(s: &Value) -> Option<Message> {
     (!more.is_empty()).then(|| Message::Nav(crate::app::Page::List, p))
 }
 
-/// A row of the home page on a page of its own. `row`: its name, or "@" and what it is.
 pub fn on_a_page(row: &str, title: &str) -> Message {
     Message::Nav(crate::app::Page::List, json!({ "title": title, "row": row }))
 }
-/// The page a row of the home page leads to: what the service has for it, or else all we have.
 pub fn whole(s: &Value) -> Option<Message> {
     let n = s.get("items").and_then(Value::as_array).map_or(0, Vec::len);
     let title = text(s, "title");
     see_all(s).or_else(|| (n >= 5 && !title.is_empty()).then(|| on_a_page(title, title)))
 }
-/// Whom the listener follows, or without an account whom they hear most.
 pub fn all_artists(app: &App) -> Option<Message> {
     if app.signed_in() && app.pb.provider == "youtube" {
         return Some(Message::Nav(crate::app::Page::Library, json!({ "tab": "artists" })));

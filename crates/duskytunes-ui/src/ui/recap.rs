@@ -1,6 +1,3 @@
-//! The recap of a week, a month or a year: how long, what and when. Its share cards are drawn in
-//! `sheet`.
-
 use super::frame::hscroll;
 use super::kit::*;
 use super::media::{centred, scroll};
@@ -20,7 +17,6 @@ const NIGHT: [usize; 7] = [22, 23, 0, 1, 2, 3, 4];
 
 #[derive(Default)]
 pub struct Recap {
-    /// `week`, `2026-12` or `2026`. Empty until the page is opened.
     pub period: String,
     pub data: Option<Value>,
     error: String,
@@ -29,7 +25,6 @@ pub struct Recap {
 #[derive(Debug, Clone)]
 pub enum R {
     Period(String),
-    /// Plays the top songs from this one on.
     Play(usize),
     Artist(usize),
     Share,
@@ -52,7 +47,6 @@ const MONTHS: [&str; 12] = [
 fn month(period: &str) -> Option<&'static str> {
     MONTHS.get(period.get(5..7)?.parse::<usize>().ok()?.checked_sub(1)?).copied()
 }
-/// `December 2026`
 pub fn name(period: &str) -> String {
     match month(period) {
         Some(m) => format!("{m} {}", &period[..4]),
@@ -70,7 +64,6 @@ fn some(n: i64, one: &str) -> String {
     format!("{} {one}{}", grouped(n), if n == 1 { "" } else { "s" })
 }
 
-/// `2 days and 5 hours`
 fn span(secs: i64) -> String {
     let (d, h, m) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
     let parts = match (d, h, m) {
@@ -95,7 +88,6 @@ fn share(of: &[i64], which: &[usize]) -> i64 {
     let part: i64 = which.iter().filter_map(|h| of.get(*h)).sum();
     part * 100 / all.max(1)
 }
-/// What kind of listener this is, and why.
 pub fn kind(hours: &[i64]) -> (&'static str, String) {
     let range = |a: usize, b: usize| (a..b).collect::<Vec<_>>();
     let kinds = [
@@ -116,12 +108,10 @@ pub fn listener(d: &Value) -> &'static str {
     kind(&hours(d)).0
 }
 
-/// "2026" is a year. "week" is as long, but isn't one.
 fn is_year(period: &str) -> bool {
     period.len() == 4 && period.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// How it stands next to the period before.
 fn compared(d: &Value) -> Option<String> {
     let (period, today) = (text(d, "period"), text(d, "today"));
     let (now, before) = (num(d, "secs"), num(d, "before"));
@@ -135,7 +125,6 @@ fn compared(d: &Value) -> Option<String> {
         let m = MONTHS.iter().position(|m| Some(*m) == month(period))?;
         MONTHS[(m + 11) % 12].to_string()
     };
-    // Not finished yet, so more or less would say nothing.
     if today.starts_with(period) {
         return Some(format!("All of {last} had {}.", some(before / 60, "minute")));
     }
@@ -147,7 +136,6 @@ fn compared(d: &Value) -> Option<String> {
     })
 }
 
-/// Every day of the month, or every month of the year, with what was heard in it.
 fn along(d: &Value) -> Vec<Bar> {
     let period = text(d, "period");
     let heard: Vec<(&str, i64)> = arr(d, "days")
@@ -216,7 +204,6 @@ fn day_before(day: &str) -> String {
     };
     format!("{y:04}-{m:02}-{d:02}")
 }
-/// `2026-12-06` as `6 Dec`.
 fn written(day: &str) -> String {
     let n = day.get(8..).unwrap_or_default().trim_start_matches('0');
     format!("{n} {}", month(day).map_or("", |m| &m[..3]))
@@ -236,7 +223,6 @@ impl App {
         }
         match res {
             Ok(d) => {
-                // Opened on the first of the month, there is only the last one to look at.
                 let last = arr(&d, "months").first().and_then(Value::as_str);
                 let first_look = self.recap.data.is_none() && num(&d, "plays") == 0;
                 if let Some(last) = last.filter(|_| first_look) {
@@ -303,13 +289,11 @@ fn chips<'a>(app: &App, d: &Value) -> El<'a> {
 }
 
 fn sheet<'a>(l: &crate::ui::kit::Look, n: usize, what: impl Into<El<'a>>) -> El<'a> {
-    // These two have only a line above, so nothing has to keep away from an edge.
     let side = if matches!(face::now(), Face::Minimal | Face::Magazine) { 0.0 } else { 20.0 };
     let body = container(what).padding([20.0, side]).width(Fill);
     crate::ui::settings::page::surface(l, n, false, body)
 }
 
-/// The bar behind a row shows how much of the first one it has.
 fn ranked<'a>(app: &App, part: f32, what: impl Into<El<'a>>) -> El<'a> {
     let l = &app.look;
     let filled = ((part * 1000.0) as u16).clamp(1, 1000);
@@ -343,7 +327,6 @@ pub fn view(app: &App) -> El<'_> {
     let two = wide >= 760.0;
     let ink = l.p.ink;
 
-    // --- the number
     let minutes = num(d, "secs") / 60;
     let digits = grouped(minutes).len() as f32;
     let share =
@@ -419,7 +402,6 @@ pub fn view(app: &App) -> El<'_> {
         column![count, facts].spacing(24).into()
     };
 
-    // --- songs and artists
     let title =
         |s: &str| label(s.to_string()).font(theme::display()).size(theme::head(fs::XL)).color(ink);
     let rank = |i: usize| {
@@ -481,7 +463,6 @@ pub fn view(app: &App) -> El<'_> {
         column![songs, artists].spacing(28).into()
     };
 
-    // --- when
     let look = || Inks {
         ink,
         quiet: l.ink_muted(),

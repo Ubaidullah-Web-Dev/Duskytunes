@@ -1,14 +1,5 @@
-//! Catalogue types.
-//!
-//! Every struct here is the tolerant shape: TIDAL adds fields without warning and omits others per
-//! market, so nothing outside an id is required and a missing field degrades a label rather than
-//! failing a page. Ids are numeric on the wire and stay numeric here; the `tidal:` prefixes the
-//! rest of Duskytunes uses are the bridge's business, not this crate's.
-
 use serde::Deserialize;
 
-/// Artwork is addressed by a uuid with dashes replaced by slashes, at a size the caller picks.
-/// Albums, artists and playlists have different sizes. 160, 320 and 750 exist for all of them.
 pub fn cover_url(cover: &str, size: u32) -> Option<String> {
     let cover = cover.trim();
     if cover.is_empty() {
@@ -49,7 +40,6 @@ pub struct Track {
     pub id: u64,
     #[serde(default)]
     pub title: String,
-    /// Seconds, as TIDAL reports it.
     #[serde(default)]
     pub duration: Option<u32>,
     #[serde(rename = "trackNumber", default)]
@@ -58,7 +48,6 @@ pub struct Track {
     pub artists: Vec<Artist>,
     #[serde(default)]
     pub album: Option<Album>,
-    /// The highest tier this track exists in, which is not the tier a given token may fetch.
     #[serde(rename = "audioQuality", default)]
     pub audio_quality: Option<String>,
     #[serde(rename = "streamReady", default)]
@@ -66,7 +55,6 @@ pub struct Track {
 }
 
 impl Track {
-    /// The artist line, joined the way a player bar wants it.
     pub fn artist_line(&self) -> String {
         self.artists
             .iter()
@@ -76,7 +64,6 @@ impl Track {
             .join(", ")
     }
 
-    /// Cover art for this track, taken from its album.
     pub fn cover_url(&self, size: u32) -> Option<String> {
         self.album.as_ref().and_then(|a| a.cover.as_deref()).and_then(|c| cover_url(c, size))
     }
@@ -84,7 +71,6 @@ impl Track {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Playlist {
-    /// Playlists are the one catalogue type keyed by uuid rather than a number.
     pub uuid: String,
     #[serde(default)]
     pub title: String,
@@ -104,8 +90,6 @@ impl Playlist {
     }
 }
 
-/// A paged collection. TIDAL reports the window it served and the total, and a caller walks it by
-/// offset until `items` comes back short.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Page<T> {
     #[serde(default = "Vec::new")]
@@ -124,7 +108,6 @@ impl<T> Default for Page<T> {
     }
 }
 
-/// Personal collections wrap the thing in a dated envelope; the date is what the library sorts by.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Favourite<T> {
     #[serde(default)]
@@ -132,7 +115,6 @@ pub struct Favourite<T> {
     pub item: T,
 }
 
-/// One search, across every type at once.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct SearchResults {
     #[serde(default)]
@@ -145,8 +127,6 @@ pub struct SearchResults {
     pub playlists: Page<Playlist>,
 }
 
-/// The account record behind `/users/{id}`. Only the profile name is read off it: the rest is
-/// either already in the token response or personal data this client has no business holding.
 #[derive(Debug, Deserialize)]
 pub struct UserProfile {
     #[serde(rename = "profileName", default)]
@@ -154,8 +134,6 @@ pub struct UserProfile {
 }
 
 impl UserProfile {
-    /// The name worth showing. An account that never made a profile answers `null`; a blank is
-    /// not a name either, and printing one would leave a gap where the account should be.
     pub fn name(&self) -> Option<String> {
         self.profile_name.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
     }

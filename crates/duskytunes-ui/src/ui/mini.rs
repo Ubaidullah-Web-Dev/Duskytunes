@@ -1,5 +1,3 @@
-//! The mini player window. Lithic's has three layouts: wide, tall and a slim bar.
-
 use super::kit::*;
 use crate::app::{App, Message};
 use crate::face::{self, Face};
@@ -28,7 +26,6 @@ pub fn keys() -> (&'static str, &'static str) {
     }
 }
 
-/// Only sizes the user could have dragged it to. Larger ones came from a tiling window manager.
 pub fn sane(s: Size) -> bool {
     (MIN.width..=1100.0).contains(&s.width) && (MIN.height..=760.0).contains(&s.height)
 }
@@ -46,7 +43,6 @@ pub struct Mini {
     pub size: Size,
     pub view: View,
     pub settled: bool,
-    /// Where the cover was pressed. Moving from here drags the window, letting go plays or pauses.
     grab: Option<Option<Point>>,
 }
 
@@ -67,7 +63,6 @@ pub enum M {
     Resize(window::Direction),
 }
 
-/// How tall a song in the queue is.
 const ROW: f32 = 52.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,7 +93,6 @@ impl App {
                 w.view = v;
                 self.lyrics.held = false;
                 if v == View::Queue {
-                    // The song that plays, with the one before it still in sight.
                     let above = self.pb.current_index.saturating_sub(1) as f32;
                     let y = above
                         * if face::now() == Face::Lithic {
@@ -120,7 +114,7 @@ impl App {
                 _ => {}
             },
             M::Release if w.grab.take().is_some() => {
-                self.request("toggle_pause", json!({}), crate::app::Pending::Report)
+                self.request("toggle_pause", json!({}), crate::app::Pending::Report);
             }
             M::Drag => return window::drag(w.id),
             M::Resize(d) => return window::drag_resize(w.id, d),
@@ -143,7 +137,6 @@ fn cover(app: &App, w: f32, h: f32, corners: Radius, shade: bool) -> El<'_> {
     };
     let pic: El = match app.art.get(&src) {
         Some(a) => {
-            // iced can only round all four corners alike, so draw past the edge and cut it off.
             let (iw, ih) = (
                 if corners.top_right == 0.0 { w - ROUND } else { w },
                 if corners.bottom_left == 0.0 { h - ROUND } else { h },
@@ -246,8 +239,6 @@ fn like(app: &App) -> Option<El<'_>> {
     })
 }
 
-/// Cover or video. A button among the others: on a cover this small the usual switch would lie on top
-/// of them.
 fn film(app: &App) -> Option<El<'_>> {
     app.film.there().then(|| {
         ib("film")
@@ -458,7 +449,6 @@ fn card<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
         let name =
             row![dash, label("Duskytunes").size(8.0).color(l.p.ink_dim)].spacing(8).align_y(Center);
         let sides = row![name, space::horizontal(), ends].height(40).align_y(Center);
-        // In the middle of the window, whatever stands on the sides.
         stack![sides, container(tabs(app, m.view)).center_x(Fill)].into()
     } else {
         row![tabs(app, m.view), space::horizontal(), ends].align_y(Center).into()
@@ -530,7 +520,6 @@ fn tall<'a>(app: &'a App, m: &Mini, w: f32, h: f32) -> El<'a> {
     };
     let top: El = if m.view == View::Now {
         let pic = draggable(cover(app, w, top_h, top_round, false));
-        // On a small cover the buttons only come when the pointer does, or they would hide it.
         match top_h {
             h if h < 90.0 => pic,
             h if h < 190.0 => crate::widgets::reveal(pic, head(true)).from(0.0, -14.0).into(),

@@ -1,6 +1,3 @@
-//! "Picked for you", worked out on this computer from the provider's feed and the play history. It
-//! balances good matches against variety.
-
 use crate::app::text;
 use crate::ids::provider_of;
 use crate::personal::first_artist;

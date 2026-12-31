@@ -127,7 +127,7 @@ pub(crate) async fn saved_items(
 }
 
 fn newest_first(found: &mut Vec<SavedItem>, limit: usize) {
-    found.sort_by(|a, b| b.added_at.cmp(&a.added_at));
+    found.sort_by_key(|item| std::cmp::Reverse(item.added_at));
     found.truncate(limit);
 }
 

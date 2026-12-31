@@ -1,6 +1,3 @@
-//! `duskytunes-cli <method> [json-params]`, `duskytunes-cli events [names...]`, or the local,
-//! socket-free `duskytunes-cli skin <check|list|show ...>` (see skin.rs).
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 
@@ -38,7 +35,6 @@ fn parse(args: &[String]) -> Result<(Option<std::path::PathBuf>, Request, bool),
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // `skin` is a local toolbox: it never touches the daemon socket.
     if args.first().map(String::as_str) == Some("skin") {
         std::process::exit(skin::run(&args[1..]));
     }
@@ -57,19 +53,16 @@ fn main() {
             std::process::exit(3);
         }
     };
-    let mut line = serde_json::to_string(&req).unwrap();
-    line.push('\n');
-    stream.write_all(line.as_bytes()).unwrap();
-    let reader = BufReader::new(stream.try_clone().unwrap());
-    for l in reader.lines() {
-        let l = match l {
-            Ok(l) => l,
-            Err(_) => break,
-        };
+    if let Err(e) = writeln!(stream, "{}", serde_json::json!(req)) {
+        eprintln!("duskytunesd did not take the request: {e}");
+        std::process::exit(3);
+    }
+    for l in BufReader::new(stream).lines() {
+        let Ok(l) = l else { break };
         match serde_json::from_str::<Outgoing>(&l) {
             Ok(Outgoing::Response(r)) => {
                 if let Some(e) = r.error {
-                    println!("{}", serde_json::to_string(&e).unwrap());
+                    println!("{}", serde_json::json!(e));
                     std::process::exit(1);
                 }
                 if !follow {
@@ -79,11 +72,15 @@ fn main() {
             }
             Ok(Outgoing::Event(ev)) => {
                 if follow {
-                    println!("{}", serde_json::to_string(&ev).unwrap());
+                    println!("{}", serde_json::json!(ev));
                 }
             }
             Err(_) => eprintln!("unparsable line: {l}"),
         }
+    }
+    if !follow {
+        eprintln!("duskytunesd closed the connection without an answer");
+        std::process::exit(3);
     }
 }
 

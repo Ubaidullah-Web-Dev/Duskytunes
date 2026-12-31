@@ -1,6 +1,4 @@
-// The pictures of Lithic, Minimal, Material, Glass, Magazine, Arcade, Comic and Ink.
 
-// --- comic ------------------------------------------------------------------------------------
 
 /// Rays from a point, and printed dots over them. p: centre, how wide a ray is, dots on.
 fn rays(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -8,7 +6,6 @@ fn rays(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let wide = s.p.z;
     let t = (atan2(v.x, -v.y) + s.a.z * 0.05) / wide;
     let near = abs(fract(t) - 0.5) - 0.25;
-    // The edge between two rays is a pixel wide wherever it is.
     let soft = 1.0 / max(length(v) * wide * s.a.y, 0.5);
     var c = mix(s.ink[0], s.ink[1], smoothstep(-soft, soft, near));
     return over(c, s.ink[2], dots(at) * s.p.w);
@@ -18,8 +15,6 @@ fn dots(at: vec2<f32>) -> f32 {
     let c = fract(at / step) - 0.5;
     return edge(length(c) * step - step * s.q.y);
 }
-/// A star with `p.x` points; its inner corners lie at `p.y` of the way out. The points grow with
-/// the sound.
 fn burst(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = size * 0.5;
     let v = at - half;
@@ -45,7 +40,6 @@ fn burst(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 /// A tilted sheet with a border and a hard shadow. p: angle, border, shadow; q.xy: its size.
 fn sheet(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let v = at - size * 0.5 + s.p.z * 0.5;
-    // Without a size of its own it is as large as fits.
     let lean = abs(sin(s.p.x)) * size.yx;
     let half = select(s.q.xy, size - lean - s.p.z - 1.0, s.q.x <= 0.0) * 0.5;
     var c = over(vec4(0.0), s.ink[1], edge(box(turn(v - s.p.z, s.p.x), half, 0.0)));
@@ -61,7 +55,6 @@ fn bubble(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let k = length(v / half);
     let g = length(v / (half * half));
     let d = select((k - 1.0) * k / max(g, 0.0001), -min(half.x, half.y), k < 0.02);
-    // The tail: from two points on the lower edge to one below.
     let a = vec2(s.p.y * size.x - half.x, half.y * 0.72);
     let b = a + vec2(tail * 1.05, -tail * 0.12);
     let tip = vec2(a.x + s.p.w * tail, size.y - half.y - line);
@@ -74,7 +67,6 @@ fn side(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     let e = normalize(b - a);
     return dot(p - a, vec2(e.y, -e.x));
 }
-/// Slanted stripes in a rounded bar, filled up to p.x. p.y: the border, p.z: a stripe's width.
 fn stripes(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = size * 0.5;
     let d = box(at - half, half, half.y);
@@ -84,14 +76,11 @@ fn stripes(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let f = fract(t);
     let w = 1.0 / (s.p.z * s.a.y);
     let red = smoothstep(0.66 - w, 0.66 + w, f) * (1.0 - smoothstep(1.0 - w, 1.0, f));
-    // Not filled, it is as the paper behind it.
     c.a *= 1.0 - edge(d + s.p.y);
     return over(c, mix(s.ink[0], s.ink[1], red), on);
 }
 
-// --- glass ------------------------------------------------------------------------------------
 
-/// Coloured light on a wall: ink 0 is the wall, 1 to 6 shine from around it.
 fn light(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = s.ink[0].rgb;
     let u = at / vec2(size.x, max(size.y, 1.0));
@@ -106,11 +95,9 @@ fn light(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let k = clamp(1.0 - length(v), 0.0, 1.0);
         c = mix(c, s.ink[i + 1].rgb, k * s.ink[i + 1].a);
     }
-    // A little grain, or the long gradients show their steps.
     c += (hash(at * s.a.y) - 0.5) / 160.0;
     return vec4(c, 1.0);
 }
-/// A sheet of glass: brighter towards the light, lit along its upper edge.
 fn pane(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = size * 0.5;
     let r = min(s.a.w, min(half.x, half.y));
@@ -139,9 +126,7 @@ fn bars(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(vec4(0.0), ink, edge(d));
 }
 
-// --- minimal and magazine ----------------------------------------------------------------------
 
-/// One line drawn through the sound.
 fn thread(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = at.x / size.x;
     let taper = smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t);
@@ -157,7 +142,6 @@ fn height(t: f32, h: f32) -> f32 {
     let hump = sin(fract(x) * PI);
     return up * hump * heard(t) * h * 0.5;
 }
-/// Thick and thin, like the letters: every note is a stem, the louder the heavier.
 fn stems(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let n = s.p.x;
     let slot = size.x / n;
@@ -167,7 +151,6 @@ fn stems(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(vec4(0.0), s.ink[0], edge(d));
 }
 
-// --- material ----------------------------------------------------------------------------------
 
 /// A scalloped disc that swells with the sound. p: how many lobes, how deep.
 fn cookie(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -178,8 +161,6 @@ fn cookie(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let r = half * (1.0 - 2.0 * a + 2.0 * a * cos(s.p.x * t)) * (0.94 + 0.06 * bass());
     return over(vec4(0.0), s.ink[0], edge((length(v) - r) * 0.92));
 }
-/// The timeline as a wave: played part waves, the rest is a line, a bar stands between. The wave
-/// lies down towards both ends, so it runs into the bar instead of being cut off by it.
 fn wave(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let th = s.p.y;
     let r = th * 0.5;
@@ -200,19 +181,16 @@ fn wave(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         u += ((at.x - u) + (at.y - y) * slope) / (1.0 + slope * slope);
         u = clamp(u, head, max(to, head));
     }
-    // Beyond its ends the line is round.
     let played = length(at - vec2(u, mid + amp * sin(u / long - s.q.x))) - r;
     var c = over(vec4(0.0), s.ink[0], edge(played) * step(head, to));
     let a = x1 + gap;
     let rest = box(at - vec2((a + size.x) * 0.5, mid), vec2(max((size.x - a) * 0.5, 0.0), r), r);
     c = over(c, s.ink[1], edge(rest) * step(a + th, size.x));
-    // Where the song ends.
     c = over(c, s.ink[0], edge(length(at - vec2(size.x - r, mid)) - r * 0.62) * step(a + th * 2.0, size.x));
     let grip = box(at - vec2(x1, mid), vec2(th * 0.42, size.y * 0.5 - 1.0), th * 0.42);
     return over(c, s.ink[0], edge(grip));
 }
 
-// --- every interface ---------------------------------------------------------------------------
 
 
 /// A click. p: how far (0..1), which interface, where it was; q.x: a number to vary it.
@@ -227,15 +205,12 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     var c = vec4(0.0);
     switch i32(s.p.y) {
         case 1: {
-            // Minimal: one thin ring.
             return over(c, s.ink[2], edge(abs(d - 6.0 - slow * 26.0) - 0.6) * gone);
         }
         case 2: {
-            // Material: the ripple.
             return over(c, s.ink[2], edge(d - 8.0 - slow * 190.0) * 0.2 * gone);
         }
         case 3: {
-            // Glass: a drop falls into it.
             for (var i = 0; i < 3; i++) {
                 let u = clamp((t - f32(i) * 0.14) / 0.72, 0.0, 1.0);
                 let far = (1.0 - (1.0 - u) * (1.0 - u)) * (44.0 - f32(i) * 11.0);
@@ -245,7 +220,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
             return c;
         }
         case 4: {
-            // Magazine: an asterisk that flies apart.
             let n = 8.0;
             let near = (fract(a / (2.0 * PI) * n) - 0.5) * 2.0 * PI / n;
             let p = vec2(cos(near), sin(near)) * d;
@@ -255,7 +229,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
             return over(c, s.ink[0], edge(box(q, vec2((head - tail) * 0.5 + 0.6, 1.3), 0.0)));
         }
         case 5: {
-            // Arcade: big pixels, moving in steps.
             let far = floor(slow * 6.0) * 7.0 + 6.0;
             let g = (floor(v / 5.0) + 0.5) * 5.0;
             for (var i = 0; i < 8; i++) {
@@ -269,7 +242,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
             return c;
         }
         case 6: {
-            // Comic: a small star with a black edge, and lines that fly from it.
             let spike = abs(fract(a / (2.0 * PI) * 9.0 + seed) - 0.5) * 2.0;
             let big = (1.0 - pow(1.0 - min(t * 2.6, 1.0), 3.0)) * 25.0;
             let hole = max(t - 0.3, 0.0) / 0.7 * 34.0;
@@ -283,7 +255,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
             return over(c, s.ink[2], edge(box(q, vec2(6.0 * gone, 1.6), 0.0)) * step(0.12, t));
         }
         case 7: {
-            // Ink: a blot with a torn edge, and drops around it.
             let torn = (noise(a * 2.4 + 9.0, seed) - 0.5) * 9.0 + (noise(a * 7.0, seed) - 0.5) * 5.0;
             let wet = exp(-max(0.0, t - 0.25) * 4.2) * (1.0 - smoothstep(0.7, 1.0, t));
             c = over(c, s.ink[2], edge(d - slow * 15.0 - torn * slow) * 0.62 * wet);
@@ -297,7 +268,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
             return c;
         }
         default: {
-            // Lithic: chips fly off the stone and fall.
             for (var i = 0; i < 9; i++) {
                 let h = hash(vec2(f32(i), seed));
                 let k = hash(vec2(f32(i) + 20.0, seed));
@@ -308,7 +278,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
                 let ink = select(s.ink[2], s.ink[0], i % 3 != 0);
                 c = over(c, ink, edge(max(abs(q.x) - half.x, abs(q.y) - half.y)));
             }
-            // The octagon of its corners.
             let q = abs(v);
             let ring = max(max(q.x, q.y), (q.x + q.y) * 0.7071) - 5.0 - slow * 20.0;
             return over(c, s.ink[0], edge(abs(ring) - 0.7) * gone * 0.8);
@@ -335,14 +304,12 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = empty;
     switch i32(s.p.y) {
         case 1: {
-            // Minimal: it fills from the bottom, and one thin ring leaves.
             let k = select(1.0 - soft, soft, up);
             c = over(c, full, edge(max(body(v, u, 1.0), u * (10.0 - 20.0 * k) - v.y)));
             if (up) { c = over(c, full, edge(abs(d - u * (12.0 + 20.0 * slow)) - 0.6) * gone); }
             return c;
         }
         case 2: {
-            // Material: it springs up from a scalloped cookie that opens behind it.
             if (!up) {
                 let dip = 1.0 - 0.2 * sin(min(t * 1.4, 1.0) * PI);
                 c = over(vec4(0.0), s.ink[1], edge(abs(heart(v / dip, u)) * dip - 0.75 * u));
@@ -355,7 +322,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return over(c, full, edge(body(v, u, max(1.0 - exp(-7.0 * t) * cos(13.0 * t), 0.02))));
         }
         case 3: {
-            // Glass: it fills like a glass, the surface swings until it is calm.
             let k = select(1.0 - soft, soft, up);
             let swing = sin(v.x / u * 0.42 + t * 15.0) * 2.4 * u * sin(t * PI);
             let top = u * (11.0 - 22.0 * k) + swing;
@@ -372,7 +338,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return c;
         }
         case 4: {
-            // Magazine: inked in one slanted pass, with the strokes of an asterisk around it.
             let front = v.x + v.y * 0.45 - u * (34.0 * slow - 17.0);
             c = over(c, full, edge(max(body(v, u, 1.0), select(-front, front, up))));
             if (up) {
@@ -386,7 +351,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return c;
         }
         case 5: {
-            // Arcade: large pixels in few steps. Unliked, they drop out of it one by one.
             let g = max(round(s.p.z / 9.0), 2.0);
             let beat = floor(t * 9.0);
             var p = (floor(v / g) + 0.5) * g;
@@ -414,7 +378,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return over(c, blink, step(body(p, u, big), 0.0));
         }
         case 6: {
-            // Comic: it jumps out of a star. Unliked, it breaks.
             if (!up) {
                 let k = max(t - 0.12, 0.0) / 0.88;
                 let q = broken(v, u, u * (0.4 + 6.0 * k), k * 0.8, u * k * k * 24.0);
@@ -435,7 +398,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return over(c, full, edge(h));
         }
         case 7: {
-            // Ink: a wet brush touches the paper and the heart soaks it up.
             let torn = (noise(a * 2.1 + 9.0, seed) - 0.5) * 9.0 + (noise(a * 6.0, seed) - 0.5) * 4.0;
             if (!up) {
                 let wet = edge(max(body(v, u, 1.0), u * (slow * 19.0 - 3.0 + torn * 0.7) - d));
@@ -454,7 +416,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return c;
         }
         default: {
-            // Lithic: two halves of stone slide together, and chips fly from the seam.
             if (!up) {
                 let k = max(t - 0.1, 0.0) / 0.9;
                 let q = broken(v, u, u * (0.35 + 3.2 * k), k * 0.45, u * k * k * 20.0);
@@ -494,13 +455,11 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let v = at - size * 0.5;
     switch i32(s.p.y) {
         case 1: {
-            // Minimal: one thin line goes across and leaves the page behind it.
             let x = slow * (size.x + 4.0) - 2.0;
             let c = vec4(veil.rgb, veil.a * step(x, at.x));
             return over(c, s.ink[2], edge(abs(at.x - x) - 1.0) * (1.0 - t));
         }
         case 2: {
-            // Material: a scalloped hole grows from the middle, a second tone around it.
             let far = length(size) * 0.62;
             let lobe = 1.0 + 0.045 * cos(12.0 * (atan2(v.y, v.x) + t * 0.9));
             let d = length(v) / lobe;
@@ -511,13 +470,11 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return c;
         }
         case 3: {
-            // Glass: light runs over the sheets.
             let u = (at.x + at.y * 0.45) / (size.x + size.y * 0.45) - (slow * 1.7 - 0.35);
             let k = exp(-u * u * 90.0) * 0.34 + exp(-(u + 0.13) * (u + 0.13) * 900.0) * 0.2;
             return vec4(vec3(1.0), k * (1.0 - t));
         }
         case 4: {
-            // Magazine: a leaf is turned, its shadow on the page under it.
             let lean = (at.y / size.y - 0.5) * 120.0 * sin(slow * PI);
             let x = (1.0 - slow) * (size.x + 140.0) - 70.0 + lean;
             let d = at.x - x;
@@ -527,14 +484,12 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return over(shadow, vec4(leaf, veil.a), edge(d));
         }
         case 5: {
-            // Arcade: it falls apart into large pixels.
             let g = floor(at / 32.0);
             let when = hash(g + s.p.z) * 0.6 + 0.4 * g.x * 32.0 / size.x;
             if (when < t * 1.05) { return vec4(0.0); }
             return select(veil, s.ink[1], when < t * 1.05 + 0.07 && t > 0.02);
         }
         case 6: {
-            // Comic: printed dots that shrink from left to right.
             let q = turn(at, 0.42);
             let m = fract(q / 30.0) - 0.5;
             let k = clamp(1.75 - t * 2.6 + at.x / size.x * 0.85, 0.0, 1.0);
@@ -542,7 +497,6 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return vec4(c.rgb, c.a * edge((length(m) - k * 0.74) * 30.0));
         }
         case 7: {
-            // Ink: a blade goes through it, and the halves slide apart.
             let a = -0.32 + 0.1 * sin(s.p.z);
             let along = v.x * cos(a) + v.y * sin(a);
             let across = v.y * cos(a) - v.x * sin(a);
@@ -552,9 +506,7 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             let rough = (noise(along * 0.045, 2.0) - 0.5) * 26.0 * min(apart * 6.0, 1.0);
             let d = abs(across) - far - rough;
             var c = vec4(veil.rgb, veil.a * edge(-d));
-            // The cut edge is wet.
             c = over(c, s.ink[2], edge(abs(d - 2.0) - 2.5) * step(0.001, apart) * (1.0 - apart));
-            // The light on the blade, thin at both ends.
             let head = t / 0.26;
             let on = step(q, head) * smoothstep(head - 1.1, head, q);
             let thin = 3.6 * sin(clamp(q, 0.0, 1.0) * PI) * (1.0 - smoothstep(0.24, 0.5, t));
@@ -562,13 +514,11 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             return over(c, s.ink[2], edge(abs(across) - thin * 0.8) * on);
         }
         default: {
-            // Lithic: two slabs with toothed edges are pushed apart.
             let tooth = select(-7.0, 7.0, fract(at.y / 44.0) < 0.5);
             let side = sign(v.x + 0.001);
             let gap = slow * (size.x * 0.5 + 30.0);
             let d = abs(v.x + tooth * side) - gap;
             var c = vec4(veil.rgb, veil.a * edge(-d));
-            // Its edge is in the shade.
             c = over(c, s.ink[2], step(0.0, d) * exp(-max(d, 0.0) / 40.0) * 0.12 * (1.0 - t));
             return over(c, s.ink[1], edge(abs(d) - 1.0) * (1.0 - t));
         }
@@ -579,7 +529,6 @@ fn blade(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let q = at.x / size.x;
     let slope = s.p.y * size.y / size.x;
-    // It is drawn in a slight curve.
     let bend = (q - 0.5) * (q - 0.5) * size.y * 0.16;
     let y = size.y * 0.5 + (at.x - size.x * 0.5) * slope + bend;
     let across = (at.y - y) / sqrt(1.0 + slope * slope);
@@ -592,7 +541,6 @@ fn blade(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[0], edge(abs(across) - wide * 0.45) * on);
 }
 
-// --- arcade ------------------------------------------------------------------------------------
 
 /// A landscape in large pixels whose hills are the sound. p: ground height, sun's radius, where
 /// the sun stands, where the runner is (or -1); q: a pixel, night, rain (-1 in a skin, 2 in a skin
@@ -605,7 +553,6 @@ fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let h = floor(size.y / px);
     let floor_y = h - s.p.x;
     let tall = ceil(floor_y / 6.0);
-    // The sky, its bands woven into each other.
     let row = min(floor(g.y / tall), 5.0);
     var i = i32(row);
     let into = g.y - row * tall;
@@ -616,7 +563,6 @@ fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let blink = step(0.25, fract(hash(g.yx) * 7.0 + s.a.z * 0.4));
         c = mix(c, vec3(1.0), 0.35 + 0.65 * blink);
     }
-    // The sun, cut into slices towards its foot.
     let sun = vec2(floor(s.p.z * w), floor(floor_y * 0.6));
     let r = s.p.y;
     let v = g - sun;
@@ -636,7 +582,6 @@ fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         if (hash(vec2(g.x, floor(fall.y / 9.0))) > 0.955 && (fall.y % 9.0 + 9.0) % 9.0 < 3.0 && g.y < floor_y) { c = mix(c, vec3(0.86, 0.9, 1.0), 0.6); }
     }
     if (g.y >= floor_y) {
-        // In a skin the ground takes its colours from the hills and the sky.
         let skin = s.q.z < -0.5 || s.q.z > 1.5;
         let soil = select(vec3(0.541, 0.294, 0.227), s.ink[7].rgb * 0.6, skin);
         let stones = select(vec3(0.361, 0.176, 0.173), s.ink[7].rgb * 0.4, skin);
@@ -653,7 +598,6 @@ fn land(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 fn life(under: vec3<f32>, g: vec2<f32>, w: f32, ground: f32) -> vec3<f32> {
     var c = under;
     let run = s.p.w;
-    // Coins, which hop with the notes above them.
     let x0 = run + 16.0;
     if (g.x >= x0 && g.x < w - 20.0) {
         let n = floor((g.x - x0) / 14.0);
@@ -664,11 +608,9 @@ fn life(under: vec3<f32>, g: vec2<f32>, w: f32, ground: f32) -> vec3<f32> {
             if (v.x > 1.0 && v.x < 3.0 && v.y > 0.0 && v.y < 5.0) { c = vec3(1.0); }
         }
     }
-    // The flag at the end.
     let q = g - vec2(w - 12.0, ground - 46.0);
     if (q.x == 0.0 && q.y >= 0.0 && q.y < 46.0) { c = vec3(1.0); }
     if (q.x >= -12.0 && q.x < 0.0 && q.y >= 1.0 && q.y < 9.0) { c = vec3(1.0, 0.302, 0.427); }
-    // The runner: eight wide, eleven high, see `runner`.
     let hop = floor(bass() * 5.0);
     let u = g - vec2(run, ground - 11.0 - hop);
     if (u.x >= 0.0 && u.x < 8.0 && u.y >= 0.0 && u.y < 11.0) {
@@ -683,14 +625,11 @@ fn life(under: vec3<f32>, g: vec2<f32>, w: f32, ground: f32) -> vec3<f32> {
     return c;
 }
 fn runner(x: i32, y: i32) -> i32 {
-    // A digit a pixel, from the left.
     var rows = array<i32, 11>(111100, 1222210, 31222213, 31044013, 1444410, 555500, 4555540, 4055040, 666600, 600600, 1100110);
     var v = rows[y];
     for (var place = 7 - x; place > 0; place--) { v = v / 10; }
     return v % 10;
 }
-/// Grass with a river on either side, and trees where p.x..p.y (a row's pitch and offset) leaves
-/// room between the stops of a map.
 fn map(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let px = s.q.x;
     let g = floor(at / px);
@@ -706,7 +645,6 @@ fn map(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let n = hash(floor(vec2(g.x * 0.5, y)));
     if (n > 0.95) { c = s.ink[1].rgb; }
     if (n < 0.04) { c = mix(s.ink[0].rgb, vec3(1.0), 0.14); }
-    // Trees on a grid, each a little off its place.
     let cell = vec2(15.0, s.p.x / 3.0);
     let id = floor(vec2(g.x, y + s.p.y) / cell);
     let row = id.y - floor(id.y / 3.0) * 3.0;
@@ -720,7 +658,6 @@ fn map(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return vec4(c, 1.0);
 }
 
-// --- ink ---------------------------------------------------------------------------------------
 
 /// Mountains behind mountains, washed out towards their feet, a sun, birds, mist. The ridges rise
 /// with the sound. ink 0 brush, 1 paper, 2 seal. p: layers, seed, mist, fade; q: the sun, and the
@@ -759,7 +696,6 @@ fn hills(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             }
         }
     }
-    // Mist where words stand, and the paper coming back at the foot.
     let u = at / size;
     let veil = smoothstep(0.35, 0.5, u.x) * (1.0 - smoothstep(0.75, 1.0, u.x)) * smoothstep(0.30, 0.42, u.y);
     c.a *= 1.0 - veil * s.p.z;
@@ -779,7 +715,6 @@ fn ridge(x: f32, l: f32) -> f32 {
     }
     return y - 0.75;
 }
-/// The hairs of a brush: how much ink is left `along` 0..1 of the stroke, `across` -0.5..0.5.
 fn hairs(along: f32, across: f32, many: f32, seed: f32, dry: f32) -> f32 {
     var a = 0.0;
     for (var k = 0; k < 3; k++) {

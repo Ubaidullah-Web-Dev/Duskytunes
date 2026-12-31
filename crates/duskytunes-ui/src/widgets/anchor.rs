@@ -1,5 +1,3 @@
-//! Remembers which button was pressed, so a menu can hang from its edge.
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
@@ -16,18 +14,15 @@ pub fn last() -> Option<(Vector, Size)> {
     LAST.get()
 }
 
-/// Called for every press before a button gets it, so a press beside all buttons counts as none.
 pub fn forget() {
     LAST.set(None);
 }
-/// Called by a pressed button.
 pub fn note(at: Option<Point>, b: Rectangle) {
     if let Some(p) = at {
         LAST.set(Some((p - b.position(), b.size())));
     }
 }
 
-/// For things that can be pressed but are no `button`.
 pub struct Anchor<'a, M>(Element<'a, M>);
 pub fn anchor<'a, M>(content: impl Into<Element<'a, M>>) -> Anchor<'a, M> {
     Anchor(content.into())

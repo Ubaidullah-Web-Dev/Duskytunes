@@ -1,5 +1,3 @@
-//! Material You: soft shapes, two quiet colours from the skin and a wavy timeline.
-
 use super::*;
 use crate::face::{containers, lobes, FLEX_BOLD};
 use iced::border::Radius;
@@ -86,7 +84,6 @@ pub fn bar(app: &App) -> El<'_> {
         .interaction(iced::mouse::Interaction::Pointer);
     let left = Radius { top_left: 30.0, bottom_left: 30.0, top_right: 12.0, bottom_right: 12.0 };
     let right = Radius { top_left: 12.0, bottom_left: 12.0, top_right: 30.0, bottom_right: 30.0 };
-    // A small window shows the cover and the name, and play.
     let small_ = w < 460.0;
     let mut keys = row![].spacing(6);
     if !small_ {
@@ -326,7 +323,6 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let [pc, opc, tc, otc] = tones(app);
     let t = top_song(app);
     let second = w >= 1080.0 && !d.mixes.1.is_empty();
-    // In a narrow window the song stands below its cover.
     let slim = w < 480.0;
     let high = if slim { 480.0 } else { 380.0 };
     let art = if w >= 860.0 { 300.0 } else { (w * 0.3).max(if slim { 156.0 } else { 130.0 }) };
@@ -376,7 +372,6 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     use crate::ui::viz::Shape;
     let round = matches!(app.viz.face, Some(Shape::Radial | Shape::Helios));
     let main: El = match chosen(app, if round { 230.0 } else { 150.0 }) {
-        // Round ones stand on the right, clear of the buttons.
         Some(p) if round => {
             let p = container(p)
                 .width(iced::FillPortion(2))
@@ -390,7 +385,6 @@ fn hero<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
             stack![container(p).height(Fill).align_y(iced::Bottom).padding([0, 40]), main].into()
         }
         None => {
-            // Soft pillars that rise behind the song.
             let ink = |c: Color| alpha(mix(pc, c, 0.5), 0.55);
             let bars = scene(Pic::Bars, &[22.0, 0.72, 0.02, 0.0, 1.0], &[ink(l.accent), ink(tc)])
                 .size(Fill, 250.0)

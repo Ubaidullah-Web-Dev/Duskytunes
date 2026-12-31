@@ -1,6 +1,3 @@
-//! What is playing right now. Tracks stay plain JSON as the daemon sends them. [`Track`] reads both
-//! shapes: now playing (`videoId`) and queue rows (`video_id`).
-
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -22,7 +19,6 @@ pub struct Effect {
 #[derive(Debug, Clone)]
 pub struct Playback {
     pub offline: bool,
-    /// The ids of the downloaded songs.
     pub saved: HashSet<String>,
     pub now: Option<Value>,
     pub queue_items: Vec<Value>,
@@ -130,7 +126,6 @@ impl Playback {
         let ids = ids.as_array().into_iter().flatten().filter_map(Value::as_str);
         self.saved = ids.map(str::to_owned).collect();
     }
-    /// Whether this can be opened or played right now.
     pub fn within_reach(&self, item: &Value) -> bool {
         if !self.offline {
             return true;
@@ -150,16 +145,13 @@ impl Playback {
             self.set_queue(q);
         }
         if let Some(pb) = snap.get("playback").filter(|_| !soloist_active) {
-            // Volume first, because the slider is out of date either way.
             self.volume = pb.get("volume").and_then(Value::as_f64).unwrap_or(self.volume);
         }
         self.sleep_until = snap.pointer("/playback/sleepTimer/until").and_then(Value::as_f64);
-        // A newer now-playing event may have arrived before this snapshot. Keep that one.
         if let Some(pb) = snap.get("playback").filter(|_| !soloist_active && self.now.is_none()) {
             self.now = pb.get("now").filter(|n| !n.is_null()).cloned();
             self.duration = pb.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
             if self.duration <= 0.0 {
-                // Restored but not loaded yet. The track still knows how long it is.
                 let text =
                     self.now.as_ref().and_then(|n| n.get("duration")).and_then(Value::as_str);
                 self.duration = text.and_then(duration_to_seconds).unwrap_or(0.0);
@@ -473,7 +465,7 @@ impl Playback {
                 self.tidal = json!({ "signedIn": false, "name": null, "quality": null, "hasCredentials": has_creds,
                     "code": "", "url": "", "error": m });
                 (!m.is_empty())
-                    .then(|| Effect { toast: Some((m, ToastKind::Error)), open_url: None })
+                    .then_some(Effect { toast: Some((m, ToastKind::Error)), open_url: None })
             }
         }
     }

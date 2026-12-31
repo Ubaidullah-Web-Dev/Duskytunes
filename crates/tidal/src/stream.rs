@@ -1,25 +1,8 @@
-//! Turning a playback-info response into something a player can open, and refusing the cases that
-//! would need a content key.
-//!
-//! TIDAL answers `playbackinfopostpaywall` with a base64 `manifest` plus the mime type that says
-//! how to read it. Two shapes reach a desktop client:
-//!
-//! * `application/vnd.tidal.bts` carries JSON with a `urls` list. LOW, HIGH and LOSSLESS arrive
-//!   this way, and the first url is a progressive file a player opens unaided.
-//! * `application/dash+xml` carries an MPEG-DASH presentation. HI_RES_LOSSLESS arrives this way.
-//!
-//! Either shape can come back protected: a BTS manifest names an `encryptionType` and a `keyId`,
-//! and an MPD can carry `ContentProtection`. This module reads those markers and returns
-//! `Error::Protected`. It does not hold, derive or apply a key, and nothing downstream should add
-//! one: a protected asset is a refusal, not a slower path.
-
 use base64::Engine as _;
 use serde::Deserialize;
 
 use crate::Error;
 
-/// The four tiers TIDAL serves to a subscriber. Anything beyond them, the immersive formats above
-/// all, is out of scope for this crate.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -32,7 +15,6 @@ pub enum Quality {
 }
 
 impl Quality {
-    /// The spelling the API expects in `audioquality`.
     pub fn as_str(self) -> &'static str {
         match self {
             Quality::Low => "LOW",
@@ -53,26 +35,21 @@ impl Quality {
     }
 }
 
-/// What the player is given. A direct url is opened as is; a presentation has to be written out
-/// first, because the manifest arrives inline rather than at a url of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Direct(String),
     Presentation { xml: String },
 }
 
-/// One resolved track, with whatever the manifest was willing to say about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stream {
     pub source: Source,
-    /// What the server actually served, which can be below what was asked for.
     pub quality: Quality,
     pub codec: Option<String>,
     pub sample_rate: Option<u32>,
     pub bit_depth: Option<u32>,
 }
 
-/// Wire shape of the playback-info response, trimmed to the fields that decide anything.
 #[derive(Debug, Deserialize)]
 pub(crate) struct PlaybackInfo {
     #[serde(rename = "manifestMimeType")]
@@ -88,7 +65,6 @@ pub(crate) struct PlaybackInfo {
     pub bit_depth: Option<u32>,
 }
 
-/// The JSON inside a `vnd.tidal.bts` manifest.
 #[derive(Debug, Deserialize)]
 struct BtsManifest {
     #[serde(default)]
@@ -104,7 +80,6 @@ struct BtsManifest {
 pub(crate) const MIME_BTS: &str = "application/vnd.tidal.bts";
 pub(crate) const MIME_DASH: &str = "application/dash+xml";
 
-/// Read a playback-info response into a playable source, or refuse it.
 pub(crate) fn resolve(info: &PlaybackInfo) -> Result<Stream, Error> {
     if info.asset_presentation.as_deref().is_some_and(|a| !a.eq_ignore_ascii_case("FULL")) {
         return Err(Error::Preview(info.asset_presentation.clone().unwrap_or_default()));
@@ -155,8 +130,6 @@ pub(crate) fn resolve(info: &PlaybackInfo) -> Result<Stream, Error> {
     }
 }
 
-/// A direct manifest is protected when it names an encryption type other than NONE, or when it
-/// carries a key id at all.
 fn guard_bts(bts: &BtsManifest) -> Result<(), Error> {
     let kind = bts.encryption_type.as_deref().unwrap_or("NONE");
     let encrypted = !kind.eq_ignore_ascii_case("NONE") && !kind.trim().is_empty();
@@ -167,9 +140,6 @@ fn guard_bts(bts: &BtsManifest) -> Result<(), Error> {
     Ok(())
 }
 
-/// A presentation is protected when it declares any `ContentProtection`. The marker is checked
-/// rather than parsed: the presence of the element is the whole answer, and reading further would
-/// only serve an attempt to satisfy it.
 fn guard_dash(xml: &str) -> Result<(), Error> {
     if xml.contains("ContentProtection") {
         return Err(Error::Protected("dash content protection".into()));
@@ -177,8 +147,6 @@ fn guard_dash(xml: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Pull the first value of an attribute out of an MPD without taking on an XML parser. Only used
-/// for the two cosmetic fields, so a miss costs a label and nothing else.
 fn attribute(xml: &str, name: &str) -> Option<String> {
     let needle = format!("{name}=\"");
     let start = xml.find(&needle)? + needle.len();

@@ -1,5 +1,3 @@
-//! Something that cannot be used right now is shown paler.
-
 use super::fade::{Fade, EASY};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
@@ -17,8 +15,6 @@ pub fn dim<'a, M>(pale: bool, content: impl Into<Element<'a, M>>) -> Dim<'a, M> 
     Dim { content: content.into(), pale, veil: None }
 }
 impl<M> Dim<'_, M> {
-    /// Covered with the colour of the ground. For what is drawn in several parts, which would show
-    /// through each other.
     pub fn veil(mut self, ground: Color) -> Self {
         self.veil = Some(ground);
         self

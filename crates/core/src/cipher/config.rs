@@ -1,22 +1,3 @@
-//! `PlayerConfigStore` (cipher runtime §3) — the cipher resilience layer.
-//!
-//! A table of known-good per-player-hash configs. Static regex extraction of the sig/`n` functions
-//! is **dead** on the 2025+ VM-dispatch players: neither our patterns nor rustypipe's nor yt-dlp's
-//! match any generation YouTube currently serves (verified against 341562bc / 4753318d / 8d2a370b).
-//! So the table is not a "reliability layer" over regex any more — it is the only way in, exactly
-//! as it is for Metrolist.
-//!
-//! An entry does not name a function. It carries a JS *expression* evaluated inside player.js's own
-//! IIFE closure, because that is where the sig function and the `n` class live:
-//!
-//! ```json
-//! "341562bc": { "sig": "Ii(25,558,INPUT)", "nClass": "as", "sts": 20670, "aliases": ["a3fe4c92"] }
-//! ```
-//!
-//! `INPUT` is substituted with the argument at injection time (see [`super::extractor`]). Configs
-//! come from the two community registries Metrolist uses; both are polled and merged, so one going
-//! stale or offline is survivable. A fetch failure is non-fatal — the store keeps what it has.
-
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,28 +7,19 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use tokio::sync::Mutex as AsyncMutex;
 
-/// The registries Metrolist reads (`PlayerConfigStore.kt:30-33`). Community-maintained and updated
-/// within hours of a player rotation — which is the only cadence that works, since a rotation
-/// invalidates every entry. Both are merged; Faraday wins ties by being applied last.
 const REGISTRY_URLS: [&str; 2] = [
     "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json",
     "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json",
 ];
 const BUNDLED: &str = include_str!("../../cipher_configs.json");
-/// Rate-limit for self-heal re-fetches (cipher runtime §refreshAfterStreamRejection).
 const REFRESH_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 
-/// One validated player config, keyed by player hash (and by each of its aliases).
 #[derive(Debug, Clone)]
 pub struct PlayerConfig {
     pub sts: Option<i32>,
-    /// e.g. `Ii(25,558,INPUT)` — evaluated in the IIFE closure with `INPUT` → the signature.
     pub sig_expr: String,
-    /// e.g. `as` — the player's own URL class, used to run the `n` transform.
     pub n_class: String,
 }
-
-// --- wire format -----------------------------------------------------------------------------
 
 #[derive(Deserialize)]
 struct Registry {
@@ -66,10 +38,7 @@ struct RawEntry {
     aliases: Vec<String>,
 }
 
-/// `sig` must be a single `name(int,int,INPUT)` call and `nClass` a bare identifier. These strings
-/// are spliced into JS that runs in a webview, so a malformed registry entry is a code-injection
-/// vector, not just a broken decipher — validate before it ever reaches [`super::extractor`].
-/// Mirrors Metrolist's `PlayerConfigParser.SIG_RE` / `NCLASS_RE`.
+/// `sig` must be a single `name(int,int,INPUT)` call and `nClass` a bare identifier.
 fn valid_sig(s: &str) -> bool {
     let Some((name, rest)) = s.split_once('(') else { return false };
     let Some(args) = rest.strip_suffix(')') else { return false };
@@ -99,7 +68,6 @@ fn parse_table(json: &str) -> HashMap<String, PlayerConfig> {
             continue;
         }
         let cfg = PlayerConfig { sts: e.sts, sig_expr: e.sig, n_class: e.n_class };
-        // A player is served under several hashes; the registry lists the extras as aliases.
         for k in std::iter::once(hash).chain(e.aliases) {
             out.insert(k, cfg.clone());
         }
@@ -107,20 +75,14 @@ fn parse_table(json: &str) -> HashMap<String, PlayerConfig> {
     out
 }
 
-// --- store -----------------------------------------------------------------------------------
-
 pub struct PlayerConfigStore {
     entries: RwLock<HashMap<String, PlayerConfig>>,
     epoch: AtomicU64,
     cache_file: PathBuf,
-    /// Serializes refreshes and holds the last-refresh instant for rate-limiting.
     last_refresh: AsyncMutex<Option<Instant>>,
 }
 
 impl PlayerConfigStore {
-    /// Load bundled configs overlaid with the cached remote file (cipher runtime `initialize`,
-    /// synchronous part). The TTL-gated remote refresh is `force_refresh` /
-    /// `refresh_after_stream_rejection`, scheduled by the caller off the hot path.
     pub fn new(app_data_dir: &Path) -> Self {
         let cache_file = app_data_dir.join("cipher_cache").join("player_configs.json");
         let mut entries = parse_table(BUNDLED);
@@ -139,13 +101,10 @@ impl PlayerConfigStore {
         self.entries.read().get(hash).cloned()
     }
 
-    /// Increments whenever the table changes — the cipher webview watches this to rebuild.
     pub fn config_epoch(&self) -> u64 {
         self.epoch.load(Ordering::SeqCst)
     }
 
-    /// Self-heal after a deciphered URL got rejected (403): rate-limited remote re-fetch. Returns
-    /// true if the table changed (caller should rebuild the cipher webview). cipher runtime.
     pub async fn refresh_after_stream_rejection(&self) -> bool {
         let mut last = self.last_refresh.lock().await;
         if let Some(t) = *last {
@@ -158,7 +117,6 @@ impl PlayerConfigStore {
         self.fetch_and_merge().await
     }
 
-    /// Pull the registries unconditionally (e.g. a brand-new player hash appeared).
     pub async fn force_refresh(&self) -> bool {
         *self.last_refresh.lock().await = Some(Instant::now());
         self.fetch_and_merge().await
@@ -190,10 +148,6 @@ impl PlayerConfigStore {
         if incoming.is_empty() {
             return false;
         }
-        // Compare on the keys we actually decipher with: a rotation adds a hash (or changes an
-        // existing hash's expression), and either must rebuild the webview. Counting entries — the
-        // old signal — misses an in-place correction of the current player, which is precisely the
-        // case the self-heal path exists to recover from.
         let changed = {
             let mut entries = self.entries.write();
             let changed = incoming.iter().any(|(k, v)| {
@@ -229,14 +183,12 @@ mod tests {
         assert_eq!(c.sig_expr, "Ii(25,558,INPUT)");
         assert_eq!(c.n_class, "as");
         assert_eq!(c.sts, Some(20670));
-        // The alias must resolve to the same config — YouTube serves one player under several
-        // hashes, and iframe_api can hand us either.
         assert_eq!(t.get("a3fe4c92").unwrap().sig_expr, "Ii(25,558,INPUT)");
     }
 
     #[test]
     fn bundled_asset_is_valid() {
-        let _ = parse_table(BUNDLED); // empty is fine; a parse panic would be a build bug
+        let _ = parse_table(BUNDLED);
     }
 
     /// These strings are spliced into JS in a webview — anything that isn't the exact expected

@@ -1,6 +1,3 @@
-//! Audible gapless check: `cargo run -p player --example play -- <fileA> <fileB>`
-//! Plays two supplied audio URLs/files gaplessly and prints player events.
-
 use std::collections::HashMap;
 
 use player::{Player, PlayerEvent};

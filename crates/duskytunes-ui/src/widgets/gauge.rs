@@ -1,6 +1,3 @@
-//! The dial over the doors of an old lift. Its hand turns to the word under the pointer, and rests
-//! on the one that is chosen.
-
 use super::fade::still;
 use super::scene::{scene, waits, Kind};
 use crate::app::Message;
@@ -14,9 +11,7 @@ use iced_wgpu::tilting::tilted;
 use std::f32::consts::PI;
 use std::time::Instant;
 
-/// Room below the middle for the foot of the hand. The shader has the same number.
 const FOOT: f32 = 22.0;
-/// The words are stored this much larger than they are shown.
 const FINE: f32 = 2.0;
 
 pub struct Gauge {
@@ -26,7 +21,6 @@ pub struct Gauge {
     pub width: f32,
     pub size: f32,
     pub font: Font,
-    /// Light, plain and dark gold, the words, and the page.
     pub inks: [Color; 5],
 }
 
@@ -40,7 +34,6 @@ impl Gauge {
     fn mid(&self, b: Rectangle) -> Point {
         Point::new(b.center_x(), b.y + b.height - FOOT)
     }
-    /// The angle of a word, from the left end.
     fn angle(&self, i: usize) -> f32 {
         (i as f32 + 0.5) * PI / self.names.len().max(1) as f32
     }
@@ -64,7 +57,6 @@ impl Gauge {
         }
         h.finish()
     }
-    /// Letters cannot be turned this far, so every word is kept as a picture, in two colours.
     fn bake(&self) -> Vec<(Size, [Handle; 2])> {
         let size = self.size * FINE;
         let all = self.names.iter().map(|name| {
@@ -99,7 +91,6 @@ struct State {
 }
 
 impl State {
-    /// Moves the hand. True while it still moves.
     fn step(&mut self, to: f32, dt: f32) -> bool {
         let n = (dt / 0.004).ceil().max(1.0);
         for _ in 0..n as usize {
@@ -119,7 +110,6 @@ impl Widget<Message, Theme, Renderer> for Gauge {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        // It comes up from its left end when the page opens.
         let at = if still() { PI / 2.0 } else { 0.06 };
         let words = Vec::new();
         tree::State::new(State { key: 0, words, over: None, at, speed: 0.0, last: None })
@@ -200,7 +190,6 @@ impl Widget<Message, Theme, Renderer> for Gauge {
         let p = [s.at, far, self.near(), n as f32];
         scene(Kind::Gauge, &p, &[rays, light, plain, dark, page]).paint(r, b);
         let mid = self.mid(b);
-        // Many words stand in two rows, or they would touch.
         let rows = if n > 8 { [0.9, 0.735] } else { [0.85, 0.85] };
         r.with_layer(clip, |r| {
             for (i, (size, inks)) in s.words.iter().enumerate() {

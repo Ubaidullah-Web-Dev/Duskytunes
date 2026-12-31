@@ -1,6 +1,3 @@
-//! Dither: two colours and nothing in between. Every shade is a number of square dots, and pictures
-//! only show their colours when they are pointed at.
-
 use super::*;
 use crate::face::{GRAIN, SHADE};
 use crate::widgets::cover::Cover;
@@ -18,15 +15,12 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// A field of dots from one shade to another. The way: 0 right, 1 up, 2 left, 3 down, 4 outwards.
 pub fn shade(cell: f32, (a, b): (f32, f32), way: u8, c: Color) -> Scene {
     scene(Pic::Shade, &[cell, a, b, way as f32, 1.0], &[c])
 }
-/// A line that ends in dots.
 pub fn trail<'a>(h: f32, c: Color) -> El<'a> {
     shade(2.0, (1.35, 0.0), 0, c).size(Fill, h).into()
 }
-/// A line between two rows.
 pub fn dotted<'a>(l: &Look) -> El<'a> {
     shade(2.0, (0.3, 0.3), 0, alpha(l.p.ink, 0.62)).size(Fill, 2.0).into()
 }
@@ -34,19 +28,14 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     let size = if slim(app) { 32.0 } else { 42.0 };
     label(s).font(GRAIN).size(size).line_height(1.05).color(app.look.p.ink).fill().into()
 }
-/// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
     let (chars, word) = letters(s, 0.43);
     let room = if lines > 1.0 { lines * 0.8 } else { 1.0 };
     (w * room / (chars * 0.43)).min(w / (word * 0.47)).min(most)
 }
 
-// ---- pictures ----
-
-/// How far below the upper edge the large pictures begin, so that the names of the pages stay clear.
 const UP: f32 = 74.0;
 
-/// How large the dots of a picture are. Small ones need fine dots, or nothing can be recognised.
 fn cell(px: f32) -> f32 {
     match px {
         p if p >= 480.0 => 5.0,
@@ -56,14 +45,10 @@ fn cell(px: f32) -> f32 {
         _ => 1.0,
     }
 }
-/// Where the dots of a picture begin, how much brighter it is made, and how it is bent. Without this
-/// dark covers would be nothing but black, and pale ones nothing but dots.
 fn levels([low, mean, high]: [f32; 3], negative: bool) -> (f32, f32, f32) {
     let wide = (high - low).clamp(0.33, 1.0);
-    // How much of the picture is bright, and how much of it should be.
     let at = ((mean - low) / wide).clamp(0.05, 0.95);
     let want: f32 = if negative { 0.56 } else { 0.42 };
-    // Not all the way: a dark cover may stay a dark one.
     let bend: f32 = 1.0 + (want.ln() / at.ln() - 1.0) * 0.8;
     (low.min(0.6), 1.0 / wide, bend.clamp(0.5, 1.9))
 }
@@ -71,7 +56,6 @@ fn dots_of(app: &App, url: &str, px: f32, clear: bool, fades: Fades) -> dotting:
     let l = &app.look;
     let negative = !l.paper_dark();
     let own = app.art.get(&cover_key(app, url, px)).map(|a| a.tones);
-    // A video has bright and dark moments, so nothing of it is cut off.
     let (black, gain, bend) = match own.filter(|_| !(app.film.showing() && px >= 64.0)) {
         Some(tones) => levels(tones, negative),
         None => (0.03, 1.2, 0.85),
@@ -80,7 +64,6 @@ fn dots_of(app: &App, url: &str, px: f32, clear: bool, fades: Fades) -> dotting:
     let clear = f32::from(clear);
     dotting::Dots { paper, ink, negative, cell: cell(px), clear, black, gain, bend, fades }
 }
-/// What tells everything that draws this cover to use dots.
 pub fn corners(app: &App, url: &str, px: f32) -> iced::border::Radius {
     dots_of(app, url, px, px <= 66.0, Fades::Nowhere).corners()
 }
@@ -118,17 +101,14 @@ fn picture<'a>(app: &App, url: &str, (w, h): (f32, f32), way: Way, sign: &str) -
     let want = key.clone();
     sensor(empty).key(key).anticipate(200).on_show(move |_| Message::WantArt(want.clone())).into()
 }
-/// Any cover. People come out of the dots around them.
 pub fn print<'a>(app: &App, url: &str, px: f32, round: bool, sign: &str) -> El<'a> {
     let fades = if round && px >= 64.0 { Fades::Round(0.4) } else { Fades::Nowhere };
     let now = app.pb.now.as_ref().is_some_and(|n| Track(n).thumbnail() == url && !url.is_empty());
     picture(app, url, (px, px), Way { fades, clear: now && px <= 66.0, ..PLAIN }, sign)
 }
-/// The cover of the song that plays, for `bare_cover`.
 pub fn own<'a>(app: &App, url: &str, px: f32) -> El<'a> {
     picture(app, url, (px, px), Way { clear: px <= 66.0, ..PLAIN }, "music")
 }
-/// The same as a large picture that thins out.
 fn front<'a>(app: &App, name: &'static str, url: &str, size: (f32, f32), fades: Fades) -> El<'a> {
     let px = size.0.max(size.1);
     let radius = dots_of(app, url, px, false, fades).corners();
@@ -160,12 +140,10 @@ fn rule(app: &App, h: f32) -> El<'_> {
     let (rail, inks) = ridge(app);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     rule(app, h.min(64.0))
 }
 
-/// The eight things that can be lit.
 const SOLIDS: usize = 8;
 fn solid_of<'a>(l: &Look, n: usize, px: f32, near: Padding, late: f32, runs: bool) -> El<'a> {
     let (ink, hot) = (l.p.ink, l.accent);
@@ -176,12 +154,9 @@ fn solid_of<'a>(l: &Look, n: usize, px: f32, near: Padding, late: f32, runs: boo
     };
     drawn(Pic::Solid, paint).size(px, px).near(near).turns(runs).when(late, 0.9).into()
 }
-/// The mark of dialogs and choices: a small ball.
 pub fn ball<'a>(size: f32, c: Color) -> El<'a> {
     scene(Pic::Solid, &[0.0, 0.6, 0.0, 1.0, 0.0, 1.0], &[c]).size(size, size).into()
 }
-
-// ---- pages ----
 
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
@@ -202,7 +177,6 @@ pub fn nav(app: &App) -> El<'_> {
         let c = if on { l.p.ink } else { quiet(app) };
         let word = label(name).font(SHADE).size(if small { 16.0 } else { 17.5 });
         let word = link(word, c, l.p.ink, go(app, page));
-        // The line below it runs out into dots.
         let accent = l.accent;
         let paint = move |m: Moment, _: &[Size]| {
             shade(2.0, (1.7 * m.drawn, 1.7 * m.drawn - 1.4), 0, accent)
@@ -297,13 +271,11 @@ fn clock<'a>(app: &App, size: f32) -> El<'a> {
         .into()
 }
 fn name<'a>(app: &App, s: &str, size: f32, lines: f32) -> El<'a> {
-    // Large letters have some room before them, so that they begin where everything else does.
     let out = size * 0.035;
     let words = big(s.to_string(), size, GRAIN, 0.94, app.look.p.ink, lines);
     container(words).padding(pad(0.0, 0.0, 0.0, -out)).into()
 }
 
-/// The picture fills one side of the window and thins out towards the words.
 fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     let l = &app.look;
     let t = top_song(app);
@@ -329,7 +301,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
             .padding(pad(0.0, edge, 0.0, edge));
         return column![nav(app), to_stage(pic, open), words].into();
     }
-    // The next row should be seen below it.
     let high = if room >= 640.0 { (room - 96.0).min(820.0) } else { room };
     let pic_w = (full * 0.64).round();
     let pic = front(app, spot::FRONT, &t.art, (pic_w, high - UP), Fades::Left(0.7));
@@ -381,7 +352,6 @@ fn covers<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 30.0)
 }
-/// Playlists stand side by side like the strips of a contact sheet.
 fn strips<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 6.0;
@@ -415,7 +385,6 @@ fn faces<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 20.0)
 }
 
-/// One song: its number, cover, name, who made it, and how long it is.
 fn song<'a>(app: &App, t: &Track, n: Option<usize>, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let ink = if plays { l.accent } else { l.p.ink };
@@ -476,7 +445,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     row![part(0, half)].push((half < n).then(|| part(half, n))).spacing(gap).into()
 }
 
-/// Every mood is something round, sharp or wavy in the light.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 18.0;
@@ -497,7 +465,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 26.0)
 }
-/// The moods as words, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -558,7 +525,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let (full, edge) = wide(app);
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.27).clamp(240.0, 420.0).round();
-    // The keys below must be there without scrolling.
     let high = (left_w * 1.12).min(room - 250.0).round();
     let pic = (high >= 90.0).then(|| {
         let way = Way { fades: Fades::Down(0.4), ..PLAIN };
@@ -692,7 +658,6 @@ pub fn lyrics(app: &App) -> El<'_> {
         let all = column![tools, container(body).height(Fill).clip(true)];
         return container(all).padding(pad(0.0, edge, 0.0, edge)).height(Fill).into();
     }
-    // The picture stands on the right and thins out towards the words.
     let pic = front(app, spot::FRONT, &t.art, (pic_w, h - 44.0), Fades::Left(0.6));
     let pic = container(to_stage(pic, Message::Poster)).width(Fill).align_x(iced::Right);
     let pic = pic.padding(pad(44.0, 0.0, 0.0, 0.0));
@@ -758,7 +723,6 @@ pub fn player(app: &App) -> El<'_> {
             .padding(pad(0.0, edge, 0.0, edge));
         return column![nav(app), to_stage(pic, open), all].into();
     }
-    // The song lies along the whole lower edge.
     let long = if low { 66.0 } else { (h * 0.16).clamp(84.0, 170.0) };
     let foot = if low { 34.0 } else { 54.0 };
     let high = h - long - foot;
@@ -838,7 +802,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         let pic = front(app, spot::MINI, &t.art, (s.width, high + 8.0), Fades::Down(0.4));
         Some(grip(pic))
     } else {
-        // Too low for a picture above, so it stands beside the name.
         let px = 56.0;
         let pic = bare_cover(app, spot::MINI, &t.art, px, 0.0);
         let head = row![pic, names(w - px - 60.0, 32.0)].spacing(14).align_y(Center);
@@ -855,7 +818,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let all = column![].push(head).push(all.height(Fill).align_y(iced::Bottom));
     stack![all, open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 34.0
@@ -867,18 +829,15 @@ fn mini_px(s: Size) -> f32 {
     s.height.min(s.width - 270.0).max(100.0).round()
 }
 
-/// The next song sends a wave of dots through the window.
 pub fn swells(app: &App, song: &str) -> flourish::Flourish {
     let foot = if app.stage && app.poster { 0.0 } else { foot() / 2.0 };
     flourish::swells(song, foot, [app.look.accent, app.look.p.ink, app.look.p.paper])
 }
 
-/// A plate for dialogs and boxes: its lower edge runs out into dots.
 pub fn based<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     let line = shade(2.0, (1.3, 0.05), 0, l.accent).size(Fill, 5.0);
     column![line, content.into()].into()
 }
-/// A song to come: its number, and the cover in fine dots.
 pub fn place<'a>(app: &App, url: &str, n: usize) -> El<'a> {
     let l = &app.look;
     let nr = label(n.to_string()).font(GRAIN).size(if n > 99 { 15.0 } else { 20.0 });

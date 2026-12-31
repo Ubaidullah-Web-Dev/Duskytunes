@@ -6,9 +6,7 @@
 // Its inks: the ground, the line, the sign on it, the ground while music plays.
 
 const ROUNDS_ITSELF = -1;
-/// How many pixels one unit has.
 var<private> u: f32;
-/// Without its extra line, where another one stands beside it.
 var<private> bare: bool;
 
 fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -33,7 +31,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 fn e(d: f32) -> f32 { return edge(d * u); }
 fn thin(r: f32) -> f32 { return max(r, 0.5 / u); }
 fn ease(a: f32, b: f32, x: f32) -> f32 { return smoothstep(a, b, x); }
-/// The middle of the square pixel `v` is in. They are always whole pixels of the screen.
 fn pixel(v: vec2<f32>) -> vec2<f32> {
     let c = max(round(u * 1.7), 1.0) / u;
     return (floor((v - 12.0) / c + 0.001) + 0.5) * c + 12.0;
@@ -45,14 +42,12 @@ fn fog(p: vec2<f32>) -> f32 {
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), k.x),
                mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), k.x), k.y);
 }
-/// A star with four points that are `r` away from the middle.
 fn spark(q: vec2<f32>, r: vec2<f32>, power: f32) -> f32 {
     let a = pow(abs(q) / r + 0.0001, vec2(power));
     let f = a.x + a.y;
     let g = power * a / max(abs(q), vec2(0.05));
     return (f - 1.0) / max(length(g), 0.02);
 }
-/// Outside of the wide circle that runs through both corners and bends in by `h`.
 fn hollow(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, h: f32) -> f32 {
     let l = length(b - a);
     let r = (l * l * 0.25 + h * h) / (2.0 * h);
@@ -60,7 +55,6 @@ fn hollow(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, h: f32) -> f32 {
     return r - length(p - (a + b) * 0.5 - out * (r - h));
 }
 
-// ---- play and pause ----
 
 fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
     switch face {
@@ -92,7 +86,6 @@ fn turning(face: i32, v: vec2<f32>, k: f32) -> f32 {
     }
 }
 
-/// An arrowhead of two cut faces, and two columns.
 fn stone(v: vec2<f32>, k: f32) -> f32 {
     let a = four(v, mix(vec2(6.8, 4.0), vec2(6.5, 5.0), k), mix(vec2(19.8, 12.0), vec2(9.5, 5.0), k),
                     mix(vec2(19.8, 12.0), vec2(9.7, 19.0), k), mix(vec2(6.8, 12.0), vec2(6.3, 19.0), k));
@@ -101,13 +94,11 @@ fn stone(v: vec2<f32>, k: f32) -> f32 {
     let q = vec2(abs(v.x - 12.0) - 4.0, abs(v.y - 12.0) - 7.2);
     let g = ease(0.55, 1.0, k);
     let ends = select(99.0, box(q, vec2(2.7 * g, 0.85), 0.0), g > 0.0);
-    // Each column has a groove, as soon as there is room for one.
     let cut = e(max(abs(q.x) - 0.32, abs(v.y - 12.0) - 5.6)) * g * ease(1.0, 1.6, u) * 0.6;
     let body = max(e(a), e(b) * mix(0.58, 1.0, k)) * (1.0 - cut);
     return max(body, e(ends));
 }
 
-/// From 0 to 1, when the dot at this place comes.
 fn order(i: vec2<f32>) -> f32 {
     let x = u32(i32(i.x) & 7);
     let y = u32(i32(i.y) & 7);
@@ -115,26 +106,21 @@ fn order(i: vec2<f32>) -> f32 {
     let v = ((a & 1u) << 5u) | ((y & 1u) << 4u) | ((a & 2u) << 2u) | ((y & 2u) << 1u) | ((a & 4u) >> 1u) | ((y & 4u) >> 2u);
     return (f32(v) + 0.5) / 64.0;
 }
-/// Two drops that run together when they are nearer than `k`.
 fn melt(a: f32, b: f32, k: f32) -> f32 {
     let h = max(k - abs(a - b), 0.0) / k;
     return min(a, b) - h * h * k * 0.25;
 }
-/// A soft triangle that parts into two long drops.
 fn drops(v: vec2<f32>, k: f32) -> f32 {
     let y = sqrt((v.y - 12.0) * (v.y - 12.0) + 1.2) - 1.0;
     let slant = dot(vec2(v.x - 18.8, y), normalize(vec2(6.6, 10.0)));
     let play = -melt(v.x - 6.2, -slant, 3.6);
     let pause = min(reach(v, vec2(8.4, 7.2), vec2(8.4, 16.8)), reach(v, vec2(15.6, 7.2), vec2(15.6, 16.8))) - 2.35;
-    // Halfway they hang together.
     let d = mix(play, melt(pause, length((v - 12.0) * vec2(0.8, 1.0)) - 4.4 * (1.0 - k), 5.0 * (1.0 - k) + 0.01), ease(0.1, 0.9, k));
     return e(d - 0.6 * sin(PI * k));
 }
-/// A flag on its pole, which is rolled up until two poles stand there.
 fn planted(v: vec2<f32>, k: f32) -> f32 {
     let g = ease(0.0, 0.85, k);
     let pole = box(v - vec2(mix(6.9, 8.1, g), 12.0), vec2(mix(1.15, 2.15, g), mix(9.3, 8.0, g)), mix(1.1, 0.7, g));
-    // It flutters while it gets shorter.
     let w = sin(v.x * 0.9 - k * 9.0) * 1.3 * sin(PI * g) * clamp((v.x - 8.0) / 6.0, 0.0, 1.0);
     let p = vec2(v.x, v.y + w);
     let a = mix(vec2(7.4, 3.2), vec2(13.8, 4.0), g);
@@ -144,13 +130,11 @@ fn planted(v: vec2<f32>, k: f32) -> f32 {
     let sail = four(p, a, b, c_, d_) - mix(0.5, 0.15, g);
     return e(min(pole, sail));
 }
-/// The open lid of a grand, and two black keys. They are round where the finger is.
 fn hammered(v: vec2<f32>, k: f32) -> f32 {
     let a = vec2(6.6, 3.2);
     let b = vec2(20.6, 12.0);
     let c_ = vec2(6.6, 20.8);
     let play = max(four(v, a, b, b, c_) - 0.35, hollow(v, b, c_, 1.7) - 0.35);
-    // One key goes down a moment before the other one.
     let low = vec2(sin(PI * ease(0.3, 0.9, k)), sin(PI * ease(0.45, 1.0, k))) * 1.5;
     let l = vec2(v.x - 8.2, v.y - 12.0 - low.x);
     let r = vec2(v.x - 15.8, v.y - 12.0 - low.y);
@@ -158,16 +142,13 @@ fn hammered(v: vec2<f32>, k: f32) -> f32 {
     let keys = min(max(box(l + vec2(0.0, 2.0), half + vec2(0.0, 2.0), 1.7), -8.2 - l.y),
                    max(box(r + vec2(0.0, 2.0), half + vec2(0.0, 2.0), 1.7), -8.2 - r.y));
     let d = mix(play, keys, ease(0.12, 0.88, k));
-    // The flat front of the keys, where there is room for it.
     let p = vec2(abs(v.x - 12.0) - 3.8, v.y - 17.0);
     let line = e(max(abs(p.y) - max(0.28, 0.35 / u), abs(p.x) - 1.5)) * ease(0.85, 1.0, k) * ease(1.0, 1.6, u);
     return e(d) * (1.0 - 0.75 * line);
 }
-/// A swept wing, and two bars cut at the same slant. It turns over a hinge between the two.
 fn flown(v: vec2<f32>, k: f32) -> f32 {
     let a = PI * ease(0.0, 1.0, k);
     let up = v.y < 12.0;
-    // What comes is there above first, and what was stays below for longer.
     let falls = cos(a);
     let q = vec2(v.x, 12.0 + (v.y - 12.0) / max(abs(falls), 0.03));
     var bars = !up && k >= 1.0 || up && k > 0.0;
@@ -184,7 +165,6 @@ fn flown(v: vec2<f32>, k: f32) -> f32 {
     let line = e(abs(v.y - 12.0) - max(0.3, 0.35 / u));
     return e(d) * (1.0 - line * ease(0.9, 1.3, u) * 0.8);
 }
-/// A soft pennant with a wave through its middle, which parts into two bars.
 fn rolling(v: vec2<f32>, k: f32) -> f32 {
     let play = four(v, vec2(8.4, 6.4), vec2(18.2, 12.0), vec2(18.2, 12.0), vec2(8.4, 17.6)) - 2.0;
     let bars = min(reach(v, vec2(8.2, 7.0), vec2(8.2, 17.0)), reach(v, vec2(15.8, 7.0), vec2(15.8, 17.0))) - 2.5;
@@ -194,19 +174,16 @@ fn rolling(v: vec2<f32>, k: f32) -> f32 {
     let groove = e(abs(v.y - y) - max(0.62, 0.5 / u));
     return e(d) * (1.0 - groove * ease(0.75, 1.1, u));
 }
-/// A pennant in a thin frame of its own, that is cut into two tall pictures.
 fn framed(v: vec2<f32>, k: f32) -> f32 {
     let a = four(v, mix(vec2(6.6, 4.4), vec2(5.6, 4.6), k), mix(vec2(13.2, 8.2), vec2(10.6, 4.6), k),
                     mix(vec2(13.2, 15.8), vec2(10.6, 19.4), k), mix(vec2(6.6, 19.6), vec2(5.6, 19.4), k));
     let b = four(v, mix(vec2(13.0, 8.1), vec2(13.4, 4.6), k), mix(vec2(19.8, 11.95), vec2(18.4, 4.6), k),
                     mix(vec2(19.8, 12.05), vec2(18.4, 19.4), k), mix(vec2(13.0, 15.9), vec2(13.4, 19.4), k));
-    // One shape while they still touch, so that no seam is seen between them.
     let one = four(v, vec2(6.6, 4.4), vec2(19.8, 11.95), vec2(19.8, 12.05), vec2(6.6, 19.6));
     let d = mix(one, min(a, b), ease(0.0, 0.25, k));
     let groove = e(abs(d + 1.35) - thin(0.32));
     return e(d) * (1.0 - groove * ease(0.9, 1.3, u) * 0.85);
 }
-/// Six strips that get shorter to the right. For pause they close up into two bars.
 fn strips(v: vec2<f32>, k: f32) -> f32 {
     var d = 99.0;
     for (var i = 0; i < 6; i++) {
@@ -218,15 +195,12 @@ fn strips(v: vec2<f32>, k: f32) -> f32 {
     }
     return e(d);
 }
-/// One line of a drawing, which runs on a little after both ends.
 fn ruled(v: vec2<f32>, a: vec2<f32>, b: vec2<f32>, out: f32) -> f32 {
     let l = length(b - a);
     if (l < 0.6) { return 99.0; }
     let e = (b - a) / l * out;
     return reach(v, a - e, b + e) - thin(0.62);
 }
-/// Outlines whose lines cross at every corner. The line through the middle of play becomes the space
-/// between the two bars of pause.
 fn drafted(v: vec2<f32>, k: f32) -> f32 {
     let a0 = mix(vec2(6.6, 4.4), vec2(6.2, 5.2), k);
     let a1 = mix(vec2(19.4, 12.0), vec2(9.9, 5.2), k);
@@ -241,11 +215,9 @@ fn drafted(v: vec2<f32>, k: f32) -> f32 {
     d = min(d, min(ruled(v, b2, b3, out), ruled(v, b3, b0, out)));
     let late = min(min(ruled(v, a1, a2, out), ruled(v, b1, b2, out)), min(ruled(v, a2, a3, out), ruled(v, b0, b1, out)));
     let full = max(e(four(v, a0, a1, a2, a3)), e(four(v, b0, b1, b2, b3)));
-    // Too many lines so close together would look like a fence, so pause is filled in.
     return max(max(e(d), e(late) * ease(0.1, 0.5, k)), full * mix(0.3, 1.0, k));
 }
 
-/// Half a diamond, whose sides are hollow like on a card. Pause is two bars cut the same way.
 fn facet(v: vec2<f32>, k: f32) -> f32 {
     let a = (v.x - 6.6) / 13.4;
     let b = abs(v.y - 12.0) / 9.0;
@@ -255,8 +227,6 @@ fn facet(v: vec2<f32>, k: f32) -> f32 {
     return e(mix(one, two, k));
 }
 
-/// It leans forward, with a cut through it like on the side of a car. The two parts become the bars
-/// of the pause.
 fn race(v: vec2<f32>, k: f32) -> f32 {
     let w = vec2(v.x + (v.y - 12.0) * 0.24, v.y);
     let cut = select(0.7 * ease(0.8, 1.2, u), -0.1, bare);
@@ -269,7 +239,6 @@ fn race(v: vec2<f32>, k: f32) -> f32 {
     return e(min(a, b));
 }
 
-/// The mark at twelve, with light in its middle. It folds up into a baton, and that parts into two.
 fn index(v: vec2<f32>, k: f32) -> f32 {
     let one = ease(0.0, 0.5, k);
     var p = v;
@@ -279,7 +248,6 @@ fn index(v: vec2<f32>, k: f32) -> f32 {
     return e(d) * (1.0 - e(abs(d + 1.34) - 0.32) * ease(0.95, 1.6, u) * 0.85);
 }
 
-/// One line around the triangle. It opens into two.
 fn hairs(v: vec2<f32>, k: f32) -> f32 {
     let r = thin(0.6);
     let a = mix(vec2(7.8, 5.2), vec2(8.6, 5.2), k);
@@ -289,7 +257,6 @@ fn hairs(v: vec2<f32>, k: f32) -> f32 {
     return e(min(reach(w, a, vec2(a.x, 12.0)), reach(w, b, tip)) - r);
 }
 
-/// Two soft halves of a triangle that part into two pills.
 fn pair(v: vec2<f32>, k: f32, r: f32) -> f32 {
     let i = r - 1.7;
     let a = four(v, mix(vec2(7.7 + i, 5.6 + i * 1.5), vec2(7.9, 5.8 + i), k),
@@ -303,14 +270,12 @@ fn pair(v: vec2<f32>, k: f32, r: f32) -> f32 {
     return min(a, b) - r;
 }
 
-/// Clear in the middle, bright at the rim, and lit from above.
 fn lens(d: f32, v: vec2<f32>) -> f32 {
     let w = thin(0.5);
     let light = 0.5 - 0.28 * clamp((v.y - 5.0) / 14.0, 0.0, 1.0);
     return max(e(d) * light, e(abs(d + w) - w));
 }
 
-/// Thick and thin, like the strokes of the headlines.
 fn serif(v: vec2<f32>, k: f32) -> f32 {
     let d = four(v, mix(vec2(9.0, 4.6), vec2(13.0, 4.6), k), mix(vec2(20.4, 12.0), vec2(18.2, 4.6), k),
                     mix(vec2(20.4, 12.0), vec2(18.2, 19.4), k), mix(vec2(9.0, 19.4), vec2(13.0, 19.4), k));
@@ -324,7 +289,6 @@ fn serif(v: vec2<f32>, k: f32) -> f32 {
     return max(e(min(d, hair)), e(ends) * g);
 }
 
-/// Squares, with a darker row of them below.
 fn blocks(v: vec2<f32>, k: f32) -> f32 {
     let step = floor(k * 4.0 + 0.5) / 4.0;
     let c = max(round(u * 1.7), 1.0) / u;
@@ -339,7 +303,6 @@ fn steps(v: vec2<f32>, k: f32) -> f32 {
     return min(a, b);
 }
 
-/// Cut out by hand, no side like the other, with a shadow.
 fn bold(v: vec2<f32>, k: f32) -> f32 {
     let q = v - vec2(-0.5, -0.5);
     return max(e(cut(q, k)), e(cut(q - 1.7, k)) * 0.32);
@@ -352,7 +315,6 @@ fn cut(v: vec2<f32>, k: f32) -> f32 {
     return min(a, b) - 0.5;
 }
 
-/// Pressed down with a wet brush that runs dry towards the end of the stroke.
 fn brush(v: vec2<f32>, k: f32) -> f32 {
     let a = four(v, mix(vec2(7.4, 4.8), vec2(7.0, 5.0), k), mix(vec2(14.6, 9.2), vec2(9.7, 4.2), k),
                     mix(vec2(14.6, 14.6), vec2(8.9, 19.6), k), mix(vec2(8.2, 19.0), vec2(8.1, 19.4), k));
@@ -360,7 +322,6 @@ fn brush(v: vec2<f32>, k: f32) -> f32 {
                     mix(vec2(19.2, 12.0), vec2(17.0, 18.6), k), mix(vec2(11.5, 16.9), vec2(16.0, 20.0), k));
     let wet = (fog(v * 0.42 + 4.0) - 0.5) * 1.5 + (fog(v * 1.15) - 0.5) * 0.7;
     let d = min(a, b) - mix(0.9, 0.55, k) + wet * 0.8;
-    // The hairs of the brush follow the stroke: to the right in play, down in pause.
     let along = mix(v.x - 6.0, v.y - 5.0, k) / 14.0;
     let side = mix(v.y, v.x, k);
     let hair = fog(vec2(side * 2.6, along * 2.2 + 9.0));
@@ -368,7 +329,6 @@ fn brush(v: vec2<f32>, k: f32) -> f32 {
     return e(d) * (1.0 - 0.78 * dry);
 }
 
-/// A line of the map, always at 45 degrees, with its stop.
 fn line(v: vec2<f32>, k: f32) -> f32 {
     let r = mix(1.25, 1.45, k);
     let x = mix(7.6, 7.9, k);
@@ -382,7 +342,6 @@ fn line(v: vec2<f32>, k: f32) -> f32 {
     return max(e(way), e(round - 2.8)) * (1.0 - e(round - 1.25));
 }
 
-/// Sides that bend in like the rays of a star, and two stars that are nothing but tall.
 fn rays(v: vec2<f32>, k: f32) -> f32 {
     let a = vec2(6.4, 3.2);
     let b = vec2(21.2, 12.0);
@@ -393,7 +352,6 @@ fn rays(v: vec2<f32>, k: f32) -> f32 {
     return e(mix(play, spark(q, vec2(2.7, 9.6), 0.86), k));
 }
 
-/// Coloured in by hand, with an outline that does not quite meet it.
 fn by_pen(v: vec2<f32>, k: f32) -> f32 {
     let shake = vec2(fog(v * 0.55 + 3.0) - 0.5, fog(v * 0.55 + 21.0) - 0.5) * 1.5;
     let d = scrap(v + shake, k);
@@ -415,15 +373,12 @@ fn eight(p: vec2<f32>, r: f32) -> f32 {
     let a = abs(p);
     return max(max(a.x, a.y) - r, (a.x + a.y - r * 1.41421) * 0.70711);
 }
-/// A solid shape and a thin line beside it, as in the letters over a theatre.
 fn marquee(v: vec2<f32>, k: f32) -> f32 {
     let play = four(v, vec2(8.6, 3.4), vec2(20.8, 12.0), vec2(20.8, 12.0), vec2(8.6, 20.6));
     let q = vec2(abs(v.x - 12.0), abs(v.y - 12.0));
-    // Bars with a step at both ends.
     var bar = box(vec2(q.x - 4.9, q.y), vec2(2.2, 6.9), 0.0);
     bar = min(bar, box(vec2(q.x - 4.9, q.y), vec2(1.15, 8.7), 0.0));
     if (bare) { return mix(e(play), e(bar), k); }
-    // The triangle closes to a line, and out of it the bars open.
     let a = 1.0 - ease(0.0, 0.5, k);
     let b = ease(0.5, 1.0, k);
     let w = vec2((v.x - 12.0) / max(a, 0.02) + 12.0, v.y);
@@ -436,11 +391,9 @@ fn marquee(v: vec2<f32>, k: f32) -> f32 {
     return max(e(tri * max(a, 0.1)) * step(0.02, a), e(bars * max(b, 0.1)) * step(0.02, b));
 }
 
-/// Out of whole squares, as on the keys of an old player.
 fn plain(v: vec2<f32>, k: f32) -> f32 {
     let g = max(round(u), 1.0) / u;
     let w = (floor((v - 12.0) / g + 0.001) + 0.5) * g;
-    // The triangle is pushed together from the right, and parts into two bars.
     let x = w.x + 5.0;
     let to = 11.4 - abs(w.y) * mix(1.42, 0.0, ease(0.0, 0.6, k)) - 0.6 * k;
     let tall = abs(w.y) - 7.9 + 0.6 * k;
@@ -449,7 +402,6 @@ fn plain(v: vec2<f32>, k: f32) -> f32 {
     return select(0.0, 1.0, d < 0.0);
 }
 
-/// Two strips of film. Cut slanting and pushed together they are the arrow.
 fn film(v: vec2<f32>, k: f32) -> f32 {
     let go = ease(0.0, 1.0, k);
     let a = four(v, mix(vec2(6.0, 3.4), vec2(5.2, 3.6), go), mix(vec2(12.2, 7.4), vec2(10.4, 3.6), go),
@@ -458,7 +410,6 @@ fn film(v: vec2<f32>, k: f32) -> f32 {
                     mix(vec2(20.0, 12.0), vec2(18.8, 20.4), go), mix(vec2(12.0, 16.7), vec2(13.6, 20.4), go));
     let d = min(a, b) - 0.25;
     if (u < 0.95) { return e(d); }
-    // The holes run along the left edge, and along both strips once they are apart.
     let y = abs(fract((v.y - 12.0) / 4.0 + 0.5) - 0.5) * 4.0;
     let tall = 0.95;
     var hole = max(abs(v.x - 7.8) - 0.75, y - tall);
@@ -466,16 +417,13 @@ fn film(v: vec2<f32>, k: f32) -> f32 {
     return e(max(d, -hole - (1.0 - ease(0.95, 1.4, u)) * 0.6));
 }
 
-// ---- next and previous ----
 
 fn skip(face: i32, v: vec2<f32>) -> f32 {
-    // In print, and where everything is loud, two arrows say it better.
     if (face == 5 || face == 6) {
         let a = turning(face, (v - vec2(8.0, 12.0)) / 0.74 + 12.0, 0.0);
         return max(a, turning(face, (v - vec2(16.6, 12.0)) / 0.74 + 12.0, 0.0));
     }
     if (face == 10) {
-        // An arrow in one stroke, against a line.
         let w = v + vec2(fog(v * 0.4) - 0.5, fog(v * 0.4 + 9.0) - 0.5) * 1.1;
         var d = min(reach(w, vec2(2.6, 13.4), vec2(8.6, 11.6)), reach(w, vec2(8.6, 11.6), vec2(16.0, 12.2)));
         d = min(d, min(reach(w, vec2(11.0, 6.9), vec2(16.4, 12.2)), reach(w, vec2(16.4, 12.2), vec2(10.8, 17.0))));
@@ -483,7 +431,6 @@ fn skip(face: i32, v: vec2<f32>) -> f32 {
     }
     bare = true;
     let arrow = turning(face, (v - vec2(9.8, 12.0)) / 0.84 + 12.0, 0.0);
-    // A groove in so small a column would only look broken.
     bare = face == 21;
     var column = 15.9;
     if (face == 4) { column = 7.3; }
@@ -491,9 +438,7 @@ fn skip(face: i32, v: vec2<f32>) -> f32 {
     return max(arrow * step(v.x, 21.0), turning(face, (v - vec2(19.0, 12.0)) / 0.84 + vec2(column, 12.0), 1.0));
 }
 
-// ---- the button behind play ----
 
-/// Lighter (above 0) or darker (below 0).
 fn lit(c: vec4<f32>, k: f32) -> vec4<f32> {
     return vec4(mix(c.rgb, vec3(step(0.0, k)), abs(k)), c.a);
 }
@@ -506,15 +451,12 @@ fn burst(q: vec2<f32>, n: f32, inner: f32, outer: f32, seed: f32) -> f32 {
     return turned_out(o, vec2(0.0, far), vec2(sin(half), cos(half)) * inner);
 }
 
-/// Its body is 19.2 units wide, what stands out of it may use the rest. `k`: 1 while music plays,
-/// `h`: under the pointer, `down`: pressed.
 fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f32> {
     let q = v - 12.0;
     let ground = mix(s.ink[0], s.ink[3], k);
     let none = vec4(ground.rgb, 0.0);
     switch face {
         case 0: {
-            // A tablet with its edges cut off, lit from the upper left.
             let a = abs(q);
             let d = max(max(a.x, a.y) - 9.6, (a.x + a.y - 14.6) * 0.7071);
             var dir = vec2(sign(q.x) * step(a.y, a.x), sign(q.y) * step(a.x, a.y));
@@ -526,14 +468,12 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, lit(ground, -0.35), e(abs(d + 2.6) - 0.22) * 0.8);
         }
         case 2: {
-            // A cookie while it rests, a soft square while it plays.
             let w = atan2(q.x, -q.y) + h * 0.35;
             let cookie = length(q) - 9.35 - 0.75 * cos(w * 9.0);
             let d = mix(cookie, box(q, vec2(9.0), 5.2), k);
             return over(none, lit(ground, 0.1 * h), e(d));
         }
         case 3: {
-            // A lens: bright above, a clear ring around it.
             let p = q * q * q * q;
             let d = pow(p.x + p.y, 0.25) - 9.3;
             let halo = 1.1 + 0.9 * h;
@@ -545,14 +485,12 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, lit(ground, 0.65), e(abs(d + 0.35) - 0.35) * (1.0 - deep * 0.7));
         }
         case 4: {
-            // A block of colour and a hairline that was printed next to it.
             let off = 1.05 * (1.0 - h);
             var c = over(none, ground, e(box(q - off, vec2(8.7), 0.0)));
             let w = thin(0.28);
             return over(c, s.ink[1], e(abs(box(q + off * 1.1, vec2(8.7 + 0.9 * h), 0.0)) - w));
         }
         case 5: {
-            // A key of squares that goes down.
             let c0 = max(round(u * 1.4), 1.0) / u;
             let p = (floor(q / c0 + 0.001) + 0.5) * c0;
             let low = round(2.0 * down / c0) * c0;
@@ -560,13 +498,11 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let b = keycap(p - vec2(0.0, 1.4));
             var c = over(none, lit(ground, -0.45), step(b, 0.0));
             c = over(c, lit(ground, 0.12 * h), step(a, 0.0));
-            // Lit along the upper edge.
             let above = keycap(p - vec2(0.0, low - 1.0 + c0));
             c = over(c, lit(ground, 0.5), step(a, 0.0) * step(0.0, above));
             return over(c, s.ink[1], step(min(a, b) - c0, 0.0) * step(0.0, min(a, b)));
         }
         case 6: {
-            // Bang.
             let i = floor(h * 3.0);
             let g = turn(q, -0.12 * h) / (1.0 + 0.05 * h);
             let d = burst(g, 13.0, 8.4, 10.9, 3.0 + i);
@@ -575,7 +511,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, lit(ground, 0.12 * h), e(d + 1.15));
         }
         case 7: {
-            // A stamp, never quite even. It is pressed harder under the pointer.
             let rough = (fog(v * 0.5 + 2.0) - 0.5) * 1.3 + (fog(v * 1.5) - 0.5) * 0.7;
             let d = box(q, vec2(9.0), 1.7) + rough * 0.7;
             let frame = abs(box(q, vec2(7.3), 0.8) + rough * 0.35) - 0.28;
@@ -584,7 +519,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return vec4(ground.rgb, ground.a * ink);
         }
         case 8: {
-            // This way, and stop.
             let a = abs(q);
             let way = max(max(-9.4 - q.x, a.y - 7.7), (q.x - 11.4 + a.y * 0.72) * 0.812);
             let stop = max(max(a.x, a.y) - 9.6, (a.x + a.y) * 0.7071 - 9.6);
@@ -593,7 +527,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, s.ink[2], e(abs(d + 1.35) - thin(0.36)) * 0.9);
         }
         case 9: {
-            // The sun of an old map. Its rays go round while music plays.
             let g = turn(q, t * 0.12);
             let w = (atan2(g.x, -g.y) / (2.0 * PI) + 1.0) * 16.0 + 0.5;
             let a = (fract(w) - 0.5) * PI / 8.0;
@@ -604,7 +537,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, lit(ground, 0.12 * h), e(length(q) - 7.9));
         }
         case 11: {
-            // A key of gold with eight sides. It turns by one side when music starts.
             let g = turn(q, k * PI / 4.0) / (1.0 + 0.03 * h - 0.05 * down);
             let d = eight(g, 8.3);
             let way = clamp((q.x + q.y) / 26.0 + 0.5, 0.0, 1.0);
@@ -617,7 +549,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, s.ink[2], e(abs(d + 1.15) - thin(0.14)) * ease(1.4, 2.4, u) * 0.5);
         }
         case 12: {
-            // A square key. It stays down while music plays, and comes up a little under the pointer.
             let g = max(round(u * 0.62), 1.0) / u;
             let d = box(q, vec2(9.4), 0.0);
             let low = max(k, down);
@@ -633,15 +564,12 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
                 if (side != pressed) { c = over(c, vec4(0.0, 0.0, 0.0, 1.0), 0.28); }
                 else if (!pressed) { c = over(c, vec4(1.0), 0.16); }
             }
-            // The dotted line of what is chosen.
             let i = floor(q / g);
             let ring = abs(box(q, vec2(9.4 - 3.4 * g), 0.0)) < 0.5 * g;
             if (ring && (i32(i.x + i.y) & 1) == 0) { c = over(c, s.ink[2], 0.55 * h); }
             return c;
         }
         case 24: {
-            // A mountain. While the pointer is near another one comes up behind it, and the snow
-            // reaches further down.
             let v_ = q / (1.0 + 0.03 * h - 0.05 * down);
             var c = none;
             let other = four(v_, vec2(5.7, mix(4.0, -6.6, h)), vec2(10.7, 8.0), vec2(0.0, 8.0), vec2(0.0, 8.0)) - 0.9;
@@ -650,7 +578,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let near = 1.0 - clamp((d + 0.3) / 1.8, 0.0, 1.0);
             c = over(c, vec4(0.0, 0.0, 0.0, 1.0), near * near * 0.2 * ground.a * step(-1.0, v_.y + 11.0));
             c = over(c, ground, e(d));
-            // The side in the shade begins at a crooked ridge.
             let ridge_ = v_.x - 0.17 * (v_.y + 10.0) - 0.9 * sin(v_.y * 0.9) * smoothstep(-9.0, 0.0, v_.y);
             c = over(c, lit(ground, -0.2), e(max(d, -ridge_)));
             let zig = (abs(fract(v_.x * 0.24 + 0.1) - 0.5) * 4.0 - 1.0) * 0.95;
@@ -660,8 +587,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, vec4(mix(white, ground.rgb, 0.24 * e(-ridge_)), ground.a), e(snow));
         }
         case 23: {
-            // A grand piano from above, with its keys towards you. They run from left to right when it
-            // is touched, and move with the bass while it plays.
             let v_ = q / (1.0 + 0.03 * h - 0.05 * down);
             let x_ = clamp((v_.y + 11.8) / 16.4, 0.0, 1.0);
             let bend = mix(0.4, 9.8, x_ * x_ * (3.0 - 2.0 * x_));
@@ -674,11 +599,9 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let near = 1.0 - clamp((d + 0.3) / 2.0, 0.0, 1.0);
             c = over(c, vec4(0.0, 0.0, 0.0, 1.0), near * near * (0.34 + 0.12 * h) * ground.a);
             c = over(c, lit(ground, -0.32), e(d));
-            // The lid lies on it, a little smaller, with one band of light.
             let way = v_.x * 0.8 + v_.y - 3.0 + 7.0 * h;
             let top_ = lit(ground, 0.05 + 0.3 * exp(-way * way / 9.0) - 0.07 * smoothstep(-4.0, 9.0, v_.y));
             c = over(c, top_, e(d + 0.75));
-            // The keys.
             let key = vec2((v_.x + 8.4) / 1.68, v_.y - 8.1);
             let i = floor(key.x);
             if (i >= 0.0 && i < 10.0) {
@@ -694,7 +617,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return c;
         }
         case 22: {
-            // Two flaps in a dark box. Touched, the upper one lifts a little.
             let v_ = q / (1.0 - 0.035 * down);
             let half = vec2(9.9, 9.9);
             let d = box(v_, half + 1.0, 2.6);
@@ -715,14 +637,11 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, vec4(0.05, 0.053, 0.06, 1.0), e(box(vec2(abs(v_.x) - 9.3, v_.y), vec2(0.7, 1.7), 0.2)));
         }
         case 21: {
-            // A board to swim with. It lies in the water and bobs with the music.
             let sway = 0.05 * sin(t * 1.9) * k * (0.6 + 0.8 * bass());
             let p = turn(q - vec2(0.0, 0.35 * sin(t * 1.5) * k), -0.09 * (1.0 - h) + sway);
             let big = 1.0 + 0.035 * h - 0.05 * down;
             let v_ = p / big;
-            // Round where the arms lie, and nearly straight at the other end.
             let d = box(v_, vec2(8.7, 9.7), select(3.4, 7.6, v_.y < 0.0)) * big;
-            // Rings around it.
             var c = none;
             if (d > 0.0) {
                 let near = 1.0 - clamp(d / 1.9, 0.0, 1.0);
@@ -730,39 +649,33 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
                 c = over(c, ground, e(abs(d - 1.3) - 0.22) * (0.25 + 0.4 * h) * (0.55 + 0.45 * sin(t * 3.0 + q.x)));
             }
             c = over(c, lit(ground, 0.05 * h), e(d));
-            // Foam in two layers: light above, dark below, and a stripe across its foot.
             let rim = e(d) * e(-d - 0.9);
             c = over(c, lit(ground, 0.34), rim * (1.0 - ease(-6.0, 4.0, v_.y)));
             c = over(c, lit(ground, -0.2), rim * ease(1.0, 9.0, v_.y));
             return over(c, lit(ground, -0.17), e(abs(v_.y - 7.5) - 0.55) * e(d + 1.6));
         }
         case 20: {
-            // A small picture. It hangs a little crooked until somebody comes near.
             let p = turn(q, -0.05 * (1.0 - h) * (1.0 - 0.6 * k));
             let r = 10.3 + 0.35 * h - 0.5 * down;
             let d = box(p, vec2(r), 0.35);
             let far = 1.0 - clamp((box(p - vec2(0.0, 0.9 + 0.5 * h), vec2(r), 0.5)) / 1.5, 0.0, 1.0);
             var c = over(none, vec4(0.0, 0.0, 0.0, 1.0), far * far * 0.3 * ground.a);
             c = over(c, ground, e(d));
-            // The four strips of its frame, each in its own light.
             let a = abs(p);
             var l = select(-0.24, 0.3, p.y < 0.0);
             if (a.x > a.y) { l = select(-0.1, 0.14, p.x < 0.0); }
             c = over(c, lit(ground, l), e(d) * e(-d - 2.1));
             c = over(c, lit(ground, -0.42), e(abs(d + 2.3) - 0.24) * 0.9);
-            // The lamp above it: on while it plays, and brighter with the music.
             let y = p.y + r;
             let cone = exp(-pow(p.x / (3.0 + y * 0.36), 2.0)) * (1.0 - y / (2.1 * r));
             let on = 0.22 * h + k * (0.16 + 0.3 * bass());
             return over(c, vec4(1.0, 0.96, 0.86, 1.0), clamp(cone * on, 0.0, 1.0) * e(d + 2.4) * ground.a);
         }
         case 19: {
-            // A drop that is never still: metal at its edge, and calm in its middle.
             let a = atan2(q.y, q.x);
             let loud = k * bass();
             let wob = 0.34 * sin(a * 2.0 + t * 1.1) + 0.24 * sin(a * 3.0 - t * 1.7) + loud * 0.75 * sin(a * 4.0 + t * 2.3);
             var d = length(q) - 9.5 - 0.35 * h + 0.6 * down - wob * (0.6 + 0.5 * k + 0.5 * h);
-            // Under the pointer a small one comes out of it.
             let o = vec2(cos(-0.8 + 0.5 * h), sin(-0.8 + 0.5 * h)) * (7.5 + 3.4 * h);
             d = melt(d, length(q - o) - 1.5 * h, 2.6);
             let inside = over(none, ground, e(d));
@@ -776,7 +689,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(inside, vec4(mix(vec3(0.04, 0.045, 0.07), vec3(0.97, 0.98, 1.0), v_), 1.0), ring * ground.a);
         }
         case 18: {
-            // A sun: full in its middle, and dots around it that go out with the bass.
             let c = max(round(u * 0.62), 1.0) / u;
             let i = floor(q / c);
             let r = length((i + 0.5) * c);
@@ -786,8 +698,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return vec4(ground.rgb, ground.a * f32(much > order(i)) * step(r, 11.9));
         }
         case 17: {
-            // A nut from above. It is turned on when the song changes from play to pause, and a little
-            // under the pointer, where its cut face is hatched.
             let p = turn(q, k * PI / 3.0 + h * PI / 6.0 - 0.12 * down);
             let b = abs(p);
             let d = max(b.x, b.x * 0.5 + b.y * 0.8660254) - 9.3 + 0.3 * down;
@@ -799,13 +709,10 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             c = over(c, ground, e(cut) * 0.7 * step((q.x - q.y) / 30.0 + 0.5, h));
             c = over(c, ground, e(abs(d) - thin(0.55)));
             c = over(c, ground, e(abs(r - hole) - thin(0.34)) * 0.9);
-            // The lines through its middle stay where they are.
             let axis = max(min(abs(q.x), abs(q.y)) - thin(0.24), abs(max(abs(q.x), abs(q.y)) - 11.35) - 0.65);
             return over(c, ground, e(axis) * 0.8);
         }
         case 16: {
-            // A card that stands upright, with the back of the next one behind it. They are fanned
-            // while music plays, and a little further under the pointer.
             let paper = ground;
             let red = s.ink[2];
             var c = none;
@@ -829,13 +736,10 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             c = over(c, vec4(0.0, 0.0, 0.0, 0.34 * paper.a), 1.0 - smoothstep(-1.0, 1.4, box(p - vec2(0.0, 0.7), half, 1.6)));
             c = over(c, lit(paper, -0.06 * down), e(d));
             c = over(c, vec4(0.0, 0.0, 0.0, 0.14), e(abs(d + 0.1) - 0.1));
-            // Its suit in both corners, as soon as there is room.
             let m = select(p, -p, p.y > 0.0) + half;
             return over(c, red, e(suit(m - vec2(2.1, 2.4), 1, 1.15)) * ease(1.4, 2.0, u));
         }
         case 15: {
-            // A plate that leans forward. Air runs through it under the pointer, and the flag is out
-            // at its end while music plays.
             let x = q.x + q.y * 0.26 - 0.5 * h + 0.5 * down;
             let d = max((abs(x) - 8.9) * 0.968, abs(q.y) - 8.7 + 0.35 * down);
             var c = over(none, lit(ground, 0.1 * h), e(d));
@@ -856,7 +760,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return c;
         }
         case 14: {
-            // The crown that winds the watch. It turns while music plays.
             let r = length(q);
             let g = turn(q, t * 0.42 + k * 0.9 + h * 0.16);
             let big = 9.75 + 0.25 * h - 0.45 * down;
@@ -865,7 +768,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             let light = 0.5 + 0.5 * cos(2.0 * a + 1.9);
             var c = over(none, lit(ground, -0.34 + 0.24 * tooth), e(r - big + 0.55 * (1.0 - tooth)));
             c = over(c, lit(ground, 0.42), e(r - big + 0.5) * tooth * light * 0.7);
-            // Its polished face.
             let sheen = 0.5 + 0.30 * cos(4.0 * a + 0.9) + 0.20 * cos(6.0 * a - 1.7);
             let low = 7.95 - 0.25 * down;
             c = over(c, lit(ground, -0.05 + 0.07 * h), e(r - low));
@@ -873,12 +775,10 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, lit(ground, 0.55), e(abs(r - low) - thin(0.14)) * light);
         }
         case 13: {
-            // A reel of film. It turns while music plays, and winds up a little when it starts.
             let r = length(q);
             let w = turn(q, t * 0.9 + k * 1.05 + h * 0.25);
             let big = 9.5 + 0.35 * h - 0.4 * down;
             var c = over(none, lit(ground, 0.1 * h), e(r - big));
-            // Six windows, through which one sees the film.
             let a = (fract(atan2(w.y, w.x) / (2.0 * PI) * 6.0) - 0.5) * PI / 3.0;
             let p = vec2(cos(a), sin(a)) * r;
             let gap = length(p - vec2(big - 1.55, 0.0)) - 0.95;
@@ -886,7 +786,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             return over(c, s.ink[1], e(abs(r - big - 1.25 - 0.4 * h) - thin(0.24)));
         }
         default: {
-            // A postage stamp. It comes loose under the pointer, and is cancelled when music plays.
             let g = turn(q, 0.07 * h - 0.035 * k) / (1.0 + 0.03 * h - 0.04 * down);
             let low = 0.2 + 0.5 * h;
             var c = over(none, vec4(0.0, 0.0, 0.0, 0.22), e(stamp(g - vec2(low, 0.5 + low))) );
@@ -894,7 +793,6 @@ fn button(face: i32, v: vec2<f32>, k: f32, h: f32, down: f32, t: f32) -> vec4<f3
             c = over(c, lit(ground, 0.12 * h), e(paper));
             let field = box(g, vec2(7.35), 0.0) + (fog(g * 1.3) - 0.5) * 0.25;
             c = over(c, s.ink[2], e(abs(field) - thin(0.2)) * ease(1.2, 2.0, u) * 0.85);
-            // The postmark: two rings and the waves beside them.
             let m = g - vec2(6.6, 6.4);
             let r = length(m) + (fog(g * 0.8) - 0.5) * 0.5;
             var ink = min(abs(r - 5.4), abs(r - 3.9)) - 0.22;
@@ -910,7 +808,6 @@ fn keycap(p: vec2<f32>) -> f32 {
     return max(max(a.x, a.y) - 9.0, (a.x + a.y - 15.2) * 0.7071);
 }
 
-/// Paper with half holes along its edges.
 fn stamp(p: vec2<f32>) -> f32 {
     let a = abs(p);
     let along = select(p.x, p.y, a.x > a.y);
@@ -920,7 +817,6 @@ fn stamp(p: vec2<f32>) -> f32 {
     return max(max(a.x, a.y) - 9.3, -hole);
 }
 
-// ---- what the player bar lies on ----
 
 fn lump(p: vec2<f32>) -> f32 {
     return fog(p) * 0.55 + fog(turn(p, 0.9) * 2.1 + 5.0) * 0.3 + fog(turn(p, 2.0) * 4.3 + 9.0) * 0.15;
@@ -929,10 +825,8 @@ fn cookie_at(q: vec2<f32>, r: f32, n: f32, by: f32) -> f32 {
     return length(q) - r * (1.0 + 0.075 * cos((atan2(q.x, -q.y) + by) * n));
 }
 
-/// How high the line of a lap is at `x`. It is slow in the corners and fast where the music is loud.
 fn lap(x: f32, w: f32, h: f32, t: f32, before: bool) -> f32 {
     let z = clamp(x / w, 0.0, 1.0);
-    // Round where both halves meet.
     let v = z - select(0.5, 0.38, before);
     let far = (sqrt(v * v + 0.0009) - 0.03) * select(1.5, 1.3, before);
     let loud = 1.12 * flows(0.02 + far);
@@ -940,8 +834,6 @@ fn lap(x: f32, w: f32, h: f32, t: f32, before: bool) -> f32 {
     let fine = 0.02 * sin(x / 23.0 + t * 1.7 + select(0.0, 2.0, before)) * sin(x / 61.0 - t * 0.9);
     return h - 3.0 - h * 0.86 * clamp(0.05 + loud * (0.45 + 0.55 * bend) + fine * loud * 2.0, 0.0, 1.0);
 }
-/// `x`: how much of the song has played, `k`: how strong. ink[0] and ink[1]: the two colours.
-/// Dust that floats in light: soft, of different sizes, each on its own slow way.
 fn motes(at: vec2<f32>, g: f32, t: f32) -> f32 {
     let p = at - vec2(t * 5.0, 0.0);
     let i = floor(p / g);
@@ -963,7 +855,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
     var c = vec4(a.rgb, 0.0);
     switch face {
         case 0: {
-            // Light that comes in from the side and moves over the stone.
             let lean = at.x + at.y * 0.9;
             let ray = pow(0.5 + 0.5 * sin(lean * 0.0052 - t * 0.16 + sin(lean * 0.0021 + t * 0.07) * 2.0), 3.0);
             let grain = 0.8 + 0.4 * hash(floor(at));
@@ -971,11 +862,9 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, b, (1.0 - ray) * 0.05 * k * (at.x / w));
         }
         case 1: {
-            // Nothing but the colour, as far as the song has come.
             return over(c, a, 0.13 * k * (1.0 - smoothstep(x * w - 260.0, x * w, at.x)));
         }
         case 2: {
-            // Large soft shapes that turn slowly.
             var far = array<vec2<f32>, 4>(vec2(0.07, 1.05), vec2(0.37, -0.1), vec2(0.66, 1.15), vec2(0.95, 0.1));
             for (var i = 0; i < 4; i++) {
                 let j = f32(i);
@@ -987,7 +876,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return c;
         }
         case 3: {
-            // The colours of the cover behind the glass.
             for (var i = 0; i < 4; i++) {
                 let j = f32(i);
                 let mid = vec2((0.12 + 0.26 * j + 0.05 * sin(t * 0.23 + j * 2.4)) * w,
@@ -998,7 +886,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return c;
         }
         case 4: {
-            // Ruled lines that swell, like shading in an engraving.
             let g = 9.0;
             let i = floor(at.x / g);
             let y = at.x / w;
@@ -1009,7 +896,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, mix(b, a, near), edge(d) * mix(0.10, 0.22, near) * k);
         }
         case 5: {
-            // A skyline of squares.
             let g = 12.0;
             let i = floor(at.x / g);
             let far = abs(i * g / w * 2.0 - 1.0);
@@ -1022,7 +908,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, b, step(abs(j - top), 0.1) * inside * 0.42 * k);
         }
         case 6: {
-            // Dots, larger where it is louder.
             let g = 13.0;
             let p = turn(at, 0.6);
             let q = p - (floor(p / g) + 0.5) * g;
@@ -1032,11 +917,9 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, mix(a, b, smoothstep(0.2, 0.9, y)), edge(length(q) - r) * 0.3 * k);
         }
         case 7: {
-            // A wash that runs over the paper as far as the song has come.
             let n = lump(at * 0.012 + vec2(t * 0.012, 0.0));
             let to = x * w + (n - 0.5) * 210.0 + low * 26.0;
             let there = 1.0 - smoothstep(to - 26.0, to + 3.0, at.x);
-            // It dries darker at its edge.
             let rim = there * smoothstep(to - 34.0, to - 8.0, at.x);
             let much = there * (0.13 + 0.2 * lump(at * 0.02 + 20.0)) + rim * 0.17;
             c = over(c, a, much * k);
@@ -1044,7 +927,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, b, other * 0.13 * k);
         }
         case 8: {
-            // The tiles of a station, and the light of a train that goes along them.
             let g = vec2(46.0, 18.0);
             let row = floor(at.y / g.y);
             let p = vec2(at.x + select(0.0, g.x * 0.5, i32(row) % 2 == 0), at.y);
@@ -1056,11 +938,9 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let light = exp(-ahead * ahead * select(9.0, 1.6, ahead > 0.0)) * (0.75 + 0.5 * low);
             let odd = hash(i + 3.0);
             c = over(c, a, tile * (0.05 + 0.06 * odd + 0.30 * light) * k);
-            // One row has the second colour, as lines have in the real ones.
             return over(c, b, tile * select(0.0, 0.24, row == floor(h / g.y) - 1.0) * (0.55 + 0.45 * odd) * k);
         }
         case 9: {
-            // A cloud of gas, brightest where the star of the song is.
             let p = at * 0.0052 + vec2(t * 0.012, 0.0);
             let n = lump(p + lump(p * 1.7 + 3.0) * 0.9);
             let m = lump(p * 1.2 + vec2(30.0, -t * 0.01));
@@ -1070,7 +950,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, a, smoothstep(0.34, 0.85, n) * (0.1 + 0.3 * near) * k);
         }
         case 11: {
-            // The rays of the stage, from where the song is, each as bright as its note is loud.
             let v = at - vec2(x * w, h * 1.35);
             let r = length(v);
             let n = 54.0;
@@ -1084,7 +963,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, a, ray * (0.05 + 0.42 * far * (0.45 + 0.8 * loud)) * k);
         }
         case 12: {
-            // Blocks fill the bar as far as the song is, and each is as high as its note is loud.
             let g = vec2(12.0, 6.0);
             let i = floor(at / g);
             let q = at - i * g;
@@ -1099,7 +977,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, b, block * (1.0 - near) * (0.02 + 0.09 * on) * k);
         }
         case 24: {
-            // Lines of a map. The land rises with the sound, and the lines wander over it.
             let e_ = 1.5;
             var f = vec3(0.0);
             for (var i = 0; i < 3; i++) {
@@ -1116,7 +993,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, mix(b, a, near), edge(away - 0.35 - fifth) * mix(0.15, 0.3, near) * (0.7 + 0.6 * fifth) * k);
         }
         case 23: {
-            // The strings of a grand run side by side, and each one swings as loud as its part of the sound.
             let n = 11.0;
             let g = h / n;
             let i = clamp(floor(at.y / g), 0.0, n - 1.0);
@@ -1126,14 +1002,12 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let swing = 0.42 * own * sin(PI * run) * sin(run * (9.0 + 3.1 * i) + i * 1.7) * sin(t * (17.0 + 1.3 * i));
             let d = abs(y - swing) * g - 0.45;
             let near = 1.0 - smoothstep(x * w - 30.0, x * w + 30.0, at.x);
-            // Where it is the whole picture, the strings are thicker and catch more light.
             let full = smoothstep(240.0, 620.0, h);
             let line = edge(d - 0.35 * full) * (0.1 + 0.42 * own);
             let on = (line + 0.12 * own * exp(-max(d, 0.0) * mix(0.9, 0.22, full))) * (1.0 + 0.9 * full);
             return over(c, mix(b, a, near), on * mix(0.5, 1.0, near) * k);
         }
         case 22: {
-            // The lamps of an approach: they stand in rows, and light runs along them to where the song is.
             let cell = vec2(30.0, h / 5.0);
             let i = floor(at / cell);
             let v = at - (i + 0.5) * cell;
@@ -1147,7 +1021,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, b, edge(max(abs(at.x - x * w) - 0.8, abs(at.y - h * 0.5) - h * 0.32)) * 0.3 * k);
         }
         case 21: {
-            // Waves that run along the bar, each one as high as its part of the sound.
             let y = at.y / h;
             var l = 0.0;
             for (var i = 0; i < 4; i++) {
@@ -1157,7 +1030,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
                 let up = (0.012 + 0.2 * loud) * sin(at.x * (0.012 + 0.004 * n) - t * (1.5 - 0.22 * n) + n * 2.1);
                 let more = 0.03 * sin(at.x * 0.031 + t * 1.1 + n);
                 let d = (y - 0.2 - 0.2 * n - up - more * (0.3 + loud)) * h;
-                // Sharp above, and soft below it.
                 let line = edge(abs(d) - 0.7) * 0.5 + exp(-max(d, 0.0) / 9.0) * step(0.0, d) * 0.24;
                 l += line * (0.2 + 0.95 * loud);
             }
@@ -1165,7 +1037,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, a, l * 0.6 * k * done);
         }
         case 20: {
-            // Lamps in a row, and each one is as bright as its part of the sound.
             let n = clamp(round(w / 250.0), 3.0, 8.0);
             let i = floor(at.x / w * n);
             var l = 0.0;
@@ -1181,14 +1052,12 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, mix(a, vec4(1.0, 0.95, 0.84, 1.0), 0.55), l * 0.34 * k * done);
         }
         case 19: {
-            // A pool, and the sound moves its surface.
             let far = abs(at.x / w - 0.5) * 2.0;
             let up = 0.07 + 0.62 * flows(0.02 + 0.94 * far);
             let wave_ = 0.02 * sin(at.x * 0.011 + t * 0.7) + 0.013 * sin(at.x * 0.027 - t * 1.1);
             let y = h * (1.0 - up * 0.8 - wave_);
             let d = y - at.y;
             let deep = clamp(-d / max(h - y, 1.0), 0.0, 1.0);
-            // The skin of the metal mirrors the room, below it there is only shade.
             let skin = clamp(-d / clamp(h * 0.09, 5.0, 30.0), 0.0, 1.0);
             let m = 0.5 + 0.5 * cos(skin * 6.2);
             let done = 1.0 - 0.45 * smoothstep(-90.0, 90.0, at.x - x * w);
@@ -1196,7 +1065,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(body_, mix(b, a, m), edge(d) * (1.0 - skin) * 0.5 * k * done);
         }
         case 18: {
-            // The sound as light from below, in dots.
             let cell = max(round(3.0 * s.a.y), 1.0) / s.a.y;
             let i = floor(vec2(at.x, h - at.y) / cell);
             let m = (i + 0.5) * cell;
@@ -1204,19 +1072,16 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let tall = h * (0.1 + 0.8 * flows(0.02 + 0.94 * far));
             let much = 0.78 * (1.0 - m.y / tall);
             let done = select(0.4, 1.0, m.x < x * w);
-            // Faint where the words of the bar stand.
             let low = mix(1.0, 0.3, smoothstep(14.0, 30.0, m.y));
             return over(c, a, f32(much > order(i)) * 0.46 * low * k * done);
         }
         case 17: {
-            // The sound, plotted on the squares of the paper: a point on every line, joined by hand.
             let cell = 20.0;
             let i = floor(at.x / cell);
             var spots: array<vec2<f32>, 4>;
             for (var j = 0; j < 4; j++) {
                 let px = (i + f32(j) - 1.0) * cell;
                 let far = abs(px / w - 0.5) * 2.0;
-                // Low in the middle, high to both sides, and never the same on two neighbours.
                 let own = 0.72 + 0.28 * hash(vec2(i + f32(j), 3.0));
                 spots[j] = vec2(px, h - 6.0 - h * 0.62 * clamp(flows(0.02 + 0.94 * far) * own * 1.15, 0.0, 1.0));
             }
@@ -1225,7 +1090,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let done = select(0.42, 1.0, at.x < x * w);
             let v = at - near;
             let ring = length(v);
-            // Below it the paper is hatched.
             let slant = abs(fract((at.x + at.y) / 9.0) - 0.5) * 6.36 - 0.5;
             c = over(c, a, edge(slant) * step(y, at.y) * 0.13 * k * done);
             c = over(c, a, edge(abs(v.x) - 0.5) * step(near.y + 3.5, at.y) * step(fract(at.y / 6.0), 0.55) * 0.3 * k * done);
@@ -1234,7 +1098,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, b, edge(abs(ring - 3.0) - 0.7) * 0.8 * k * done);
         }
         case 16: {
-            // The lattice of a card's back. Its diamonds light up with the music.
             let cell = 25.0;
             let z = vec2(at.x + at.y * 0.72, at.x - at.y * 0.72) / cell;
             let i = floor(z);
@@ -1251,7 +1114,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, a, edge((0.94 - far) * cell * 0.5) * 0.09 * k);
         }
         case 15: {
-            // What the engineers see: how fast this lap is, and the one before.
             for (var i = 0; i < 2; i++) {
                 let two = i == 0;
                 let g = 1.5;
@@ -1269,7 +1131,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return c;
         }
         case 14: {
-            // Fine waves cut by a machine. Light runs over them from where the song is.
             let v = at - vec2(x * w, h * 0.5);
             let r = length(v);
             let b2 = atan2(v.y, v.x);
@@ -1279,7 +1140,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             let done = select(0.4, 1.0, at.x < x * w);
             c = over(c, a, far * (0.08 + 0.10 * low) * k);
             c = over(c, a, edge(line - 0.55) * done * (0.05 + 0.34 * far * (0.5 + 0.9 * low) * lit_) * k);
-            // And a mark at the lower edge for every part of the song, as high as it is loud.
             let g = w / 120.0;
             let i = floor(at.x / g);
             let loud = heard(clamp(0.03 + 0.7 * abs((i + 0.5) / 60.0 - 1.0), 0.0, 1.0));
@@ -1288,7 +1148,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, select(b, a, (i + 0.5) * g < x * w), edge(mark) * 0.5 * k);
         }
         case 13: {
-            // The light of a projector from the left, as far as the song has come. Dust floats in it.
             let v = at - vec2(-h * 0.35, h * 0.5);
             let spread = abs(v.y) / (h * 0.16 + v.x * 0.085);
             let beam = (1.0 - smoothstep(0.55, 1.05, spread)) * (0.72 + 0.28 * noise(t * 11.0, 2.0));
@@ -1302,7 +1161,6 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
             return over(c, a, (motes(at, 58.0, t) + motes(at + 71.0, 93.0, t * 0.7)) * on * 0.6);
         }
         default: {
-            // Coloured in with two pencils, higher where it is louder.
             let g = 6.4;
             let p = at.x + (at.y - h) * 0.62 + (fog(at * 0.05) - 0.5) * 5.0;
             let i = floor(p / g);
@@ -1318,9 +1176,7 @@ fn floor_of(face: i32, at: vec2<f32>, size: vec2<f32>, x: f32, k: f32, t: f32) -
     }
 }
 
-// ---- waiting ----
 
-/// How far outside of the line from `a` to `b`.
 fn turned_out(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     return -turned(p, a, b) / length(b - a);
 }
@@ -1330,7 +1186,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
     let turned = atan2(q.x, -q.y) / (2.0 * PI);
     switch face {
         case 0: {
-            // A key pattern is cut, one line after the other.
             var p = array<vec2<f32>, 7>(vec2(3.0, 21.0), vec2(3.0, 3.0), vec2(21.0, 3.0), vec2(21.0, 17.0),
                                         vec2(9.0, 17.0), vec2(9.0, 9.0), vec2(15.0, 9.0));
             let head = fract(t * 0.42) * 118.0;
@@ -1357,7 +1212,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
                        e(box(v - vec2((start + to) * 0.5, 12.0), vec2((to - start) * 0.5, r), 0.0)));
         }
         case 2: {
-            // One soft shape turns into the next.
             let i = floor(t * 1.5);
             let k = 1.0 - pow(1.0 - fract(t * 1.5), 4.0);
             let w = turned * 2.0 * PI + t * 1.2 + (i + k) * 1.05;
@@ -1373,7 +1227,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return 1.0 - (1.0 - a * 0.9) * (1.0 - b * 0.9);
         }
         case 4: {
-            // A paragraph is set, line by line.
             let i = clamp(floor(v.y / 5.4), 0.0, 3.0);
             let x = fract(t * 0.4) * 6.4 - i;
             let long = select(20.0, 12.0, i == 3.0);
@@ -1385,7 +1238,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(max(max(2.0 - v.x, v.x - 2.0 - long), abs(v.y - y) - w)) * 0.16, e(bar) * gone);
         }
         case 5: {
-            // A snake that goes round.
             let c = floor(v / 8.0);
             if (all(c == vec2(1.0))) { return 0.0; }
             var ring = array<f32, 9>(0.0, 1.0, 2.0, 7.0, 0.0, 3.0, 6.0, 5.0, 4.0);
@@ -1395,7 +1247,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return select(0.0, max(1.0 - behind * 0.22, 0.14), inside);
         }
         case 6: {
-            // A bang that jumps from picture to picture.
             let i = floor(t * 7.0);
             let w = (turned + hash(vec2(i, 3.0))) * 11.0;
             let half = PI / 11.0;
@@ -1406,7 +1257,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(d + 1.5) * 0.3, e(abs(d + 0.8) - 0.8));
         }
         case 7: {
-            // One round stroke, again and again.
             let x = fract(t * 0.52);
             let head = 1.0 - pow(1.0 - min(x * 1.5, 1.0), 2.2);
             let w = fract(turned + 0.36);
@@ -1417,11 +1267,9 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return e(d) * there * (1.0 - 0.8 * dry) * (1.0 - ease(0.78, 1.0, x));
         }
         case 8: {
-            // The train runs round the circle line and waits at every stop.
             let i = t * 0.9;
             let head = (floor(i) + ease(0.0, 0.8, fract(i))) * 0.25;
             let r = length(q);
-            // Along the line, measured from the middle of the train.
             let off = (fract(head - turned + 0.5) - 0.5) * 2.0 * PI * 9.0;
             let train = e(box(vec2(off, r - 9.0), vec2(4.2, 2.0), 1.3));
             let stop = min(length(vec2(abs(q.x) - 9.0, q.y)), length(vec2(q.x, abs(q.y) - 9.0)));
@@ -1429,7 +1277,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(max(way, e(abs(stop - 1.8) - 0.6) * 0.75), train);
         }
         case 9: {
-            // A planet on its way round a star.
             let head = fract(t * 0.42);
             let behind = fract(head - turned);
             let r = length(q);
@@ -1439,7 +1286,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(max(trail, star), e(length(q - at) - 2.2));
         }
         case 11: {
-            // A fan opens and folds up again, one ray after the other.
             let p = v - vec2(12.0, 17.8);
             let a = atan2(-p.y, p.x) / PI * 7.0;
             let i = floor(a);
@@ -1453,7 +1299,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(max(ray, p.y)) * (0.16 + 0.84 * on), e(foot));
         }
         case 12: {
-            // An hourglass. The sand runs, then it is turned over.
             let x = fract(t * 0.42);
             let run = min(x / 0.78, 1.0);
             let over_ = ease(0.8, 1.0, x);
@@ -1470,7 +1315,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(max(e(cap), e(wall)), e(sand) * 0.8);
         }
         case 24: {
-            // Somebody walks over a ridge again and again: only the last part of the way is seen.
             var p = array<vec2<f32>, 5>(vec2(1.5, 19.0), vec2(7.0, 11.0), vec2(10.0, 14.6), vec2(16.0, 4.0), vec2(22.5, 19.0));
             let head = fract(t * 0.62) * 62.0;
             var gone = 0.0;
@@ -1486,7 +1330,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return out;
         }
         case 23: {
-            // A hand runs over five keys.
             var out = 0.0;
             for (var i = 0; i < 5; i++) {
                 let a = fract(t * 0.8 - f32(i) * 0.13);
@@ -1497,7 +1340,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return out;
         }
         case 22: {
-            // Three flaps that turn one after the other.
             var out = 0.0;
             for (var i = 0; i < 3; i++) {
                 let x_ = q.x - (f32(i) - 1.0) * 7.2;
@@ -1512,7 +1354,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return out;
         }
         case 21: {
-            // Four balls on a rope, and a wave runs through below them.
             var out = 0.0;
             for (var i = 0; i < 4; i++) {
                 let x_ = (f32(i) - 1.5) * 5.5;
@@ -1523,7 +1364,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(out, e(max(abs(q.y - y) - thin(0.4), abs(q.x) - 10.6)) * 0.5);
         }
         case 20: {
-            // Four strips are put together to a frame, and taken away again in the same order.
             let r = 8.4;
             let go = fract(t * 0.42) * 8.0;
             var p = array<vec2<f32>, 5>(vec2(-r, -r), vec2(r, -r), vec2(r, r), vec2(-r, r), vec2(-r, -r));
@@ -1538,14 +1378,12 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return out;
         }
         case 19: {
-            // Two drops go round each other, run together and part.
             let a = t * 2.6;
             let far = 4.4 + 3.0 * sin(t * 2.1);
             let o = vec2(cos(a), sin(a)) * far;
             return e(melt(length(q - o) - 3.5, length(q + o * 0.9) - 2.7, 6.5));
         }
         case 18: {
-            // Sixteen squares, one after the other in the order of the dots, and out again.
             let i = floor((v - 12.0) / 4.6 + 2.0);
             if (min(i.x, i.y) < 0.0 || max(i.x, i.y) > 3.0) { return 0.0; }
             let m = (i - 1.5) * 4.6;
@@ -1555,7 +1393,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(box(q - m, vec2(1.75), 0.0)) * on, e(box(q - m, vec2(0.6), 0.0)) * 0.45);
         }
         case 17: {
-            // A compass draws a circle, and it is rubbed out again from its beginning.
             let r = length(q);
             let go = fract(t * 0.46);
             let head = ease(0.0, 0.72, go);
@@ -1568,7 +1405,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(a, max(e(r - 1.35), e(length(q - to) - 1.7)));
         }
         case 16: {
-            // A card is turned over again and again, and shows another suit every time.
             let go = t * 0.95;
             let p = q / vec2(max(abs(cos(PI * go)), 0.06), 1.0);
             let slim = mix(max(abs(cos(PI * go)), 0.06), 1.0, 0.35);
@@ -1577,7 +1413,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(line), e(suit(p, n, 4.6) * slim));
         }
         case 15: {
-            // The start: five lights come on one after the other, and then all go out.
             let i = clamp(floor(v.x / 4.8), 0.0, 4.0);
             let p = vec2(v.x - 4.8 * (i + 0.5), q.y);
             let now = fract(t * 0.42) * 7.4;
@@ -1586,7 +1421,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(abs(r - 1.72) - thin(0.24)) * 0.45, e(r - 1.95) * on);
         }
         case 14: {
-            // The balance of a watch swings to and fro, and its spring breathes with it.
             let swing = sin(t * 5.2);
             let g = turn(q, swing * 1.9);
             let r = length(q);
@@ -1603,7 +1437,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(max(e(d), e(coil) * 0.6), e(r - 1.5));
         }
         case 13: {
-            // The clock before a film begins: a hand goes round, and leaves the field darker.
             let head = fract(t * 0.8);
             let r = length(q);
             let on = step(fract(turned), head);
@@ -1615,7 +1448,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(max(field, hand), max(ring, cross * 0.7));
         }
         default: {
-            // The pen goes round and round, as one does to make it write.
             let head = fract(t * 0.36) * 4.4;
             var a = 0.0;
             for (var i = 0; i < 3; i++) {
@@ -1631,7 +1463,6 @@ fn wait(face: i32, v: vec2<f32>, t: f32) -> f32 {
     }
 }
 
-// ---- the song that plays ----
 
 fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
     let q = v - 12.0;
@@ -1640,27 +1471,23 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
     let x = v.x - 4.0 - i * 8.0;
     switch face {
         case 12: {
-            // Three columns of lamps.
             let row = floor((21.0 - v.y) / 3.6);
             let y = 21.0 - v.y - row * 3.6;
             let on = step(row, floor(loud * 5.0)) * step(0.0, row) * step(row, 4.0);
             return e(max(abs(x) - 2.8, abs(y - 1.6) - 1.2)) * mix(0.14, 1.0, on) * step(0.0, row) * step(row, 4.0);
         }
         case 24: {
-            // Three mountains side by side, as high as it is loud.
             let high = 4.5 + 13.5 * loud;
             let p = vec2(abs(x), 20.6 - v.y);
             let side = normalize(vec2(high, 3.9));
             return e(max(dot(vec2(p.x, p.y - high), side), -p.y));
         }
         case 23: {
-            // Three black keys that go down as far as it is loud.
             let long = 6.5 + 12.5 * loud;
             let p = vec2(x, v.y - 2.6);
             return e(max(box(p - vec2(0.0, long * 0.5 - 2.0), vec2(2.7, long * 0.5 + 2.0), 1.3), -p.y));
         }
         case 22: {
-            // Three stacks of flaps, and the upper one of each is just falling.
             let high = 2.0 + 16.0 * loud;
             let y = 21.0 - v.y;
             let row = floor(y / 3.4);
@@ -1669,7 +1496,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return e(max(abs(x) - 2.9, abs(f - 1.6) - 1.3)) * on * mix(1.0, 0.62, step(high - 2.6, row * 3.4));
         }
         case 21: {
-            // Three waves, as high as it is loud.
             var d = 99.0;
             for (var j = 0; j < 3; j++) {
                 let l = heard(0.05 + 0.27 * f32(j));
@@ -1679,7 +1505,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return e(max(d, abs(v.x - 12.0) - 9.6));
         }
         case 20: {
-            // Three lamps, and their light reaches as far as it is loud.
             let bar_ = e(box(vec2(x, v.y - 3.2), vec2(2.5, 1.0), 0.4));
             let long = 3.0 + 14.5 * heard(0.06 + 0.28 * i);
             let y = v.y - 5.2;
@@ -1687,7 +1512,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(bar_, e(cone) * (0.95 - 0.4 * clamp(y / long, 0.0, 1.0)));
         }
         case 19: {
-            // Three drops rise out of one pool, as high as it is loud.
             var d = box(v - vec2(12.0, 21.0), vec2(8.6, 0.7), 0.7);
             for (var j = 0; j < 3; j++) {
                 let l = heard(0.06 + 0.28 * f32(j));
@@ -1697,7 +1521,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return e(d);
         }
         case 18: {
-            // Four columns of squares, as many as the music is loud.
             let i = vec2(floor((v.x - 2.0) / 5.0), floor((21.6 - v.y) / 4.0));
             if (min(i.x, i.y) < 0.0 || i.x > 3.0 || i.y > 4.0) { return 0.0; }
             let m = vec2(4.5 + 5.0 * i.x, 19.6 - 4.0 * i.y);
@@ -1705,7 +1528,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return e(box(v - m, vec2(1.8, 1.45), 0.0)) * on;
         }
         case 17: {
-            // Four measures that get as long as the music is loud.
             let j = clamp(floor(v.x / 6.0), 0.0, 3.0);
             let p = vec2(v.x - 3.0 - 6.0 * j, abs(q.y));
             let half = 2.4 + 7.4 * heard(0.05 + 0.24 * j);
@@ -1714,7 +1536,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(line), e(stop));
         }
         case 16: {
-            // Three cards in a hand, which are pulled up as loud as the music is.
             var a = 0.0;
             for (var j = 0; j < 3; j++) {
                 let up = 3.4 * heard(0.06 + 0.26 * f32(j));
@@ -1725,7 +1546,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return a;
         }
         case 15: {
-            // The flag waves as loud as the music is.
             let pole = reach(v, vec2(3.4, 3.2), vec2(5.6, 21.6)) - thin(0.75);
             let x = (v.x - 4.6) / 16.4;
             let w = sin(x * 5.4 - t * 7.0) * (0.5 + 2.4 * bass()) * clamp(x * 1.5, 0.0, 1.0);
@@ -1736,7 +1556,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(pole), e(d) * select(0.26, 1.0, dark));
         }
         case 14: {
-            // A gauge whose hand swings with the sound.
             let p = v - vec2(12.0, 18.6);
             let r = length(p);
             let a = atan2(p.x, -p.y);
@@ -1748,7 +1567,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(max(tick, abs(i) - 3.2)) * 0.62, e(min(hand, r - 2.1)));
         }
         case 13: {
-            // A lamp and its light, which flickers with the sound.
             let lamp = box(v - vec2(4.6, 12.0), vec2(3.0, 3.5), 0.9);
             let lens = box(v - vec2(8.6, 12.0), vec2(1.1, 2.1), 0.0);
             var a = max(e(lamp), e(lens));
@@ -1759,7 +1577,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(a, e(max(ray, max(11.2 - v.x, v.x - to))));
         }
         case 0: {
-            // Three columns on a step.
             let top = 19.0 - 15.0 * loud;
             let shaft = max(abs(x) - 1.7, max(top - v.y, v.y - 19.0));
             let head = box(vec2(x, v.y - top), vec2(2.8, 0.9), 0.0);
@@ -1779,7 +1596,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(ring, lens(length(q) - r, v));
         }
         case 4: {
-            // Thick and thin next to each other.
             let j = clamp(floor(v.x / 6.0), 0.0, 3.0);
             let w = select(thin(0.45), 1.7, j % 2.0 == 0.0);
             let top = 20.0 - 16.0 * (0.25 + 0.75 * heard(0.05 + 0.2 * j));
@@ -1796,12 +1612,10 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return e(max(abs(q.y - w * much) / length(vec2(1.0, much * 0.5)) - 1.5, abs(q.x) - 10.5));
         }
         case 7: {
-            // Drops of ink.
             let d = length(vec2(x, q.y)) - 1.6 - 1.9 * loud + (fog(v * 0.45 + i * 5.0) - 0.5) * 1.8;
             return e(d) * (0.8 + 0.2 * ease(-2.0, 0.0, d));
         }
         case 8: {
-            // On every line the stop is where the sound is.
             let y = 20.0 - 16.0 * loud;
             let stop = length(vec2(x, v.y - y));
             return max(e(box(vec2(x, q.y), vec2(0.95, 10.5), 0.95)), e(stop - 3.0)) * (1.0 - e(stop - 1.35));
@@ -1812,7 +1626,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(star), e(length(q - at) - 1.6) * 0.85);
         }
         case 11: {
-            // Five rays of the sun, as long as they are loud.
             let p = v - vec2(12.0, 17.6);
             let a = atan2(-p.y, p.x) / PI * 5.0;
             let j = clamp(floor(a), 0.0, 4.0);
@@ -1822,7 +1635,6 @@ fn sounds(face: i32, v: vec2<f32>, t: f32) -> f32 {
             return max(e(max(ray, p.y)), e(max(r - 2.6, p.y)));
         }
         default: {
-            // One line of the pen, up and down as loud as it is.
             var d = 99.0;
             var old = vec2(-10.6, 0.0);
             for (var j = 1; j <= 8; j++) {

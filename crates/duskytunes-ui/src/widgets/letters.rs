@@ -1,6 +1,3 @@
-//! A title whose letters fly to their places in the next one. The same letter is used again where
-//! there is one, the others turn into each other on the way.
-
 use super::fade::{still, Fade};
 use super::morph::flow;
 use iced::advanced::layout::{self, Layout};
@@ -17,7 +14,6 @@ type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
 const FLIGHT: f32 = 0.82;
 const LAG: f32 = 0.13;
-/// Letters are cut anew for every size, so a growing one passes through this many only.
 const SIZES: f32 = 22.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,7 +24,6 @@ struct Letter {
 }
 
 thread_local! {
-    /// The letters on the screen right now.
     static SEEN: RefCell<Vec<Letter>> = RefCell::default();
 }
 pub fn clear() {
@@ -44,7 +39,6 @@ pub struct Letters {
 }
 
 pub fn letters(text: impl Into<String>, font: Font, size: f32, color: Color) -> Letters {
-    // Whole sizes only, for the same reason.
     Letters { text: text.into(), font, size: size.round(), color, gone: false }
 }
 impl Letters {
@@ -72,10 +66,8 @@ struct State {
     text: String,
     font: Font,
     size: f32,
-    /// Where each letter stands, from the left edge.
     x: Vec<(char, f32)>,
     wide: f32,
-    /// What each letter was, and the old ones that no new one needed.
     from: Vec<Option<Letter>>,
     spare: Vec<Letter>,
     since: Option<Instant>,
@@ -83,7 +75,6 @@ struct State {
     whole: Fade,
 }
 
-/// For each new letter, which old one it comes from.
 fn pairs(old: &[char], new: &[char]) -> Vec<Option<usize>> {
     let mut free = vec![true; old.len()];
     let mut out = vec![None; new.len()];
@@ -123,7 +114,6 @@ impl State {
         let n = self.x.len().max(1) as f32;
         ((self.t - i as f32 / n * LAG) / FLIGHT).clamp(0.0, 1.0)
     }
-    /// Letter `i` on its way, and how far it is.
     fn on_way(&self, i: usize, at: Point) -> (Letter, f32) {
         let (c, x) = self.x[i];
         let k = self.k(i);
@@ -141,7 +131,6 @@ impl State {
     }
 }
 
-/// The nearest of the few sizes between two.
 fn cut(size: f32, a: f32, b: f32) -> f32 {
     let step = (b - a).abs() / SIZES;
     if step < 0.05 {
@@ -249,7 +238,6 @@ impl<M> Widget<M, Theme, Renderer> for Letters {
             match from {
                 Some(f) if f.c == l.c => put(l.c, l.at, size, whole),
                 Some(f) => {
-                    // One letter dissolves into the other while they travel together.
                     let mid = ((k - 0.1) / 0.3).clamp(0.0, 1.0);
                     put(f.c, l.at, size, (1.0 - mid) * whole);
                     put(l.c, l.at, size, mid * whole);

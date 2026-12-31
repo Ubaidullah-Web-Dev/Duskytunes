@@ -1,6 +1,3 @@
-//! The room the moving lyrics fly through: x to the right, y down, z away from us. Lines stand in it
-//! at any angle, and a camera with a weight of its own goes from one to the next.
-
 use iced::{Point, Rectangle, Vector};
 use iced_wgpu::posing::Posed;
 
@@ -43,7 +40,6 @@ impl std::ops::Mul<f32> for V3 {
     }
 }
 
-/// How something is turned.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Turn {
     w: f32,
@@ -56,7 +52,6 @@ impl Default for Turn {
 }
 impl Turn {
     pub const NONE: Turn = Turn { w: 1.0, v: v3(0.0, 0.0, 0.0) };
-    /// Around an axis as long as the angle.
     pub fn by(axis: V3) -> Turn {
         let a = axis.long();
         if a < 1e-6 {
@@ -65,13 +60,11 @@ impl Turn {
         let (sin, cos) = (a * 0.5).sin_cos();
         Turn { w: cos, v: axis * (sin / a) }
     }
-    /// `tip`: the upper edge away from us. `swing`: the right side away from us. `roll`: clockwise.
     pub fn of(tip: f32, swing: f32, roll: f32) -> Turn {
         let x = Turn::by(v3(-tip, 0.0, 0.0));
         let y = Turn::by(v3(0.0, -swing, 0.0));
         Turn::by(v3(0.0, 0.0, roll)).then(x).then(y)
     }
-    /// First `self` and then `o`, seen from inside.
     pub fn then(self, o: Turn) -> Turn {
         let w = self.w * o.w - self.v.dot(o.v);
         let v = o.v * self.w + self.v * o.w + self.v.cross(o.v);
@@ -85,7 +78,6 @@ impl Turn {
         let t = self.v.cross(p) * 2.0;
         p + t * self.w + self.v.cross(t)
     }
-    /// The shortest way from no turn at all to this one.
     fn axis(self) -> V3 {
         let (w, v) = if self.w < 0.0 { (-self.w, self.v * -1.0) } else { (self.w, self.v) };
         let sin = v.long();
@@ -94,7 +86,6 @@ impl Turn {
         }
         v * (2.0 * sin.atan2(w) / sin)
     }
-    /// The way from `self` to `o`, in the axes of the room.
     fn to(self, o: Turn) -> V3 {
         o.then(self.back()).axis()
     }
@@ -104,7 +95,6 @@ impl Turn {
     }
 }
 
-/// A place and how it is turned there.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Stand {
     pub at: V3,
@@ -120,7 +110,6 @@ impl Stand {
     }
 }
 
-/// What the camera looks at. It stands `far / zoom` before it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
     pub at: V3,
@@ -128,8 +117,6 @@ pub struct Look {
     pub zoom: f32,
 }
 
-/// Always on its way somewhere, and never with a jerk: it follows something that follows the goal, so
-/// it sets off as softly as it arrives.
 #[derive(Debug, Clone, Copy)]
 pub struct Camera {
     goal: Look,
@@ -150,7 +137,6 @@ impl Camera {
     pub fn view(&self) -> Look {
         self.now
     }
-    /// Where it was a moment ago.
     pub fn was(&self, dt: f32) -> Look {
         Look {
             at: self.now.at - self.speed * dt,
@@ -163,7 +149,6 @@ impl Camera {
             *self = Camera { goal: to, now: to, placed: true, ..Camera::default() };
             return;
         }
-        // In small steps, so that a slow frame ends at the same place as several quick ones.
         let steps = (dt / 0.009).ceil().max(1.0);
         let dt = dt / steps;
         let (part, fall) = (1.0 - (-quick * dt).exp(), (-quick * dt).exp());
@@ -191,19 +176,15 @@ impl Camera {
     }
 }
 
-/// Looks through the camera.
 #[derive(Debug, Clone, Copy)]
 pub struct Eye {
-    /// The middle of the picture on the screen, and how far away things are that have their real size.
     pub mid: Point,
     pub far: f32,
     pub look: Look,
-    /// Where it was when the shutter opened.
     pub was: Look,
     pub screen: Rectangle,
 }
 
-/// Closer than this part of the way to what it looks at, nothing can be seen any more.
 const NEAR: f32 = 0.1;
 
 impl Eye {
@@ -211,12 +192,10 @@ impl Eye {
         let c = look.turn.back().turns(p - look.at);
         v3(c.x, c.y, c.z / self.far + 1.0 / look.zoom)
     }
-    /// The screen and how far away it is.
     pub fn sees(&self, p: V3) -> Option<(Point, f32)> {
         let c = self.through(&self.look, p);
         (c.z * self.look.zoom > NEAR).then(|| (self.mid + Vector::new(c.x / c.z, c.y / c.z), c.z))
     }
-    /// `right`, `down`: where the picture goes from its middle, one pixel long.
     fn rows(&self, look: &Look, at: V3, right: V3, down: V3) -> [[f32; 3]; 3] {
         let o = self.through(look, at);
         let back = look.turn.back();
@@ -229,7 +208,6 @@ impl Eye {
             w,
         ]
     }
-    /// A flat picture there, and how far away it is. `was`: where it was when the shutter opened.
     pub fn poses(&self, is: Flat, was: Flat, half: (f32, f32)) -> Option<(Posed, f32)> {
         let rows = self.rows(&self.look, is.at, is.right, is.down);
         let deep = rows[2][2];
@@ -250,7 +228,6 @@ impl Eye {
                 q.map_or([0.0; 2], |q| [(q[0] - m[0]) / d, (q[1] - m[1]) / d])
             };
             let (hx, hy) = (half.0.max(1.0), half.1.max(1.0));
-            // Not further than it is high, or nothing would be left of it.
             let most = half.1 * 1.3;
             let k = (most / m[0].hypot(m[1]).max(0.001)).min(1.0);
             let less = |v: [f32; 2]| v.map(|v| (v * k).clamp(-0.8, 0.8));
@@ -269,7 +246,6 @@ impl Eye {
     }
 }
 
-/// A flat thing in the room: its middle, and where its right and its lower side are.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Flat {
     pub at: V3,
@@ -286,7 +262,6 @@ impl Flat {
     }
 }
 
-/// The way back from the screen to the picture.
 fn turned_back(m: &[[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
     let c = |a: usize, b: usize, i: usize, j: usize| m[a][i] * m[b][j] - m[a][j] * m[b][i];
     let det = m[0][0] * c(1, 2, 1, 2) - m[0][1] * c(1, 2, 0, 2) + m[0][2] * c(1, 2, 0, 1);
@@ -359,7 +334,6 @@ mod tests {
         let f = Flat::new(Stand::new(V3::default(), Turn::default(), 1.0));
         let (p, _) = e.poses(f, f, (100.0, 40.0)).unwrap();
         assert!((p.smear[0][0] - 12.0).abs() < 0.01 && p.smear[0][1].abs() < 0.01, "{p:?}");
-        // Going closer smears away from the middle.
         let e = Eye { was: Look { zoom: 0.9, ..STILL }, ..eye(STILL) };
         let (p, _) = e.poses(f, f, (100.0, 40.0)).unwrap();
         assert!(p.smear[0][0].abs() < 0.01 && (p.smear[1][0] + 0.1).abs() < 0.01, "{p:?}");
@@ -383,7 +357,6 @@ mod tests {
         }
         assert!(was > 890.0 && c.view().turn.angle(to.turn) < 0.02, "{was}");
         assert!(fastest < 900.0 / 14.0, "{fastest}");
-        // The same way, however long a frame takes.
         let (mut a, mut b) = (Camera::default(), Camera::default());
         a.follow(STILL, 6.0, 0.016);
         b.follow(STILL, 6.0, 0.016);

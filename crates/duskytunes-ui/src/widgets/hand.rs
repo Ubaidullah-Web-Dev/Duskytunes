@@ -1,18 +1,13 @@
-//! The line icons as each interface would draw them. All start from the same drawing, but the pen
-//! is another one: a chisel, a hairline, a broad nib, a brush, or squares.
-
 use crate::face::Face;
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write as _;
 
-/// Marks that belong to somebody else stay the way they are.
 const THEIRS: [&str; 5] = ["spotify", "soundcloud", "tidal", "youtube-music", "discord"];
 
 struct Pen {
     width: f32,
     cap: &'static str,
     join: &'static str,
-    /// The line again, this much further. That makes strokes in one direction thicker.
     nib: Option<(f32, f32)>,
 }
 
@@ -54,7 +49,6 @@ pub fn drawn(face: Face, name: &str, plain: &'static [u8]) -> Vec<u8> {
     }
     let mut p = pen(face);
     if p.cap == "butt" && text.contains("h.01") {
-        // Dots are lines without a length, only their ends can be seen.
         p.cap = "square";
     }
     let text = text
@@ -71,7 +65,6 @@ pub fn drawn(face: Face, name: &str, plain: &'static [u8]) -> Vec<u8> {
     let mut out = head.to_string();
     match p.nib {
         Some((x, y)) => {
-            // Moved to both sides, so it stays in the middle.
             for k in [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5] {
                 let _ = write!(out, "<g transform=\"translate({} {})\">{lines}</g>", x * k, y * k);
             }
@@ -82,10 +75,8 @@ pub fn drawn(face: Face, name: &str, plain: &'static [u8]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// How many squares an icon has from side to side.
 pub const SQUARES: f32 = 16.0;
 
-/// The icon on a small screen: every square is either on or off.
 fn squares(text: &str) -> Option<String> {
     const N: u32 = SQUARES as u32;
     let tree = usvg::Tree::from_str(text, &usvg::Options::default()).ok()?;
@@ -115,7 +106,6 @@ mod tests {
                 let tree = usvg::Tree::from_data(&svg, &usvg::Options::default());
                 let tree = tree.ok().filter(|t| t.root().has_children());
                 let tree = tree.unwrap_or_else(|| panic!("{name} in {face:?}"));
-                // The dots of "more" are lines without a length, which some pens leave out.
                 let mut map = tiny_skia::Pixmap::new(48, 48).unwrap();
                 let k = tiny_skia::Transform::from_scale(
                     48.0 / tree.size().width(),

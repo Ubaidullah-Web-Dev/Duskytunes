@@ -1,9 +1,3 @@
-//! Optional bridge to Spotify Soloist's localhost-only WebSocket API.
-//!
-//! This module never launches Soloist, receives an API key, reads its credential store,
-//! or changes the existing librespot/MPV player. It connects to the *already-running*
-//! user-owned Soloist process for a short RPC and closes the socket afterward.
-
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -30,7 +24,6 @@ impl SoloistBridge {
         let data_dir = std::env::var_os("DUSKYTUNES_SOLOIST_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                // Soloist's own data directory, where it publishes ws.addr / ws.port.
                 std::env::var_os("XDG_DATA_HOME")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| home.join(".local/share"))
@@ -71,14 +64,12 @@ impl SoloistBridge {
         Ok(socket)
     }
 
-    /// Read the actual authenticated/active-device status, not a guessed process state.
     pub async fn status(&self) -> Result<Value> {
         let mut socket = self.connect().await?;
         Self::send(&mut socket, json!({"type":"command", "command":"get_auth_state"})).await?;
         Self::receive(&mut socket, "auth_state", None).await
     }
 
-    /// The official full snapshot, plus a Duskytunes-friendly rendering of its item.
     pub async fn now(&self) -> Result<Value> {
         let mut socket = self.connect().await?;
         Self::send(&mut socket, json!({"type":"command", "command":"get_state"})).await?;
@@ -94,17 +85,12 @@ impl SoloistBridge {
         Self::receive(&mut socket, "queue_changed", None).await
     }
 
-    /// Observe the existing Soloist playback process. No playback commands are issued.
-    /// Each incoming notification is published independently of the legacy MPV player.
-    /// The caller owns reconnection and the lifetime of the listening task.
     pub async fn watch_stream<F>(&self, mut publish: F) -> Result<()>
     where
         F: FnMut(Value) + Send,
     {
         let mut socket = self.connect().await?;
 
-        // A new observer can attach after a track started. Request snapshots so
-        // its subscribers do not depend on receiving a future change first.
         Self::send(&mut socket, json!({"type":"command", "command":"get_state"})).await?;
         Self::send(&mut socket, json!({"type":"command", "command":"get_queue", "limit": 10}))
             .await?;
@@ -114,7 +100,7 @@ impl SoloistBridge {
         loop {
             tokio::select! {
                 _ = keepalive.tick() => {
-                    socket.send(Message::Ping(Vec::new().into()))
+                    socket.send(Message::Ping(Vec::new()))
                         .await.context("cannot ping Soloist event socket")?;
                 }
                 incoming = socket.next() => {
@@ -150,8 +136,6 @@ impl SoloistBridge {
         }
     }
 
-    /// Explicit whitelist: never allow arbitrary messages or any account/auth commands.
-    /// A successful command_result means *dispatched*, not that Spotify has acted yet.
     pub async fn control(&self, action: &str, args: &Value) -> Result<Value> {
         let mut socket = self.connect().await?;
         let requests = control_messages(action, args)?;
@@ -167,10 +151,7 @@ impl SoloistBridge {
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     {
-        socket
-            .send(Message::Text(value.to_string().into()))
-            .await
-            .context("cannot send Soloist request")
+        socket.send(Message::Text(value.to_string())).await.context("cannot send Soloist request")
     }
 
     async fn receive<S>(
@@ -213,8 +194,6 @@ impl SoloistBridge {
                     {
                         return Ok(response);
                     }
-                    // The websocket emits auth_state and possibly playback_state on
-                    // connect. Ignore unsolicited events until our requested response.
                 }
                 Message::Ping(bytes) => {
                     socket
@@ -295,8 +274,6 @@ fn control_messages(action: &str, args: &Value) -> Result<Vec<Value>> {
     Ok(requests)
 }
 
-/// Snapshot mapping for the current Duskytunes `SongItem` conventions.
-/// Keep the raw source alongside it; this does not yet replace the live MPV model.
 pub fn normalize_now(source: &Value) -> Value {
     let item = &source["item"];
     let decorations = &item["decorations"];
@@ -338,9 +315,6 @@ pub fn normalize_now(source: &Value) -> Value {
     })
 }
 
-/// Explicit notification allowlist: never forward auth or arbitrary command replies
-/// into the UI event bus. Keep full provider data under `source`; the normalised
-/// `now` is included only for complete playback snapshots.
 fn event_payload(source: Value) -> Option<Value> {
     let kind = source.get("type")?.as_str()?.to_owned();
     if !matches!(

@@ -1,4 +1,3 @@
-// What stands in the room of the moving lyrics, for every interface.
 
 const ROUNDS_ITSELF = -1;
 
@@ -37,10 +36,8 @@ fn rays(v: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (r >= 1.0) { return vec4(0.0); }
     let a = atan2(v.y, v.x) / 6.2831853 + s.p.z;
     let n = s.p.w;
-    // Two rings of rays that turn against each other.
     let one = fog(vec2(fract(a) * n, s.p.y));
     let two = fog(vec2(fract(a * 1.0 - s.p.z * 2.3) * n * 1.7, s.p.y + 9.0));
-    // The seam at the back is closed by fading both out there.
     let seam = smoothstep(0.0, 0.03, abs(fract(a) - 0.0)) * smoothstep(0.0, 0.03, 1.0 - fract(a));
     let ray = pow(max(one * two * 1.7, 0.0), 1.6) * mix(0.35, 1.0, seam);
     let fall = (1.0 - r) * (1.0 - r);

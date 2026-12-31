@@ -1,6 +1,3 @@
-//! What floats above a page or opens from it: menus, lists of choices, dialogs, tooltips and messages.
-//! Each interface frames them its own way.
-
 use super::kit::*;
 use crate::app::{MenuFor, MenuItem, Message};
 use crate::face::{self, Face};
@@ -17,7 +14,6 @@ fn soft(a: f32, down: f32, blur: f32) -> Shadow {
     Shadow { color: alpha(Color::BLACK, a), offset: Vector::new(0.0, down), blur_radius: blur }
 }
 
-/// The corner of something floating. `large`: a dialog.
 pub fn corner(l: &Look, large: bool) -> f32 {
     match face::now() {
         Face::Material if large => 32.0,
@@ -69,19 +65,16 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
             let dark = if l.paper_dark() { 0.55 } else { 0.24 };
             (edge(alpha(l.p.ink, 0.2), 1.0), soft(dark, 14.0, 40.0))
         }
-        // A sheet of a map.
         Face::Summit => {
             let g = super::faces::summit::alp(l);
             let (dark, line) = if g.night { (0.66, 0.2) } else { (0.24, 0.16) };
             (edge(alpha(l.p.ink, line), 1.0), soft(dark, 16.0, 44.0))
         }
-        // Lacquer with a thin edge of brass.
         Face::Piano => {
             let g = super::faces::piano::grand(l);
             let (dark, line) = if g.night { (0.7, 0.5) } else { (0.3, 0.7) };
             (edge(alpha(g.brass, line), if large { 1.5 } else { 1.0 }), soft(dark, 16.0, 44.0))
         }
-        // The dark edge of a sign.
         Face::Departures => {
             let g = super::faces::departures::port(l);
             let dark = if g.night { 0.6 } else { 0.32 };
@@ -90,7 +83,6 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
                 soft(dark, 14.0, 36.0),
             )
         }
-        // White stone, as along the water.
         Face::Pool => {
             let g = super::faces::pool::basin(l);
             let dark = if g.night { 0.56 } else { 0.28 };
@@ -135,7 +127,6 @@ fn frame_style(l: &Look, large: bool) -> container::Style {
     };
     container::Style { background: Some(ground(l).into()), border, shadow, ..Default::default() }
 }
-/// Comics are drawn with black lines, also at night.
 fn outline(l: &Look) -> Color {
     if l.paper_dark() {
         Color::BLACK
@@ -144,7 +135,6 @@ fn outline(l: &Look) -> Color {
     }
 }
 
-/// How far a message travels when it comes and goes.
 pub fn toast_way() -> f32 {
     match face::now() {
         Face::Material | Face::Glass | Face::Comic => 130.0,
@@ -152,7 +142,6 @@ pub fn toast_way() -> f32 {
     }
 }
 
-/// Something floating with its frame around it.
 pub fn frame<'a>(
     l: &Look,
     large: bool,
@@ -161,39 +150,29 @@ pub fn frame<'a>(
     let style = frame_style(l, large);
     let content = content.into();
     let content: El = match face::now() {
-        // A thick rule above, like the head of a column.
         Face::Magazine => {
             column![container(space()).width(Fill).height(5).style(bg(l.accent)), content].into()
         }
         Face::Arcade => container(content).padding(4).into(),
         Face::Comic | Face::Metro => container(content).padding(3).into(),
         Face::Desktop => container(content).padding(4).into(),
-        // Cut out of a film: the holes run along above and below.
         Face::Cinema => {
             let edge = || super::faces::cinema::holes(l, 9.0);
             column![edge(), content, edge()].into()
         }
-        // The upper edge runs out into dots.
         Face::Dither => super::faces::dither::based(l, content),
-        // The second line inside the edge of a sheet.
         Face::Blueprint => super::faces::blueprint::margin(l, content, 5.0),
-        // The frame of a card, with its suit in two corners.
         Face::Cards => super::faces::cards::corners(l, 1, content, 6.0),
-        // The colour of the team along the top, and the flag at its end.
         Face::Prix => column![super::faces::prix::band(l, 6.0), content].into(),
-        // The minutes run along the upper edge.
         Face::Chrono => column![super::faces::chrono::minutes(l, 10.0), content].into(),
-        // A second thin line inside the first, like a plate in an atlas.
         Face::Cosmos => {
             let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.32), 0.0);
             container(container(content).padding(1).style(line)).padding(5).into()
         }
-        // The double line of gold.
         Face::Deco => {
             let line = plate(Color::TRANSPARENT, alpha(l.accent, 0.5), corner(l, large));
             container(container(content).padding(1).style(line)).padding(5).into()
         }
-        // Nothing stands below the tape.
         Face::Scrapbook => {
             let all = container(content).padding(pad(extra(), 0.0, 0.0, 0.0));
             super::faces::scrapbook::taped(l, all)
@@ -203,7 +182,6 @@ pub fn frame<'a>(
     container(content).style(move |_| style)
 }
 
-/// Lets it open the way the interface does.
 pub fn opening<'a>(
     l: &Look,
     large: bool,
@@ -227,14 +205,12 @@ pub fn opening<'a>(
         | Face::Piano
         | Face::Summit
         | Face::Prix => l.accent,
-        // The wires it is let down on.
         Face::Gallery => l.p.ink,
         _ => l.p.ink,
     };
     pop(content).as_worn(edge, large).veil(ground(l), corner(l, large))
 }
 
-/// The name of a dialog.
 pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
     let set = |font, size: f32| label(words).font(font).size(size).color(l.p.ink).fill();
     let loud =
@@ -300,7 +276,6 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
         Face::Prix => set(face::RACE_LOUD, 34.0).into(),
         Face::Chrono => set(face::DIAL, 29.0).into(),
-        // The round sign of a line, with the first letter.
         Face::Metro => {
             let sign = super::faces::line_sign(
                 &words[..words.chars().next().map_or(0, char::len_utf8)],
@@ -311,7 +286,6 @@ pub fn title<'a>(l: &Look, words: &str) -> El<'a> {
         }
     }
 }
-/// The bar of a window, with what stands at its right end.
 fn bar<'a>(l: &Look, words: &str, keys: Option<El<'a>>) -> El<'a> {
     let [from, to] = super::faces::desktop::bars(l, true);
     let words = label(words).font(face::SYSTEM_BOLD).size(17.0).color(Color::WHITE).fill();
@@ -326,11 +300,9 @@ fn bar<'a>(l: &Look, words: &str, keys: Option<El<'a>>) -> El<'a> {
         })
         .into()
 }
-/// The same with a button to close it.
 pub fn head<'a>(l: &Look, words: &str, close: Message) -> El<'a> {
     head_with(l, words, None, close)
 }
-/// With something to do beside the way out.
 pub fn head_with<'a>(l: &Look, words: &str, more: Option<El<'a>>, close: Message) -> El<'a> {
     if face::now() == Face::Desktop {
         let cross = super::faces::desktop::cross(l, close);
@@ -367,7 +339,6 @@ fn side() -> f32 {
         _ => 10.0,
     }
 }
-/// What a menu's frame adds to the height of its rows.
 pub fn menu_pad() -> f32 {
     match face::now() {
         Face::Lithic => 8.0,
@@ -394,7 +365,6 @@ pub fn menu_pad() -> f32 {
     }
 }
 
-/// The sign beside the choice that is taken.
 fn mark<'a>(l: &Look) -> El<'a> {
     let on = taken(l).1;
     let dot = |w: f32, h: f32, c: Color, r: f32| -> El<'a> {
@@ -410,7 +380,6 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Ink => dot(11.0, 11.0, l.accent, 2.0),
         Face::Metro => icon("check", fs::LG).color(l.accent).into(),
         Face::Desktop => icon("check", fs::LG).color(on).into(),
-        // The dot in the corner of a film that calls for the next reel.
         Face::Cinema => dot(9.0, 9.0, l.accent, 4.5),
         Face::Summit => super::faces::summit::pin(l, 17.0),
         Face::Piano => super::faces::piano::pin(l, 11.0),
@@ -422,7 +391,6 @@ fn mark<'a>(l: &Look) -> El<'a> {
         Face::Blueprint => super::faces::blueprint::tick(15.0, l.accent),
         Face::Cards => super::faces::cards::pip(1, 14.0, l.accent),
         Face::Prix => super::faces::prix::plate_of(4.0, on).size(12.0, 14.0).into(),
-        // An hour mark.
         Face::Chrono => dot(4.0, 15.0, l.accent, 1.0),
         Face::Cosmos => super::faces::cosmos::star(8.0, on),
         Face::Scrapbook => super::faces::scrapbook::tick(18.0, l.accent),
@@ -430,14 +398,12 @@ fn mark<'a>(l: &Look) -> El<'a> {
     }
 }
 
-/// The ground of the choice that is taken, and the ink on it.
 fn taken(l: &Look) -> (Color, Color) {
     let c = l.accent;
     let k = if l.paper_dark() { 1.0 } else { 0.8 };
     let ground = match face::now() {
         Face::Material => mix(l.p.paper_lift, c, 0.26),
         Face::Glass => alpha(l.p.ink, 0.16),
-        // These are filled, with the words cut out.
         Face::Minimal => return (l.p.ink, l.p.paper),
         Face::Cosmos => return (c, l.on_accent(c)),
         Face::Desktop => return (super::faces::desktop::select(l), Color::WHITE),
@@ -445,7 +411,6 @@ fn taken(l: &Look) -> (Color, Color) {
             let c = face::chord(&l.t, c)[2];
             return (c, face::on(c));
         }
-        // Gone over with a highlighter.
         Face::Scrapbook => alpha(face::chord(&l.t, c)[2], 0.34),
         Face::Deco => alpha(c, 0.3 * k),
         _ => alpha(c, 0.2 * k),
@@ -473,7 +438,6 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
         if f == Face::Metro {
             r = r.push(stop(l, (i, last), it.on, it.danger));
         }
-        // Minimal and Magazine speak through type alone.
         if !it.icon.is_empty() && !matches!(f, Face::Minimal | Face::Magazine) {
             r = r.push(icon(it.icon, fs::MD).color(dim));
         }
@@ -498,7 +462,6 @@ pub fn menu_rows<'a>(l: &Look, items: &'a [MenuItem]) -> El<'a> {
     });
     container(column(rows)).padding(((menu_pad() - extra()) / 2.0).max(0.0)).into()
 }
-/// Every row of a menu is a station on one line.
 fn stop<'a>(l: &Look, (i, n): (usize, usize), on: bool, danger: bool) -> El<'a> {
     let c = if danger { l.p.alert } else { l.accent };
     let half = |there: bool| {
@@ -512,7 +475,6 @@ fn stop<'a>(l: &Look, (i, n): (usize, usize), on: bool, danger: bool) -> El<'a> 
     let line = column![half(i > 0), half(i + 1 < n)].width(5);
     container(stack![center(line), center(ring)]).width(15).height(Fill).into()
 }
-/// The part of it that the frame's own lines take.
 pub fn extra() -> f32 {
     match face::now() {
         Face::Magazine => 5.0,
@@ -545,11 +507,9 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
         }
         Face::Glass => (l.p.paper_lift, l.p.ink),
         Face::Comic => (face::chord(&l.t, l.accent)[2], Color::BLACK),
-        // The yellow note of old help texts.
         Face::Desktop => {
             (mix(face::chord(&l.t, l.accent)[2], Color::WHITE, 0.76), Color::from_rgb8(16, 16, 20))
         }
-        // Turned around, so it stands out without a frame.
         _ => (l.p.ink, l.p.paper),
     };
     let line = match f {
@@ -588,7 +548,6 @@ pub fn tip<'a>(l: &Look, words: String, size: f32) -> container::Container<'a, M
     container(label(words).size(size).color(ink)).padding([5, 10]).style(move |_| style)
 }
 
-/// A button that shows what is chosen and drops down the list of choices.
 pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<'a> {
     let f = face::now();
     let (t, accent, loud) = (l.t.clone(), l.accent, face::chord(&l.t, l.accent)[2]);
@@ -658,7 +617,6 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(alpha(accent, if hot { 1.0 } else { 0.5 }), 1.0, 18.0),
                     Shadow::default(),
                 ),
-                // A label out of a label maker.
                 Face::Scrapbook => (
                     if hot { mix(t.p.paper_lift, loud, 0.3) } else { t.p.paper_lift },
                     edge(alpha(t.p.ink, if hot { 0.8 } else { 0.4 }), 1.5, 3.0),
@@ -730,7 +688,6 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
                     edge(if hot { accent } else { alpha(t.p.ink, 0.34) }, 1.2, 8.0),
                     Shadow::default(),
                 ),
-                // Drawn like a station where lines meet.
                 Face::Metro => (
                     t.p.paper_lift,
                     edge(if hot { accent } else { t.p.ink }, 3.0, 18.0),
@@ -748,14 +705,11 @@ pub fn choose<'a>(l: &Look, now: &str, all: Vec<(String, bool, Message)>) -> El<
     b.into()
 }
 
-/// A few choices side by side. The marker slides to the one that is taken; `name` tells the markers
-/// of different rows apart.
 pub fn segments<'a>(l: &Look, name: &'static str, all: Vec<(String, bool, Message)>) -> El<'a> {
     let f = face::now();
     let loud = face::chord(&l.t, l.accent)[2];
     let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
     let none = Border::default();
-    // The marker: its colour, its border, and whether it is only a line below.
     let (mark, line, under) = match f {
         Face::Lithic => (l.accent, edge(Color::TRANSPARENT, 0.0, -6.0), None),
         Face::Minimal => (l.accent, none, Some(2.0)),

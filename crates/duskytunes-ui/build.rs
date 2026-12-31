@@ -1,8 +1,6 @@
-//! Embeds assets/icons/*.svg as a name -> bytes table (src/widgets/icon.rs).
 use std::fmt::Write;
 
 fn main() {
-    // Asked for while running: a path baked in goes stale when another checkout shares the target folder.
     let dir =
         std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/icons");
     println!("cargo:rerun-if-changed={}", dir.display());

@@ -1,8 +1,3 @@
-//! Build the core exactly as `src-tauri/src/lib.rs` `setup` does, then pump mpv/media/Listen
-//! Together into it. The host seams (`JsBridge`, `LoginFlow`, `EventSink`) are the GTK/socket ones;
-//! everything else is the same construction the Tauri app runs, so the daemon opens the app's
-//! existing database, cookies and caches.
-
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,9 +23,6 @@ use crate::lifecycle::Lifecycle;
 use crate::methods::normalize_proxy_setting;
 use crate::sink::SocketSink;
 
-/// The XDG directories Tauri resolves on Linux for `dev.dusky.duskytunes`, so the daemon shares the
-/// app's data (`$XDG_DATA_HOME/dev.dusky.duskytunes`) and audio cache
-/// (`$XDG_CACHE_HOME/dev.dusky.duskytunes/audio`). A relative/unset `XDG_*` is ignored per the spec.
 pub fn paths() -> Paths {
     const APP_ID: &str = "dev.dusky.duskytunes";
     Paths {
@@ -50,11 +42,6 @@ fn home_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Construct the whole core: db + transport + player + orchestrator + integrations + `AppState`,
-/// then wire the post-construction background tasks Tauri's `setup` spawns (queue restore, first-run
-/// visitorData bootstrap, cipher prewarm, cipher/PoToken idle teardown). Returns the receivers the
-/// caller hands to [`spawn_pumps`]. This is a verbatim port of `src-tauri/src/lib.rs` lines 169-334
-/// with the Tauri host seams replaced by the daemon's.
 pub fn build(
     paths: Paths,
     sink: Arc<SocketSink>,
@@ -106,9 +93,8 @@ pub fn build(
         let _ = std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600));
     }
 
-    // Once things have settled, keep a copy to go back to.
     {
-        let path = db_path.clone();
+        let path = db_path;
         rt.spawn(async move {
             tokio::time::sleep(Duration::from_secs(90)).await;
             let made = tokio::task::spawn_blocking(move || duskytunes_core::db::keep_copy(&path));
@@ -118,8 +104,6 @@ pub fn build(
         });
     }
 
-    // Session bootstrap: persisted proxy + login session (cookie/dataSyncId/visitorData). A missing
-    // visitorData is fetched anonymously in the background after construction.
     let proxy = db.get_setting("proxy").and_then(|raw| match normalize_proxy_setting(&raw) {
         Ok(value) if !value.is_empty() => Some(value),
         Ok(_) => None,
@@ -153,16 +137,14 @@ pub fn build(
     let _ = player.set_volume(state::saved_volume(&db));
     let events = player.take_events().expect("player events");
 
-    // Cipher and PoToken helpers run in the hidden GTK webviews behind the orchestrator.
     let config = Arc::new(PlayerConfigStore::new(&data_dir));
     let cipher = Arc::new(CipherDeobfuscator::new(js.clone(), &data_dir, config));
     let potoken = Arc::new(PoTokenGenerator::new(js.clone(), db.clone()));
     let orchestrator =
         Arc::new(Orchestrator::new(it.clone(), clients.clone(), cipher.clone(), potoken.clone()));
 
-    let sink_dyn: Arc<dyn EventSink> = sink.clone();
+    let sink_dyn: Arc<dyn EventSink> = sink;
 
-    // OS media controls (MPRIS). Presses arrive over `media_rx`; the pump drains them into AppState.
     let (media_tx, media_rx) = tokio::sync::mpsc::unbounded_channel();
     let media = media::spawn(sink_dyn.clone(), media_tx);
 
@@ -192,7 +174,6 @@ pub fn build(
         lastfm,
     ));
 
-    // Restore the last session's queue (paused, not autoplaying).
     {
         let st = app_state.clone();
         rt.spawn(async move {
@@ -202,10 +183,7 @@ pub fn build(
 
     rt.spawn(app_state.clone().watch_net());
 
-    // First-run visitorData bootstrap, off the startup path. A missing visitorData makes every
-    // anonymous fallback /player request hit YouTube's "confirm you're not a bot" gate, so one
-    // failed fetch (offline at boot, consent interstitial, transient 5xx) used to leave the daemon
-    // unable to play *any* track until the next restart. Retry with backoff until it lands.
+    // First-run visitorData bootstrap, off the startup path.
     if needs_visitor_bootstrap {
         let st = app_state.clone();
         rt.spawn(async move {
@@ -236,7 +214,6 @@ pub fn build(
         });
     }
 
-    // Fetch player.js off the first-play path once the daemon has settled.
     {
         let cipher = cipher.clone();
         let st = app_state.clone();
@@ -248,13 +225,8 @@ pub fn build(
         });
     }
 
-    // The hidden browser pages use over 100 MB each and are only needed for a few seconds, so
-    // close them soon and give the memory back.
     {
-        let cipher = cipher.clone();
-        let potoken = potoken.clone();
         rt.spawn(async move {
-            // Starting up leaves the most behind.
             tokio::time::sleep(Duration::from_secs(2)).await;
             shed::libraries();
             let mut tick = tokio::time::interval(shed::Watch::EVERY);
@@ -262,7 +234,6 @@ pub fn build(
             let (mut watch, mut turn) = (shed::Watch::default(), 0u32);
             loop {
                 tokio::select! {
-                    // Building a page goes through megabytes of JSON.
                     _ = crate::server::BIG_ANSWER.notified() => {
                         tokio::time::sleep(Duration::from_millis(300)).await;
                         shed::heap();
@@ -275,7 +246,6 @@ pub fn build(
                     cipher.teardown_if_idle(WEBVIEW_IDLE).await;
                     potoken.teardown_if_idle(WEBVIEW_IDLE).await;
                 }
-                // The libraries' data too, now and then.
                 if turn % 300 == 299 {
                     shed::libraries();
                 }
@@ -287,7 +257,6 @@ pub fn build(
     Ok((app_state, events, media_rx, lt_sync_rx))
 }
 
-/// How long a hidden webview waits for more work.
 const WEBVIEW_IDLE: Duration = Duration::from_secs(30);
 
 /// These loops carry all of playback. A bug in one event must cost that event, not every later one.
@@ -297,10 +266,6 @@ async fn sturdy(what: &str, work: impl std::future::Future<Output = ()>) {
     }
 }
 
-/// Spawn the three drains that feed `AppState`: the mpv event pump, the OS media-control drain, and
-/// the Listen Together sync bridge. Ports `src-tauri/src/lib.rs` `spawn_event_pump` and the two
-/// `setup` drains, with `has_ui()` replaced by "any connection subscribed" and the Tauri-only tray
-/// / idle-exit calls routed into Task 5's [`Lifecycle`] and [`crate::tray`] instead.
 pub fn spawn_pumps(
     state: Arc<AppState>,
     events: UnboundedReceiver<PlayerEvent>,
@@ -313,10 +278,9 @@ pub fn spawn_pumps(
 
     {
         let st = state.clone();
-        let lifecycle = lifecycle.clone();
         tokio::spawn(async move {
             while let Some(ev) = media_rx.recv().await {
-                sturdy("media key", handle_media_event(&st, ev, &lifecycle)).await;
+                sturdy("media key", Box::pin(handle_media_event(&st, ev, &lifecycle))).await;
             }
         });
     }
@@ -324,7 +288,7 @@ pub fn spawn_pumps(
         let st = state;
         tokio::spawn(async move {
             while let Some(cmd) = lt_rx.recv().await {
-                sturdy("listen together", st.apply_sync(cmd)).await;
+                sturdy("listen together", Box::pin(st.apply_sync(cmd))).await;
             }
         });
     }
@@ -340,8 +304,6 @@ fn spawn_event_pump(
         let mut throttle = PositionThrottle::new();
         while let Some(ev) = events.recv().await {
             sturdy("player event", async {
-                // A subscribed connection is the daemon's equivalent of a visible UI: with none, the
-                // pump drops to ~1 Hz and emits no socket event, only the backend bookkeeping.
                 let ui = sink.subscriber_count() > 0;
                 match ev {
                     PlayerEvent::Position(p) => {
@@ -384,8 +346,6 @@ fn spawn_event_pump(
                         }
                         state.media_set_playing(playing);
                         state.lt_on_play_state(playing).await;
-                        // Task 5: keep the tray label and idle-exit deadline in step with playback,
-                        // where the Tauri host called `tray::set_playing` / `schedule_idle_exit`.
                         crate::tray::set_playing(playing);
                         lifecycle.playing_changed(playing);
                     }
@@ -415,9 +375,6 @@ fn spawn_event_pump(
     });
 }
 
-/// Route an OS media-control press into the same `AppState` methods the socket commands use. Ports
-/// `src-tauri/src/lib.rs` `handle_media_event`; the Tauri Stop-arm idle-exit scheduling is now the
-/// [`Lifecycle`] call below.
 async fn handle_media_event(
     state: &Arc<AppState>,
     event: MediaControlEvent,
@@ -455,9 +412,6 @@ async fn handle_media_event(
     }
 }
 
-/// Decide whether a position sample is worth emitting at the current cadence. Discontinuities
-/// (seek / track change) pass immediately; steady samples are batched. Ported verbatim from the
-/// Tauri host so the two share one policy.
 struct PositionThrottle {
     last_emit: Instant,
     last_pos: f64,
@@ -500,9 +454,7 @@ mod tests {
         let mut t = PositionThrottle::new();
         let base = Instant::now();
         assert!(t.should_emit(10.0, base, Duration::from_millis(250)));
-        // Forward jump (media-key seek) despite a short dt.
         assert!(t.should_emit(40.0, base + Duration::from_millis(50), Duration::from_millis(250)));
-        // Backward jump too.
         assert!(t.should_emit(10.0, base + Duration::from_millis(80), Duration::from_millis(250)));
     }
 

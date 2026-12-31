@@ -1,5 +1,3 @@
-//! Lets the parts of a screen glide in one after another, and all out together.
-
 use super::fade::still;
 use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
@@ -20,7 +18,6 @@ pub struct Drift<'a, M> {
     out: bool,
 }
 
-/// `nth`: its place in the order they come in.
 pub fn drift<'a, M>(
     key: impl Hash,
     nth: usize,
@@ -49,12 +46,10 @@ struct State {
     key: u64,
     out: bool,
     since: Option<Instant>,
-    /// How visible it was when it turned round.
     was: f32,
     at: f32,
 }
 
-/// How far along it is at `k`, the way the interface moves. May pass 1 before it settles.
 fn eased(k: f32) -> f32 {
     let soft = 1.0 - (1.0 - k).powi(4);
     match face::now() {
@@ -130,7 +125,6 @@ impl<M> Widget<M, Theme, Renderer> for Drift<'_, M> {
                 } else if s.out {
                     s.was * (1.0 - k)
                 } else {
-                    // Never exactly at the goal while it still moves.
                     k.min(0.999)
                 };
                 if s.at != goal {

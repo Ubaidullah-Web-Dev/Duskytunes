@@ -1,5 +1,3 @@
-// Cinema: what lies between the picture and the eyes. Grain, the dark towards the edges, film with
-// its holes, a clapperboard, and the light of the projector.
 
 const ROUNDS_ITSELF = -1;
 
@@ -15,9 +13,7 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-// ---- what happens ----
 
-/// The aperture of a lens opens around the pointer: six blades, and a ring that runs outwards.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -27,15 +23,12 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     let a = (fract(atan2(v.y, v.x) / (2.0 * PI) * 6.0) - 0.5) * PI / 3.0;
     let side = cos(a) * r - (3.0 + 13.0 * slow);
     var c = over(vec4(0.0), s.ink[0], edge(abs(r - 7.0 - 17.0 * slow) - 1.3 * gone));
-    // The edges of the blades run past each other.
     let q = vec2(cos(a), sin(a)) * r;
     let blade = max(abs(side) - 0.8 * gone, r - 6.0 - 17.0 * slow);
     c = over(c, s.ink[1], edge(blade) * step(t, 0.97));
     return over(c, s.ink[1], edge(max(abs(q.y + 0.58 * q.x) - 0.5, max(3.0 + 14.0 * slow - r, r - 6.0 - 17.0 * slow))) * gone);
 }
 
-/// The heart comes out of the dark from the left, as a picture does when the shutter opens, and
-/// light falls out of it.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -56,18 +49,15 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[0], edge(max(body(v, u, 1.0), abs(v.y) - k * 11.0 * u)));
 }
 
-/// The page is there behind two leaves of dark, which move apart like the masking of a screen.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let k = 1.0 - pow(1.0 - clamp(t * 1.15, 0.0, 1.0), 3.2);
     let y = abs(at.y - size.y * 0.5) - size.y * 0.5 * k;
     var c = vec4(s.ink[0].rgb, s.ink[0].a * edge(-y));
-    // A little of it stays over all the page at first, as eyes need time.
     c = over(c, s.ink[0], (1.0 - smoothstep(0.0, 0.7, t)) * 0.7);
     return over(c, s.ink[2], edge(abs(y) - 0.7) * (1.0 - t) * 0.55);
 }
 
-// ---- in front of the picture ----
 
 /// p: how much grain, how far the page reaches in from above and from below, how dark the corners
 /// are, how dark everything is. ink: the page, the shade.
@@ -78,20 +68,16 @@ fn lens(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = vec4(shade.rgb, clamp(round + s.q.x * (1.0 - round), 0.0, 1.0));
     let above = 1.0 - smoothstep(0.0, max(s.p.y, 1.0), at.y);
     let below = smoothstep(size.y - max(s.p.z, 1.0), size.y, at.y);
-    // Behind words on a bright picture.
     let off = (at.y - s.q.z) / max(s.q.w, 1.0);
     let aside = (at.x / size.x - 0.5) * 1.5;
     c = over(c, shade, s.q.y * exp(-off * off - aside * aside * aside * aside));
     c = over(c, s.ink[0], above * above);
     c = over(c, s.ink[0], below * below * (3.0 - 2.0 * below));
-    // The page has none of it.
     let film = s.p.x * (1.0 - max(above * above, below * below * (3.0 - 2.0 * below)));
-    // Twelve pictures in a second are enough for grain, and look more like film.
     let now = floor(s.a.z * 12.0);
     let g = hash(floor(at / 1.5) + vec2(hash(vec2(now, 1.0)), hash(vec2(now, 2.0))) * 400.0) - 0.5;
     c = over(c, select(vec4(0.0, 0.0, 0.0, 1.0), vec4(1.0), g > 0.0), abs(g) * film);
     if (s.a.z <= 0.0) { return c; }
-    // Now and then a hair or a scratch, for one or two pictures.
     let odd = hash(vec2(floor(now * 0.5), 7.0));
     if (odd > 0.9) {
         let x = hash(vec2(now, 3.0)) * 0.3 + odd * 7.0 - 6.3;
@@ -107,7 +93,6 @@ fn lens(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// ---- film ----
 
 /// The base of a film with holes above and below, open where the pictures are. p: how high the edge
 /// with the holes is, how wide one picture is, how far it has been wound, how round the pictures
@@ -131,7 +116,6 @@ fn holes(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], edge(d));
 }
 
-// ---- a new song ----
 
 /// A clapperboard. p: how far the upper stick is lifted, how long ago it fell, how much room is
 /// left above. ink: the board, its stripes, the line.
@@ -139,7 +123,6 @@ fn clap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let u = size.x / 300.0;
     let v = at / u - vec2(0.0, s.p.z);
     var c = vec4(0.0);
-    // The slate starts at (20, 74), the sticks lie on it.
     let slate = box(v - vec2(150.0, 145.0), vec2(130.0, 71.0), 5.0);
     c = over(c, vec4(0.0, 0.0, 0.0, 1.0), 0.34 * (1.0 - smoothstep(-6.0, 16.0, slate - 1.0)));
     c = over(c, s.ink[0], edge(slate * u));
@@ -156,7 +139,6 @@ fn clap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
     let hinge = length(v - vec2(30.0, 78.0));
     c = over(c, s.ink[2], edge((hinge - 3.4) * u));
-    // The dust of the blow.
     let hit = s.p.y;
     if (hit > 0.0 && hit < 1.0) {
         for (var i = 0; i < 7; i++) {
@@ -170,9 +152,7 @@ fn clap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// ---- light ----
 
-/// Dust that floats in light: soft, of different sizes, each on its own slow way.
 fn dust(at: vec2<f32>, g: f32, t: f32) -> f32 {
     let p = at - vec2(t * 5.0, 0.0);
     let i = floor(p / g);
@@ -196,7 +176,6 @@ fn beam(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.a.z;
     let rays = 0.82 + 0.18 * noise(y * 3.0 + 20.0 + t * 0.3, 3.0);
     let far = 1.0 - smoothstep(0.55, 1.0, v.x / s.p.w);
-    // Brightest at the lamp, and in the middle.
     let on = (1.0 - smoothstep(0.55, 1.3, abs(y))) * far * (0.7 + 0.3 * exp(-v.x / 120.0));
     var c = vec4(s.ink[0].rgb, s.ink[0].a * on * rays * s.q.x);
     return over(c, s.ink[1], (dust(at, 26.0, t) + dust(at + 71.0, 41.0, t * 0.7)) * on);

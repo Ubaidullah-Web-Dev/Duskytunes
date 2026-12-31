@@ -9,7 +9,6 @@ tokio = { workspace = true, features = ["sync"] }
 thiserror = { workspace = true }
 serde = { workspace = true }
 parking_lot = "0.12"
-# libmpv2 is the maintained fork of the abandoned `libmpv` crate.
 libmpv2 = "4"
 libmpv2-sys = "4"
 libc = "0.2"

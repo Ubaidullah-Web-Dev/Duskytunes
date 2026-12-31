@@ -1,15 +1,8 @@
-//! Shared wire types for Duskytunes "Listen Together". JSON over WebSocket, used by both the sync
-//! server (`crates/sync-server`) and the Tauri client (`src-tauri/src/listentogether`).
-//!
-//! The design is copied from Metrolist's `metroserver` (see `session protocol-listen-together.md`):
-//! host-authoritative, push-based sync, server-extrapolated playback position. The differences:
-//! JSON instead of protobuf, and the server hands the host role off on disconnect instead of
-//! freezing the room for 15 minutes (session protocol §4.7 "host-gone dead zone").
+//! Wire types of Listen Together, shared by the server and the client. The design is
+//! Metrolist's.
 
 use serde::{Deserialize, Serialize};
 
-/// A track in the shared room. `id` is a raw YouTube videoId — the client resolves and plays it
-/// locally through the normal orchestrator; the server only relays it (session protocol Part B §6).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Track {
     pub id: String,
@@ -17,17 +10,12 @@ pub struct Track {
     pub artist: String,
     #[serde(default)]
     pub thumbnail: Option<String>,
-    /// Track length in ms (0 if unknown). Only used for clamping/UI.
     #[serde(default)]
     pub duration_ms: i64,
-    /// Username of the guest who added this track to the shared queue (Spotify-Jam-style adds).
-    /// `None` for tracks from the host's own playlist. Stamped by the host client on enqueue
-    /// (mirrors Metrolist's `TrackInfo.SuggestedBy`, session protocol §3.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued_by: Option<String>,
 }
 
-/// A room participant.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct User {
     pub user_id: String,
@@ -36,7 +24,6 @@ pub struct User {
     pub is_connected: bool,
 }
 
-/// The authoritative shared state the server owns and syncs to everyone.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct RoomState {
     pub room_code: String,
@@ -45,16 +32,12 @@ pub struct RoomState {
     pub current_track: Option<Track>,
     pub is_playing: bool,
     pub position_ms: i64,
-    /// Server wall-clock ms when `position_ms` was last set. Lets clients extrapolate the live
-    /// position (session protocol §6.2).
     pub last_update_ms: i64,
     pub volume: f64,
     pub queue: Vec<Track>,
 }
 
 impl RoomState {
-    /// Extrapolated live position at `now_ms`: if playing, last reported position plus elapsed
-    /// wall-clock since it was set (session protocol §6.2 `livePlaybackPosition`).
     pub fn live_position_ms(&self, now_ms: i64) -> i64 {
         let mut p = self.position_ms;
         if self.is_playing && self.last_update_ms > 0 {
@@ -67,7 +50,6 @@ impl RoomState {
     }
 }
 
-/// A pending track suggestion from a guest, awaiting host approval.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Suggestion {
     pub id: String,
@@ -76,9 +58,6 @@ pub struct Suggestion {
     pub track: Track,
 }
 
-/// What kind of playback action this is. Flat struct (below) mirrors Metrolist's
-/// `PlaybackActionPayload` (session protocol §6.3) — one shape carries both the host command and the
-/// broadcast, with only the relevant fields populated per kind.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaybackKind {
@@ -90,14 +69,11 @@ pub enum PlaybackKind {
     SetVolume,
 }
 
-/// The core sync payload. Host → server → all clients. Only the fields relevant to `kind` are set.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Playback {
     pub kind: PlaybackKind,
     #[serde(default)]
     pub position_ms: i64,
-    /// Stamped by the server on `Play` rebroadcast so clients can offset for latency (session protocol
-    /// §6.5). 0 on the client→server request.
     #[serde(default)]
     pub server_time_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,125 +103,45 @@ impl Playback {
     }
 }
 
-/// Client → server. Internally tagged on `type`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
-    /// Create a room and become host.
-    CreateRoom {
-        username: String,
-    },
-    /// Request to join an existing room (host must approve).
-    JoinRoom {
-        room_code: String,
-        username: String,
-    },
-    /// Re-attach after a dropped socket, using the token from create/join.
-    Reconnect {
-        session_token: String,
-    },
-    /// Leave the current room.
+    CreateRoom { username: String },
+    JoinRoom { room_code: String, username: String },
+    Reconnect { session_token: String },
     LeaveRoom,
-    /// Host: approve/reject a pending joiner.
-    ApproveJoin {
-        user_id: String,
-    },
-    RejectJoin {
-        user_id: String,
-    },
-    /// Host: remove a participant.
-    KickUser {
-        user_id: String,
-    },
-    /// Host: hand the host role to another participant.
-    TransferHost {
-        user_id: String,
-    },
-    /// Host: a playback action to broadcast to everyone.
+    ApproveJoin { user_id: String },
+    RejectJoin { user_id: String },
+    KickUser { user_id: String },
+    TransferHost { user_id: String },
     Playback(Playback),
-    /// Guest: suggest a track to the host.
-    Suggest {
-        track: Track,
-    },
-    /// Host: act on a suggestion.
-    ApproveSuggestion {
-        id: String,
-    },
-    RejectSuggestion {
-        id: String,
-    },
-    /// Pull the current authoritative state (drift correction / after reconnect).
+    Suggest { track: Track },
+    ApproveSuggestion { id: String },
+    RejectSuggestion { id: String },
     RequestSync,
-    /// Keepalive.
     Ping,
 }
 
-/// Server → client. Internally tagged on `type`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
-    RoomCreated {
-        room_code: String,
-        user_id: String,
-        session_token: String,
-        state: RoomState,
-    },
-    /// Host receives this when someone requests to join.
-    JoinRequest {
-        user_id: String,
-        username: String,
-    },
-    JoinApproved {
-        user_id: String,
-        session_token: String,
-        state: RoomState,
-    },
-    JoinRejected {
-        reason: String,
-    },
-    Reconnected {
-        user_id: String,
-        is_host: bool,
-        state: RoomState,
-    },
-    UserJoined {
-        user: User,
-    },
-    UserLeft {
-        user_id: String,
-    },
-    UserDisconnected {
-        user_id: String,
-    },
-    UserReconnected {
-        user_id: String,
-    },
-    HostChanged {
-        host_id: String,
-    },
-    /// A playback action to apply (guests) / echo (host).
+    RoomCreated { room_code: String, user_id: String, session_token: String, state: RoomState },
+    JoinRequest { user_id: String, username: String },
+    JoinApproved { user_id: String, session_token: String, state: RoomState },
+    JoinRejected { reason: String },
+    Reconnected { user_id: String, is_host: bool, state: RoomState },
+    UserJoined { user: User },
+    UserLeft { user_id: String },
+    UserDisconnected { user_id: String },
+    UserReconnected { user_id: String },
+    HostChanged { host_id: String },
     SyncPlayback(Playback),
-    /// Full state, in reply to `RequestSync`.
-    SyncState {
-        state: RoomState,
-    },
-    SuggestionReceived {
-        suggestion: Suggestion,
-    },
-    SuggestionApproved {
-        id: String,
-    },
-    SuggestionRejected {
-        id: String,
-        reason: String,
-    },
-    Kicked {
-        reason: String,
-    },
-    Error {
-        code: String,
-        message: String,
-    },
+    SyncState { state: RoomState },
+    SuggestionReceived { suggestion: Suggestion },
+    SuggestionApproved { id: String },
+    SuggestionRejected { id: String, reason: String },
+    Kicked { reason: String },
+    Error { code: String, message: String },
     Pong,
 }
 
@@ -285,7 +181,6 @@ mod tests {
         };
         let msg = ClientMessage::Playback(p);
         let json = msg.to_json();
-        // Internally-tagged newtype variant flattens the struct fields alongside the tag.
         assert!(json.contains("\"type\":\"playback\""));
         assert!(json.contains("\"kind\":\"change_track\""));
         let back: ClientMessage = serde_json::from_str(&json).unwrap();
@@ -312,12 +207,9 @@ mod tests {
     #[test]
     fn live_position_extrapolates_only_while_playing() {
         let mut s = RoomState { position_ms: 1000, last_update_ms: 10_000, ..Default::default() };
-        // Paused: no extrapolation.
         assert_eq!(s.live_position_ms(15_000), 1000);
-        // Playing: + elapsed wall clock.
         s.is_playing = true;
         assert_eq!(s.live_position_ms(15_000), 6000);
-        // Never negative.
         assert_eq!(s.live_position_ms(5_000), 1000);
     }
 }

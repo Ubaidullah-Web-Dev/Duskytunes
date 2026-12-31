@@ -1,5 +1,3 @@
-//! Shared building blocks: buttons, chips, covers, sliders, lines and headings.
-
 use crate::app::{App, Message};
 use crate::theme::{self, alpha, fs, Theme};
 use crate::widgets::{button, icon, label};
@@ -11,7 +9,6 @@ use std::borrow::Cow;
 
 pub type El<'a> = Element<'a, Message>;
 
-/// A copy of the colours a view needs, so style closures can own them.
 #[derive(Debug, Clone)]
 pub struct Look {
     pub t: Theme,
@@ -65,7 +62,6 @@ pub fn vline<'a>(c: Color, h: impl Into<Length>) -> El<'a> {
     container(space()).width(1).height(h).style(bg(c)).into()
 }
 
-/// What a filled button is made of, and what stands on it.
 pub fn filled(l: &Look) -> (Color, Color) {
     match crate::face::now() {
         crate::face::Face::Summit => super::faces::summit::key(l),
@@ -75,7 +71,6 @@ pub fn filled(l: &Look) -> (Color, Color) {
     }
 }
 fn lighter(c: Color, k: f32) -> Color {
-    // Black does not get any brighter that way.
     if k > 1.0 && theme::luma(c) < 0.08 {
         return theme::mix(c, Color::WHITE, 0.13);
     }
@@ -97,10 +92,8 @@ pub struct IconBtn {
     pub likes: Option<String>,
 }
 
-/// Stands for the album that is open, only one has a heart at a time.
 pub const SAVED: &str = "open album";
 
-/// A heart, with its animation when the user presses it. `id`: what is liked.
 pub fn like_btn(id: &str, on: bool) -> IconBtn {
     IconBtn { likes: Some(id.into()), active: on, ..ib("heart") }
 }
@@ -214,7 +207,6 @@ impl IconBtn {
                     None
                 };
                 if old {
-                    // It stands out as soon as the pointer is near, and stays pressed while it is on.
                     let key = primary || hovered || plated || outlined || active;
                     let ground = if primary { back } else { key.then_some(grey) };
                     let radius = if active && !primary { crate::face::SUNK } else { t.radius() };
@@ -245,12 +237,10 @@ impl IconBtn {
     }
 }
 
-/// Whether everything has the light and dark edges of an old computer.
 fn old() -> bool {
     crate::face::now() == crate::face::Face::Desktop
 }
 
-/// The box around a text field.
 pub fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
     if old() {
         let line = border(l.p.ink, 2.0, crate::face::FIELD);
@@ -269,7 +259,6 @@ pub fn boxed<'a>(l: &Look, f: El<'a>) -> container::Container<'a, Message> {
 }
 pub fn typed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     if old() {
-        // The dark edge of the field says enough.
         return content.into();
     }
     crate::widgets::ring(l.line_strong(), l.radius(), content).into()
@@ -505,7 +494,6 @@ pub fn chip<'a>(l: &Look, text: &str, active: bool, msg: Message) -> El<'a> {
         .style(move |_, st| {
             let hovered = matches!(st, looks::Status::Hovered | looks::Status::Pressed);
             if old {
-                // The one that is taken stays pressed in.
                 let radius = if active { crate::face::SUNK } else { crate::face::RAISED };
                 let lit = theme::mix(grey, Color::WHITE, if active || hovered { 0.3 } else { 0.0 });
                 return looks::Style {
@@ -565,8 +553,6 @@ pub fn row_btn<'a>(
 pub fn hovered_row<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     hovered(l, content).into()
 }
-/// The same, but the content does not move aside. `ends`: the corners of the panel around it.
-/// `calm`: only what is on the row can be clicked.
 pub fn firm_row<'a>(
     l: &Look,
     content: impl Into<El<'a>>,
@@ -591,12 +577,9 @@ pub fn cover_key(app: &App, url: &str, px: f32) -> String {
     if url.starts_with("duskytunes-collage:") {
         return String::new();
     }
-    // Arcade shows covers as large pixels, by drawing a tiny version without smoothing.
     let coarse = crate::face::now() == crate::face::Face::Arcade && px >= 60.0;
     crate::art::thumb(url, if coarse { 64.0 } else { px * app.density() })
 }
-/// The cover of the song that plays: its picture, whether that is only a stand-in of another size, and
-/// a number for which cover it is.
 pub fn cover_now(app: &App, name: &str, url: &str, px: f32) -> (Option<image::Handle>, bool, u64) {
     use std::hash::{Hash, Hasher};
     if !crate::widgets::cover::little(name) {
@@ -632,7 +615,6 @@ pub fn playing_cover<'a>(
     let w = if app.film.showing() { super::film::size(app, px).0 } else { px };
     super::film::switched(app, pic, w)
 }
-/// The same without the switch between cover and video.
 pub fn bare_cover<'a>(
     app: &App,
     name: &'static str,
@@ -679,12 +661,10 @@ pub fn bare_cover<'a>(
     pic.into()
 }
 
-/// Paler while it cannot be played because there is no internet.
 pub fn reachable<'a>(app: &App, item: &serde_json::Value, el: impl Into<El<'a>>) -> El<'a> {
     crate::widgets::dim::dim(!app.pb.within_reach(item), el).into()
 }
 
-/// Only the picture, without a line around it, for what brings a frame of its own.
 pub fn plain_art<'a>(
     app: &App,
     url: &str,
@@ -698,7 +678,6 @@ pub fn plain_art<'a>(
         let pic = image(a.handle.clone()).width(px).height(px).border_radius(radius);
         return crate::widgets::shown(&a.seen, pic.content_fit(iced::ContentFit::Cover)).into();
     }
-    // In Gallery it lies on the white paper of a frame.
     let c = match crate::face::now() {
         crate::face::Face::Gallery => {
             let l = &app.look;
@@ -711,22 +690,18 @@ pub fn plain_art<'a>(
         _ => alpha(Color::WHITE, 0.4),
     };
     let empty = container(icon(placeholder, (px * 0.36).round()).color(c)).center(px);
-    // A plain towel, or the bare ground of a raft.
     let empty: El = match crate::face::now() {
         crate::face::Face::Piano | crate::face::Face::Summit => {
-            // As a picture too, or the frames around it would lie below.
             let ground = theme::mix(app.look.p.paper, app.look.p.ink, 0.13);
             let ground = image(one_colour(ground)).width(px).height(px).border_radius(radius);
             iced::widget::stack![ground.content_fit(iced::ContentFit::Fill), empty].into()
         }
         crate::face::Face::Departures => {
-            // As a picture too, for the labels that swing.
             let g = super::faces::departures::port(&app.look);
             let ground = image(one_colour(g.upper)).width(px).height(px).border_radius(radius);
             iced::widget::stack![ground.content_fit(iced::ContentFit::Fill), empty].into()
         }
         crate::face::Face::Pool => {
-            // As a picture, because it is turned with what it lies on.
             let ground = crate::theme::mix(app.look.p.paper_lift, app.look.accent, 0.16);
             let ground = image(one_colour(ground)).width(px).height(px).border_radius(radius);
             iced::widget::stack![ground.content_fit(iced::ContentFit::Fill), empty].into()
@@ -739,7 +714,6 @@ pub fn plain_art<'a>(
     let want = src.clone();
     sensor(empty).key(src).anticipate(200).on_show(move |_| Message::WantArt(want.clone())).into()
 }
-/// A picture that is only this colour. The last one is kept, or it would be sent again every time.
 fn one_colour(c: Color) -> image::Handle {
     use std::cell::RefCell;
     thread_local! {
@@ -776,14 +750,12 @@ pub fn artwork<'a>(
         let round = radius.top_left >= px / 2.0 - 1.0;
         return super::faces::dither::print(app, url, px, round, placeholder);
     }
-    // Every larger cover has the edge of a card, except for people.
     if crate::face::now() == crate::face::Face::Cards
         && px >= 90.0
         && radius.top_left < px / 2.0 - 1.0
     {
         return super::faces::cards::cover(app, url, px, placeholder);
     }
-    // And in a museum it hangs in a frame.
     if crate::face::now() == crate::face::Face::Gallery
         && px >= 90.0
         && radius.top_left < px / 2.0 - 1.0
@@ -816,7 +788,6 @@ pub fn artwork<'a>(
     }
     let deco = crate::face::now() == crate::face::Face::Deco;
     let (radius, line) = match deco && px >= 30.0 && radius.top_left.abs() < 1.0e5 {
-        // Eight sides for artists, a step in every corner for all others.
         true if radius.top_left >= px / 2.0 - 1.0 => ((-(px * 0.293).round()).into(), l.accent),
         true => (crate::face::steps((px * 0.07).round().max(3.0)).into(), alpha(l.accent, 0.6)),
         false if old() => (0.0.into(), alpha(l.p.ink, 0.55)),
@@ -843,7 +814,6 @@ pub fn artwork<'a>(
             if src.is_empty() {
                 return plate.into();
             }
-            // Only fetched when it is on screen or about to be.
             let want = src.clone();
             sensor(plate)
                 .key(src)
@@ -874,7 +844,6 @@ pub fn track_from<'a>(
 ) -> El<'a> {
     crate::widgets::blade(max, value, moved, done, slider_inks(l)).rest(rest).into()
 }
-/// The key that opens all of a row, on the ground `inks` are made for.
 pub fn further_in<'a>(
     about: crate::widgets::further::About,
     inks: crate::widgets::slider::Inks,
@@ -1006,7 +975,6 @@ pub fn sentence(s: &str) -> String {
     c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
 }
 
-/// Words about something that is still on its way, with the sign the interface has for that.
 pub fn busy<'a>(words: &str, c: Color) -> El<'a> {
     let words = label(words).size(fs::MD).color(c);
     row![icon("loading", 20.0).color(c), words].spacing(12).align_y(iced::Center).into()

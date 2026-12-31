@@ -1,6 +1,3 @@
-//! The marks behind the welcome. They are the same ones on every step and flow from one shape into
-//! the next: a wave of sound, a thread, a ring, a keyboard, a sun.
-
 use super::fade::still;
 use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
@@ -18,17 +15,14 @@ const RIPPLE: Duration = Duration::from_millis(900);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Wave,
-    /// The wave in a low, wide box.
     Strip,
     Thread,
     Ring,
     Board,
     Sun,
-    /// Gone out of the window.
     Away,
 }
 
-/// Its middle, size and how visible it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Dot {
     x: f32,
@@ -53,7 +47,6 @@ impl Dot {
 pub struct Swarm {
     form: Form,
     inks: [Color; 3],
-    /// Counts key presses, and where on the board the last one was.
     tap: (u32, f32),
 }
 
@@ -61,7 +54,6 @@ pub fn swarm(form: Form, inks: [Color; 3], tap: (u32, f32)) -> Swarm {
     Swarm { form, inks, tap }
 }
 
-/// Where mark `i` belongs at time `t`, in a window of this size.
 fn place(form: Form, i: usize, size: Size, t: f32) -> Dot {
     let (w, h) = (size.width, size.height);
     let u = (i as f32 + 0.5) / N as f32;
@@ -103,7 +95,6 @@ fn place(form: Form, i: usize, size: Size, t: f32) -> Dot {
             let step = w / across as f32;
             let d = (step * 0.62).min(h * 0.05);
             let shift = [0.0, 0.25, 0.5][row] * step - step * 0.1;
-            // Ends above the buttons at the foot of the window.
             let y = h * 0.835 - (ROWS - 1 - row) as f32 * d * 1.42;
             Dot { x: (col as f32 + 0.35) * step + shift, y, w: d, h: d, a: 0.2 }
         }
@@ -151,7 +142,6 @@ impl State {
         let began = *self.began.get_or_insert(now);
         let t = if still() { 0.6 } else { now.saturating_duration_since(began).as_secs_f32() };
         if first {
-            // They start as a flat line in the middle and swell from there.
             let line = |i: usize| Dot {
                 h: 0.0,
                 a: 0.0,
@@ -177,12 +167,10 @@ impl State {
             .map(|i| {
                 let to = place(self.form, i, size, t);
                 let from = self.from[i];
-                // Which one leaves first is mixed, but the same every time.
                 let lag = (i * 37 % N) as f32 / N as f32 * LAG;
                 let k = flow((since - lag) / FLOW);
                 let mut d = from.toward(to, k);
                 if k < 1.0 {
-                    // Not in a straight line: they swing out to one side on the way.
                     let bend = (PI * k).sin() * 0.16;
                     d.x += (to.y - from.y) * bend;
                     d.y -= (to.x - from.x) * bend;
@@ -259,7 +247,6 @@ impl<M> Widget<M, Theme, Renderer> for Swarm {
                 let (mut w, mut h) = (d.w, d.h);
                 let (mut x, mut y) = (b.x + d.x - w / 2.0, b.y + d.y - h / 2.0);
                 if f == Face::Arcade {
-                    // On a grid, like everything else in there.
                     const PX: f32 = 4.0;
                     let snap = |v: f32| (v / PX).round() * PX;
                     (x, y, w, h) = (snap(x), snap(y), snap(w).max(PX), snap(h).max(PX));
@@ -343,7 +330,6 @@ mod tests {
             if let Some(was) = &was {
                 let jump = |(a, b): (&Dot, &Dot)| (a.x - b.x).hypot(a.y - b.y);
                 let most = was.iter().zip(&s.now).map(jump).fold(0.0, f32::max);
-                // The longest way is across the window, at its fastest in the middle.
                 assert!(most < 100.0, "jumped {most} in frame {frame}");
             }
             was = Some(s.now.clone());

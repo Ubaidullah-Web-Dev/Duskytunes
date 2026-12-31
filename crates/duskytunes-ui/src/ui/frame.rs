@@ -1,5 +1,3 @@
-//! The window around the pages: title bar, navigation, queue, player bar and notices.
-
 use super::faces::side;
 use super::kit::*;
 use super::{home, lab, search};
@@ -16,7 +14,6 @@ use serde_json::json;
 
 pub fn view(app: &App) -> El<'_> {
     let Some(w) = &app.welcome else { return layered(app, rooms(app)) };
-    // The app itself appears behind the welcome only when that leaves.
     let behind = if w.leaving { rooms(app) } else { space().into() };
     layered(app, stack![behind, super::welcome::view(app, w)].width(Fill).height(Fill).into())
 }
@@ -103,14 +100,12 @@ fn ghost(app: &App) -> El<'_> {
     container(card).padding(pad(y, 0.0, 0.0, (app.size.width - w - 12.0).max(0.0))).into()
 }
 
-/// How far above the edge of the window something floats, clear of the player.
 fn above(app: &App) -> f32 {
     match super::faces::foot() {
         bar if face::now() == Face::Desktop => bar,
         _ if app.pb.now.is_none() => 20.0,
         _ if face::now() == Face::Summit => super::faces::summit::bar_height(app),
         _ if face::now() == Face::Piano => super::faces::piano::bar_height(app),
-        // These bars float over the page.
         0.0 => 120.0,
         bar => bar,
     }
@@ -181,7 +176,6 @@ fn page_area(app: &App) -> El<'_> {
         }
         c.push(super::stage::now_playing(app, w, area_h - taken))
     } else if strip {
-        // Home brings its own edges, because its picture runs to the side of the window.
         let edges = if app.page() == Page::Home { [0.0; 4] } else { [12.0, 32.0, 32.0, 32.0] };
         let [top, right, bottom, left] = edges;
         let page = container(page).padding(pad(top, right, bottom, left)).width(Fill).height(Fill);
@@ -221,7 +215,6 @@ pub fn nav_width(app: &App) -> f32 {
     }
 }
 
-/// Where the music comes from on the left, the search in the middle, the tools on the right.
 fn title_bar(app: &App) -> El<'_> {
     let l = &app.look;
     let w = app.size.width;
@@ -289,7 +282,6 @@ fn title_bar(app: &App) -> El<'_> {
     ));
     let right = row![slab, account].spacing(8).align_y(Center);
 
-    // The search has the same room on both sides, so it stays in the middle of the window.
     let roomy = w >= 1100.0;
     let find = (app.page() != Page::Home).then(|| {
         let wide = if roomy { (w - 760.0).clamp(240.0, 460.0) } else { (w * 0.2).max(110.0) };
@@ -322,7 +314,6 @@ fn title_bar(app: &App) -> El<'_> {
     container(column![bar, hline(l.line_soft())]).width(Fill).height(size::TITLE_BAR_H).into()
 }
 
-/// The chosen source is written out, the others are marks. The slab under it slides along.
 fn sources(app: &App) -> El<'_> {
     let l = &app.look;
     let named = app.size.width >= 700.0;
@@ -341,7 +332,6 @@ fn sources(app: &App) -> El<'_> {
         if named {
             face = face.push(crate::widgets::unfold(on, words));
         }
-        // On light stone a bright brand colour is too weak for words.
         let ink = if l.paper_dark() { brand } else { mix(brand, l.p.ink, 0.35) };
         let b = button(container(face).center_y(Fill))
             .padding([0, 8])
@@ -642,7 +632,6 @@ fn queue_row<'a>(app: &App, item: &serde_json::Value, index: usize, movable: boo
     let base = row_btn(
         l,
         base,
-        // The line of Metro runs on from row to row.
         if face::now() == Face::Metro { 60.0 } else { 56.0 },
         held.then(|| l.tint10()),
         None,
@@ -753,7 +742,6 @@ pub fn queue(app: &App) -> El<'_> {
             container(label(msg).size(fs::SM).color(l.ink_muted())).padding([8, 12]).height(Fill),
         );
     } else {
-        // Only build the rows near the visible part. A radio queue can have hundreds.
         const H: f32 = crate::app::QUEUE_ROW;
         let shown = super::tracks::window(rows.len(), H, app.queue_scroll, app.size.height);
         let mut list = column![space().height(shown.start as f32 * H)];
@@ -761,7 +749,6 @@ pub fn queue(app: &App) -> El<'_> {
             let r = queue_row(app, v, *i, q.is_empty());
             let target = app.drag.as_ref().filter(|d| d.to == *i && d.from != *i);
             let r = match target {
-                // Moving down it lands after this row, moving up before it.
                 Some(d) => {
                     let bar = container(space()).width(Fill).height(2).style(bg(l.accent));
                     let at = if d.to > d.from { iced::Bottom } else { iced::Top };
@@ -881,7 +868,6 @@ fn player_bar(app: &App) -> El<'_> {
     .align_y(Center);
     let time = |s: f64| label(fmt_time(s)).font(theme::mono()).size(fs::XS).color(l.ink_faint());
     if app.size.width < 940.0 {
-        // Too narrow for three columns: the timeline goes on top, the song and buttons below.
         let sleep = ib("moon")
             .active(app.sleep_left().is_some())
             .tip("Sleep timer")
@@ -989,7 +975,6 @@ fn sleep_button(app: &App) -> El<'_> {
     }
 }
 
-/// Keeps the middle part centred. The song name and the buttons share what is left.
 fn bar_zones(w: f32) -> (f32, f32) {
     let middle = (w * 0.42).clamp(300.0, 760.0);
     let side = ((w - middle) / 2.0 - 40.0).max(SIDE);
@@ -1003,7 +988,6 @@ pub fn vscroll<'a>(
 ) -> scrollable::Scrollable<'a, Message> {
     let mut content = content.into();
     if id == "page" && face::now() == Face::Desktop {
-        // The page fills its window up to the edge, only what is on it keeps away from there.
         content = container(content).padding(pad(16.0, 12.0, 16.0, 0.0)).into();
         return scroll_bare(l, id, content).spacing(0);
     }
@@ -1021,7 +1005,6 @@ pub fn scroll_bare<'a>(
         .direction(scrollable::Direction::Vertical({
             let (wide, _) = scroller();
             let bar = scrollable::Scrollbar::new().width(wide).scroller_width(wide);
-            // An old one is always there, so nothing may lie under it.
             if face::now() == Face::Desktop {
                 bar.spacing(10)
             } else {
@@ -1041,7 +1024,6 @@ pub fn hscroll<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     .into()
 }
 
-/// How wide the scroll bar is, and how round.
 fn scroller() -> (f32, f32) {
     match face::now() {
         Face::Lithic => (5.0, 0.0),
@@ -1101,7 +1083,6 @@ fn bar_style(l: &Look) -> impl Fn(&iced::Theme, scrollable::Status) -> scrollabl
             _ if held(&st) => hot,
             _ => quiet,
         };
-        // Only the comic has a line around everything. On a drawing it is nothing but a line.
         let plan = face == Face::Blueprint && shown;
         let line = if face == Face::Comic && shown { 2.0 } else { f32::from(old || plan) };
         let color = if plan && !held(&st) { alpha(ink, 0.16) } else { color };

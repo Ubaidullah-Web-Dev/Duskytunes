@@ -1,6 +1,3 @@
-//! A double frame of gold with a step in every corner. Light runs over it when the pointer comes,
-//! and when its key changes.
-
 use super::fade::still;
 use super::scene::{scene, waits, Kind};
 use crate::app::Message;
@@ -23,8 +20,6 @@ pub struct Gilt<'a> {
     late: f32,
 }
 
-/// How large the step is, how thick the outer line, and how far in the second one. `inks`: light,
-/// plain and dark gold, and what is between the lines.
 pub fn gilt<'a>(
     content: impl Into<Element<'a, Message>>,
     (cut, thick, gap): (f32, f32, f32),
@@ -35,12 +30,10 @@ pub fn gilt<'a>(
 }
 
 impl Gilt<'_> {
-    /// With eight straight sides.
     pub fn eight(mut self) -> Self {
         self.eight = true;
         self
     }
-    /// A new key lets the light run once, this many seconds later.
     pub fn key(mut self, k: u64, late: f32) -> Self {
         (self.key, self.late) = (k, late);
         self
@@ -53,7 +46,6 @@ struct State {
     since: Option<Instant>,
     late: f32,
     asked: bool,
-    /// How far the light has run. 0 when it does not.
     at: f32,
 }
 

@@ -1,7 +1,3 @@
-//! Media-title probe: `cargo run -p player --example title -- <file> [title]`
-//! Loads a file with an awkward per-file title (spaces, commas, quotes, non-ASCII) and asserts
-//! that mpv reports it back verbatim.
-
 use std::collections::HashMap;
 
 use player::Player;

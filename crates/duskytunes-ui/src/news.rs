@@ -1,5 +1,3 @@
-//! What changed, for the window that opens once after an update. The words are in `news.md`.
-
 use crate::prefs::Prefs;
 use std::sync::OnceLock;
 
@@ -62,7 +60,6 @@ pub fn all() -> &'static [Release] {
 pub fn latest() -> &'static str {
     all().first().map_or("", |r| r.name)
 }
-/// Everything newer than what was seen last. Only the newest if that is not known.
 pub fn since(seen: &str) -> &'static [Release] {
     newer(all(), seen)
 }
@@ -74,16 +71,13 @@ fn newer<'a>(all: &'a [Release], seen: &str) -> &'a [Release] {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
     Welcome,
-    /// The same tour for people who know Duskytunes from before it had one.
     Tour,
     News,
     Nothing,
 }
 
-/// What to show when the window opens. `used`: Duskytunes was used here before.
 pub fn start(prefs: &Prefs, used: bool) -> Start {
     match prefs.welcomed() {
-        // It was closed in the middle of the welcome.
         Some(false) => Start::Welcome,
         None if used => Start::Tour,
         None => Start::Welcome,
@@ -92,8 +86,6 @@ pub fn start(prefs: &Prefs, used: bool) -> Start {
     }
 }
 
-/// The settings file may be missing although the app was used, when nothing was ever changed. The
-/// library then is older than a few minutes; the background service creates it on its first start.
 pub fn used_before() -> bool {
     let old = std::fs::metadata(crate::theme::data_home().join(LIBRARY))
         .and_then(|m| m.created())
@@ -102,7 +94,6 @@ pub fn used_before() -> bool {
         .is_some_and(|age| age.as_secs() > 600);
     old || crate::prefs::path().exists()
 }
-/// Where the background service keeps the library.
 const LIBRARY: &str = "dev.dusky.duskytunes/duskytunes.sqlite";
 
 #[cfg(test)]

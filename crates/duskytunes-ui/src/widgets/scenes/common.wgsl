@@ -1,19 +1,12 @@
-// Pictures that are worked out instead of stored: the grounds, light and marks of the interfaces.
-// Everything is measured in the window's own pixels, `at` being the place inside the picture.
-//
-// This is the start of every book of pictures. `first.wgsl` has those of the first eight interfaces,
-// each later interface has its own book, so only what is worn gets compiled. A book has `draw`.
 
 struct S {
-    rect: vec4<f32>,               // x, y, width, height, in screen pixels
-    a: vec4<f32>,                  // kind, scale, seconds, corner
+    rect: vec4<f32>,
+    a: vec4<f32>,
     p: vec4<f32>,
     q: vec4<f32>,
     ink: array<vec4<f32>, 8>,
     level: array<vec4<f32>, 8>,
-    far: array<vec4<f32>, 8>,      // more numbers
-    // Where a picture that stands in space is, for the box that is drawn. 1 at the end of the first
-    // row says that it does, at the end of the second one is the scale of the screen.
+    far: array<vec4<f32>, 8>,
     pose: array<vec4<f32>, 3>,
 }
 @group(0) @binding(0) var<uniform> s: S;
@@ -22,7 +15,6 @@ const PI = 3.14159265;
 
 struct Seen {
     @builtin(position) pos: vec4<f32>,
-    /// The place in the picture, if it stands in space.
     @location(0) at: vec2<f32>,
 }
 @vertex
@@ -47,7 +39,6 @@ fn noise(x: f32, row: f32) -> f32 {
     let f = x - i;
     return mix(hash(vec2(i, row)), hash(vec2(i + 1.0, row)), f * f * (3.0 - 2.0 * f));
 }
-/// The sound at 0..1 from low to high, eased from band to band.
 fn heard(t: f32) -> f32 {
     let x = clamp(t * 32.0 - 0.5, 0.0, 31.0);
     let i = u32(x);
@@ -61,7 +52,6 @@ fn band(i: i32) -> f32 {
     let j = u32(clamp(i, 0, 31));
     return s.level[j / 4u][j % 4u];
 }
-/// The same without a crease or a flat place anywhere, for lines that are drawn through the sound.
 fn flows(t: f32) -> f32 {
     let x = clamp(t * 32.0 - 0.5, 0.0, 31.0);
     let i = i32(x);
@@ -73,14 +63,12 @@ fn flows(t: f32) -> f32 {
 fn bass() -> f32 {
     return (s.level[0].x + s.level[0].y + s.level[0].z + s.level[0].w) * 0.25;
 }
-/// `c` over what is there, both with their own alpha.
 fn over(under: vec4<f32>, c: vec4<f32>, a: f32) -> vec4<f32> {
     let k = c.a * clamp(a, 0.0, 1.0);
     let all = k + under.a * (1.0 - k);
     if (all <= 0.0) { return vec4(0.0); }
     return vec4((c.rgb * k + under.rgb * under.a * (1.0 - k)) / all, all);
 }
-/// Coverage of a shape from the signed distance to its edge.
 fn edge(d: f32) -> f32 {
     return clamp(0.5 - d * s.a.y, 0.0, 1.0);
 }
@@ -88,7 +76,6 @@ fn box(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
     let q = abs(p) - half + r;
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
 }
-/// A box with a small square taken out of every corner.
 fn stepped(p: vec2<f32>, half: vec2<f32>, cut: f32) -> f32 {
     let q = abs(p) - half;
     return max(max(q.x, q.y), min(q.x, q.y) + cut);
@@ -97,7 +84,6 @@ fn turn(p: vec2<f32>, a: f32) -> vec2<f32> {
     return vec2(p.x * cos(a) + p.y * sin(a), p.y * cos(a) - p.x * sin(a));
 }
 
-/// The distance to a shape of four corners that bulges nowhere inwards.
 fn four(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>) -> f32 {
     let near = min(min(reach(p, a, b), reach(p, b, c)), min(reach(p, c, d), reach(p, d, a)));
     let out = max(max(turned(p, a, b), turned(p, b, c)), max(turned(p, c, d), turned(p, d, a)));
@@ -114,8 +100,6 @@ fn turned(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     return (p.x - a.x) * e.y - (p.y - a.y) * e.x;
 }
 
-/// Distance to the line of the heart icon, taken from its own curves (the right half, the left one
-/// mirrors it). `u`: how large one unit of the icon is.
 fn heart(p: vec2<f32>, u: f32) -> f32 {
     var h = array<vec2<f32>, 25>(
         vec2(0.000, -6.000), vec2(0.961, -6.880), vec2(1.852, -7.537), vec2(2.688, -8.000),
@@ -140,13 +124,10 @@ fn heart(p: vec2<f32>, u: f32) -> f32 {
     return select(sqrt(d), -sqrt(d), inside) * u;
 }
 
-/// The full heart, as large as the outline around it.
 fn body(p: vec2<f32>, u: f32, big: f32) -> f32 {
     return heart(p / big, u) * big - 0.75 * u;
 }
 
-/// The four suits of a deck in the order it is dealt: spade, heart, club, diamond. `r`: half the
-/// height.
 fn suit(p: vec2<f32>, n: i32, r: f32) -> f32 {
     let q = vec2(abs(p.x), p.y) / r;
     if (n == 3) {
@@ -155,14 +136,12 @@ fn suit(p: vec2<f32>, n: i32, r: f32) -> f32 {
         return (a + b - 1.0 + 0.62 * a * b) * 0.56 * r;
     }
     if (n == 1) { return lobes(vec2(q.x, 0.96 - q.y) * 0.57) / 0.57 * r; }
-    // The foot of the black ones.
     let t = clamp((q.y - 0.2) / 0.78, 0.0, 1.0);
     let foot = max(max((q.x - 0.055 - 0.36 * t * t * t) * 0.8, q.y - 0.97), 0.1 - q.y);
     if (n == 0) { return min(lobes(vec2(q.x, q.y + 0.98) * 0.71) / 0.71, foot) * r; }
     let balls = min(length(q - vec2(0.0, -0.5)) - 0.46, length(q - vec2(0.5, 0.18)) - 0.46);
     return min(min(balls, length(q - vec2(0.0, 0.0)) - 0.2), foot) * r;
 }
-/// A heart that stands on its point at zero and is a little higher than one.
 fn lobes(p: vec2<f32>) -> f32 {
     if (p.x + p.y > 1.0) { return length(p - vec2(0.25, 0.75)) - 0.35355; }
     let a = p - vec2(0.0, 1.0);
@@ -170,7 +149,6 @@ fn lobes(p: vec2<f32>) -> f32 {
     return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
 }
 
-/// Both halves of a broken heart: how far apart, how tilted, how far they fell.
 fn broken(p: vec2<f32>, u: f32, gap: f32, tilt: f32, fell: f32) -> f32 {
     var d = 1.0e6;
     for (var i = 0; i < 2; i++) {
@@ -195,7 +173,6 @@ fn fs(seen: Seen) -> @location(0) vec4<f32> {
         c.a *= edge(box(at - size * 0.5, size * 0.5, min(s.a.w, min(size.x, size.y) * 0.5)));
     }
     if (s.a.w < 0.0) { c.a *= edge(stepped(at - size * 0.5, size * 0.5, -s.a.w)); }
-    // The part behind the point is how visible the whole picture is.
     let a = c.a * fract(s.a.x) * 2.0;
     return vec4(c.rgb * a, a);
 }

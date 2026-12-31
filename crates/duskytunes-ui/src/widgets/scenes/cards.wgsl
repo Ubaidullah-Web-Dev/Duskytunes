@@ -1,5 +1,3 @@
-// Cards: a deck on a table. The ranks are drawn from their outlines, because a card is turned and
-// turned over, which letters cannot be.
 
 const ROUNDS_ITSELF = -1;
 
@@ -18,7 +16,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-/// One of the thirteen ranks around its middle. `high`: how high a capital is.
 fn rank(p: vec2<f32>, r: i32, high: f32) -> f32 {
     let q = p / high;
     let far = max(abs(q.x) - 0.68, abs(q.y) - 0.72);
@@ -35,7 +32,6 @@ fn rank(p: vec2<f32>, r: i32, high: f32) -> f32 {
     }
     return select(sqrt(d), -sqrt(d), inside) * high;
 }
-/// A crown for the three court cards, with as many points as they have rank.
 fn crown(p: vec2<f32>, points: f32, r: f32) -> f32 {
     let q = p / r;
     let x = clamp((q.x + 1.0) * 0.5, 0.0, 0.9999) * (points - 1.0);
@@ -45,7 +41,6 @@ fn crown(p: vec2<f32>, points: f32, r: f32) -> f32 {
     let near = round(x) / (points - 1.0) * 2.0 - 1.0;
     return min(d, length(q - vec2(near, -0.78)) - 0.17) * r;
 }
-/// How dark the lines on the back of a card are. `cell`: how far they are apart.
 fn weave(p: vec2<f32>, cell: f32, thick: f32) -> f32 {
     let a = (p.x + p.y) / cell;
     let b = (p.x - p.y) / cell;
@@ -55,35 +50,29 @@ fn weave(p: vec2<f32>, cell: f32, thick: f32) -> f32 {
 }
 
 struct Side {
-    /// Where on the card, from its middle.
     v: vec2<f32>,
     half: vec2<f32>,
     rank: i32,
     suit: i32,
-    /// 0: corners and a frame, 1: with the pips of its rank, 2: only the corners.
     look: i32,
 };
 
 /// The face of a card. ink: 0 paper, 1 black, 2 red.
 fn front(f: Side) -> vec4<f32> {
-    // The card of a film is wider, but its corners are as large as on any other.
     let w = min(f.half.x * 2.0, f.half.y * 1.43);
     let ink = select(s.ink[1], s.ink[2], f.suit % 2 == 1);
     var c = vec4(mix(s.ink[0].rgb, s.ink[1].rgb, 0.035 * (f.v.y / f.half.y * 0.5 + 0.5)), 1.0);
     if (f.rank < 1) { return c; }
-    // Both ends of a card are the same.
     let m = select(f.v, -f.v, f.v.y > 0.0) + f.half;
     if (m.x < w * 0.17) {
         if (m.y < w * 0.171) { return over(c, ink, edge(rank(m - vec2(0.088, 0.112) * w, f.rank, w * 0.098))); }
         c = over(c, ink, edge(suit(m - vec2(0.088, 0.228) * w, f.suit, w * 0.046)));
-        // The frame begins below it.
         if (m.y < w * 0.30) { return c; }
     }
     if (f.look == 2) { return c; }
     let lines = box(f.v, f.half - vec2(0.139, 0.092) * w, w * 0.008);
     c = over(c, ink, edge(abs(lines) - max(w * 0.0022, 0.45)) * 0.85);
     if (f.look == 0) { return c; }
-    // The pips of its rank, half of them at each end. The court has crowns.
     let y = m.y - w * 0.219;
     let x = m.x - f.half.x;
     if (f.rank > 10) {
@@ -118,14 +107,12 @@ fn leaf(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var v = turn(flat, s.p.x);
     let round = min(half.x * 0.115, 22.0);
     let lift = s.q.w;
-    // The light comes from above, whichever way the card is turned.
     let u = turn(flat - vec2(0.0, 5.0 + 15.0 * lift), s.p.x);
     let soft = 11.0 + 17.0 * lift;
     let dark = box(vec2(u.x, u.y), vec2(half.x * thin, half.y) - soft * 0.35, round);
     var c = vec4(s.ink[5].rgb, s.ink[5].a * (1.0 - smoothstep(-soft * 0.6, soft, dark)));
     v.x = v.x / thin;
     let d = box(v, half, round);
-    // Across it is squeezed, so the edge has to be softer there.
     let e = clamp(0.5 - d * s.a.y * mix(1.0, thin, step(abs(v.y) / half.y, abs(v.x) / half.x)), 0.0, 1.0);
     if (e <= 0.0) { return c; }
     var leaf = vec4(0.0);
@@ -134,7 +121,6 @@ fn leaf(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     } else {
         leaf = back(vec2(-v.x, v.y), half);
     }
-    // It gets darker while it stands on its edge, and has a thin rim.
     leaf = vec4(leaf.rgb * (0.72 + 0.28 * thin), 1.0);
     leaf = over(leaf, vec4(0.0, 0.0, 0.0, 0.16), edge(abs(d + 0.4) - 0.5));
     return over(c, leaf, e * s.ink[0].a);
@@ -161,12 +147,10 @@ fn spread(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let j = top - f32(k) + 1.0;
         if (j < 0.0 || j > n - 1.0) { continue; }
         let x = s.q.x + step * j;
-        // The card that is being turned stands up, and those around the pointer look out.
         let gone = now - j;
         let over_ = clamp(gone / s.p.w, 0.0, 1.0);
         let by = (x + step * 0.5 - s.p.z) / (w * 0.9);
         var up = exp(-by * by) * s.p.y;
-        // The one that was turned last stays up until the next.
         up = max(up, smoothstep(0.0, s.p.w, gone) * (1.0 - smoothstep(1.0, 1.0 + s.p.w, gone)) * 0.8);
         let mid = vec2(x + half.x, raise + half.y + 1.0 - raise * up);
         var v = at - mid;
@@ -184,7 +168,6 @@ fn spread(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
                 let m = v + half - vec2(max(step * 0.5, high * 0.5 + 2.0), high * 0.5 + h * 0.09);
                 leaf = over(leaf, ink, edge(rank(m, r, high * select(1.0, 0.8, r == 10))));
                 leaf = over(leaf, ink, edge(suit(m - vec2(0.0, high * 1.3), i32(j) % 4, high * 0.46)));
-                // The last one lies open completely.
                 if (step * 2.4 < w) {
                     let q = -v + half - vec2(max(step * 0.5, high * 0.5 + 2.0), high * 0.5 + h * 0.09);
                     leaf = over(leaf, ink, edge(suit(q - vec2(0.0, high * 0.3), i32(j) % 4, high * 0.46)));
@@ -194,7 +177,6 @@ fn spread(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
                 leaf = over(leaf, s.ink[3], edge(b));
                 leaf = over(leaf, s.ink[4], weave(v, max(w * 0.26, 7.0), 0.4) * edge(b + 1.5) * 0.5);
             }
-            // The next card throws its shadow to this one, but only as far as it lies beside it.
             let beside = max(high - h * 0.5 - at.y, at.y - high - h * 0.5);
             let near = clamp(max(left - at.x, beside) / 7.0, 0.0, 1.0);
             leaf = vec4(leaf.rgb * (0.62 + 0.38 * near) * (0.8 + 0.2 * squeeze), 1.0);
@@ -226,14 +208,12 @@ fn chips(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let h = size.y / n;
     let i = floor((size.y - at.y) / h);
     let y = size.y - (i + 0.5) * h;
-    // Nobody piles them up quite straight.
     let by = (hash(vec2(i, 3.0 + s.p.y)) - 0.5) * min(size.x * 0.07, 3.0) * step(0.5, i);
     let v = at - vec2(size.x * 0.5 + by, y);
     let half = vec2(size.x * 0.5 - 2.0, h * 0.5 - 0.5);
     let d = box(v, half, min(h * 0.32, 3.0));
     let ink = select(s.ink[0], s.ink[2], i >= n - 1.0);
     var c = over(vec4(0.0), ink, edge(d));
-    // The marks go around the edge, so they are narrower at the sides.
     let turned_ = asin(clamp(v.x / half.x, -1.0, 1.0)) / PI + 0.5 + hash(vec2(i, 8.0)) * 0.3;
     let mark = smoothstep(0.30, 0.34, abs(fract(turned_ * 2.5) - 0.5));
     c = over(c, s.ink[1], mark * edge(max(d, abs(v.y) - h * 0.26)));
@@ -251,7 +231,6 @@ fn stack(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let y = v.y - mid;
     let x = s.p.z;
     let k = s.p.w;
-    // Two lines like the frame of a card, open at the card itself.
     let along = max(lo - v.x, v.x - hi);
     var c = over(vec4(0.0), s.ink[1], edge(max(abs(abs(y) - 2.4) - 0.6, along)));
     c = over(c, s.ink[1], edge(max(abs(y) - 3.0, min(abs(v.x - lo), abs(v.x - hi)) - 0.6)));
@@ -259,7 +238,6 @@ fn stack(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let done = max(min(rest, x) - v.x, v.x - max(rest, x));
     c = over(c, s.ink[0], edge(max(abs(y) - 3.0, done)));
     let q = vec2(v.x - x, y);
-    // Upright sliders turn the whole picture, the card itself stays as it is.
     let p = turn(select(q, vec2(q.y, -q.x), up), 0.14 * k * select(1.0, 0.0, up));
     let half = select(vec2(6.6, 9.6), vec2(9.6, 6.6), up) * (1.0 + 0.1 * k);
     c = over(c, s.ink[5], (1.0 - smoothstep(-2.0, 4.0, box(p - vec2(0.0, 1.8), half, 2.6))) * 0.55);
@@ -275,13 +253,11 @@ fn chip(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let r = size.y * 0.5 - 3.0;
     let half = vec2(size.x * 0.5 - 3.0, r);
     let p = at - size * 0.5;
-    // It may be longer than it is high, so that a word has room on it.
     let q = vec2(max(abs(p.x) - (half.x - r), 0.0), p.y);
     let d = length(q) - r;
     let shade = box(p - vec2(0.0, 2.5), half, r);
     var c = vec4(0.0, 0.0, 0.0, 0.34 * (1.0 - smoothstep(-3.0, 3.0, shade)));
     c = over(c, s.ink[0], edge(d));
-    // Marks around the rim, in even steps all the way around.
     let straight = 2.0 * (half.x - r);
     let all = 2.0 * straight + 2.0 * PI * r;
     var far = 0.0;
@@ -308,9 +284,7 @@ fn lattice(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], weave(v, s.p.x, 0.5) * edge(d + s.p.x * 0.12 * step(0.1, s.p.y)) * 0.6);
 }
 
-// ---- what happens ----
 
-/// The four suits jump out from under the pointer and fall back.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let v = at - s.p.zw;
@@ -326,7 +300,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// The heart is turned over like a card: outside it has only its line, inside it is full.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -334,7 +307,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var v = at - size * 0.5;
     let go = 1.0 - pow(1.0 - min(t / 0.62, 1.0), 2.4);
     let k = select(1.0 - go, go, up);
-    // It jumps up while it turns.
     v.y += 5.0 * u * sin(PI * min(t / 0.62, 1.0));
     let thin = max(abs(cos(PI * k)), 0.05);
     let q = vec2(v.x / thin, v.y);
@@ -342,7 +314,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = over(vec4(0.0), s.ink[1], line * step(k, 0.5));
     c = over(c, s.ink[0], edge(body(q, u, 1.0) * mix(thin, 1.0, 0.4)) * step(0.5, k));
     if (!up) { return c; }
-    // Small ones are dealt to all sides.
     for (var i = 0; i < 6; i++) {
         let a = (f32(i) + 0.5) / 6.0 * 2.0 * PI;
         let e = clamp((t - 0.3) / 0.6, 0.0, 1.0);
@@ -353,7 +324,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// Cards are dealt across the page in a wave, and each takes a piece of the old page with it.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let n = max(round(size.x / 230.0), 3.0);
@@ -373,8 +343,6 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[1], edge(abs(inner) - 0.7) * min(e * 3.0, 1.0));
     return over(c, s.ink[1], weave(v, 26.0, 0.5) * edge(inner + 5.0) * 0.6 * min(e * 3.0, 1.0));
 }
-// Made by a script from the outlines of Gloock: the edges of A, 2 to 10, J, Q and K. A capital is one
-// high, and zero is its middle.
 const BEGINS = array<i32, 14>(0, 25, 53, 101, 120, 165, 216, 233, 298, 351, 413, 430, 485, 520);
 const EDGES = array<vec4<f32>, 520>(
     vec4(-0.490, 0.500, -0.490, 0.487), vec4(-0.490, 0.487, -0.422, 0.446),

@@ -1,9 +1,8 @@
-// A picture of a music video, cut like the cover it stands in for.
 
 struct S {
-    rect: vec4<f32>,      // x, y, width, height, in screen pixels
+    rect: vec4<f32>,
     corners: vec4<f32>,
-    more: vec4<f32>,      // scale, opacity, the picture's width by its height, 1 to show it whole
+    more: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> s: S;
 @group(1) @binding(0) var film: texture_2d<f32>;
@@ -15,7 +14,6 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4(c * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
 }
 
-// As in vendor/iced_wgpu/src/shader/image.wgsl: round, cut, stepped or scalloped.
 fn shape(p: vec2<f32>, size: vec2<f32>, c: vec4<f32>) -> f32 {
     if (c.x > 1.0e5) {
         let n = round(c.y / c.x * 100.0);
@@ -38,7 +36,6 @@ fn shape(p: vec2<f32>, size: vec2<f32>, c: vec4<f32>) -> f32 {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - corner;
 }
 
-// A film in square dots, as in the same file and `dotting.rs`.
 fn unpacked(c: f32) -> vec3<f32> {
     return vec3(floor(c / 65536.0), floor(c / 256.0) % 256.0, c % 256.0) / 255.0;
 }
@@ -99,7 +96,6 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let at = pos.xy - s.rect.xy;
     let size = s.rect.zw;
     let place = size.x / size.y;
-    // How much of the picture its place shows: less than all where it is cut to fill it.
     var part = vec2(min(place / s.more.z, 1.0), min(s.more.z / place, 1.0));
     if (s.more.w > 0.5) {
         part = vec2(max(place / s.more.z, 1.0), max(s.more.z / place, 1.0));
@@ -108,7 +104,6 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = (at / size - 0.5) * part + 0.5;
     let inside = all(uv >= vec2(0.0)) && all(uv <= vec2(1.0));
     let c = textureSampleLevel(film, soft, uv, 0.0).rgb * f32(inside);
-    // Turned round, or uneven corners end up on the wrong side.
     let d = shape(-2.0 * (at - size / 2.0), size, s.corners * s.more.x * 2.0) / 2.0;
     let a = clamp(0.5 - d, 0.0, 1.0) * s.more.y;
     return vec4(c * a, a);

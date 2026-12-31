@@ -1,5 +1,3 @@
-//! Comic: panels, speech bubbles and loud lettering.
-
 use super::*;
 use crate::face::{BANG, COMIC};
 use crate::widgets::shout::Shout;
@@ -25,7 +23,6 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// The outline of letters is always dark, even where panels have light lines.
 fn outline(app: &App) -> Color {
     if app.look.paper_dark() {
         mix(app.look.p.paper, Color::BLACK, 0.5)
@@ -133,7 +130,7 @@ fn key<'a>(
     }
     solid(name, d * 0.47, (d, d), 0.0, (ground, ink), Some((black(app), 4.0)), msg)
 }
-fn loud<'a>(app: &App, s: &str, size: f32) -> crate::widgets::label::Label {
+fn loud(app: &App, s: &str, size: f32) -> crate::widgets::label::Label {
     label(caps(s)).font(BANG).size(size).color(app.look.p.ink)
 }
 
@@ -387,7 +384,6 @@ fn hero(app: &App, w: f32) -> El<'_> {
     let t = top_song(app);
     let two = w >= 1080.0;
     let main_w = if two { w - 516.0 } else { w };
-    // In a narrow window the title stands below the cover.
     let slim = main_w < 520.0;
     let h = if w >= 760.0 || slim { 560.0 } else { 400.0 };
     let art = (main_w * 0.38).clamp(if slim { 150.0 } else { 120.0 }, 360.0);
@@ -401,7 +397,6 @@ fn hero(app: &App, w: f32) -> El<'_> {
     };
     let by = loud(app, &t.by, 30.0);
     let by = container(by).padding([10, 18]).style(plate_line(page(app), black(app), 4.0));
-    // Leave room for the names below, however long the title is.
     let lines = match t.title.chars().count() {
         19.. => 3.0,
         _ if t.title.contains(' ') => 2.0,
@@ -696,7 +691,6 @@ pub fn lyrics(app: &App) -> El<'_> {
         .height(Fill)
         .align_y(iced::Bottom);
     let talk = container(talk).padding(pad(6.0, 0.0, 0.0, 0.0)).width(Fill);
-    // In a small window the bubble needs all of the panel.
     let r = if w < 620.0 { row![talk] } else { row![pic, talk].spacing(6) };
     let r = container(r).padding(24).height(Fill);
     let tools = container(lyric_tools(app, black(app), l.p.ink)).padding([2, 10]);

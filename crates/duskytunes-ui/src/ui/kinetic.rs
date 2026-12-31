@@ -1,8 +1,3 @@
-//! The moving lyrics of the whole screen. The lines stand in a room, and a camera flies from one to
-//! the next while the words come and go in it. Every interface has its own letters, effects, ways to
-//! fly and things in the air (`style.rs`). The words are drawn as pictures ahead of time, because
-//! letters cannot be turned, smeared or cut.
-
 mod air;
 mod forms;
 mod letters;
@@ -38,27 +33,16 @@ use std::f32::consts::PI;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-/// How long a line stays when nobody sings after it, and how long it takes to leave (ms).
 const STAYS: f64 = 3200.0;
 const OUT: (f64, f64) = (420.0, 950.0);
-/// The way an interface always had takes this much longer than its numbers say.
 const CALM: f64 = 1.4;
-/// How long before it is needed the pictures of a line are made (ms).
 const EARLY: f64 = 900.0;
-/// After this many ms a camera with a quickness of 1 is there, but for the last few pixels.
 const ARRIVES: f64 = 6300.0;
-/// The quickest it may ever fly.
 const QUICKEST: f32 = 12.5;
-/// How long the shutter of the camera is open (s). What moves in that time is smeared.
 const SHUTTER: f32 = 0.015;
-/// More words than this are shown in several parts.
 const MOST: usize = 9;
-/// The largest letters that are drawn (real pixels). Above that they are enlarged.
 const SHARP: f32 = 330.0;
-/// How much of the whole screen the words of a line may cover in a frame, counting every look that
-/// is taken to smear them.
 const WORK: f32 = 3.0;
-/// Empty room around the letters of a picture, in letter sizes.
 const ROOM: f32 = 0.34;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +50,6 @@ struct Token {
     text: String,
     from: f64,
     to: f64,
-    /// Below 1 where the words come quickly: it comes in that much faster. Above 1 it takes its time.
     haste: f64,
 }
 
@@ -76,23 +59,17 @@ impl Token {
     }
 }
 
-/// What is on the screen at one time.
 #[derive(Debug, Clone, PartialEq)]
 struct Shot {
     words: Vec<Token>,
-    /// When it begins to leave, and how long that takes.
     leave: f64,
     out: f64,
-    /// The word that is held longest.
     strong: Option<usize>,
     rtl: bool,
     plan: Plan,
-    /// How long before it is sung the slowest of its words sets off (ms).
     lead: f64,
-    /// When the camera sets off to it, and how quickly it has to go to be there in time.
     fly: f64,
     quick: f32,
-    /// The same words were there before: everybody waits for them.
     again: bool,
 }
 
@@ -103,15 +80,12 @@ impl Shot {
     fn gone(&self) -> f64 {
         self.leave + self.out
     }
-    /// When its first word sets off.
     fn sets_off(&self) -> f64 {
         self.from() - self.lead * self.words[0].haste
     }
-    /// When something of it is seen for the first time.
     fn begins(&self) -> f64 {
         self.fly.max(self.from() - 2500.0).min(self.sets_off())
     }
-    /// What stands on a card or in a window stays in one piece.
     fn solid(&self, i: usize) -> bool {
         self.strong == Some(i)
             && matches!(face::now(), Face::Material | Face::Cards | Face::Desktop)
@@ -134,14 +108,12 @@ impl Shot {
             b => b,
         }
     }
-    /// How long a word has been on its way, and how long it needs until it is sung (ms).
     fn since(&self, i: usize, ms: f64, own: f64) -> (f64, f64) {
         let (w, lead) = (&self.words[i], tricks::lead(self.trick(i), own));
         ((ms - w.from) / w.haste + lead, lead)
     }
 }
 
-/// Where a long line is best cut: near even parts, but rather after a comma.
 fn parts(words: &[Token]) -> Vec<&[Token]> {
     let n = words.len();
     if n <= MOST {
@@ -164,7 +136,6 @@ fn parts(words: &[Token]) -> Vec<&[Token]> {
 fn shots(song: &Song, st: &Style) -> Vec<Shot> {
     let mut all: Vec<Shot> = Vec::new();
     for l in song.lines.iter().filter(|l| l.at.is_some() && !l.words.is_empty()) {
-        // Some sources time every syllable, but a word comes in one piece.
         let mut words: Vec<Token> = Vec::new();
         let mut open = false;
         for w in &l.words {
@@ -197,7 +168,6 @@ fn shots(song: &Song, st: &Style) -> Vec<Shot> {
             again: false,
         }));
     }
-    // The same song always looks the same, and every other song different.
     let name = all.iter().take(3).flat_map(|s| &s.words).flat_map(|w| w.text.bytes());
     let name = name.fold(7usize, |a, b| (a * 31 + usize::from(b)) % 9973);
     let own = st.way.lead * CALM;
@@ -211,14 +181,12 @@ fn shots(song: &Song, st: &Style) -> Vec<Shot> {
         let words = (s.words.len(), s.words[s.words.len() - 1].from - s.words[0].from);
         s.plan = style::plan(st, name, i, words, time, s.again);
         s.lead = (0..s.words.len()).map(|i| tricks::lead(s.trick(i), own)).fold(0.0, f64::max);
-        // With time enough the first word comes calmly, so that the screen is never empty for long.
         s.words[0].haste = 1.0 + 0.45 * ((time - 900.0) / 900.0).clamp(0.0, 1.0);
     }
     let flight = ARRIVES / f64::from(st.lens.quick);
     for i in 1..all.len() {
         let sung = all[i].from();
         let (last, end) = all[i - 1].words.last().map_or((0.0, 0.0), |w| (w.from, w.to));
-        // It sets off so softly that a word can still be read then.
         let mut fly = sung - flight;
         if fly < end {
             fly = end.min(sung - flight * 0.6);
@@ -226,7 +194,6 @@ fn shots(song: &Song, st: &Style) -> Vec<Shot> {
         let fly = fly.max(last + (0.35 * (sung - last)).clamp(90.0, 260.0)).min(sung - 40.0);
         let old = &mut all[i - 1];
         old.leave = old.leave.min((fly - 80.0).max(last + 110.0));
-        // It may still fall apart while the camera flies past.
         old.out = (sung + 160.0 - old.leave).clamp(OUT.0, OUT.1);
         all[i].fly = fly;
         let quick = (ARRIVES / (sung - fly).max(1.0)) as f32;
@@ -244,7 +211,6 @@ fn strongest(words: &[Token]) -> Option<usize> {
         .max_by(|a, b| long(&words[*a]).total_cmp(&long(&words[*b])))
 }
 
-/// Between -1 and 1, always the same for the same number.
 fn chance(n: usize) -> f32 {
     let v = ((n as f32 + 1.0) * 12.9898).sin() * 43_758.547;
     (v - v.floor()) * 2.0 - 1.0
@@ -254,11 +220,9 @@ fn soft(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
-/// Fast at first, then slower and slower.
 fn lands(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
 }
-/// Goes a little too far and comes back.
 fn springs(t: f32) -> f32 {
     if t >= 1.0 {
         return 1.0;
@@ -267,7 +231,6 @@ fn springs(t: f32) -> f32 {
     1.0 - (-6.5 * t).exp() * (t * 10.5).cos() * (1.0 - t)
 }
 
-/// The colours of the words, and of what is drawn around them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Inks {
     plain: Color,
@@ -277,22 +240,18 @@ struct Inks {
     more: [Color; 6],
 }
 
-/// How much room on the graphics card the pictures of two or three lines need, in pages of 4 MB.
 pub const PAGES: usize = 6;
 
 pub struct Kinetic {
     verse: Verse,
     inks: Inks,
-    /// Over a video.
     film: bool,
     scale: f32,
 }
 
 impl Kinetic {
-    /// `scale`: how many real pixels one has.
     pub fn new(l: &Look, verse: Verse, film: bool, scale: f32) -> Kinetic {
         let more = face::chord(&l.t, l.accent);
-        // Comic draws it as a star, which is loud enough on any picture.
         let dim = film && face::now() != Face::Comic;
         let light = |c: Color| if dim { mix(c, Color::WHITE, 0.35) } else { c };
         let hot = match face::now() {
@@ -332,7 +291,6 @@ impl Kinetic {
             Face::Material if strong => {
                 Job { ground: Ground::Pill, inks: [face::on(c.hot), c.hot, none], ..job }
             }
-            // On a card of its own.
             Face::Cards if strong => {
                 let light = mix(Color::WHITE, Color::from_rgb8(246, 238, 220), 0.5);
                 Job {
@@ -346,7 +304,6 @@ impl Kinetic {
                 Job { ground: Ground::Stepped, inks: [ink, none, alpha(c.dark, 0.6)], ..job }
             }
             Face::Comic => {
-                // The loud word stands on a star of the main colour.
                 let loud = [c.more[2], c.more[1], Color::from_rgb8(255, 224, 74)];
                 let clear = |k: &Color| theme::contrast(*k, c.hot) >= 2.6;
                 let loud = loud.into_iter().find(clear).unwrap_or(Color::WHITE);
@@ -402,28 +359,22 @@ fn spelled(s: &str, st: &Style) -> String {
     }
 }
 
-/// A small word that is not sung: points, or how long something is.
 struct Note {
     pic: Pic,
     wide: f32,
 }
 
-/// A line whose places are known and whose pictures are being made.
 struct Set {
     shot: usize,
     places: Vec<Place>,
-    /// Where the letters of each word are, at size 1.
     edges: Vec<Vec<f32>>,
     pics: Vec<Option<Pic>>,
     notes: Vec<Note>,
-    /// How wide the notes are, at size 1.
     wide: Vec<f32>,
     from: Option<mpsc::Receiver<(usize, Pic)>>,
 }
 
 impl Set {
-    /// Takes the pictures that are ready, but only so many of them: they go to the graphics card in
-    /// the next frame, and all at once would make it late. True while some are missing.
     fn take(&mut self, most: usize) -> bool {
         let Some(rx) = &self.from else { return false };
         for _ in 0..most {
@@ -442,7 +393,6 @@ impl Set {
         }
         true
     }
-    /// The letters of all words, as they lie on the wall.
     fn all(&self) -> Rectangle {
         let one = |p: &Place| {
             let (w, h) = (p.wide, p.size);
@@ -450,15 +400,12 @@ impl Set {
         };
         self.places.iter().map(one).reduce(|a, b| a.union(&b)).unwrap_or_default()
     }
-    /// The cut through the whole line: its angle, and a point on it. The more rows there are, the
-    /// steeper it is, so that it goes through all of them.
     fn line(&self, seed: usize) -> (f32, Point) {
         let all = self.all();
         let steep = (all.height / all.width.max(1.0) * 0.7).clamp(0.05, 0.75);
         let side = if chance(seed + 11) > 0.0 { 1.0 } else { -1.0 };
         ((steep * side).atan(), all.center())
     }
-    /// How far a word has gone away. A blade takes a while from one side to the other.
     fn turn_of(&self, i: usize, t: Trick, out: f32) -> f32 {
         let late = if t == Trick::Slash {
             let all = self.all();
@@ -468,11 +415,9 @@ impl Set {
         };
         ((out - late) / 0.66).clamp(0.0, 1.0)
     }
-    /// `whole`: the cut goes through the whole line, and not just through this word.
     fn word(&self, shot: &Shot, i: usize, whole: bool) -> Word<'_> {
         let (p, seed) = (&self.places[i], shot.plan.seed);
         let (angle, on) = self.line(seed);
-        // How far the cut is from the middle of this word.
         let far = on - Point::new(p.mid.x, p.mid.y);
         let at = (far.y * angle.cos() - far.x * angle.sin()) / p.size;
         let own = ((0.7 * p.size / p.wide.max(1.0)).clamp(0.08, 0.4) * angle.signum(), 0.04);
@@ -486,7 +431,6 @@ impl Set {
             cut: if whole { (angle, at) } else { own },
         }
     }
-    /// The parts of a word at this time. The ones at the back come first.
     fn pieces(&self, shot: &Shot, i: usize, ms: f64, own: f64) -> Vec<Piece> {
         let (since, lead) = shot.since(i, ms, own);
         if since < 0.0 {
@@ -495,7 +439,6 @@ impl Set {
         let (n, strong) = (self.shot * 17 + i, shot.strong == Some(i));
         let out = ((ms - shot.leave) / shot.out) as f32;
         let trick = shot.trick(i);
-        // Whatever it does, it goes on until it is done, also when the line leaves already.
         let mut coming = match trick {
             Trick::Own => vec![tricks::whole(comes(since / CALM, n, strong))],
             t => {
@@ -510,7 +453,6 @@ impl Set {
         });
         let beaten = (strong && (0.0..BEAT).contains(&sung))
             .then(|| tricks::beaten(shot.beat(i), sung, &self.word(shot, i, false)));
-        // Only one of them can take the word apart. What the others do happens to all of it.
         for more in [beaten, going].into_iter().flatten() {
             coming = together(coming, more);
         }
@@ -532,7 +474,6 @@ fn together(a: Vec<Piece>, b: Vec<Piece>) -> Vec<Piece> {
             let k = k.pose;
             with(a, k)
         }
-        // The newer one is what is looked at.
         _ => b,
     }
 }
@@ -544,23 +485,18 @@ struct State {
     song: Option<Arc<Song>>,
     shots: Vec<Shot>,
     key: Option<Key>,
-    /// New colours come in many small steps. The pictures are made again when they are done.
     turned: Option<(Key, Instant)>,
     sets: Vec<Set>,
     ms: f64,
-    /// Goes on while music plays (s).
     time: f64,
-    /// 1 while music plays. In a pause it goes to 0, and what was smeared becomes sharp.
     open: f32,
     camera: Camera,
     last: Option<Instant>,
-    /// Where every line stands, for a room of this size.
     stands: Vec<Stand>,
     room: Size,
     pace: Pace,
 }
 
-/// How far away the camera stands.
 fn far(room: Size) -> f32 {
     (room.width * 0.95).max(room.height * 1.5).max(200.0)
 }
@@ -571,7 +507,6 @@ impl State {
         self.camera.placed = false;
         self.settle(self.room);
     }
-    /// Finds a place for every line.
     fn settle(&mut self, room: Size) {
         self.room = room;
         let mut at = Stand::new(V3::default(), Turn::NONE, 1.0);
@@ -583,22 +518,18 @@ impl State {
             self.stands.push(at);
         }
     }
-    /// The last line that has begun.
     fn now(&self) -> Option<usize> {
         self.shots.partition_point(|s| s.sets_off() <= self.ms).checked_sub(1)
     }
-    /// The line the camera looks at.
     fn seen(&self) -> usize {
         self.shots.partition_point(|s| s.fly <= self.ms).saturating_sub(1)
     }
-    /// What the camera should look at: the words that are there, and the one that comes next.
     fn aim(&self, st: &Style, room: Size) -> Option<(Seen, f32)> {
         let (l, i, ms) = (&st.lens, self.seen(), self.ms);
         let (shot, stand) = (self.shots.get(i)?, self.stands.get(i)?);
         let set = self.sets.iter().find(|x| x.shot == i);
         let (calm, form) = (fade::still(), shot.plan.form);
         let span = (shot.leave - shot.from()).max(2600.0);
-        // From one side of the line to the other while it is sung.
         let slow = (((ms - shot.from()) / span).clamp(-0.3, 1.2) + 0.3) as f32 / 1.5;
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
         let c = |k: usize| chance(i * 7 + k);
@@ -613,7 +544,6 @@ impl State {
             let there = |k: &usize| *k == 0 || calm || shot.words[*k].from - ahead <= ms;
             let n = (0..x.places.len()).filter(there).count();
             let first = if form.follows() && !calm {
-                // One after the other, and where the path goes it looks that way too.
                 turn = turn.then(x.places[n.max(1) - 1].turn);
                 n.max(1) - 1
             } else {
@@ -635,7 +565,6 @@ impl State {
         let (at, mut zoom) = framed(&boxes, turn, room, near);
         if !calm {
             zoom *= 1.0 + 0.045 * slow;
-            // On its way it moves back a little, to show where it goes.
             let way = ((ms - shot.fly) / (shot.from() - shot.fly).max(1.0)) as f32;
             if i > 0 && (0.0..0.7).contains(&way) {
                 zoom *= 1.0 - shot.plan.by.hop() * (way / 0.7 * PI).sin();
@@ -643,14 +572,11 @@ impl State {
         }
         let look =
             Seen { at: stand.place(at), turn: stand.turn.then(turn), zoom: zoom / stand.size };
-        // Once it is there it may be as slow as it likes.
         let quick = if ms < shot.from() { shot.quick } else { l.quick };
         Some((look, if form.follows() { quick.max(6.5) } else { quick }))
     }
 }
 
-/// Where to look, and how close, so that all of it is seen and nothing is cut off, however it
-/// stands in the room.
 fn framed(boxes: &[[V3; 4]], turn: Turn, room: Size, near: f32) -> (V3, f32) {
     let all = || boxes.iter().flatten();
     let n = (boxes.len() * 4) as f32;
@@ -723,7 +649,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         let on = s.ms + if live { dt * 1000.0 * self.verse.pace } else { 0.0 };
         let off = ms - on;
         if off.abs() > 1500.0 {
-            // Somebody jumped. Do not fly over the whole song.
             s.camera.placed = false;
         }
         s.ms = if off.abs() > 350.0 { ms } else { on + off * (1.0 - (-dt * 7.0).exp()) };
@@ -763,7 +688,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             s.settle(b.size());
         }
         let at = s.now();
-        // The line before, this one and the next.
         let first = at.map_or(0, |i| i.saturating_sub(1));
         let keep = first..(at.map_or(0, |i| i + 1) + 1).min(s.shots.len());
         let gone = |x: &Set| s.ms > s.shots[x.shot].gone() && Some(x.shot) != at;
@@ -771,7 +695,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         let mut waits = false;
         for i in keep {
             let gone = s.ms > s.shots[i].gone();
-            // All that is there early takes up memory.
             let early = Some(i) != at && s.shots[i].begins() - EARLY > s.ms;
             if gone || early || s.sets.iter().any(|x| x.shot == i) {
                 continue;
@@ -791,7 +714,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             if fade::still() {
                 s.camera.placed = false;
             } else if !s.camera.placed {
-                // The first look comes from further away, and from the side.
                 let side = 0.5 * chance(s.shots.len()).signum();
                 let turn = to.turn.then(Turn::of(0.12, side, 0.08 * side));
                 s.camera.follow(Seen { turn, zoom: to.zoom * 0.5, ..to }, quick, 0.0);
@@ -799,7 +721,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             s.camera.follow(to, quick, dt as f32);
         }
         if !live {
-            // It comes to rest, and then nothing has to be drawn any more.
             let c = &s.camera;
             if s.open > 0.0
                 || c.speed.long() > 1.0
@@ -814,7 +735,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         if (st.air.is_some() && !fade::still()) || s.sets.iter().any(there) {
             shell.request_redraw();
         } else if let Some(next) = s.shots.get(at.map_or(0, |i| i + 1)) {
-            // First its pictures are made, later it comes.
             let comes = next.begins() - s.ms;
             let wait = if comes > EARLY + 8.0 { comes - EARLY } else { comes };
             let wait = wait.clamp(8.0, 1000.0);
@@ -842,7 +762,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
         let tired = s.pace.ease;
         let air = st.air.as_ref().filter(|_| !calm);
         let inks = self.dust();
-        // Over a video there is enough to look at already.
         let k = if self.film { 0.7 } else { 1.0 };
         let dust = |r: &mut Renderer, near: bool| {
             if let Some(a) = air {
@@ -856,7 +775,6 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
             for set in sets {
                 let shot = &s.shots[set.shot];
                 let t = (s.ms - shot.leave) / shot.out;
-                // Without animations an old line makes room at once.
                 if t < if calm { 0.0 } else { 1.0 } {
                     let line = s.stands[set.shot];
                     let (out, room, foot) = (t.max(0.0) as f32, b.size(), b.y + b.height);
@@ -880,22 +798,16 @@ impl Widget<Message, Theme, Renderer> for Kinetic {
     }
 }
 
-/// Notices when the computer cannot keep up. Then there is less light around the words and they
-/// smear less, because smooth comes before pretty.
 #[derive(Debug, Default, Clone, Copy)]
 struct Pace {
-    /// Which part of the frames came late lately.
     late: f32,
     tired: bool,
-    /// The same from 0 to 1, so that nobody sees it change.
     ease: f32,
-    /// The usual time between two frames (s).
     step: f64,
 }
 impl Pace {
     fn note(&mut self, gap: Duration) {
         let gap = gap.as_secs_f32();
-        // After a pause between two lines nothing was late.
         if gap > 0.12 {
             return;
         }
@@ -903,8 +815,6 @@ impl Pace {
         self.tired = self.late > if self.tired { 0.03 } else { 0.22 };
         self.ease = (self.ease + if self.tired { 0.02 } else { -0.01 }).clamp(0.0, 1.0);
     }
-    /// The screen shows frames evenly, but they are reported a little early or late. Whoever moves by
-    /// the reported time seems to tremble.
     fn even(&mut self, gap: f64) -> f64 {
         if self.step == 0.0 {
             self.step = gap.clamp(0.004, 0.034);
@@ -919,7 +829,6 @@ impl Pace {
     }
 }
 
-/// A line while it is drawn.
 struct Shown<'a> {
     set: &'a Set,
     shot: &'a Shot,
@@ -927,30 +836,24 @@ struct Shown<'a> {
     ms: f64,
     out: f32,
     st: &'a Style,
-    /// What the line may take up, and where that ends on the screen.
     room: Size,
     foot: f32,
-    /// How long the shutter is open, as a part of its time.
     open: f32,
-    /// How much the computer has to be spared.
     tired: f32,
 }
 impl Shown<'_> {
     fn stand(&self, i: usize) -> Stand {
         self.set.places[i].stand(&self.line)
     }
-    /// Since it was sung (ms).
     fn sung(&self, i: usize) -> f32 {
         (self.ms - self.shot.words[i].from) as f32
     }
-    /// Since the word set off.
     fn since(&self, i: usize) -> (f32, f32) {
         let (a, b) = self.shot.since(i, self.ms, self.st.way.lead * CALM);
         (a as f32, b as f32)
     }
 }
 
-/// Draws a word so faintly that nobody sees it, which keeps it on the graphics card.
 fn unseen(r: &mut Renderer, pic: &Pic, view: Rectangle) {
     for h in [&pic.sharp, &pic.ghost, &pic.halo] {
         let at = Rectangle::new(view.position(), PIXEL);
@@ -959,7 +862,6 @@ fn unseen(r: &mut Renderer, pic: &Pic, view: Rectangle) {
 }
 const PIXEL: Size = Size::new(1.0, 1.0);
 
-/// Something flat in the room. `mid`: from the middle of `base`. What is drawn lies at zero.
 fn lay(
     r: &mut Renderer,
     eye: &Eye,
@@ -974,7 +876,6 @@ fn lay(
         posed(p, || draw(r, Rectangle::with_size(size)));
     }
 }
-/// A box of colour. Its place is from the middle of `base`.
 fn slab(
     r: &mut Renderer,
     eye: &Eye,
@@ -985,7 +886,6 @@ fn slab(
     line: Option<(f32, Color)>,
 ) {
     let (wide, ink) = line.unwrap_or((0.0, Color::TRANSPARENT));
-    // Its edge needs a pixel around it.
     let b = b.expand(1.0);
     let mid = b.center();
     lay(r, eye, base, v3(mid.x, mid.y, 0.0), b.size(), |r, area| {
@@ -993,7 +893,6 @@ fn slab(
     });
 }
 
-/// How far the parts of a cut word fly out of its picture, in letter sizes.
 fn reach(cut: &Cut) -> f32 {
     match *cut {
         Cut::Strips { amount, .. } | Cut::Ripple { amount, .. } | Cut::Flag { amount, .. } => {
@@ -1008,7 +907,6 @@ fn reach(cut: &Cut) -> f32 {
     }
 }
 
-/// The pose with everything that smears it: the camera, its own way and its line.
 fn moved(mut p: Posed, pose: &Pose, place: &Place, open: f32, slid: Vector) -> Posed {
     let blur = pose.blur * (place.size * open) + if pose.still { slid } else { Vector::ZERO };
     p.smear[0] = [p.smear[0][0] + blur.x, p.smear[0][1] + blur.y];
@@ -1017,7 +915,6 @@ fn moved(mut p: Posed, pose: &Pose, place: &Place, open: f32, slid: Vector) -> P
     p
 }
 
-/// How much larger its picture has to be for what flies out of it, and for how far it smears.
 fn flies(p: &Posed, piece: &Piece, place: &Place) -> Size {
     if piece.pose.still {
         return Size::ZERO;
@@ -1030,7 +927,6 @@ fn flies(p: &Posed, piece: &Piece, place: &Place) -> Size {
     Size::new(along(0), along(1))
 }
 
-/// How often the shader looks at every pixel of it (`in_space` in image.wgsl).
 fn looks(p: &Posed, cut: Option<&Cut>) -> f32 {
     let far = p.smear[0][0].hypot(p.smear[0][1]);
     let costly = matches!(
@@ -1045,7 +941,6 @@ fn looks(p: &Posed, cut: Option<&Cut>) -> f32 {
 }
 
 impl Kinetic {
-    /// Finds a place for the words of a line, and has their pictures made.
     fn set(&self, st: &Style, shot: &Shot, i: usize, room: Size) -> Set {
         let (mut wide, edges): (Vec<f32>, Vec<Vec<f32>>) = (0..shot.words.len())
             .map(|k| {
@@ -1053,7 +948,6 @@ impl Kinetic {
                 measured(&spelled(&shot.words[k].text, st), font)
             })
             .unzip();
-        // Without animations everything stands still in the middle.
         let form = if fade::still() { forms::Form::Rows } else { shot.plan.form };
         let around = around();
         if let Some(w) = shot.strong.and_then(|k| wide.get_mut(k)) {
@@ -1073,16 +967,13 @@ impl Kinetic {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             for (k, job) in jobs.into_iter().enumerate() {
-                let sent = printed(job).map(|p| tx.send((k, p)));
-                // Nobody wants them any more.
-                if matches!(sent, Some(Err(_))) {
+                if printed(job).is_some_and(|p| tx.send((k, p)).is_err()) {
                     return;
                 }
             }
         });
         Set { shot: i, places, edges, pics, notes: Vec::new(), wide, from: Some(rx) }
     }
-    /// What some write next to the words.
     fn notes(&self, shot: &Shot, places: &[Place]) -> Vec<Job> {
         let none = Color::TRANSPARENT;
         let size = places.first().map_or(40.0, |p| p.size) * 0.3 * self.scale;
@@ -1103,7 +994,6 @@ impl Kinetic {
             _ => Vec::new(),
         }
     }
-    /// What the things in the air are made of.
     fn dust(&self) -> Vec<Color> {
         let c = &self.inks;
         match face::now() {
@@ -1129,12 +1019,10 @@ impl Kinetic {
             _ => vec![mix(c.plain, c.hot, 0.45), c.hot, c.more[0], c.more[1]],
         }
     }
-    /// True where light can shine. On white paper it is a soft shade of colour instead.
     fn dark(&self) -> bool {
         theme::luma(self.inks.page) < 0.4
     }
 
-    /// The camera, with all that happens to it besides flying.
     fn eye(&self, s: &State, st: &Style, b: Rectangle, screen: Rectangle) -> Eye {
         let l = &st.lens;
         let (mut look, mut was) = (s.camera.view(), s.camera.was(SHUTTER * s.open));
@@ -1143,10 +1031,8 @@ impl Kinetic {
             let bass = flow.iter().take(4).sum::<f32>() / 4.0;
             let (hit, shake) = self.hit(s, l);
             let zoom = (1.0 + hit) * (1.0 + 0.014 * if self.verse.live { bass } else { 0.0 });
-            // It leans into its curves.
             let fast = look.turn.back().turns(s.camera.speed) * (look.zoom / b.width.max(1.0));
             let lean = |v: f32, most: f32| most * (v / 2.4).tanh() * l.bank;
-            // And whoever holds it breathes.
             let t = s.time as f32;
             let wave =
                 |a: f32, b: f32| ((t * a).sin() + (t * b + 1.3).sin() * 0.6) * 0.006 * l.hand;
@@ -1162,7 +1048,6 @@ impl Kinetic {
         }
         Eye { mid: b.center(), far: far(b.size()), look, was, screen }
     }
-    /// The jump forward at a loud word, and how the ground trembles then.
     fn hit(&self, s: &State, l: &style::Lens) -> (f32, Vector) {
         let Some(shot) = s.shots.get(s.seen()) else { return (0.0, Vector::ZERO) };
         let Some(i) = shot.strong else { return (0.0, Vector::ZERO) };
@@ -1180,7 +1065,6 @@ impl Kinetic {
     fn draw_shot(&self, r: &mut Renderer, a: &Shown, eye: &Eye) {
         let view = eye.screen;
         if a.since(0).0 < 0.0 {
-            // Drawn unseen, so the pictures are on the graphics card when they are needed.
             let notes = a.set.notes.iter().map(|n| &n.pic);
             a.set.pics.iter().flatten().chain(notes).for_each(|pic| unseen(r, pic, view));
             return;
@@ -1194,7 +1078,6 @@ impl Kinetic {
         });
         r.with_layer(view, |r| {
             a.set.notes.iter().for_each(|n| unseen(r, &n.pic, view));
-            // Behind the words, so that nothing lies on the letters.
             let loud = a.shot.strong.filter(|i| !calm && a.st.air.is_some() && a.sung(*i) >= 0.0);
             if let Some(i) = loud {
                 self.draw_sparks(r, a, i, eye);
@@ -1212,7 +1095,6 @@ impl Kinetic {
         let mut all: Vec<(f32, usize, Piece, Posed, Vector)> = Vec::new();
         for i in 0..a.set.places.len() {
             let Some(pic) = &a.set.pics[i] else { continue };
-            // What is not drawn at all would have to be loaded again.
             unseen(r, pic, eye.screen);
             let (place, stand) = (&a.set.places[i], a.stand(i));
             let (is, was) = if calm {
@@ -1236,14 +1118,11 @@ impl Kinetic {
                 let half = (place.wide / 2.0, place.size / 2.0);
                 let poses = eye.poses(lies(&stand, place, &p), lies(&stand, place, &old), half);
                 let Some((posed, deep)) = poses else { continue };
-                // Behind its line a word moves, but not its place.
                 let slid = if p.pose.still { p.pose.by - old.pose.by } else { Vector::ZERO };
                 all.push((deep, i, p, posed, slid));
             }
         }
-        // What is further away is drawn first.
         all.sort_by(|a, b| b.0.total_cmp(&a.0));
-        // When many letters fly past at once they smear less, or this frame would come too late.
         let work: f32 = all
             .iter()
             .map(|(_, i, piece, p, slid)| {
@@ -1268,7 +1147,6 @@ impl Kinetic {
         }
     }
 
-    /// The light around a word.
     fn draw_halo(
         &self,
         r: &mut Renderer,
@@ -1288,7 +1166,6 @@ impl Kinetic {
         };
         let loud = if strong { 1.5 } else { 0.7 } * if a.shot.again { 1.25 } else { 1.0 };
         let sung = a.sung(i);
-        // It lights up when it is sung, and then glows on with the music.
         let hit = soft((sung + 60.0) / 120.0) * (-(sung.max(0.0)) / 520.0).exp();
         let k = a.st.glow
             * loud
@@ -1311,13 +1188,11 @@ impl Kinetic {
         let Some((mut p, deep)) = eye.poses(flat, flat, half) else { return };
         let c = &self.inks;
         let ink = if strong { c.hot } else { mix(c.plain, c.hot, 0.55) };
-        // On light paper only a colour looks like light. Anything near black would be a smudge.
         let ink = match self.dark() {
             true => mix(ink, Color::WHITE, 0.12 + 0.4 * hit),
             false => mix(c.hot, c.page, 0.3 + 0.7 * (1.0 - theme::luma(c.hot) * 5.0).max(0.0)),
         };
         p.tint = [ink.r, ink.g, ink.b, 1.0];
-        // It is so soft that nobody would see it smear.
         (p.smear, p.fine) = ([[0.0; 2]; 3], 1.0);
         let area = boxed(place);
         put(r, &pic.halo, area, area, p, see * close(deep, eye), None);
@@ -1339,11 +1214,9 @@ impl Kinetic {
     ) {
         let Piece { pose, mut cut, .. } = piece;
         let (place, size) = (&a.set.places[i], a.set.places[i].size);
-        // On a path the words that were sung stand between us and the next one.
         let past = if a.shot.plan.form.follows() {
             soft((deep * eye.look.zoom - 0.42) / 0.3)
         } else {
-            // And a line that leaves makes way when the camera flies through it.
             1.0 - soft(a.out * 3.0) * (1.0 - soft((deep * eye.look.zoom - 0.3) / 0.45))
         };
         let see = pose.see * close(deep, eye) * past * clears(&p, place, a.foot);
@@ -1354,7 +1227,6 @@ impl Kinetic {
         let mut at = all;
         let [x0, y0, mut x1, y1] = pose.part;
         if x1 < 1.0 && face::now() == Face::Ink && cut.is_none() {
-            // A brush does not end in a straight line: the ink gets thinner to its front.
             let half = place.wide / size / 2.0 + ROOM;
             cut = Some(Cut::Wipe { angle: 0.0, to: half * (2.0 * x1 - 1.0), soft: 0.8 });
             x1 = 1.0;
@@ -1366,7 +1238,6 @@ impl Kinetic {
             height: all.height * (y1 - y0),
         };
         if pose.still {
-            // Behind its line the word is hidden closer to the letters than its picture goes.
             at = at + pose.by * size;
             shown = shown.shrink([size * ROOM * 0.45, 0.0]);
             if let Some(Cut::Band { angle, from, to }) = cut {
@@ -1383,20 +1254,16 @@ impl Kinetic {
         p.gleam = [pose.gleam.0 * all.width / 2.0, pose.gleam.1 * 0.85, size * 0.34];
         p.parts = pose.parts * size;
         if !pose.still {
-            // Room for what flies out of it, and for how far it smears.
             let more = flies(&p, &Piece { cut, ..piece }, place);
             shown = shown.expand([more.height / 2.0, more.width / 2.0]);
         }
         let corners = cut.map(|c| c.corners(size, shown.height / 2.0));
-        // Far before or behind what is looked at, nothing is sharp.
         let off = ((deep * eye.look.zoom).max(0.05).ln().abs() - 0.42) / 0.9;
         let ghost = pose.ghost.max(soft(off));
-        // The blurred one has pixels five times as large.
         let soft_one = Posed { fine: 1.6, ..p };
         put(r, &pic.ghost, at, shown, soft_one, see * soft(ghost * 1.4), corners);
         put(r, &pic.sharp, at, shown, p, see * soft((1.0 - ghost) * 1.4), corners);
     }
-    /// Light behind the line, and the strong word again, huge and faint.
     fn behind(&self, r: &mut Renderer, a: &Shown, eye: &Eye) {
         let c = &self.inks;
         let see = 1.0 - soft(a.out * 1.2);
@@ -1406,7 +1273,6 @@ impl Kinetic {
             && self.dark()
             && !self.film
         {
-            // It swings slowly while the line is there.
             let k = soft(since / 1400.0) * see;
             let swing = 0.16 * chance(a.set.shot) + 0.1 * (since / 2600.0).sin();
             let size = Size::new(room.width * 1.5, room.height * 2.6);
@@ -1420,7 +1286,6 @@ impl Kinetic {
         let (place, sung) = (&a.set.places[i], a.sung(i));
         let echo = a.st.echo * soft(sung / 700.0) * see;
         if let (Some(pic), true) = (&a.set.pics[i], echo > 0.004) {
-            // It stands far behind, so it moves less than the words when the camera does.
             let k = 3.6 + 0.00016 * sung.clamp(0.0, 6000.0);
             let mut base = a.stand(i);
             base.at = base.place(v3(-place.mid.x * 0.4, -place.mid.y * 0.4, far * 0.62));
@@ -1445,7 +1310,6 @@ impl Kinetic {
         }
     }
 
-    /// What is behind the words.
     fn under(&self, r: &mut Renderer, a: &Shown, eye: &Eye) {
         let (c, calm) = (&self.inks, fade::still());
         let see = 1.0 - soft(a.out * 1.3);
@@ -1455,9 +1319,7 @@ impl Kinetic {
         let (set, shot, room) = (a.set, a.shot, a.room);
         let flat = calm || shot.plan.form.flat();
         let line = &a.line;
-        // How long the line has been there, from 0 on.
         let since = if calm { 1e6 } else { a.since(0).0 };
-        // The strong word: where it stands, how large it is, and since when it is on its way.
         let strong = shot.strong.filter(|i| a.since(*i).0 >= 0.0).map(|i| {
             let p = &set.places[i];
             (i, a.stand(i), p.wide, p.size, if calm { 1e6 } else { a.since(i).0 })
@@ -1511,7 +1373,6 @@ impl Kinetic {
             }
             (Face::Metro, _) => self.draw_lines(r, a, see, eye),
             (Face::Magazine, _) if flat => {
-                // A rule below every row but the last.
                 let last = set.places.last().map_or(0, |p| p.row);
                 for (row, from, to) in rows_of(set, shot).into_iter().filter(|q| q.0 < last) {
                     let Some(p) = set.places.iter().find(|p| p.row == row) else { continue };
@@ -1529,12 +1390,10 @@ impl Kinetic {
                 }
             }
             (Face::Cosmos, _) if set.places.len() > 1 => {
-                // Every word hangs on a star, and a line runs from one to the next.
                 let up = |i: usize| a.stand(i).place(v3(0.0, -set.places[i].size * 0.62, 0.0));
                 let spots: Option<Vec<Point>> =
                     (0..set.places.len()).map(|i| eye.sees(up(i)).map(|p| p.0)).collect();
                 let Some(mut stars) = spots else { return };
-                // Only as large as it has to be, this is one of the expensive ones.
                 let all = stars.iter().map(|p| Rectangle::new(*p, Size::ZERO));
                 let all = all.reduce(|a, b| a.union(&b)).unwrap_or(eye.screen).expand(70.0);
                 let Some(area) = all.intersection(&eye.screen) else { return };
@@ -1552,7 +1411,6 @@ impl Kinetic {
                 figure(&stars, p, inks).paint(r, area);
             }
             (Face::Summit, Some((_, base, wide, size, since))) => {
-                // The strong word stands on a ridge, and a flag is planted at its end.
                 let k = lands(since / 420.0);
                 if k <= 0.01 {
                     return;
@@ -1576,7 +1434,6 @@ impl Kinetic {
                 }
             }
             (Face::Piano, Some((_, base, wide, size, since))) => {
-                // Three strings below the strong word, and it has struck them.
                 let k = lands(since / 260.0);
                 if k <= 0.01 {
                     return;
@@ -1596,7 +1453,6 @@ impl Kinetic {
                 }
             }
             (Face::Departures, Some((_, base, wide, size, since))) => {
-                // The strong word stands on a flap of its own.
                 let k = if calm { 1.0 } else { lands((since + 60.0) / 300.0) };
                 if k <= 0.01 {
                     return;
@@ -1611,7 +1467,6 @@ impl Kinetic {
                 });
             }
             (Face::Pool, Some((_, base, wide, size, since))) => {
-                // Rings run away from the strong word, as from anything that floats.
                 if calm {
                     return;
                 }
@@ -1630,7 +1485,6 @@ impl Kinetic {
                 });
             }
             (Face::Gallery, Some((_, base, wide, size, since))) => {
-                // The strong word is a picture: it gets a frame, and light from a lamp.
                 let k = if calm { 1.0 } else { ((since - 240.0) / 1000.0).clamp(0.0, 1.0) };
                 if k <= 0.01 {
                     return;
@@ -1650,7 +1504,6 @@ impl Kinetic {
                 });
             }
             (Face::Mercury, Some((_, base, wide, size, since))) => {
-                // The strong word stands on a stream that has just run in.
                 let k = if calm { 1.0 } else { lands((since - 260.0) / 900.0) };
                 if k <= 0.01 {
                     return;
@@ -1668,7 +1521,6 @@ impl Kinetic {
                 });
             }
             (Face::Dither, Some((_, base, wide, size, since))) => {
-                // Light falls on the wall behind the strong word, in dots.
                 let k = if calm { 1.0 } else { lands((since - 260.0) / 1100.0) };
                 let glow = if self.verse.live && !calm {
                     0.12 * crate::ui::viz::flowing().iter().take(6).sum::<f32>() / 6.0
@@ -1682,7 +1534,6 @@ impl Kinetic {
                 });
             }
             (Face::Blueprint, _) => {
-                // The lines that letters are written between, and the length of the strong word.
                 let rows = if flat { set.places.last().map_or(0, |p| p.row) + 1 } else { 0 };
                 for row in 0..rows {
                     let Some(p) = set.places.iter().find(|p| p.row == row) else { continue };
@@ -1712,7 +1563,6 @@ impl Kinetic {
                 write(r, eye, &base, at, note, tall, see * soft((k - 0.6) / 0.4));
             }
             (Face::Cards, _) => {
-                // A large suit lies behind the line, and is turned over when the next one comes.
                 let turned = if calm { 1.0 } else { lands(since / 1000.0) } * (1.0 - soft(a.out));
                 let d = room.height * 1.05;
                 let n = set.shot % 4;
@@ -1723,7 +1573,6 @@ impl Kinetic {
                 });
             }
             (Face::Prix, _) if flat => {
-                // The road runs below the words, and the car is where the voice is.
                 let (from, to) = (shot.from(), shot.words.last().map_or(a.ms, |w| w.to));
                 let done = ((a.ms - from) / (to - from).max(400.0)).clamp(0.0, 1.0) as f32;
                 let foot = set.places.iter().map(|p| p.mid.y + p.size * a.st.way.leading / 2.0);
@@ -1736,7 +1585,6 @@ impl Kinetic {
                     return;
                 }
                 let at = v3((wide - room.width) / 2.0, y, 0.0);
-                // While the camera is close it would run through the name of the song.
                 let low = eye.sees(line.place(v3(0.0, y + tall / 2.0, 0.0))).map_or(1e6, |p| p.0.y);
                 let see = see * (1.0 - soft((low - a.foot + 4.0) / 30.0));
                 let h = tall * 0.4;
@@ -1754,7 +1602,6 @@ impl Kinetic {
                 });
             }
             (Face::Chrono, _) => {
-                // The ring of a watch. Its marks light up as the line is sung.
                 let (from, to) = (shot.from(), shot.words.last().map_or(a.ms, |w| w.to));
                 let done = ((a.ms - from) / (to - from).max(400.0)).clamp(-0.01, 1.0) as f32;
                 let k = if calm { 1.0 } else { 0.9 + 0.1 * lands(since / 1200.0) };
@@ -1766,7 +1613,6 @@ impl Kinetic {
                 });
             }
             (Face::Desktop, Some((_, base, wide, size, since))) => {
-                // The trail a window leaves when the computer is too slow for it.
                 let k = soft((since - 200.0) / 520.0) * (1.0 - soft((since - 1300.0) / 1000.0));
                 let k = if calm { 0.0 } else { k };
                 for i in (1..5).rev().filter(|_| k > 0.02) {
@@ -1794,7 +1640,6 @@ impl Kinetic {
         }
     }
 
-    /// Rings that spread from the strong word into the depth, or a line below it.
     fn draw_beat(&self, r: &mut Renderer, a: &Shown, i: usize, see: f32, eye: &Eye) {
         let (c, place, ms) = (self.inks.hot, &a.set.places[i], a.sung(i));
         let (wide, size, base) = (place.wide, place.size, a.stand(i));
@@ -1806,7 +1651,6 @@ impl Kinetic {
                     let thick = size * 0.05 * (1.0 - t) + 0.8;
                     let ink = alpha(c, 0.6 * see * soft(t / 0.06) * (1.0 - soft(t)));
                     if ink.a > 0.01 {
-                        // The light around it needs room as well.
                         let soft = size * 0.1;
                         let area = Size::new(d + 2.0 * soft, d + 2.0 * soft);
                         let z = size * (0.3 + 0.8 * k as f32 * t);
@@ -1832,8 +1676,6 @@ impl Kinetic {
         }
     }
 
-    /// Below the words runs the line of a train, from one to the next, with a station for each. It
-    /// goes around corners and into the depth where they do.
     fn draw_lines(&self, r: &mut Renderer, a: &Shown, see: f32, eye: &Eye) {
         let (c, places) = (&self.inks, &a.set.places);
         let sung = |i: usize| a.ms >= a.shot.words[i].from;
@@ -1866,7 +1708,6 @@ impl Kinetic {
         }
         for i in (0..places.len()).filter(|i| sung(*i)) {
             let p = &places[i];
-            // It jumps up when the train is there.
             let k = if fade::still() { 1.0 } else { springs(a.sung(i) / 520.0) };
             let d = (p.size * 0.075).max(5.0) * 2.3 * k;
             if d < 3.0 {
@@ -1883,11 +1724,9 @@ impl Kinetic {
         }
     }
 
-    /// What is in front of the words.
     fn over(&self, r: &mut Renderer, a: &Shown, eye: &Eye) {
         let (c, set, shot) = (&self.inks, a.set, a.shot);
         if shot.plan.goes == Trick::Slash && a.out > 0.0 {
-            // What cuts the line in two.
             let all = set.all();
             let long = all.expand([all.width * 0.12, all.width * 0.12]);
             let tilt = set.line(shot.plan.seed).0.tan() * long.width / long.height;
@@ -1897,7 +1736,6 @@ impl Kinetic {
             });
         }
         match face::now() {
-            // Chips of stone fall where a word is cut.
             Face::Lithic => {
                 for (i, p) in
                     set.places.iter().enumerate().filter(|(i, _)| a.shot.trick(*i) == Trick::Own)
@@ -1958,7 +1796,6 @@ impl Kinetic {
         }
     }
 
-    /// Bits fly out of the strong word when it is sung.
     fn draw_sparks(&self, r: &mut Renderer, a: &Shown, i: usize, eye: &Eye) {
         let (Some(air), p) = (&a.st.air, &a.set.places[i]) else { return };
         let t = a.sung(i) / 1300.0;
@@ -1972,7 +1809,6 @@ impl Kinetic {
         for k in 0..many {
             let n = a.set.shot * 131 + k * 17;
             let side = chance(n) + 0.2 * chance(n + 1);
-            // Quickly out, and then the air slows them down while they fall.
             let far = 1.0 - (-4.2 * t).exp();
             let up = -0.9 * (0.55 + 0.45 * chance(n + 2));
             let at = v3(
@@ -2001,7 +1837,6 @@ impl Kinetic {
     }
 }
 
-/// A small thing in the room, its place counted from the middle of `base`.
 #[allow(clippy::too_many_arguments)]
 fn speck(
     r: &mut Renderer,
@@ -2020,7 +1855,6 @@ fn speck(
     let see = (ink.a * close(deep, eye)).min(1.0);
     posed(p, || r.draw_image(Image::new(sprite(kind)).opacity(see), area, area.expand(1.0)));
 }
-/// A note, `tall` high.
 fn write(r: &mut Renderer, eye: &Eye, base: &Stand, at: V3, note: &Note, tall: f32, see: f32) {
     let place = Place { mid: at, turn: Turn::NONE, wide: note.wide * tall, size: tall, row: 0 };
     let flat = Flat::new(place.stand(base));
@@ -2029,30 +1863,24 @@ fn write(r: &mut Renderer, eye: &Eye, base: &Stand, at: V3, note: &Note, tall: f
     }
 }
 
-/// How a part of a word lies in the room.
 fn lies(stand: &Stand, place: &Place, p: &Piece) -> Flat {
     let (pose, size) = (&p.pose, place.size);
     let (kx, ky) = ((pose.grow * pose.wide).max(0.001), (pose.grow * pose.tall).max(0.001));
     let turn = pose.turned();
-    // It turns and grows around its own middle, not around the one of the word.
     let off = p.pivot - turn.turns(v3(p.pivot.x * kx, p.pivot.y * ky, 0.0));
     let by = if pose.still { Vector::ZERO } else { pose.by };
     let at = stand.place((v3(by.x, by.y, pose.deep) + off) * size);
     Flat::new(Stand::new(at, stand.turn.then(turn), stand.size)).wide(kx, ky)
 }
-/// The picture of a word with the room around its letters, from its middle.
 fn boxed(p: &Place) -> Rectangle {
     let m = p.size * ROOM;
     let (w, h) = (p.wide + 2.0 * m, p.size + 2.0 * m);
     Rectangle { x: -w / 2.0, y: -h / 2.0, width: w, height: h }
 }
-/// Below the room are the name of the song and the keys. What rests never stands there, and what
-/// flies past gets fainter.
 fn clears(p: &Posed, place: &Place, foot: f32) -> f32 {
     let Some(at) = p.sees(Point::new(0.0, place.size * 0.3)) else { return 1.0 };
     1.0 - 0.75 * soft((at.y - foot - 6.0) / 70.0)
 }
-/// What comes too close to the camera is gone before it is cut off.
 fn close(deep: f32, eye: &Eye) -> f32 {
     soft((deep * eye.look.zoom - 0.13) / 0.3)
 }
@@ -2077,7 +1905,6 @@ fn put(
     posed(p, || r.draw_image(pic, h.within(at), shown));
 }
 
-/// When each row begins and ends.
 fn rows_of(set: &Set, shot: &Shot) -> Vec<(usize, f64, f64)> {
     let mut all: Vec<(usize, f64, f64)> = Vec::new();
     for (p, w) in set.places.iter().zip(&shot.words) {
@@ -2138,7 +1965,6 @@ mod tests {
         assert!(!again[0] && again[all.len() - 1], "it knows what comes back");
     }
 
-    /// The camera, as it flies from the line before to each of them.
     fn flown(face: Face, song: &Song, room: Size) -> State {
         face::put_on(face);
         let mut s = State { room, ..State::default() };
@@ -2160,8 +1986,6 @@ mod tests {
         }
     }
 
-    /// However quickly the lines follow each other, the words have to be on the screen when they
-    /// are sung.
     #[test]
     fn the_camera_is_there_when_a_line_is_sung() {
         let room = Size::new(1500.0, 620.0);
@@ -2228,7 +2052,6 @@ mod tests {
         }
     }
 
-    /// Coming, being loud and leaving happen at the same time in a quick song. Nothing may be lost.
     #[test]
     fn a_slow_computer_is_spared_and_a_single_late_frame_is_not_enough() {
         let (quick, slow) = (Duration::from_millis(16), Duration::from_millis(33));
@@ -2252,7 +2075,6 @@ mod tests {
             (last.iter().cloned().fold(1.0, f64::min), last.iter().cloned().fold(0.0, f64::max));
         assert!(most - least < 0.001, "{least} {most}");
         assert!((last.iter().sum::<f64>() / 100.0 - 0.01665).abs() < 0.0002);
-        // One that is missing is not hidden.
         assert_eq!(p.even(0.0333), 0.0333);
     }
     #[test]

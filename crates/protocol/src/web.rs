@@ -1,27 +1,16 @@
-//! What the daemon and its browser (`duskytunes-web`) say to each other: a JSON object a line, over
-//! the browser's stdin and stdout. The browser is a process of its own because the engine alone
-//! costs more memory than the rest of Duskytunes, and is needed for seconds at a time.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// To the browser. Those with an `id` are answered.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Ask {
-    /// Build a hidden page under `label`.
     Create { id: u64, label: String, html: String, init: String },
-    /// Run a script and forget about it.
     Run { label: String, js: String },
-    /// Run a script and answer with its value.
     Eval { id: u64, label: String, js: String },
-    /// Take a page down.
     Drop { id: u64, label: String },
-    /// Open the sign-in window; answered when it closes.
     Login { id: u64 },
 }
 
-/// From the browser.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Told {
     pub id: u64,
@@ -32,21 +21,15 @@ pub struct Told {
 #[serde(rename_all = "snake_case")]
 pub enum What {
     Value(Value),
-    /// There is no such page.
     Gone,
     Failed(String),
-    /// The sign-in window was closed.
     Cancelled,
-    /// YouTube's cookies after signing in.
     Cookies(Vec<(String, String)>),
 }
 
-/// Where the sign-in begins. It returns to music.youtube.com, which is how it is known to be done.
 pub const LOGIN_URL: &str =
     "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/";
 
-/// The only places the sign-in window goes: Google and YouTube over https, so that a phishing
-/// redirect can never keep it.
 pub fn allowed_in_login(scheme: &str, host: Option<&str>) -> bool {
     let Some(host) = host else { return false };
     scheme == "https"

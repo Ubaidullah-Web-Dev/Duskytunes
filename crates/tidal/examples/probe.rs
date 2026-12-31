@@ -1,15 +1,3 @@
-//! A standalone check that the provider talks to TIDAL: sign in once, then resolve a track and
-//! print what came back, including a refusal.
-//!
-//! The client id is not supplied here and is not in the crate. TIDAL publishes none for third
-//! party playback, so the host decides where one comes from; this example reads the environment.
-//!
-//!   DUSKYTUNES_TIDAL_CLIENT_ID=... DUSKYTUNES_TIDAL_CLIENT_SECRET=... \
-//!     cargo run -p duskytunes-tidal --example probe -- [track-id] [quality]
-//!
-//! With no track id it signs in and reports the account. The session is cached next to the
-//! example's own data so a second run does not sign in again.
-
 use std::path::PathBuf;
 
 use duskytunes_tidal::{Credentials, Error, Quality, Source, Tidal, TidalAuth};
@@ -100,7 +88,7 @@ async fn main() {
                     let path = dir.join("stream.mpd");
                     match std::fs::write(&path, xml) {
                         Ok(()) => {
-                            println!("presentation written, open with: mpv '{}'", path.display())
+                            println!("presentation written, open with: mpv '{}'", path.display());
                         }
                         Err(e) => eprintln!("could not write the presentation: {e}"),
                     }

@@ -1,7 +1,3 @@
-//! Plates that turn into each other. When a screen changes, every plate of the new one starts as a
-//! plate of the old one, wherever and however big that was, and flows to its own place. Two may
-//! melt into one, and one may split into several.
-
 use super::fade::{still, Fade, QUICK};
 use crate::theme::mix;
 use iced::advanced::layout::{self, Layout};
@@ -40,14 +36,12 @@ thread_local! {
     static STAGE: RefCell<Stage> = RefCell::default();
 }
 
-/// The next plates grow out of the ones that are there now.
 pub fn turn() {
     STAGE.with_borrow_mut(|s| {
         s.was = std::mem::take(&mut s.now).into_iter().flatten().collect();
         s.turn += 1;
     });
 }
-/// The next plates grow out of nothing.
 pub fn clear() {
     turn();
     STAGE.with_borrow_mut(|s| s.was.clear());
@@ -62,7 +56,6 @@ pub struct Morph<'a, M> {
     gone: bool,
 }
 
-/// `slot`: which plate this is, and of how many.
 pub fn morph<'a, M>(
     slot: (usize, usize),
     plate: Plate,
@@ -72,17 +65,14 @@ pub fn morph<'a, M>(
 }
 
 impl<M> Morph<'_, M> {
-    /// Its colour under the pointer.
     pub fn hot(mut self, c: Color) -> Self {
         self.hot = Some(c);
         self
     }
-    /// What is on it goes, the plate waits for the next screen.
     pub fn out(mut self, on: bool) -> Self {
         self.out = on;
         self
     }
-    /// The plate goes too.
     pub fn gone(mut self, on: bool) -> Self {
         self.gone = on;
         self
@@ -102,19 +92,16 @@ struct State {
 }
 
 pub fn flow(k: f32) -> f32 {
-    // A spring that never swings back. It starts from rest, but at once.
     let k = k.clamp(0.0, 1.0);
     let spring = |k: f32| 1.0 - (1.0 + SPRING * k) * (-SPRING * k).exp();
     spring(k) / spring(1.0)
 }
 
-/// Which old plates become plate `slot.0` of `slot.1`.
 fn parents(old: usize, slot: (usize, usize)) -> std::ops::Range<usize> {
     if old == 0 {
         return 0..0;
     }
     let (i, n) = slot;
-    // Two buttons side by side become the left and the right half of a grid.
     if (old, n) == (2, 8) {
         let side = i % 4 / 2;
         return side..side + 1;
@@ -123,7 +110,6 @@ fn parents(old: usize, slot: (usize, usize)) -> std::ops::Range<usize> {
     from..((i + 1) * old / n).max(from + 1).min(old)
 }
 
-/// The edge in front leaves first and the one behind follows, so it stretches on the way.
 fn between(a: Rectangle, b: Rectangle, k: f32) -> Rectangle {
     let (ahead, behind) = (flow(k * 1.1), flow((k - 0.07) / 0.93));
     let side = |a0: f32, a1: f32, b0: f32, b1: f32| {
@@ -173,7 +159,6 @@ impl State {
         let fresh = from.is_none();
         let from = from.copied().unwrap_or(Shape { rect: seed, plate: clear });
         let k = flow(self.t);
-        // Not see-through on the way, or they would look like a heap of outlines.
         let thick = if fresh { 0.0 } else { (self.t * 8.0).min((1.0 - self.t) * 4.0).min(1.0) };
         let solid = |c: Color| Color { a: c.a + (1.0 - c.a) * thick, ..c };
         let plate = Plate {
@@ -248,7 +233,6 @@ impl<M> Widget<M, Theme, Renderer> for Morph<'_, M> {
             let hot = self.hot.is_some() && !self.out && cursor.is_over(home);
             moves |= s.hover.step(hot, *now, QUICK);
 
-            // Colours glide after what they should be.
             let mut goal = self.plate;
             if let Some(c) = self.hot {
                 goal.back = mix(goal.back, c, s.hover.at);
@@ -313,7 +297,6 @@ impl<M> Widget<M, Theme, Renderer> for Morph<'_, M> {
         let here = s.shape(home, s.from.first());
         if s.t < 1.0 {
             r.with_layer(*viewport, |r| {
-                // The others melt into the first one.
                 for old in s.from.iter().skip(1) {
                     paint(r, s.shape(home, Some(old)), (1.0 - s.t * s.t) * s.whole.at);
                 }

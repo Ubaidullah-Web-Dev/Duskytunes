@@ -1,9 +1,3 @@
-//! Internet-radio directory integration for v2.4.
-//!
-//! Radio Browser is queried only when the Radio surface is opened/searched. There is no polling
-//! task, no startup fetch, and no renderer-side CORS dependency. Playback itself remains native:
-//! the selected station's resolved HTTP(S) stream is handed straight to libmpv.
-
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -136,8 +130,6 @@ async fn mirrors(client: &reqwest::Client) -> Vec<String> {
         _ => Vec::new(),
     };
 
-    // Discovery itself can be unavailable. A short multi-server fallback is still materially more
-    // robust than pinning the entire feature to one mirror, and the next request retries all of it.
     out.extend(FALLBACK_SERVERS.into_iter().map(str::to_owned));
     let mut seen = HashSet::new();
     out.retain(|url| seen.insert(url.clone()));
@@ -202,7 +194,6 @@ fn public_ip(ip: std::net::IpAddr) -> bool {
                 && (seg[0] & 0xffc0) != 0xfe80
                 && (seg[0] & 0xff00) != 0xff00
                 && !(seg[0] == 0x2001 && seg[1] == 0x0db8)
-                // Deprecated IPv4-compatible space (::/96) is not a public radio endpoint.
                 && !(seg[..6].iter().all(|part| *part == 0))
         }
     }
@@ -226,7 +217,6 @@ fn http_url(value: &str) -> bool {
         let ip_host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
         match ip_host.parse::<std::net::IpAddr>() {
             Ok(ip) => public_ip(ip),
-            // Radio Browser should point at an Internet hostname, not an mDNS/single-label LAN name.
             Err(_) => host.contains('.'),
         }
     })
@@ -266,8 +256,6 @@ pub fn normalize_station(mut station: RadioStation) -> Option<RadioStation> {
     Some(station)
 }
 
-/// Top stations for an empty query, or a name search otherwise. Limit is intentionally bounded:
-/// Radio Browser can return tens of thousands of rows and the Radio page never needs them at once.
 pub async fn stations(
     query: Option<&str>,
     offset: usize,
@@ -293,8 +281,6 @@ pub async fn stations(
     Ok(rows)
 }
 
-/// Resolve a station id entirely in native code. The normal path is the bounded cache populated by
-/// `stations()`; a direct lookup covers stale UI cards without trusting renderer-supplied URLs.
 pub async fn station_by_uuid(raw: &str) -> Result<RadioStation, String> {
     let uuid = raw.trim();
     if !valid_station_uuid(uuid) {
@@ -314,8 +300,6 @@ pub async fn station_by_uuid(raw: &str) -> Result<RadioStation, String> {
     Ok(station)
 }
 
-/// Radio Browser asks clients to register a click when a station is actually played. Best effort:
-/// playback is never delayed or failed because analytics for the public directory were unavailable.
 pub async fn count_click(station_uuid: &str) {
     let uuid = station_uuid.trim();
     if uuid.is_empty() {

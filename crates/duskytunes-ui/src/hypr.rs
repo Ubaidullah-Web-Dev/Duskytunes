@@ -1,5 +1,5 @@
-//! Wayland windows cannot place themselves or stay on top. On Hyprland we ask its control socket to
-//! do that for the mini player. Elsewhere it is a normal floating window.
+//! Wayland windows cannot place themselves or stay on top. On Hyprland we ask its control
+//! socket to do that for the mini player. Elsewhere it is a normal floating window.
 
 use crate::face::{self, Face};
 use serde_json::Value;
@@ -58,7 +58,6 @@ fn corner(win: Rect, mon: Rect, right: f64, bottom: f64) -> (i64, i64) {
     (x.round() as i64, y.round() as i64)
 }
 
-/// How round the corners of the mini player are. A sheet of paper and an old window have none.
 fn rounding(f: Face) -> u8 {
     match f {
         Face::Blueprint => 2,
@@ -80,7 +79,6 @@ async fn dress(prop: &str, v: &str) {
     )
     .await;
 }
-/// The interface changes while the mini player is there.
 pub async fn round_for(f: Face) {
     dress("rounding", &rounding(f).to_string()).await;
 }
@@ -96,8 +94,6 @@ pub async fn prepare() {
     .await;
 }
 
-/// Floats the mini player on every workspace. A busy desktop can take a while, so this checks again
-/// until it worked.
 pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
     let w = format!("class:^({MINI})$");
     let (sw, sh) = (size.width.round() as f64, size.height.round() as f64);
@@ -105,7 +101,6 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
     let since = std::time::Instant::now();
     while since.elapsed() < Duration::from_secs(15) {
         let (Some(c), Some(m)) = (json("clients").await, json("monitors").await) else {
-            // Not on Hyprland: give the compositor time to accept the fixed size.
             return tokio::time::sleep(Duration::from_millis(400)).await;
         };
         let Some((win, mon, floats)) = find(&c, &m) else {
@@ -139,7 +134,6 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
         .await;
         if !dressed {
             dressed = true;
-            // Without Lua, `pin` is a toggle, so only use it once on a new window.
             act(
                 &format!("hl.dsp.window.pin({{ action = 'enable', window = '{w}' }})"),
                 &format!("pin {w}"),
@@ -155,7 +149,6 @@ pub async fn settle(right: f32, bottom: f32, size: iced::Size) {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Left {
     At(f32, f32),
-    /// When tiled, size and place are not the user's choice, so do not save them.
     Tiled,
     Unknown,
 }

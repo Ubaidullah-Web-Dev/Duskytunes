@@ -1,6 +1,3 @@
-//! The bar of the piano. On the home page the keys are large and there are no buttons, on every other
-//! page it is the other way round, and on the way between both it grows and shrinks.
-
 use super::fade::still;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
@@ -9,12 +6,9 @@ use iced::time::Instant;
 use iced::{window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 pub struct Bed<'a, M> {
-    /// The wood, what moves in it with the sound, the buttons, the keys.
     parts: [Element<'a, M>; 4],
-    /// The row with the buttons, and the keys at their largest and smallest.
     row: f32,
     keys: (f32, f32),
-    /// 0 with large keys, 1 with buttons.
     to: f32,
 }
 pub fn bed<'a, M>(parts: [Element<'a, M>; 4], row: f32, keys: (f32, f32), to: f32) -> Bed<'a, M> {
@@ -23,7 +17,6 @@ pub fn bed<'a, M>(parts: [Element<'a, M>; 4], row: f32, keys: (f32, f32), to: f3
 
 struct State {
     at: f32,
-    /// It is on its way to another page. A page that is scrolled is followed at once.
     goes: bool,
     last: Option<Instant>,
 }
@@ -68,7 +61,6 @@ impl<M> Widget<M, Theme, Renderer> for Bed<'_, M> {
     fn layout(&mut self, tree: &mut Tree, r: &Renderer, limits: &layout::Limits) -> layout::Node {
         let (up, keys) = self.heights(tree.state.downcast_ref::<State>().at);
         let w = limits.max().width;
-        // The buttons keep their size, and are covered from below.
         let places = [(0.0, up + keys), (0.0, up), (0.0, self.row), (up, keys)];
         let nodes = self.parts.iter_mut().zip(&mut tree.children).zip(places);
         let nodes = nodes.map(|((e, t), (y, h))| {
@@ -147,7 +139,6 @@ impl<M> Widget<M, Theme, Renderer> for Bed<'_, M> {
             if i == 1 || i == 2 {
                 let row = Rectangle { height: up, ..layout.bounds() };
                 let Some(row) = row.intersection(viewport) else { continue };
-                // Only on its way it has to be cut off.
                 if up < self.row {
                     r.with_layer(row, |r| draw(r, &row));
                 } else {
@@ -176,7 +167,6 @@ impl<'a, M: 'a> From<Bed<'a, M>> for Element<'a, M> {
     }
 }
 
-/// Comes up from the lower edge of the window as far as `to` says: 0 is out of sight.
 pub struct Rise<'a, M> {
     inside: Element<'a, M>,
     height: f32,

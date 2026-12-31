@@ -1,7 +1,3 @@
-//! Duskytunes' browser. The daemon starts it when YouTube's scripts have to be run or somebody
-//! signs in, talks to it over stdin and stdout (`duskytunes_protocol::web`), and it leaves by
-//! itself soon after its last page has closed.
-
 mod login;
 
 use duskytunes_protocol::web::{Ask, Told, What};
@@ -13,19 +9,16 @@ use std::io::{BufRead, Write};
 use std::time::Duration;
 use webkit2gtk::{gio, WebView, WebViewExt};
 
-/// How long to stay open with nothing to do.
 const LINGER: Duration = Duration::from_secs(1);
 
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
     static LOGINS: Cell<usize> = const { Cell::new(0) };
-    /// Counts requests, to notice new ones while waiting to quit.
     static ASKED: Cell<u64> = const { Cell::new(0) };
 }
 
 fn main() {
     unsafe {
-        // Always quit together with the daemon, however it ended.
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
@@ -37,8 +30,6 @@ fn main() {
     // Nobody sees these pages, so screen readers do not need them. The accessibility bridge can
     // also crash.
     std::env::set_var("NO_AT_BRIDGE", "1");
-    // The browser used to be part of the daemon, and the Google sign-in is still stored under that
-    // name.
     glib::set_prgname(Some("duskytunesd"));
     if let Err(e) = gtk::init() {
         eprintln!("duskytunes-web: no display: {e}");
@@ -59,7 +50,6 @@ fn main() {
     gtk::main();
 }
 
-/// WebKit's own teardown aborts when it runs on another thread than its first page did.
 fn leave(code: i32) -> ! {
     let _ = std::io::stdout().flush();
     unsafe { libc::_exit(code) }
@@ -74,7 +64,6 @@ pub fn tell(id: u64, what: What) {
     }
 }
 
-/// Quits, unless a page is open or something new was asked.
 fn linger() {
     let asked = ASKED.get();
     glib::timeout_add_local_once(LINGER, move || {
@@ -135,7 +124,6 @@ fn value(res: Result<javascriptcore::Value, glib::Error>) -> What {
     }
 }
 
-/// A hidden page that runs `init` before anything else.
 fn page(html: &str, init: &str) -> WebView {
     use webkit2gtk::{
         UserContentInjectedFrames, UserContentManager, UserContentManagerExt, UserScript,
@@ -150,7 +138,6 @@ fn page(html: &str, init: &str) -> WebView {
         &[],
     ));
     let mut view = WebView::builder().user_content_manager(&ucm);
-    // All pages share one process, and nothing is kept for later.
     if let Some(other) = VIEWS.with_borrow(|v| v.values().next().cloned()) {
         view = view.related_view(&other);
     } else if let Some(context) = webkit2gtk::WebContext::default() {

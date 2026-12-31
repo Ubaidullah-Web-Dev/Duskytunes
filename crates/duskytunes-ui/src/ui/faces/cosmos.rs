@@ -1,6 +1,3 @@
-//! Cosmos: a clear night over an old star atlas. The song is a light that travels once around its
-//! cover, the next songs are planets on their way to the middle.
-
 use super::*;
 use crate::face::{ORBIT, ORBIT_BOLD, STARS};
 use crate::widgets::heavens::Heavens;
@@ -16,14 +13,12 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// Thin lines between things.
 fn hair(app: &App) -> Color {
     alpha(app.look.accent, 0.3)
 }
 fn inks(app: &App) -> [Color; 3] {
     [app.look.accent, app.look.p.ink, alpha(app.look.accent, 0.5)]
 }
-/// The stars and the band of light across the sky.
 fn lights(app: &App) -> [Color; 2] {
     let l = &app.look;
     let band = if l.paper_dark() {
@@ -49,13 +44,11 @@ pub fn sky(app: &App, live: bool) -> El<'_> {
         Page::Search | Page::Playlist | Page::Album => 0.45,
         _ => 0.34,
     };
-    // Dark stars on a pale sky are louder than the other way round.
     let bright = if app.look.paper_dark() { bright } else { bright * 0.72 };
     let sky = Heavens { at: (x, up), many: 0.78, band: 1.0, inks: lights(app), live, bright };
     sky.into()
 }
 
-/// A star, `r` from its middle to its points.
 pub fn star<'a>(r: f32, c: Color) -> El<'a> {
     let d = (r * 2.4).ceil();
     scene(Pic::Star, &[r, 0.0, 0.22], &[c, c]).size(d, d).into()
@@ -68,13 +61,11 @@ fn circle<'a>(d: f32, c: Color) -> El<'a> {
         .style(move |_| fill_style(Color::TRANSPARENT, line))
         .into()
 }
-/// A round picture with a thin ring around it, `d` wide with it.
 pub fn ringed<'a>(l: &Look, pic: impl Into<El<'a>>, d: f32, gap: f32) -> El<'a> {
     let line = iced::Border { color: alpha(l.accent, 0.8), width: 1.2, radius: (d / 2.0).into() };
     let paper = l.p.paper;
     container(pic).padding(gap).style(move |_| fill_style(paper, line)).into()
 }
-/// The double frame of a plate in an atlas.
 pub fn framed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     let c = l.accent;
     let inside =
@@ -83,7 +74,6 @@ pub fn framed<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
 }
 const FIGURES: usize = 16;
 thread_local! {
-    /// The constellations on the home page. A list opened from there has the same one.
     static SKY: std::cell::RefCell<Vec<(String, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 fn chart(app: &App, name: &str, w: f32, h: f32) -> Scene {
@@ -101,7 +91,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(STARS).size(43.0).line_height(1.1).color(app.look.p.ink).fill().into()
 }
 
-/// The dial. `n`: how many planets it has.
 fn dial<'a>(
     app: &'a App,
     radius: f32,
@@ -145,16 +134,13 @@ fn dial<'a>(
     }
     .into()
 }
-/// The largest dial that fits, as the radius of its cover and how thick its lines are.
 fn fits(w: f32, h: f32) -> (f32, f32) {
     let r = (w.min(h) / 4.74).clamp(38.0, 210.0);
     (r, (r / 166.0).clamp(0.45, 1.15))
 }
-/// The timeline on pages that all interfaces share.
 pub fn scale(app: &App, h: f32) -> El<'_> {
     seek(app, Rail::Ruler, h.min(56.0), inks(app))
 }
-/// While the video plays it has the place of the dial, with the scale below.
 fn screen(app: &App, w: f32) -> El<'_> {
     let t = top_song(app);
     let px = ((w - 20.0) / 1.42).max(120.0);
@@ -195,7 +181,6 @@ pub fn nav(app: &App) -> El<'_> {
             l.p.ink,
             go(app, page),
         );
-        // A small planet stands below the page that is open.
         let round = iced::Border { radius: 3.0.into(), ..Default::default() };
         let dot: El = if on {
             container(mark_of("nav", l.accent, round)).width(6).height(6).into()
@@ -249,7 +234,6 @@ fn hero(app: &App, full: f32, edge: f32) -> El<'_> {
     let plays = app.pb.now.is_some();
     let film = app.film.showing();
     let tall = full < 780.0;
-    // In a narrow window the dial leaves room for the words below it.
     let title = (w * 0.15).clamp(40.0, 96.0);
     let below = if tall { (room - 246.0 - title * 1.1).max(room * 0.42) } else { room - 8.0 };
     let (r, k) = fits(if tall { w } else { w * 0.55 }, below);
@@ -301,7 +285,6 @@ fn hero(app: &App, full: f32, edge: f32) -> El<'_> {
     }
 }
 
-/// How far down each cover of a row hangs.
 const HANGS: [f32; 8] = [16.0, 62.0, 0.0, 52.0, 8.0, 64.0, 12.0, 48.0];
 
 fn recent<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
@@ -348,7 +331,6 @@ fn mixes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 34.0)
 }
 
-/// Whom you hear most is a full moon, the others wane.
 fn moons<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     const DARK: [f32; 10] = [0.0, 0.1, 0.2, 0.31, 0.43, 0.55, 0.66, 0.76, 0.84, 0.9];
     let l = &app.look;
@@ -366,7 +348,6 @@ fn moons<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, 24.0, 20.0)
 }
 
-/// A row with a round cover, its name, and whom it is by.
 fn line<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let name = label(text(it, "title")).size(19.0).color(l.p.ink).fill();
@@ -381,7 +362,6 @@ fn line<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     column![r, hline(alpha(l.accent, 0.16))].into()
 }
 
-/// The moods as a map of stars. The chosen one stands in the middle.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let chosen = d.moods.iter().position(|m| m.1 == d.mood);
@@ -413,7 +393,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     const WAY: [usize; 12] = [9, 1, 8, 2, 10, 3, 7, 6, 0, 5, 11, 4];
     let h = (w * 0.62).clamp(330.0, 430.0);
     let n = d.moods.len().min(12);
-    // The chosen one changes places with the one in the middle.
     let mut order: Vec<usize> = (0..d.moods.len()).collect();
     order.truncate(n);
     if let Some(c) = chosen {
@@ -525,7 +504,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let (full, edge) = wide(app);
     let left_w = (full * 0.262).clamp(240.0, 420.0).round();
     let size = (left_w * 0.16).clamp(38.0, 66.0);
-    // The button below must be there without scrolling.
     let mut lines = 1;
     list.title.split_whitespace().fold(0.0, |x, word| {
         let long = word.chars().count() as f32 * size * 0.52;
@@ -636,12 +614,10 @@ pub fn search(app: &App) -> El<'_> {
     column![head, answer(app, (edge, edge), body)].into()
 }
 
-/// The best answer, on orbits of its own.
 fn best<'a>(app: &'a App, t: &Value, d: f32) -> El<'a> {
     let l = &app.look;
     let px = (d * 0.62).round();
     let mid = |x: El<'a>| -> El<'a> { iced::widget::center(x).width(d).height(d).into() };
-    // Two small stars on the outer orbit.
     let on = |deg: f32, r: f32| -> El<'a> {
         let a = deg.to_radians();
         let half = (r * 2.4).ceil() / 2.0;
@@ -707,7 +683,6 @@ pub fn player(app: &App) -> El<'_> {
     let t = top_song(app);
     let room = app.size.height - top();
     let film = app.film.showing();
-    // A window that is higher than wide has the dial above the words.
     let tall = full < 780.0;
     let title = (w * 0.14).clamp(36.0, 84.0);
     let (r, k) = if tall {

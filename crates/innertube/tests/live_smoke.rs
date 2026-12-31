@@ -1,14 +1,11 @@
-//! Live-YouTube extraction smoke test (network test policy). NOT in the default run:
-//!   cargo test -p innertube --features integration-tests -- --nocapture
 #![cfg(feature = "integration-tests")]
 
 use innertube::{
     find_format, AudioQuality, Clients, InnerTube, PlaylistSort, Session, STREAM_FALLBACK_ORDER,
 };
 
-const VIDEO_ID: &str = "xl9cFAOKg_Y"; // the id from the user's failing run
+const VIDEO_ID: &str = "xl9cFAOKg_Y";
 
-/// GET the first KB with the given UA — what mpv effectively does on load.
 async fn probe(url: &str, ua: Option<&str>) -> reqwest::StatusCode {
     let client = reqwest::Client::new();
     let mut req = client.get(url).header("Range", "bytes=0-1023");
@@ -58,9 +55,6 @@ async fn direct_clients_resolve_and_stream() {
     assert!(any_ok, "no direct client produced a playable (HTTP 2xx) stream URL");
 }
 
-/// Live regression for the "load more duplicates tracks" bug: an owned playlist's continuation
-/// embeds a nested duplicate renderer per row. Self-skips unless a real session is supplied:
-///   DUSKYTUNES_COOKIE=… DUSKYTUNES_VISITOR=… cargo test -p innertube --features integration-tests owned_continuation_not_doubled -- --ignored --nocapture
 #[tokio::test]
 #[ignore]
 async fn owned_continuation_not_doubled() {
@@ -84,7 +78,7 @@ async fn owned_continuation_not_doubled() {
         let Some(tok) = page.continuation.clone() else { continue };
         let cont = it.playlist_continuation(client, &tok).await.expect("continuation");
         if cont.items.is_empty() {
-            continue; // a suggestions carousel, not more tracks
+            continue;
         }
         checked += 1;
         let mut seen = std::collections::HashSet::new();
@@ -102,9 +96,6 @@ async fn owned_continuation_not_doubled() {
     eprintln!("verified {checked} track continuations, no doubling");
 }
 
-/// Issue #72: the library grids come back ~25 at a time, so a single browse truncated any bigger
-/// library. Asserts the grids page past one response, on an account that has more than one page.
-///   DUSKYTUNES_COOKIE=… DUSKYTUNES_VISITOR=… cargo test -p innertube --features integration-tests library_grids_page -- --ignored --nocapture
 #[tokio::test]
 #[ignore]
 async fn library_grids_page_past_the_first_response() {
@@ -139,14 +130,6 @@ async fn library_grids_page_past_the_first_response() {
     assert!(paged > 0, "no library grid exceeded one page — test this on a fuller account");
 }
 
-/// The playlist sort is YouTube's, not ours: the app asks for an order and renders what comes back
-/// (`PlaylistSort::params`). Those params are a protobuf literal copied out of YouTube's own menu,
-/// so this pins the half that moves under us — that they still sort, and that the menu still says
-/// which order the list is in and whether the choice can be written back.
-///
-/// Read-only on purpose. The write side (`playlist_set_sort`) changes a real playlist for every
-/// client on the account, so it is not something a test suite should do behind your back.
-///   DUSKYTUNES_COOKIE=… DUSKYTUNES_VISITOR=… cargo test -p innertube --features integration-tests playlist_sort -- --ignored --nocapture
 #[tokio::test]
 #[ignore]
 async fn playlist_sort_params_still_order_the_server_side_list() {
@@ -163,8 +146,6 @@ async fn playlist_sort_params_still_order_the_server_side_list() {
     let clients = Clients::bundled();
     let client = clients.get("WEB_REMIX").expect("WEB_REMIX client");
 
-    // Liked Music is the one list every account has, and YouTube sorts it without being asked to
-    // store anything on a playlist.
     let plain = it.playlist(client, "VLLM", None).await.expect("liked music");
     let menu = plain.sort_menu.clone().expect("Liked Music still offers a sort menu");
     assert!(!menu.editable, "Liked Music sorts through browse params, not a playlist edit");
@@ -183,23 +164,13 @@ async fn playlist_sort_params_still_order_the_server_side_list() {
     assert_ne!(titles(&asc), titles(&desc), "descending params must not return the same page");
     assert_ne!(titles(&asc), titles(&plain), "a title sort must not return the stored order");
 
-    // Put Liked Music back: asking for an order is what persists it on this one list.
     let restored = it.playlist(client, "VLLM", Some((PlaylistSort::Default, false))).await;
     assert!(restored.is_ok(), "failed to restore Liked Music to its stored order");
     eprintln!("title sort verified against {} tracks, Liked Music restored", plain.items.len());
 }
 
-/// Every surface has to hand the queue an artist that is a *name*. That string is the player bar,
-/// the OS media widget, Discord, and the Last.fm scrobble, so the two bad shapes are: nothing at all
-/// (YouTube ships the per-track artist column empty on single-artist albums, `"text": {}`, because
-/// the header names the artist) and a whole display subtitle ("Aqua • 1.7B views" off a song card).
-/// The unit tests pin how we parse a fixture; this pins the shape YouTube actually sends, which is
-/// the half that moves under us.
-///   cargo test -p innertube --features integration-tests every_surface -- --nocapture
 #[tokio::test]
 async fn every_surface_yields_a_scrobbleable_artist() {
-    /// Mirrors `lastfm::scrobbleable` plus the "•" tell: a real artist line separates collabs with
-    /// "&" or ",", never a bullet, so a bullet means a display string leaked into the field.
     fn bad(artist: &str) -> Option<&'static str> {
         match artist {
             a if a.trim().is_empty() => Some("no artist (would never scrobble)"),
@@ -224,8 +195,6 @@ async fn every_surface_yields_a_scrobbleable_artist() {
         }
     };
 
-    // Single-artist albums: the case that shipped broken. Compilations keep a per-row artist, so
-    // these are deliberately all one-artist records.
     for q in ["Rumours Fleetwood Mac", "Midnights Taylor Swift", "IGOR Tyler The Creator"] {
         let cards = it.search_cards(c, q, "albums").await.expect("album search");
         let Some(card) = cards.iter().find(|b| b.kind == "album") else {
@@ -240,8 +209,6 @@ async fn every_surface_yields_a_scrobbleable_artist() {
         }
     }
 
-    // Search rows, the up-next queue, and an artist page (top songs + every song card in its
-    // carousels, which is where the "• 1.7B views" strings came from).
     let songs = it.search_songs(c, "Barbie Girl Aqua").await.expect("search");
     for t in songs.items.iter().take(5) {
         checked += 1;
@@ -288,7 +255,6 @@ async fn rustypipe_url_is_fetchable() {
         innertube::rustypipe_fallback::resolve(VIDEO_ID, true).await.expect("rustypipe resolve");
     let bare = probe(&c.url, None).await;
     eprintln!("rustypipe itag {}: no-UA -> HTTP {bare}", c.itag);
-    // mpv sends its own libmpv UA by default; also probe with a browser-ish UA for comparison.
     let browser = probe(&c.url, Some("Mozilla/5.0 (X11; Linux x86_64)")).await;
     eprintln!("rustypipe itag {}: browser-UA -> HTTP {browser}", c.itag);
     assert!(
@@ -297,12 +263,6 @@ async fn rustypipe_url_is_fetchable() {
     );
 }
 
-/// Radio (browse parser) is a prefix convention plus one `/next` call, and every part of that is an
-/// assumption about YouTube's wire behaviour rather than something a fixture can prove. This
-/// checks the three the feature stands on:
-///   1. `RDAMVM<videoId>` returns a real queue, not just the seed song.
-///   2. `/next` accepts a radio playlist with **no** videoId (how artist radio has to be asked for).
-///   3. An artist page still carries a start-radio button to get that playlist id from.
 #[tokio::test]
 async fn radio_seeds_resolve() {
     let it = InnerTube::new(Session::default(), None).unwrap();
@@ -310,7 +270,6 @@ async fn radio_seeds_resolve() {
     let it = InnerTube::new(Session { visitor_data: vd, ..Session::default() }, None).unwrap();
     let client = Clients::bundled().get(innertube::METADATA_CLIENT).unwrap().clone();
 
-    // 1. Song radio.
     let song = it
         .next(&client, Some(VIDEO_ID), Some(&format!("RDAMVM{VIDEO_ID}")))
         .await
@@ -318,7 +277,6 @@ async fn radio_seeds_resolve() {
     eprintln!("RDAMVM{VIDEO_ID}: {} tracks", song.items.len());
     assert!(song.items.len() > 1, "song radio came back with only the seed");
 
-    // 2. + 3. Artist radio: the id off the page, then a videoId-less /next with it.
     let artist_id = song.items[0].artist_id.clone().expect("radio rows link their artist");
     let page = it.artist(&client, &artist_id).await.expect("artist page");
     let radio = page.radio_playlist_id.expect("artist header has no start-radio button");
@@ -327,7 +285,6 @@ async fn radio_seeds_resolve() {
     eprintln!("{radio}: {} tracks", artist_radio.items.len());
     assert!(artist_radio.items.len() > 1, "playlist-only /next returned nothing");
 
-    // 4. Album radio: `RDAMPL` over the album's *audio* playlist, again with no videoId.
     let album_id =
         song.items.iter().find_map(|i| i.album_id.clone()).expect("a radio row with an album");
     let album = it.album(&client, &album_id).await.expect("album page");
@@ -338,11 +295,6 @@ async fn radio_seeds_resolve() {
     assert!(album_radio.items.len() > 1, "album radio came back empty");
 }
 
-/// Issue #73: the Library's Songs tab is a plain browse of `FEmusic_liked_videos` read back through
-/// the playlist parser (that browseId is YouTube's own Library ▸ Songs, despite the name). Nothing
-/// else in the app touches it, so this is what says whether YouTube still answers it with a track
-/// shelf and a paging token.
-///   DUSKYTUNES_COOKIE=… DUSKYTUNES_VISITOR=… cargo test -p innertube --features integration-tests library_songs -- --ignored --nocapture
 #[tokio::test]
 #[ignore]
 async fn library_songs_browse_returns_tracks() {

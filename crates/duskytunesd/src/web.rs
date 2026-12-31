@@ -1,6 +1,3 @@
-//! The daemon's end of its browser: `JsBridge` and `LoginFlow` over a `duskytunes-web` process that
-//! is started on demand and leaves by itself when it has nothing left to do.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,17 +18,14 @@ pub struct Web {
 
 #[derive(Default)]
 struct Inner {
-    /// Lines for the process there is, if one is up.
     to: Option<mpsc::UnboundedSender<String>>,
     waiting: HashMap<u64, oneshot::Sender<What>>,
     labels: HashSet<String>,
-    /// Number of the current process, so a late message about an older one is ignored.
     round: u64,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Beside the daemon, as both are installed and built.
 fn program() -> PathBuf {
     if let Some(p) = std::env::var_os("DUSKYTUNES_WEB") {
         return p.into();
@@ -44,7 +38,6 @@ fn program() -> PathBuf {
 }
 
 impl Web {
-    /// Send one line, starting the browser if it is not there.
     fn send(&self, inner: &mut Inner, ask: &Ask) -> Result<(), String> {
         let line = serde_json::to_string(ask).map_err(|e| e.to_string())? + "\n";
         if let Some(to) = &inner.to {
@@ -86,7 +79,6 @@ impl Web {
                 if inner.round == round {
                     inner.to = None;
                     inner.labels.clear();
-                    // Dropping the sender tells everyone who is still waiting.
                     inner.waiting.clear();
                 }
             }
@@ -95,7 +87,6 @@ impl Web {
         Ok(())
     }
 
-    /// Ask and wait for the answer. `None` when the browser went away first.
     async fn ask(&self, ask: impl FnOnce(u64) -> Ask) -> Result<Option<What>, String> {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
@@ -110,7 +101,6 @@ impl Web {
             inner.waiting.insert(id, tx);
             inner.labels.extend(label);
         }
-        // If the caller gives up, remove its entry too.
         struct Forget<'a>(&'a Web, u64);
         impl Drop for Forget<'_> {
             fn drop(&mut self) {
@@ -124,7 +114,6 @@ impl Web {
     fn close(&self, label: &str) -> Option<oneshot::Receiver<What>> {
         let mut inner = self.inner.lock();
         inner.labels.remove(label);
-        // No process, no page.
         let to = inner.to.clone()?;
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let line = serde_json::to_string(&Ask::Drop { id, label: label.to_owned() }).ok()?;
@@ -160,7 +149,6 @@ impl JsBridge for Web {
             html: harness_html.to_owned(),
             init: init.clone(),
         };
-        // It may have been shutting down just as we asked, so try once more.
         if self.ask(built).await.map_err(JsError::Build)?.is_none()
             && self.ask(built).await.map_err(JsError::Build)?.is_none()
         {
@@ -218,7 +206,6 @@ impl JsSession for Session {
     }
 
     async fn call_async(&self, expr: &str, timeout: Duration) -> Result<Value, JsError> {
-        // The page stores its result, and we fetch it when it is ready.
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         self.eval(&format!(
             "(async()=>{{try{{window.__slots['{id}']={{ok:1,v:await ({expr})}};}}\
@@ -282,8 +269,6 @@ impl LoginFlow for Web {
 mod tests {
     use super::*;
 
-    /// Needs a display and a built `duskytunes-web`, named by `DUSKYTUNES_WEB`:
-    /// `cargo test -p duskytunesd -- --ignored js_round_trip`.
     #[tokio::test]
     #[ignore]
     async fn js_round_trip() {
@@ -298,7 +283,6 @@ mod tests {
         s.destroy();
         assert!(!s.exists());
         assert!(matches!(s.eval_json("1".into(), brief).await, Err(JsError::Gone(_))));
-        // It has quit by now and starts again when needed.
         tokio::time::sleep(Duration::from_secs(8)).await;
         assert!(web.inner.lock().to.is_none(), "still there with nothing to do");
         let s = web.create("t", page, "window.x=1;").await.unwrap();
@@ -310,10 +294,9 @@ mod tests {
     #[tokio::test]
     async fn a_browser_that_is_not_there_is_an_error_not_a_wait() {
         let mut web = Web::default();
-        // A process that exits at once covers every way starting it can fail.
         std::env::set_var("DUSKYTUNES_WEB", "/bin/true");
         let made = tokio::time::timeout(Duration::from_secs(5), web.create("t", "", "")).await;
-        assert!(matches!(made, Ok(Err(JsError::Build(_)))), "{:?}", made.map(|m| m.err()));
+        assert!(matches!(made, Ok(Err(JsError::Build(_)))), "{:?}", made.map(Result::err));
         std::env::remove_var("DUSKYTUNES_WEB");
         web = Web::default();
         web.reclaim("t").await;

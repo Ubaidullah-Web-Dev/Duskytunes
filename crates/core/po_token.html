@@ -5,7 +5,6 @@
      * Updated to fix JavaScript 'this' binding issues and match BgUtils v3.2.0 patterns.
      */
 
-    // Global state for BotGuard
     var bgVmFunctions = null;
     var bgVm = null;
     var bgProgram = null;
@@ -22,7 +21,6 @@
       if (!bgVm.a)
         throw new Error('[BotGuardClient]: Could not load program');
 
-      // Use explicit variable capture instead of 'this' to avoid binding issues
       var vmFunctionsCallback = function (
         asyncSnapshotFunction,
         shutdownFunction,
@@ -37,14 +35,12 @@
         };
       };
 
-      // Execute the BotGuard program
       try {
         bgVm.a(bgProgram, vmFunctionsCallback, true, undefined, function () {/** no-op */ }, [ [], [] ]);
       } catch (e) {
         throw new Error('[BotGuardClient]: Failed to execute program: ' + e.message);
       }
 
-      // Wait for vmFunctions to be populated (async callback)
       return new Promise(function (resolve, reject) {
         var attempts = 0;
         var maxAttempts = 10000; // 10 seconds at 1ms intervals
@@ -121,7 +117,6 @@
      */
     async function createPoTokenMinter(webPoSignalOutput, integrityToken) {
 
-      // Get the minter factory function from webPoSignalOutput
       var getMinter = webPoSignalOutput[0];
 
       if (!getMinter) {
@@ -132,12 +127,10 @@
         throw new Error('PMD:NotFunction - webPoSignalOutput[0] is not a function, got: ' + typeof getMinter);
       }
 
-      // Create the mint callback by passing the integrity token - THIS MUST ONLY HAPPEN ONCE!
-      // NOTE: getMinter() may return a Promise, so we await it
+      // Create the mint callback by passing the integrity token - this must happen only once
       var mintCallback;
       try {
         var minterResult = getMinter(integrityToken);
-        // Handle both sync and async getMinter
         if (minterResult && typeof minterResult.then === 'function') {
           mintCallback = await minterResult;
         } else {
@@ -155,7 +148,6 @@
         throw new Error('APF:NotFunction - mintCallback is not a function, got: ' + typeof mintCallback);
       }
 
-      // Store the minter globally for reuse
       poTokenMinter = mintCallback;
     }
 
@@ -171,12 +163,9 @@
         throw new Error('MNT:NotInit - poTokenMinter was not initialized. Call createPoTokenMinter first.');
       }
 
-      // Mint the token with the identifier
-      // NOTE: mintCallback() may return a Promise, so we await it
       var result;
       try {
         var mintResult = poTokenMinter(identifier);
-        // Handle both sync and async mintCallback
         if (mintResult && typeof mintResult.then === 'function') {
           result = await mintResult;
         } else {
@@ -194,7 +183,6 @@
         throw new Error('ODM:Invalid - result is not Uint8Array, got: ' + Object.prototype.toString.call(result));
       }
 
-      // Validate token size (expected 110-128 bytes per BgUtils documentation)
       if (result.length < 100 || result.length > 140) {
         console.warn('[obtainPoToken] Token size ' + result.length + ' bytes may be outside expected range (110-128)');
       }

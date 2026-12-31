@@ -1,6 +1,3 @@
-//! Something in a row that is only there while the pointer is over the row. It fades in where it
-//! stands. `always` keeps it, like the heart of a liked song.
-
 use super::fade::{Fade, EASY};
 use super::hover;
 use iced::advanced::layout::{self, Layout};
@@ -13,11 +10,9 @@ pub struct Shy<'a, M> {
     content: Element<'a, M>,
     always: bool,
     way: f32,
-    /// Seen while one points at the cover or at itself, and until this moment.
     cover: Option<Option<Instant>>,
 }
 
-/// `way`: how far to the right it starts.
 pub fn shy<'a, M>(content: impl Into<Element<'a, M>>, always: bool, way: f32) -> Shy<'a, M> {
     Shy { content: content.into(), always, way, cover: None }
 }

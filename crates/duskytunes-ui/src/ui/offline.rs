@@ -1,5 +1,3 @@
-//! The line at the top of the window while there is no internet.
-
 use super::kit::*;
 use crate::app::{App, Message, Page};
 use crate::face::{self, Face};
@@ -12,7 +10,6 @@ use serde_json::json;
 
 const H: f32 = 34.0;
 
-/// What the line takes away from the page.
 pub fn height(app: &App) -> f32 {
     if app.pb.offline {
         H
@@ -32,14 +29,11 @@ pub fn strip(app: &App) -> El<'_> {
         }
         Face::Arcade | Face::Cosmos | Face::Deco => (l.p.paper_lift, l.accent),
         Face::Summit => super::faces::summit::key(l),
-        // The keys are covered.
         Face::Piano => super::faces::piano::plate(l),
-        // A sign that says that nothing leaves today.
         Face::Departures => {
             let g = super::faces::departures::port(l);
             (g.sign, g.on_sign)
         }
-        // The red ball that says where not to swim.
         Face::Pool => {
             let g = super::faces::pool::basin(l);
             (g.line, iced::Color::WHITE)
@@ -47,13 +41,11 @@ pub fn strip(app: &App) -> El<'_> {
         Face::Gallery => (l.p.ink, l.p.paper),
         Face::Mercury => (l.p.ink, l.p.paper),
         Face::Dither => (l.p.ink, l.p.paper),
-        // Gone over with the coloured pencil.
         Face::Blueprint => (l.accent, l.on_accent(l.accent)),
         Face::Cards => {
             use super::faces::cards::{paper, red};
             (paper(l), red(l))
         }
-        // The yellow flag.
         Face::Prix => {
             let c = face::chord(&l.t, l.accent)[4];
             (c, face::on(c))

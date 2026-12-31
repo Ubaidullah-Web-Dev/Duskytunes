@@ -1,5 +1,3 @@
-//! The search page.
-
 use super::frame::vscroll;
 use super::home::{card, cards, page_width, section_head};
 use super::kit::*;
@@ -97,8 +95,6 @@ fn short(q: &str) -> String {
     }
 }
 
-/// Suggestions: favourite artists, then recent ones, then artists from Home. Never what was just
-/// searched.
 fn ideas(personal: &Value, shelves: &[Value], searched: &[String], most: usize) -> Vec<String> {
     let count = |a: &Value| a.get("count").and_then(Value::as_f64).unwrap_or(0.0);
     let mut played: Vec<&Value> = personal

@@ -1,6 +1,3 @@
-//! The interfaces. An interface decides layout, fonts and shapes, a skin decides colours. Lithic is
-//! the default. The others live in `ui/faces`.
-
 use crate::theme::{from_hsl, hex, luma, mix, to_hsl, AccentPolicy, Palette, Shape, Theme};
 use iced::font::{Style, Weight};
 use iced::{Color, Font};
@@ -41,9 +38,8 @@ use Face::*;
 static NOW: AtomicU8 = AtomicU8::new(0);
 
 pub fn now() -> Face {
-    // Per thread in tests, so they cannot disturb each other.
     #[cfg(test)]
-    return tests::WORN.with(|w| w.get());
+    return tests::WORN.with(std::cell::Cell::get);
     #[cfg(not(test))]
     Face::ALL[NOW.load(Ordering::Relaxed) as usize]
 }
@@ -79,66 +75,47 @@ pub const MINCHO: Font = Font::with_name("Dt Mincho");
 pub const MINCHO_BOLD: Font = face("Dt Mincho", Weight::ExtraBold);
 pub const BRUSH: Font = Font::with_name("Dt Brush");
 pub const SIGNS: Font = face("Dt Signs", Weight::Medium);
-/// Forum. Lithic has it too, so it is always there.
 pub const STARS: Font = Font::with_name("Forum");
-/// Handwriting and an old typewriter. Neither has a bold weight.
 pub const PEN: Font = Font::with_name("Dt Pen");
 pub const TYPED: Font = Font::with_name("Dt Typed");
-/// The letters over a theatre, and the ones on its programme.
 pub const MARQUEE: Font = Font::with_name("Dt Marquee");
 pub const DECO: Font = Font::with_name("Dt Deco");
 pub const DECO_BOLD: Font = face("Dt Deco", Weight::Semibold);
-/// Cut like the letters on old dials.
 pub const DIAL: Font = Font::with_name("Dt Dial");
-/// Fine hairlines and heavy stems, for titles and the ranks of cards, and what is read below them.
 pub const CARD: Font = face("Dt Card", Weight::Normal);
 pub const TABLE: Font = face("Dt Table", Weight::Normal);
-/// Written with a stencil, as on technical drawings.
 pub const PLAN: Font = Font::with_name("Dt Plan");
 pub const PLAN_BOLD: Font = Font::with_name("Dt Plan Bold");
-/// The words on the wall, and the ones on the little cards beside the pictures.
 pub const WALL: Font = face("Dt Wall", Weight::Normal);
 pub const LABEL: Font = face("Dt Label", Weight::Medium);
 pub const LABEL_BOLD: Font = face("Dt Label", Weight::Bold);
-/// Painted on the wall of a pool, and what is read beside it.
 pub const SWIM: Font = face("Dt Swim", Weight::Normal);
 pub const LANE: Font = face("Dt Lane", Weight::Medium);
 pub const LANE_BOLD: Font = face("Dt Lane", Weight::Bold);
-/// The letters of a split-flap board, and those on the signs below it.
 pub const FLAP: Font = face("Dt Flap", Weight::Bold);
 pub const GATE: Font = face("Dt Gate", Weight::Medium);
 pub const GATE_BOLD: Font = face("Dt Gate", Weight::Bold);
-/// Names over the mountain, and the words around them.
 pub const PEAK: Font = face("Dt Peak", Weight::ExtraBold);
 pub const TRAIL: Font = face("Dt Trail", Weight::Medium);
 pub const TRAIL_BOLD: Font = face("Dt Trail", Weight::Bold);
-/// What a mountain is painted with. Rope, jacket and flag have the colour of the accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Alp {
     pub sky: Color,
-    /// The sky at the horizon.
     pub low: Color,
-    /// Snow in the light and in the shade.
     pub lit: Color,
     pub shade: Color,
     pub rock: Color,
-    /// Snow on a page, and its lower side.
     pub snow: Color,
     pub snow_shade: Color,
     pub red: Color,
-    /// Clothes and poles, which are seen before the sky.
     pub cloth: Color,
-    /// Words on boards.
     pub dark: Color,
-    /// The helmet and the pack.
     pub warm: Color,
-    /// A line around the way, so that it is seen on snow and rock.
     pub halo: Color,
     pub track: Color,
     pub metal: Color,
     pub wood: Color,
     pub board: Color,
-    /// Maps, and the lines on them.
     pub map: Color,
     pub contour: Color,
     pub night: bool,
@@ -151,7 +128,6 @@ pub fn alp(paper: Color, ink: Color, accent: Color) -> Alp {
     let (h, s) = tint(one).or_else(|| tint(other)).map_or((0.6, 0.04), |c| (c.0, c.1.min(0.52)));
     let of = |k: f32, l: f32| from_hsl(h, s * k, l);
     let (ah, as_, _) = to_hsl(accent);
-    // Beside red it is yellow, and otherwise a colour from the other side.
     let away = if (0.09..0.92).contains(&ah) { 0.5 } else { 0.105 };
     let warm = match as_ < 0.12 {
         true => hex("#f0a62e"),
@@ -204,28 +180,21 @@ pub fn alp(paper: Color, ink: Color, accent: Color) -> Alp {
         }
     }
 }
-/// The name on the fallboard, and the words around it.
 pub const GRAND: Font = face("Dt Grand", Weight::Normal);
 pub const SCORE: Font = face("Dt Score", Weight::Medium);
 pub const SCORE_BOLD: Font = face("Dt Score", Weight::Bold);
-/// What a grand piano is made of. Its brass has the colour of the accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grand {
     pub lacquer: Color,
-    /// The light in it.
     pub gloss: Color,
-    /// The fallboard and the music stand.
     pub wood: Color,
     pub brass: Color,
     pub on_brass: Color,
-    /// The same colour, to be read on lacquer.
     pub bright: Color,
     pub felt: Color,
     pub ivory: Color,
     pub ebony: Color,
-    /// The part of the line that is still to come.
     pub track: Color,
-    /// Sheets of music, and what is printed on them.
     pub paper: Color,
     pub print: Color,
     pub night: bool,
@@ -234,15 +203,12 @@ pub fn grand(paper: Color, ink: Color, accent: Color) -> Grand {
     use crate::theme::{from_hsl, to_hsl};
     let night = luma(paper) < luma(ink);
     let (h, s, _) = to_hsl(accent);
-    // Without a colour it is silver.
     let brass = if s < 0.12 {
         hex("#b9b6b0")
     } else {
-        // Yellow and green look bright much sooner than blue does.
         let light = if (0.07..0.5).contains(&h) { 0.6 } else { 0.68 };
         from_hsl(h, s.clamp(0.42, 0.7), if night { light } else { light - 0.06 })
     };
-    // Felt is red below brass, and otherwise a deep tone of the same colour.
     let felt = if s < 0.12 || (0.05..0.17).contains(&h) {
         hex("#8e1626")
     } else {
@@ -272,14 +238,11 @@ pub fn grand(paper: Color, ink: Color, accent: Color) -> Grand {
         night,
     }
 }
-/// What an airport is made of. Its signs have the colour of the accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Airport {
     pub sign: Color,
     pub on_sign: Color,
-    /// The same colour, to be read on what is dark.
     pub bright: Color,
-    /// The board, its frame, its flaps, and what is between them.
     pub board: Color,
     pub frame: Color,
     pub upper: Color,
@@ -287,16 +250,13 @@ pub struct Airport {
     pub gap: Color,
     pub letter: Color,
     pub asphalt: Color,
-    /// What is painted on it.
     pub line: Color,
     pub plane: Color,
-    /// The gaps in the wall, and the daylight on it.
     pub joint: Color,
     pub day: Color,
     pub steel: Color,
     pub rubber: Color,
     pub cabin: Color,
-    /// Boarding passes, and what is printed on them.
     pub paper: Color,
     pub print: Color,
     pub night: bool,
@@ -305,11 +265,9 @@ pub fn airport(paper: Color, ink: Color, accent: Color) -> Airport {
     use crate::theme::{from_hsl, to_hsl};
     let night = luma(paper) < luma(ink);
     let (h, s, _) = to_hsl(accent);
-    // Signs are yellow, unless the accent says otherwise.
     let sign = if s < 0.12 {
         hex("#f5c518")
     } else {
-        // Yellow and green look bright much sooner than blue does.
         let light = if (0.1..0.5).contains(&h) { 0.53 } else { 0.62 };
         from_hsl(h, s.clamp(0.72, 0.92), light)
     };
@@ -345,20 +303,16 @@ pub fn airport(paper: Color, ink: Color, accent: Color) -> Airport {
         night,
     }
 }
-/// What a swimming pool is made of. The water has the colour of the accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Basin {
     pub water: Color,
     pub deep: Color,
-    /// The lines on its ground, and the light on them.
     pub line: Color,
     pub light: Color,
-    /// The gaps between the stones beside it, and the white ones at its edge.
     pub joint: Color,
     pub edge: Color,
     pub red: Color,
     pub white: Color,
-    /// What is loud on the water.
     pub sun: Color,
     pub shade: Color,
     pub skin: Color,
@@ -370,7 +324,6 @@ pub fn basin(paper: Color, ink: Color, accent: Color) -> Basin {
     let night = luma(paper) < luma(ink);
     let turquoise = hex("#1298bf");
     let (h, s, _) = to_hsl(accent);
-    // Nobody swims in brown or red water. Such an accent goes into the rope instead.
     let warm = !(0.23..0.94).contains(&h);
     let own = if s < 0.12 || warm { turquoise } else { from_hsl(h, s.clamp(0.5, 0.86), 0.42) };
     let own = mix(own, turquoise, 0.18);
@@ -403,7 +356,6 @@ pub fn basin(paper: Color, ink: Color, accent: Color) -> Basin {
         night,
     }
 }
-/// The little card beside a picture.
 pub fn label_card(paper: Color, ink: Color, accent: Color) -> Color {
     if luma(paper) < luma(ink) {
         mix(paper, ink, 0.13)
@@ -411,7 +363,6 @@ pub fn label_card(paper: Color, ink: Color, accent: Color) -> Color {
         hall(paper, ink, accent).mat
     }
 }
-/// How bright a lamp is that is switched on at 0 and burns at 1.
 pub fn flicker(t: f32) -> f32 {
     let on = |from: f32, over: f32| {
         let u = ((t - from) / over).clamp(0.0, 1.0);
@@ -419,17 +370,13 @@ pub fn flicker(t: f32) -> f32 {
     };
     (0.62 * on(0.0, 0.16) - 0.4 * on(0.18, 0.1) + 0.78 * on(0.3, 0.5)).clamp(0.0, 1.0)
 }
-/// What a museum is made of, out of the colours of the page.
 #[derive(Debug, Clone, Copy)]
 pub struct Hall {
-    /// The wood of the frames, and the paper around the pictures in them.
     pub frame: Color,
     pub mat: Color,
-    /// The boards of the floor, and the white one along the wall.
     pub floor: Color,
     pub board: Color,
     pub light: Color,
-    /// The dark and the bright side of brass.
     pub brass: [Color; 2],
     pub shade: Color,
 }
@@ -454,7 +401,6 @@ pub fn hall(paper: Color, ink: Color, accent: Color) -> Hall {
         Hall {
             frame: mix(ink, Color::BLACK, 0.1),
             mat: mix(paper, Color::WHITE, 0.86),
-            // Pale, so that keys and small words on it are easy to see.
             floor: mix(mix(paper, oak, 0.74), Color::WHITE, 0.3),
             board: mix(paper, Color::WHITE, 0.72),
             light: mix(warm, Color::WHITE, 0.3),
@@ -463,28 +409,22 @@ pub fn hall(paper: Color, ink: Color, accent: Color) -> Hall {
         }
     }
 }
-/// Wide and heavy, for names, and a little lighter for headings.
 pub const CHROME: Font = face("Dt Chrome", Weight::ExtraBold);
 pub const CHROME_LIGHT: Font = face("Dt Chrome", Weight::Bold);
-/// The dark and the bright side of polished metal. It takes on a little of the colour around it.
 pub fn metal(accent: Color) -> [Color; 2] {
     let (r, g, b) = (accent.r, accent.g, accent.b);
     let strong = r.max(g).max(b) - r.min(g).min(b);
     let dark = crate::theme::mix(Color::from_rgb8(8, 9, 14), accent, 0.42 * strong);
     [dark, crate::theme::mix(Color::WHITE, accent, 0.3 * strong)]
 }
-/// Large titles with fine ends, and quiet words beside them.
 pub const GRAIN: Font = Font::with_name("Dt Grain");
 pub const SHADE: Font = face("Dt Shade", Weight::Medium);
 pub const SHADE_BOLD: Font = face("Dt Shade", Weight::Semibold);
-/// The narrow letters of start numbers and timing screens.
 pub const RACE: Font = face("Dt Race", Weight::Medium);
 pub const RACE_BOLD: Font = face("Dt Race", Weight::Semibold);
 pub const RACE_LOUD: Font =
     Font { weight: Weight::ExtraBold, style: Style::Italic, ..Font::with_name("Dt Race") };
-/// Tall and narrow, as on film posters.
 pub const TITLE: Font = Font::with_name("Dt Title");
-/// The plain letters every old computer had. The clock of the player has those of the arcade.
 pub const SYSTEM: Font = Font::with_name("Dt System");
 pub const SYSTEM_BOLD: Font = face("Dt System", Weight::Bold);
 pub const ORBIT: Font = Font::with_name("Dt Orbit");
@@ -560,7 +500,6 @@ impl Face {
             Summit => "Summit",
         }
     }
-    /// What it draws to the sound on its home page.
     pub fn picture(self) -> &'static str {
         match self {
             Lithic => "",
@@ -751,8 +690,6 @@ impl Face {
         })
     }
 
-    /// Corner radius for buttons and covers, then for large boxes. Negative means the corner is
-    /// cut.
     pub fn corners(self) -> Option<(f32, f32)> {
         Some(match self {
             Lithic => return None,
@@ -789,10 +726,7 @@ impl Face {
         matches!(self, Lithic | Glass | Arcade | Cosmos | Deco | Cinema | Chrono)
     }
     pub fn colours(self, dark: bool) -> Option<Palette> {
-        // In order: background, raised background, text, quiet text, buttons, text on buttons,
-        // accent.
         let (day, night) = match self {
-            // Limestone and terracotta by day, basalt and bronze by night.
             Lithic => (
                 ["#e8e3d8", "#f4f0e7", "#24201a", "#665e52", "#3a342b", "#f4f0e7", "#9c4f28"],
                 ["#131315", "#1d1d20", "#ebe6da", "#a39c8e", "#ebe6da", "#131315", "#cfa66a"],
@@ -829,82 +763,66 @@ impl Face {
                 ["#f6f5f0", "#ffffff", "#15171a", "#666a70", "#15171a", "#f6f5f0", "#e1251b"],
                 ["#0f1114", "#1b1e23", "#f4f3ee", "#a3a7ad", "#f4f3ee", "#0f1114", "#ff4a3d"],
             ),
-            // An old atlas by day.
             Cosmos => (
                 ["#e6ebf4", "#f5f8fc", "#141c3a", "#56608a", "#8c5f16", "#ffffff", "#8c5f16"],
                 ["#0a1024", "#121a38", "#f4ead4", "#9aa2c0", "#d8b46c", "#0a1024", "#d8b46c"],
             ),
-            // Squared paper by day, by night an album with black pages and white pencil.
             Scrapbook => (
                 ["#f3ecdc", "#fffdf7", "#2b2724", "#6f665b", "#d8402f", "#ffffff", "#d8402f"],
                 ["#1e1b19", "#2b2724", "#f4ecdb", "#b0a698", "#ee6a55", "#1e1b19", "#ee6a55"],
             ),
-            // The house by day, and with the lights out.
             Deco => (
                 ["#f3ead4", "#fcf6e8", "#14241e", "#5f5f4c", "#8a6116", "#ffffff", "#8a6116"],
                 ["#0c1210", "#15211c", "#f5ecd6", "#a5a38d", "#d9b562", "#0c1210", "#d9b562"],
             ),
-            // White fields in grey windows, and the same with the lamp switched off.
             Desktop => (
                 ["#ffffff", "#c6c4be", "#111111", "#4b4945", "#122a7c", "#ffffff", "#122a7c"],
                 ["#1a1b1e", "#3b3d42", "#efede7", "#b3b1ab", "#8fb0ff", "#10131c", "#8fb0ff"],
             ),
-            // The foyer by day, and the hall when the lights are out.
             Cinema => (
                 ["#ece6da", "#f8f4eb", "#17130f", "#655b4f", "#17130f", "#f8f4eb", "#ab4517"],
                 ["#0a0908", "#191613", "#f3ead8", "#a89d8b", "#f3ead8", "#0a0908", "#f0935a"],
             ),
-            // Blued steel on a silver dial by day, rose gold on slate by night.
             Chrono => (
                 ["#e9e7e2", "#f6f4ef", "#1d242c", "#5a626b", "#1d4a8c", "#ffffff", "#1d4a8c"],
                 ["#1a2027", "#252d37", "#f2ede2", "#a3a9ae", "#e0b983", "#1a2027", "#e0b983"],
             ),
-            // The programme of a race, and the track under lamps.
             Prix => (
                 ["#f1efe9", "#fbfaf6", "#15161a", "#5d5f66", "#d8430a", "#ffffff", "#d8430a"],
                 ["#121317", "#1e2026", "#f3f1eb", "#a2a4ab", "#ff6a24", "#14151a", "#ff6a24"],
             ),
-            // A pale cloth, and a blue one in the evening.
             Cards => (
                 ["#dde4ef", "#f8fafd", "#17203a", "#56607a", "#b51f2e", "#ffffff", "#b51f2e"],
                 ["#1a2a56", "#243870", "#f6f0e3", "#b4bacb", "#f25d68", "#1c0b14", "#f25d68"],
             ),
-            // Drawing paper and a red pencil, and white lines on blue in the evening.
             Blueprint => (
                 ["#f1f5fb", "#ffffff", "#143c86", "#51699a", "#c8401c", "#ffffff", "#c8401c"],
                 ["#17479e", "#123c89", "#f2f7ff", "#a9c4ee", "#ffd84d", "#10244a", "#ffd84d"],
             ),
-            // A clear morning in the snow, and the hour after the sun has gone.
             Summit => (
                 ["#eef1f5", "#fbfcfe", "#13233a", "#4a5a72", "#bf2f1c", "#ffffff", "#bf2f1c"],
                 ["#0b1424", "#162238", "#e9eff7", "#a2b0c5", "#ff7b5c", "#230b06", "#ff7b5c"],
             ),
-            // White lacquer by day, and black lacquer in the evening.
             Piano => (
                 ["#efece6", "#fbf9f5", "#1b1815", "#5e564d", "#855817", "#ffffff", "#855817"],
                 ["#0b0a0b", "#1a1719", "#f3ecdf", "#aca395", "#d8b06a", "#17130c", "#d8b06a"],
             ),
-            // The hall of an airport by day, and at night when only the signs are lit.
             Departures => (
                 ["#dedbd3", "#f3f1ec", "#1c1d20", "#56575a", "#785c00", "#ffffff", "#785c00"],
                 ["#17191c", "#22252a", "#f1efe9", "#a7a9ab", "#f5c518", "#17181a", "#f5c518"],
             ),
-            // Warm stone around the water, and the same place in the evening.
             Pool => (
                 ["#e9dfcb", "#f8f3e8", "#1f2a2e", "#5a6062", "#0a6488", "#ffffff", "#0a6488"],
                 ["#141d23", "#1f2b33", "#eef4f5", "#a3b3ba", "#5cc8e6", "#05222e", "#5cc8e6"],
             ),
-            // A plastered wall by day, and after closing time when only the lamps are on.
             Gallery => (
                 ["#d3cdc2", "#f7f5f0", "#24211d", "#544e45", "#8f3220", "#ffffff", "#8f3220"],
                 ["#211e1b", "#302b27", "#f1ece1", "#aca499", "#e87b60", "#1c0d08", "#e87b60"],
             ),
-            // A bright studio, and the same one with its lamps off.
             Mercury => (
                 ["#e4e6ea", "#f1f2f5", "#14161b", "#5a5e69", "#34437a", "#ffffff", "#34437a"],
                 ["#0c0d11", "#181a20", "#eceef3", "#9a9fab", "#b9c6f0", "#0c0f1c", "#b9c6f0"],
             ),
-            // Newsprint, and a dark screen with warm dots.
             Dither => (
                 ["#ece8dd", "#f7f4ec", "#16130f", "#5c564c", "#b83a1b", "#ffffff", "#b83a1b"],
                 ["#0e0d0f", "#1a191b", "#ece6d8", "#a39d92", "#ef6a4c", "#150a07", "#ef6a4c"],
@@ -939,7 +857,6 @@ pub enum Wear {
     Own { dark: bool },
 }
 
-/// All colours of an interface besides its palette.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tones {
     pub chord: [Color; 6],
@@ -950,13 +867,10 @@ impl Tones {
     pub fn usual(t: &Theme, accent: Color) -> Tones {
         Tones { chord: usual_chord(t, accent), holds: usual_containers(t, accent) }
     }
-    /// The same colours turned until they match a cover. How bright each is stays as it was, but
-    /// they come closer together, or half of them would have nothing to do with the cover.
     pub fn of_cover(t: &Theme, accent: Color, second: Option<Color>) -> Tones {
         let (h, s, _) = to_hsl(accent);
         let own = usual_chord(t, accent);
         let first = to_hsl(own[0]).0;
-        // The lines of a map must be told apart.
         let near = if now() == Metro { 0.75 } else { 0.2 };
         let mut chord = own.map(|c| {
             let (own_h, own_s, l) = to_hsl(c);
@@ -967,7 +881,6 @@ impl Tones {
         let strong = to_hsl(second.unwrap_or(accent)).1.clamp(0.45, 0.85);
         chord[1] = from_hsl(beside, strong, to_hsl(own[1]).2);
         if now() == Comic {
-            // Its loudest colour stands on the first one, in titles too.
             chord[1] = from_hsl(h, 0.88, to_hsl(own[1]).2);
             chord[2] = from_hsl(beside, 0.92, 0.66);
         }
@@ -995,7 +908,6 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
         return match now() {
             Glass => ["#ff3d81", "#7b3cff", "#ff9a3d", "#2f5bff", "#e23b9c", "#7b3cff"],
             Material => ["#6b3fa0", "#a03f6b", "#3f6ba0", "#a0703f", "#3f8f7a", "#8a4fc0"],
-            // Red, blue, yellow, green, orange and violet line.
             Metro if t.paper_dark() => {
                 ["#ff4a3d", "#4a90ff", "#ffc62e", "#22b573", "#ff8a2b", "#b678dc"]
             }
@@ -1004,77 +916,62 @@ fn usual_chord(t: &Theme, accent: Color) -> [Color; 6] {
                 ["#d8b46c", "#6f88dc", "#e8d3a0", "#7fc0b4", "#e09a80", "#b49ae0"]
             }
             Cosmos => ["#8c5f16", "#4a63b8", "#b98a3c", "#2f7f74", "#b0573c", "#6f55a8"],
-            // Red pen, blue pen, yellow marker, and tape in mint, pink and sky blue.
             Scrapbook if t.paper_dark() => {
                 ["#ee6a55", "#86a2ff", "#f6cf4a", "#8fd3b6", "#f3a0b2", "#9cc2ee"]
             }
             Scrapbook => ["#d8402f", "#2747c8", "#f6cf4a", "#8fcfb4", "#f3a0b2", "#9cc2ee"],
-            // Gold, emerald, burgundy, sapphire, copper and ivory.
             Deco if t.paper_dark() => {
                 ["#d9b562", "#2f9a7c", "#c25466", "#4f86c6", "#d98a55", "#f0e3bd"]
             }
             Deco => ["#8a6116", "#1d6b55", "#8c2f3f", "#2a5488", "#a5552c", "#6d6a3a"],
-            // The bars of the windows, the wall, folders, red, the lamps and glass.
             Desktop if t.paper_dark() => {
                 ["#8fb0ff", "#1f7a78", "#f2c44f", "#e0664c", "#5fe08a", "#9cc7ea"]
             }
             Desktop => ["#122a7c", "#1f7a78", "#f7ce57", "#c8553d", "#46e07a", "#9fc9ea"],
-            // Orange and teal as films are graded, then the inks of posters.
             Cinema if t.paper_dark() => {
                 ["#f0935a", "#4fa6a4", "#dcae4b", "#7288c4", "#cf5a4a", "#8f9aa3"]
             }
             Cinema => ["#ab4517", "#1f6e6d", "#a8761a", "#2c3f74", "#93261c", "#4c565e"],
-            // Rose gold, then the lacquers dials are made in, and silver.
             Chrono if t.paper_dark() => {
                 ["#e0b983", "#6f9be0", "#cf6a68", "#6fae8c", "#d98f62", "#c5ccd4"]
             }
             Chrono => ["#1d4a8c", "#9a6a24", "#8f2f35", "#2f6650", "#a4552c", "#56606b"],
-            // The chips on the table.
             Cards if t.paper_dark() => {
                 ["#f25d68", "#e8c57c", "#8fb4f6", "#7fcfae", "#d7a2e8", "#c9cedb"]
             }
             Cards => ["#b51f2e", "#8a6414", "#2a55ab", "#1f7355", "#7a3c94", "#4d566e"],
-            // Coloured pencils that can be seen on blue, and those for white paper.
             Blueprint if t.paper_dark() => {
                 ["#ffd84d", "#8fd3ff", "#ff9d7a", "#a5e6b4", "#f0b3e6", "#dfe8f7"]
             }
             Blueprint => ["#c8401c", "#143c86", "#a8650b", "#1d7550", "#8a3a86", "#4c6284"],
-            // Jackets, tents and ropes.
             Summit if t.paper_dark() => {
                 ["#ff7b5c", "#7fb8e6", "#f0bd5c", "#8ccf9a", "#c3a3e0", "#a9b9cb"]
             }
             Summit => ["#bf2f1c", "#1f5f8f", "#8a6210", "#35683f", "#6b4a86", "#52637a"],
-            // Brass, felt, and the covers of old scores.
             Piano if t.paper_dark() => {
                 ["#d8b06a", "#d0705f", "#93adc8", "#a3bb8e", "#caa0b6", "#c2a68c"]
             }
             Piano => ["#855817", "#8e1626", "#33536f", "#4b683b", "#7a3f5c", "#6a4a2f"],
-            // What people travel with.
             Departures if t.paper_dark() => {
                 ["#f5c518", "#7fb4d9", "#e8836a", "#8fc09a", "#d9a86c", "#b9b3d6"]
             }
             Departures => ["#785c00", "#24557a", "#a63d28", "#2f6a4a", "#8a5227", "#554c82"],
-            // Towels in the sun.
             Pool if t.paper_dark() => {
                 ["#5cc8e6", "#ff7a5e", "#f3c862", "#7fd0ae", "#ffa27a", "#9db4f0"]
             }
             Pool => ["#0a6488", "#c93a24", "#b07a12", "#2c7a62", "#c2603a", "#3a4f8f"],
-            // The paints of an old master.
             Gallery if t.paper_dark() => {
                 ["#e87b60", "#d9b36a", "#8fb3c7", "#a9ba86", "#cf9db0", "#c9b79c"]
             }
             Gallery => ["#8f3220", "#7a5716", "#2c566e", "#4a5f2c", "#7a3f58", "#5f5140"],
-            // What thin oil shines like.
             Mercury if t.paper_dark() => {
                 ["#b9c6f0", "#9fd3d6", "#e3c49a", "#d5a9c8", "#a9b6c9", "#c4b5ee"]
             }
             Mercury => ["#34437a", "#2c6a70", "#7d5a24", "#82426d", "#4b5970", "#5b4a94"],
-            // The inks of a small press.
             Dither if t.paper_dark() => {
                 ["#ef6a4c", "#e8c26a", "#7fb3c9", "#9fc08a", "#c79ad0", "#ece6d8"]
             }
             Dither => ["#b83a1b", "#8a6210", "#2a6480", "#44682f", "#7a4488", "#57514a"],
-            // The colours of the teams.
             Prix if t.paper_dark() => {
                 ["#ff6a24", "#5b93f5", "#2bb8a4", "#f0525e", "#f3b61f", "#a98bf0"]
             }
@@ -1121,21 +1018,14 @@ pub fn on(c: Color) -> Color {
     }
 }
 
-/// A radius our box shader draws as a corner with a step, a square of `cut` pixels. See
-/// `rounded_box_sdf` in vendor/iced_wgpu.
 pub const fn steps(cut: f32) -> f32 {
     1.0e6 + cut
 }
-/// Radii that give a box the edges of an old window: standing out, pressed in, a field to write in, a
-/// groove. The border says how thick the lines are (0 for none), its colour does not matter.
-/// See `bevelled` in vendor/iced_wgpu.
 pub const RAISED: f32 = 3.0e6 + 8.0;
 pub const SUNK: f32 = 3.0e6 + 16.0;
 pub const FIELD: f32 = 3.0e6 + 24.0;
 pub const GROOVE: f32 = 3.0e6 + 32.0;
 
-/// A radius our box shader draws as a scalloped circle with `n` waves, `deep` percent deep. See
-/// `rounded_box_sdf` in vendor/iced_wgpu.
 pub fn lobes(n: f32, deep: f32) -> iced::border::Radius {
     const FLAG: f32 = 1.0e6;
     iced::border::Radius {
@@ -1146,14 +1036,12 @@ pub fn lobes(n: f32, deep: f32) -> iced::border::Radius {
     }
 }
 
-/// Reads fonts where they lie in the program. iced would copy them first.
 pub fn read_fonts(all: &[&'static [u8]]) {
     use iced_wgpu::graphics::text::{cosmic_text::fontdb::Source, font_system};
     let mut fonts = font_system().write().expect("nothing fails while it holds the fonts");
     for b in all {
         fonts.raw().db_mut().load_font_source(Source::Binary(std::sync::Arc::new(*b)));
     }
-    // Nothing, but it tells iced that there are new ones.
     fonts.load_font(Vec::new().into());
 }
 

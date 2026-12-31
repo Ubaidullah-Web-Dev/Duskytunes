@@ -1,11 +1,7 @@
-//! The mini players of the other interfaces. The layout follows the window: one column, two columns
-//! when wide, and a slim bar when low.
-
 use super::*;
 use crate::ui::mini::{View, M};
 use iced::widget::column;
 
-/// Below this height the song gets a line instead of a picture.
 const LOW: f32 = 300.0;
 const WIDE: f32 = 580.0;
 pub const TOOLS: f32 = 40.0;
@@ -14,12 +10,10 @@ fn inks(app: &App) -> [Color; 3] {
     let l = &app.look;
     let ink = match face::now() {
         Face::Material => face::on(face::containers(&l.t, l.accent)[0]),
-        // Out on the asphalt.
         Face::Departures => {
             let l = departures::outside(l);
             return [l.p.ink, l.accent, l.p.ink_dim];
         }
-        // Everything is in the water.
         Face::Pool => {
             let g = pool::basin(l);
             return [g.white, g.sun, alpha(g.white, 0.84)];
@@ -33,7 +27,6 @@ fn line(app: &App, h: f32) -> El<'_> {
     let [ink, hot, _] = inks(app);
     line_on(app, h, ink, hot, app.look.p.paper)
 }
-/// The timeline of the interface on some other ground.
 pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'_> {
     let c = face::chord(&app.look.t, app.look.accent);
     let (rail, inks) = match face::now() {
@@ -91,7 +84,6 @@ pub fn line_on(app: &App, h: f32, ink: Color, hot: Color, ground: Color) -> El<'
     seek(app, rail, h, inks)
 }
 
-/// The small buttons, as many as fit in `w`.
 pub fn tools<'a>(app: &'a App, view: Option<View>, w: f32) -> El<'a> {
     let [ink, hot, quiet] = inks(app);
     let pb = &app.pb;
@@ -147,7 +139,6 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
             toggle_play(),
         )
     } else {
-        // The gold of Deco brings its own shades, and cards are white.
         let own = (!matches!(face::now(), Face::Deco | Face::Cards | Face::Blueprint))
             .then(|| (hot, app.look.on_accent(hot)));
         let own = match face::now() {
@@ -157,7 +148,6 @@ fn keys<'a>(app: &App, big: f32) -> El<'a> {
             Face::Departures => Some(departures::key(&app.look)),
             _ => own,
         };
-        // Its marks reach further out than a button does.
         let big = if face::now() == Face::Blueprint { big * 0.92 } else { big };
         sealed(&app.look, name, big, own, toggle_play())
     };
@@ -181,7 +171,6 @@ fn cut(px: f32) -> iced::border::Radius {
     }
 }
 
-/// The cover of a small player. On the white of its photo in Scrapbook.
 fn held<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
     if face::now() == Face::Deco && !app.film.showing() {
         return deco::framed_now(app, name, art, px);
@@ -231,7 +220,6 @@ fn names<'a>(app: &App, size: f32) -> El<'a> {
     column![title, label(t.by).size(by).color(quiet).fill()].spacing(3).width(Fill).into()
 }
 
-/// How tall a song in the queue is.
 pub const MINI_ROW: f32 = 54.0;
 
 fn queue(app: &App, h: f32) -> El<'_> {
@@ -408,7 +396,6 @@ pub fn view<'a>(app: &'a App, m: &'a Mini) -> El<'a> {
     stack![ground(app, s), body].width(Fill).height(Fill).into()
 }
 
-/// The hairlines of the magazine's headlines are too thin to be seen this small.
 fn title_font() -> Font {
     match face::now() {
         Face::Magazine => face::DIDONE,
@@ -416,7 +403,6 @@ fn title_font() -> Font {
     }
 }
 
-/// The line that is being sung, for the free place in the middle of a wide player.
 fn singing(app: &App, h: f32) -> Option<El<'_>> {
     if !app.lyrics.synced() || app.lyrics.song.lines.is_empty() {
         return None;
@@ -437,7 +423,6 @@ fn singing(app: &App, h: f32) -> Option<El<'_>> {
     Some(container(words).height(h).center_x(Fill).align_y(Center).into())
 }
 
-/// Song line and timeline side by side with the names and buttons.
 fn between(app: &App) -> El<'_> {
     let [_, _, quiet] = inks(app);
     let pb = &app.pb;
@@ -448,8 +433,6 @@ fn between(app: &App) -> El<'_> {
     column![].push(singing(app, 28.0)).push(track).width(Fill).into()
 }
 
-/// Nearly square and small: cover and names above, the line being sung, then timeline and buttons
-/// over the whole width.
 fn close(app: &App, s: Size, edge: f32) -> El<'_> {
     const LINE: f32 = 22.0;
     const SUNG: f32 = 32.0;
@@ -530,7 +513,6 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
         }
         c.spacing(4).into()
     } else if h >= 108.0 && space_w < 330.0 {
-        // The buttons go down to the timeline, or next to them nothing is left for the title.
         let less = matches!(
             face::now(),
             Face::Cinema
@@ -548,7 +530,6 @@ fn low<'a>(app: &'a App, m: &Mini, edge: f32) -> El<'a> {
             .into()
     } else {
         let under = h >= 96.0;
-        // What names, keys and gaps leave over. The timeline matters more than the small buttons.
         let free = space_w - 180.0 - 210.0 - 30.0;
         let with_tools = if under { space_w >= 460.0 } else { free >= 170.0 + 170.0 };
         let middle = if with_tools { free - 170.0 } else { free };

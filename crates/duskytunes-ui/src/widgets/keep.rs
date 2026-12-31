@@ -1,5 +1,3 @@
-//! A text field that leaves shortcuts with Ctrl or Alt alone. By itself it types the "2" of Ctrl+2.
-
 use crate::keys::{even_typing, for_the_field};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::Paragraph as _;
@@ -11,30 +9,25 @@ use iced::{Element, Event, Font, Length, Pixels, Rectangle, Renderer, Size, Them
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 type Field = iced::widget::text_input::State<Paragraph>;
 
-/// The smallest a long text may get, of the size it should have.
 const LEAST: f32 = 0.36;
 
 struct Keep<'a, M> {
     field: TextInput<'a, M, Theme, Renderer>,
-    /// The longer of what is typed and what is asked, to see whether it has room.
     words: String,
     font: Font,
     size: f32,
 }
 
-/// `size`: how large the text is when it has room. A long one gets smaller.
 pub fn keep<'a, M: Clone + 'a>(
     field: TextInput<'a, M, Theme, Renderer>,
     words: &str,
     font: Font,
     size: f32,
 ) -> Element<'a, M> {
-    // The line stays as high as it is, so nothing below moves.
     let field = field.font(font).size(size).line_height(Pixels((size * 1.3).round()));
     Element::new(Keep { field, words: words.to_string(), font, size })
 }
 
-/// How large words may be to have room.
 fn fitting(words: &str, font: Font, size: f32, room: f32) -> f32 {
     if words.is_empty() || !room.is_finite() {
         return size;
@@ -50,7 +43,6 @@ fn fitting(words: &str, font: Font, size: f32, room: f32) -> f32 {
         shaping: text::Shaping::Advanced,
         wrapping: text::Wrapping::None,
     });
-    // The cursor stands behind the last letter.
     let need = p.min_width() + 4.0;
     if need <= room {
         size

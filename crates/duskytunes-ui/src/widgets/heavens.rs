@@ -1,6 +1,3 @@
-//! The night sky behind Cosmos. It turns a little when another page opens and when one scrolls, as
-//! if a telescope were moved.
-
 use super::fade::still;
 use super::scene::{scene, waits, Kind};
 use crate::app::Message;
@@ -16,7 +13,6 @@ pub struct Heavens {
     pub band: f32,
     pub inks: [Color; 2],
     pub live: bool,
-    /// How bright the stars are. On pages full of words they stay behind them.
     pub bright: f32,
 }
 
@@ -26,7 +22,6 @@ struct State {
     last: Option<Instant>,
 }
 
-/// Brightness is counted like pixels, so all three come to rest together.
 const BRIGHT: f32 = 100.0;
 
 impl Heavens {

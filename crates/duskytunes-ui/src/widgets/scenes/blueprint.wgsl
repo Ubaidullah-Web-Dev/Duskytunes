@@ -1,4 +1,3 @@
-// Blueprint: everything is drawn with one pen on blue paper, and measured.
 
 const ROUNDS_ITSELF = -1;
 
@@ -21,24 +20,19 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-/// How dark a line of this width is at this distance. It never gets thinner than a pixel.
 fn pen(d: f32, wide: f32) -> f32 {
     return edge(abs(d) - max(wide, 1.0 / s.a.y) * 0.5);
 }
-/// How far around the middle this is, clockwise from the top, from 0 to 1.
 fn around(p: vec2<f32>) -> f32 {
     return fract(atan2(p.x, -p.y) / (2.0 * PI));
 }
-/// Long, gap, short, gap: the line through the middle of round things.
 fn dashes(x: f32) -> f32 {
     let t = fract(x / 22.0) * 22.0;
     return step(t, 12.0) + step(15.0, t) * step(t, 18.0);
 }
-/// The head of an arrow whose tip is at zero. `x` runs back along its line, `y` across.
 fn arrow(x: f32, y: f32) -> f32 {
     return max(max(-x, x - 11.0), (abs(y) - x * 0.32) * 0.95);
 }
-/// A line with a head at both ends and room for a word in its middle. It grows from there.
 fn measure(x: f32, y: f32, half: f32, gap: f32, k: f32) -> f32 {
     let far = max(half * k, gap + 1.0);
     let line = pen(y, 1.3) * step(gap, abs(x)) * step(abs(x), far - 1.0);
@@ -56,14 +50,11 @@ fn paper(at: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], pen(wide, 1.0));
 }
 
-// --- The instruments, in a square of 200 -----------------------------------------------------------
 
-/// What was drawn so far, how large a unit is, and how far the pen is.
 var<private> A: f32;
 var<private> U: f32;
 var<private> K: f32;
 
-/// One stroke. `f`: where on it this is, `from_` and `to`: when it is drawn.
 fn stroke(d: f32, wide: f32, begins: f32, ends: f32, f: f32) {
     let k = clamp((K - begins) / (ends - begins), 0.0, 1.0);
     if (k <= 0.0 || f > k) { return; }
@@ -79,7 +70,6 @@ fn line(p: vec2<f32>, u: vec2<f32>, v: vec2<f32>, wide: f32, a: f32, b: f32) {
     let e = v - u;
     stroke(reach(p, u, v), wide, a, b, clamp(dot(p - u, e) / dot(e, e), 0.0, 1.0));
 }
-/// The lines through the middle.
 fn cross_(p: vec2<f32>, r: f32) {
     let k = clamp((K - 0.05) / 0.4, 0.0, 1.0) * r;
     let x = pen(p.y * U, 1.0) * step(abs(p.x), k) * dashes(p.x * U + 6.0);
@@ -97,7 +87,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.z;
     let loud = s.p.w;
     switch i32(s.p.x) {
-        // A record player.
         case 0: {
             let m = p - vec2(84.0, 100.0);
             rect(p - vec2(100.0, 100.0), vec2(82.0, 64.0), 8.0, 2.0, 0.0, 0.35);
@@ -107,19 +96,16 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             ring(m, 17.0, 2.0, 0.4, 0.75);
             ring(m, 3.0, 2.0, 0.5, 0.8);
             cross_(m, 62.0);
-            // A scratch and the print on its label show that it goes round.
             let q = turn(m, t * 3.49);
             line(q, vec2(0.0, -8.0), vec2(0.0, -13.0), 2.4, 0.7, 0.9);
             line(q, vec2(24.0, 0.0), vec2(31.0, 0.0), 1.4, 0.7, 0.9);
             line(q, vec2(-38.0, 0.0), vec2(-46.0, 0.0), 1.4, 0.7, 0.9);
-            // The arm lies on the edge, and moves inwards while it plays.
             let a = turn(p - vec2(158.0, 58.0), 0.16 * smoothstep(0.0, 0.8, t) + 0.05 * sin(t * 0.4));
             ring(a, 10.0, 2.0, 0.5, 0.75);
             line(a, vec2(0.0), vec2(0.0, 54.0), 3.0, 0.6, 0.85);
             line(a, vec2(0.0, 54.0), vec2(-24.0, 70.0), 3.0, 0.8, 1.0);
             rect(p - vec2(158.0, 148.0), vec2(12.0, 5.0), 2.0, 1.5, 0.75, 1.0);
         }
-        // A loudspeaker. Its cones move with the sound.
         case 1: {
             let push = loud * 3.4;
             rect(p - vec2(100.0, 101.0), vec2(48.0, 83.0), 6.0, 2.0, 0.0, 0.35);
@@ -135,7 +121,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
                 ring(p - c, 2.6, 1.4, 0.7, 1.0);
             }
         }
-        // Headphones, with waves inside while they play.
         case 2: {
             let m = p - vec2(100.0, 104.0);
             let up = step(p.y, 104.0);
@@ -157,7 +142,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             }
             cross_(m, 78.0);
         }
-        // A microphone.
         case 3: {
             let m = p - vec2(100.0, 59.0);
             rect(m, vec2(28.0, 43.0), 28.0, 2.0, 0.0, 0.4);
@@ -177,7 +161,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
                 A = max(A, pen((length(m) - r) * U, 1.2) * on);
             }
         }
-        // A cassette. Its reels turn.
         case 4: {
             rect(p - vec2(100.0, 100.0), vec2(84.0, 54.0), 10.0, 2.0, 0.0, 0.35);
             rect(p - vec2(100.0, 88.0), vec2(68.0, 28.0), 4.0, 1.4, 0.2, 0.55);
@@ -196,7 +179,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             line(p, vec2(62.0, 128.0), vec2(138.0, 128.0), 2.0, 0.7, 0.9);
             line(p, vec2(138.0, 128.0), vec2(148.0, 154.0), 2.0, 0.85, 1.0);
         }
-        // A guitar. Its strings swing.
         case 5: {
             let m = turn(p - vec2(89.0, 110.0), 0.5);
             let low = length(m - vec2(0.0, 38.0)) - 40.0;
@@ -219,7 +201,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
                 line(m, vec2(x, -96.0), vec2(x, 50.0), 0.9, 0.7, 1.0);
             }
         }
-        // A radio, with its hand on the way across the dial.
         case 6: {
             rect(p - vec2(100.0, 108.0), vec2(84.0, 52.0), 8.0, 2.0, 0.0, 0.35);
             line(p, vec2(140.0, 56.0), vec2(168.0, 18.0), 2.0, 0.3, 0.5);
@@ -239,7 +220,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             line(k, vec2(0.0, -3.0), vec2(0.0, -10.0), 1.8, 0.8, 1.0);
             ring(p - vec2(154.0, 134.0), 11.0, 2.0, 0.65, 0.9);
         }
-        // A metronome.
         default: {
             line(p, vec2(78.0, 24.0), vec2(122.0, 24.0), 2.0, 0.0, 0.15);
             line(p, vec2(122.0, 24.0), vec2(152.0, 164.0), 2.0, 0.1, 0.35);
@@ -263,7 +243,6 @@ fn draft(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return vec4(s.ink[0].rgb, s.ink[0].a * A);
 }
 
-// --- What is measured -------------------------------------------------------------------------------
 
 /// The edge around a picture, the lines that lead away from its corners, and its two measures below
 /// and beside it. p: where the picture is. q: how far it is drawn, the room for both words, and how
@@ -278,7 +257,6 @@ fn edges(at: vec2<f32>) -> vec4<f32> {
     let away = s.q.w;
     let outer = box(p, half + min(8.0, half.x * 0.05 + 2.0), 0.0);
     var c = over(vec4(0.0), s.ink[0], pen(outer, 2.0) * step(around(p), k1));
-    // Straight on from every corner.
     let q = abs(p) - half;
     let gap = min(14.0, half.x * 0.07 + 4.0);
     let far = gap + 30.0 * k2;
@@ -312,7 +290,6 @@ fn rule(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let y = at.y - s.q.x;
     let inside = step(s.q.w - 0.8, at.x) * step(at.x, size.x - s.q.w + 0.8);
     let one = wide / max(s.p.y * 60.0, 1.0);
-    // As many marks as there is room for.
     var unit = 60.0;
     var all = array<f32, 5>(30.0, 15.0, 10.0, 5.0, 1.0);
     for (var i = 0; i < 5; i++) { if (one * all[i] >= 5.0) { unit = all[i]; } }
@@ -321,14 +298,12 @@ fn rule(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let whole = abs(n / 60.0 - round(n / 60.0)) < 0.001;
     let half = abs(n / 30.0 - round(n / 30.0)) < 0.001;
     let long = s.q.y * select(select(0.4, 0.68, half), 1.0, whole);
-    // Those around the pointer get longer.
     let near = s.p.z * exp(-pow((at.x - s.p.w) / 26.0, 2.0));
     let marks = pen((t - n) * one, select(1.0, 1.8, whole)) * step(0.0, y) * step(y, long * (1.0 + 0.5 * near)) * step(n, s.p.y * 60.0 + 0.01);
     let done = step(at.x, now);
     var c = over(vec4(0.0), mix(s.ink[0], s.ink[1], done), marks * inside);
     c = over(c, s.ink[0], pen(y, 1.5) * inside);
     c = over(c, s.ink[1], edge(max(abs(y) - s.q.z * 0.5, at.x - now)) * inside);
-    // Where a click would lead to.
     let f = clamp(s.q.y / 18.0, 0.42, 1.15);
     if (s.p.z > 0.01 && abs(s.p.w - now) > 14.0) {
         c = over(c, s.ink[2], pen(marker(vec2(at.x - s.p.w, y) / f) * f, 1.2) * s.p.z * 0.8);
@@ -338,7 +313,6 @@ fn rule(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[3], edge(m - 1.8));
     return over(c, s.ink[2], edge(m));
 }
-/// A pointer that stands on its tip.
 fn marker(p: vec2<f32>) -> f32 {
     let x = abs(p.x);
     let top = box(p - vec2(0.0, -17.5), vec2(8.5, 5.5), 1.5);
@@ -359,7 +333,6 @@ fn caliper(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let x = s.p.z;
     let inside = step(lo - 0.7, p.x) * step(p.x, hi + 0.7);
     var c = over(vec4(0.0), s.ink[1], pen(y, 1.2) * inside);
-    // Ten parts, with longer marks at the ends and in the middle.
     let n = select(10.0, 20.0, hi - lo > 220.0);
     let i = round(clamp((p.x - lo) / (hi - lo), 0.0, 1.0) * n);
     let long = select(3.0, 5.5, i % (n * 0.5) == 0.0);
@@ -369,7 +342,6 @@ fn caliper(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let a = min(rest, x);
     let b = max(rest, x);
     c = over(c, s.ink[0], edge(max(abs(y) - 1.4, abs(p.x - (a + b) * 0.5) - (b - a) * 0.5)));
-    // The fixed jaw, and the one that is pushed.
     c = over(c, s.ink[0], pen(p.x - rest, 1.6) * step(abs(y), 7.0) * step(1.0, b - a));
     let k = s.p.w;
     let half = vec2(4.6 + 0.8 * k, 7.0 + 1.0 * k);
@@ -465,7 +437,6 @@ fn contact_(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let thick = 1.7 + 0.5 * s.p.z;
     let wire = pen(at.y - y, thick) * max(step(at.x, a.x - 2.6), step(b.x + 2.6, at.x));
     c = over(c, ink, wire * step(1.0, at.x) * step(at.x, size.x - 1.0));
-    // The lever closes, and springs a little as it lands.
     let w = -(1.0 - k) * (0.52 - 0.1 * s.p.y - 0.08 * s.p.z);
     let to = a + vec2(cos(w), sin(w)) * (b.x - a.x + 1.5);
     c = over(c, ink, edge(reach(at, a, to) - thick * 0.5 - 0.15));
@@ -477,9 +448,7 @@ fn contact_(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// --- What answers -----------------------------------------------------------------------------------
 
-/// A compass is set down and draws a circle.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let v = at - s.p.zw;
@@ -490,14 +459,12 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     var c = over(vec4(0.0), s.ink[0], pen(length(v) - r, 1.6) * step(f, k) * gone);
     let mid = max(pen(v.x, 1.0) * step(abs(v.y), 6.0), pen(v.y, 1.0) * step(abs(v.x), 6.0));
     c = over(c, s.ink[1], mid * gone * smoothstep(0.0, 0.08, t));
-    // Its leg, while it draws.
     let a = k * 2.0 * PI;
     let end = vec2(sin(a), -cos(a)) * r;
     let leg = pen(reach(v, vec2(0.0), end), 1.0) * (1.0 - smoothstep(0.55, 0.7, t));
     return over(c, s.ink[1], leg * 0.8);
 }
 
-/// The circles a heart is made of are drawn, then its line, and it is shaded in.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -506,7 +473,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let line = heart(v, u);
     let full = body(v, u, 1.0);
     if (!up) {
-        // Rubbed out from one side to the other.
         let k = smoothstep(0.0, 0.5, t);
         let left = step(k * 26.0 - 13.0, (v.x - v.y) / u);
         let c = over(vec4(0.0), s.ink[1], pen(line, 1.5 * u));
@@ -530,7 +496,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[0], edge(full) * sweep * max(hatch, solid));
 }
 
-/// The old sheet is taken away square by square, each with a pen along its edge.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let one = 100.0;

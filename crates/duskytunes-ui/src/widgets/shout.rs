@@ -1,5 +1,3 @@
-//! Comic lettering with an outline: the text is drawn many times in a ring, then once on top.
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _, Span};
 use iced::advanced::widget::{tree, Tree, Widget};
@@ -39,14 +37,12 @@ pub fn shout(words: impl Into<String>, size: f32, fill: Color, line: Color) -> S
     }
 }
 
-/// Korean words stay in one piece at the end of a line, although a line may end between their letters.
 fn whole(s: String) -> String {
     let hangul = |c: char| matches!(c as u32, 0xac00..=0xd7a3);
     if !s.chars().any(hangul) {
         return s;
     }
     let word = |w: &str| {
-        // A very long one has to break somewhere.
         if w.chars().count() > 7 {
             return w.to_string();
         }
@@ -96,7 +92,6 @@ impl Shout {
     }
 }
 
-/// What else decides how the words are set.
 type Look = (Font, Option<Font>, Option<u32>, bool);
 
 #[derive(Default)]

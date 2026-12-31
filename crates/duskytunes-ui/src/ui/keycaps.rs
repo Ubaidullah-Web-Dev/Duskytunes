@@ -1,5 +1,3 @@
-//! The list of keyboard shortcuts. Every interface has its own keys and its own way to set the list.
-
 use super::float;
 use super::kit::*;
 use crate::app::{App, Message, Page};
@@ -15,7 +13,6 @@ use iced::{Border, Center, Color, Fill, Font, Length, Shadow, Vector};
 use serde_json::json;
 
 const GAP: f32 = 28.0;
-/// Room for the longest combination.
 fn keys_w() -> f32 {
     if face::now() == Face::Arcade {
         146.0
@@ -37,7 +34,6 @@ pub fn width(app: &App) -> f32 {
     (app.size.width - 48.0).min(most)
 }
 
-/// One key. `loud`: the colour its group has where an interface uses several.
 pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
     let f = face::now();
     let one = key.chars().count() == 1;
@@ -73,14 +69,12 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         return label("to").size(14.0).color(l.ink_faint()).into();
     }
     if matches!(f, Face::Minimal | Face::Magazine) {
-        // Type alone, a thin line stands for the edge of the key.
         let line = if f == Face::Minimal { l.accent } else { Color::TRANSPARENT };
         let line = container(space()).height(1).width(Fill).style(bg(line));
         let c = container(column![container(word).center_x(iced::Shrink), line].spacing(1));
         return c.width(iced::Shrink).padding([0, 3]).into();
     }
     let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
-    // Colour, border and how thick the key is below.
     let (back, border, deep, under) = match f {
         Face::Lithic => (l.p.paper, edge(l.line_strong(), 1.0, -5.0), 2.5, alpha(l.p.ink, 0.28)),
         Face::Material => {
@@ -96,7 +90,6 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             (alpha(l.accent, 0.07), edge(alpha(l.accent, 0.8), 1.0, 12.0), 0.0, Color::TRANSPARENT)
         }
         Face::Deco => (alpha(l.accent, 0.1), edge(l.accent, 1.0, -7.0), 0.0, Color::TRANSPARENT),
-        // A small board.
         Face::Summit => {
             let g = super::faces::summit::alp(l);
             (
@@ -106,17 +99,14 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
                 crate::theme::mix(g.board, g.shade, 0.6),
             )
         }
-        // A white key.
         Face::Piano => {
             let g = super::faces::piano::grand(l);
             (g.ivory, edge(alpha(g.ebony, 0.35), 1.0, 4.0), 3.0, theme::mix(g.ivory, g.ebony, 0.42))
         }
-        // One flap.
         Face::Departures => {
             let g = super::faces::departures::port(l);
             (g.upper, edge(g.gap, 1.0, 4.0), 2.0, g.gap)
         }
-        // A white tile.
         Face::Pool => {
             let g = super::faces::pool::basin(l);
             let tile = if g.night {
@@ -126,7 +116,6 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             };
             (tile, edge(alpha(l.p.ink, 0.16), 1.0, 6.0), 2.0, alpha(g.line, 0.5))
         }
-        // A little card on the wall.
         Face::Gallery => {
             let lift = if l.paper_dark() {
                 theme::mix(l.p.paper_lift, l.p.ink, 0.1)
@@ -138,28 +127,22 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
         Face::Mercury => {
             (alpha(l.p.ink, 0.1), edge(Color::TRANSPARENT, 0.0, 10.0), 0.0, Color::TRANSPARENT)
         }
-        // Printed in full.
         Face::Dither => (l.p.ink, edge(Color::TRANSPARENT, 0.0, 0.0), 0.0, Color::TRANSPARENT),
-        // Seen from the side, so that its edge shows.
         Face::Blueprint => {
             (l.p.paper_lift, edge(alpha(l.p.ink, 0.85), 1.2, 0.0), 3.0, alpha(l.p.ink, 0.45))
         }
-        // Little cards.
         Face::Cards => {
             use super::faces::cards::{back, paper};
             (paper(l), edge(Color::TRANSPARENT, 0.0, 4.5), 2.5, back(l))
         }
-        // Like the keys on a steering wheel, with the light of the team below.
         Face::Prix => {
             (super::faces::prix::tar(l), edge(Color::TRANSPARENT, 0.0, 2.0), 2.5, l.accent)
         }
-        // Little dials in steel.
         Face::Chrono => {
             use super::faces::chrono::{enamel, steel};
             let [dark, bright] = steel(l);
             (enamel(l), edge(theme::mix(dark, bright, 0.5), 1.6, 12.0), 0.0, Color::TRANSPARENT)
         }
-        // White on black, like the slate.
         Face::Cinema => {
             let film = super::faces::cinema::celluloid(l);
             (film, edge(alpha(l.p.ink, 0.36), 1.0, 2.0), 0.0, Color::TRANSPARENT)
@@ -168,7 +151,6 @@ pub fn cap<'a>(l: &Look, key: &str, loud: Color) -> El<'a> {
             let grey = crate::theme::mix(super::faces::desktop::grey(l), Color::WHITE, 0.14);
             (grey, edge(l.p.ink, 1.0, face::RAISED), 0.0, Color::TRANSPARENT)
         }
-        // The round keys of a typewriter.
         Face::Scrapbook => (l.p.paper_lift, edge(l.p.ink, 2.0, 12.0), 2.5, alpha(l.p.ink, 0.55)),
         _ => (alpha(l.accent, 0.08), edge(alpha(l.accent, 0.7), 1.5, 3.0), 0.0, Color::TRANSPARENT),
     };
@@ -198,7 +180,6 @@ fn dark(c: Color) -> Color {
     Color { r: c.r * 0.55, g: c.g * 0.55, b: c.b * 0.55, a: 1.0 }
 }
 
-/// Two spaces part keys that do different things, one space keys that are pressed together.
 pub fn caps<'a>(l: &Look, keys: &str, loud: Color) -> El<'a> {
     if keys.is_empty() {
         return label("None").size(fs::SM).color(l.ink_faint()).into();
@@ -213,7 +194,6 @@ pub fn caps<'a>(l: &Look, keys: &str, loud: Color) -> El<'a> {
     row(sets).spacing(9).align_y(Center).wrap().vertical_spacing(4).into()
 }
 
-/// The colour of a group's keys where an interface uses several.
 pub fn loud(l: &Look, group: usize) -> Color {
     face::chord(&l.t, l.accent)[[0, 2, 4, 1][group % 4]]
 }

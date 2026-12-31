@@ -1,5 +1,3 @@
-//! Slides new content into place and fades it in when its key changes.
-
 use super::fade::{along, EASY};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
@@ -34,7 +32,6 @@ pub fn arrive<'a, M>(
 }
 
 impl<M> Arrive<'_, M> {
-    /// After this long it goes back to where it came from.
     pub fn leaves(mut self, after: Duration) -> Self {
         self.leaves = Some(after);
         self

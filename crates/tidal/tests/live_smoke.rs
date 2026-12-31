@@ -1,13 +1,5 @@
-//! Live TIDAL checks. Not in the default run, because they need a real signed-in account.
-
 use duskytunes_tidal::{Entitlement, Tidal, TidalAuth};
 
-/// The profile name is the one thing the token response never carries, so the only honest check
-/// is against a real account. A `None` is a pass too: it means the account never made a profile,
-/// which is the common case, and the status line then shows the username.
-///
-///   DUSKYTUNES_TIDAL_TOKEN=… DUSKYTUNES_TIDAL_USER=… \
-///     cargo test -p duskytunes-tidal --test live_smoke -- --ignored --nocapture
 #[tokio::test]
 #[ignore]
 async fn the_profile_name_comes_off_the_account() {

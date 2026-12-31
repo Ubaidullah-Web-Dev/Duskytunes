@@ -1,5 +1,3 @@
-// Departures: an airport. The song stands on a split-flap board, a plane taxis down the runway for as
-// long as it lasts, and covers travel as suitcases, on boarding passes and behind cabin windows.
 
 const ROUNDS_ITSELF = -1;
 
@@ -45,16 +43,13 @@ fn eased(t: f32) -> f32 {
 fn lit(c: vec3<f32>, k: f32) -> vec3<f32> {
     return mix(c, vec3(step(0.0, k)), abs(k));
 }
-/// A line that is thicker at one end.
 fn limb(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, ra: f32, rb: f32) -> f32 {
     let e = b - a;
     let t = clamp(dot(p - a, e) / max(dot(e, e), 0.0001), 0.0, 1.0);
     return length(p - a - e * t) - mix(ra, rb, t);
 }
 
-// --- The plane -------------------------------------------------------------------------------------
 
-/// Seen from above, with its nose to the right. It is 100 long and 92 wide.
 fn body_d(p: vec2<f32>) -> f32 {
     let q = vec2(p.x, abs(p.y));
     let nose = limb(q, vec2(24.0, 0.0), vec2(46.0, 0.0), 5.4, 2.6);
@@ -74,7 +69,6 @@ fn motors_d(p: vec2<f32>) -> f32 {
 fn plane_d(p: vec2<f32>) -> f32 {
     return min(body_d(p), min(wings_d(p), motors_d(p)));
 }
-/// `p`: from its middle, 100 being its length. `k`: how many pixels one of these is.
 fn plane(under: vec4<f32>, p: vec2<f32>, k: f32, ink: vec3<f32>, paint: vec3<f32>, a: f32) -> vec4<f32> {
     if (abs(p.x) > 58.0 || abs(p.y) > 54.0) { return under; }
     var c = under;
@@ -82,18 +76,15 @@ fn plane(under: vec4<f32>, p: vec2<f32>, k: f32, ink: vec3<f32>, paint: vec3<f32
     c = over(c, vec4(lit(ink, -0.34), a), edge(motor * k));
     c = over(c, vec4(lit(ink, -0.62), a), edge(max(motor, 8.4 - p.x) * k));
     let wing = wings_d(p);
-    // The far wing is a little darker, and its rear edge has flaps.
     let tone = select(-0.13, -0.03, p.y < 0.0) - 0.05 * smoothstep(10.0, 45.0, abs(p.y));
     c = over(c, vec4(lit(ink, tone), a), edge(wing * k));
     let q = vec2(p.x, abs(p.y));
     let hinge = abs(q.x + 7.0 + (q.y - 2.0) * 0.222) - 0.28;
     c = over(c, vec4(lit(ink, -0.34), a * 0.7), edge(max(hinge, max(wing + 0.8, max(7.0 - q.y, q.y - 40.0))) * k) * smoothstep(0.24, 0.5, k));
     let b = body_d(p);
-    // Round: bright along its back.
     let round_ = clamp(1.0 + b / 5.4, 0.0, 1.0);
     c = over(c, vec4(0.0, 0.0, 0.0, 0.2 * a), soft(b, 2.2) * edge(wing * k));
     c = over(c, vec4(lit(ink, 0.12 - 0.3 * round_ * round_ * smoothstep(-3.0, 4.0, p.y)), a), edge(b * k));
-    // The windows of the cockpit, and the fin in the colour of the line.
     let pane = max(abs(length(p - vec2(38.0, 0.0)) - 4.6) - 0.9, max(39.6 - p.x, b + 0.7));
     c = over(c, vec4(0.1, 0.12, 0.15, a), edge(pane * k));
     c = over(c, vec4(paint, a), edge(limb(p, vec2(-33.0, 0.0), vec2(-49.0, 0.0), 0.5, 1.25) * k));
@@ -111,23 +102,19 @@ fn runway(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let thick = clamp(long * 0.036, 1.4, 4.4);
     let t = s.a.z;
     var c = vec4(0.0);
-    // What lies ahead stays where it is, and the plane rolls over it.
     let pitch = clamp(long * 0.74, 18.0, 74.0);
     let ahead = x + long * 0.6;
     let from_end = s.q.y - at.x;
     let dash = abs(fract(from_end / pitch) - 0.3) * pitch - pitch * 0.3;
     let line = abs(at.y - y) - thick;
     c = over(c, s.ink[1], edge(max(max(line, dash), max(ahead - at.x, at.x - s.q.y))));
-    // What it has left behind is painted, and fades into the tyre marks of others.
     let done = max(max(line, s.q.x - at.x), at.x - x + long * 0.42);
     c = over(c, vec4(s.ink[0].rgb * (0.94 + 0.06 * cloud(at * vec2(0.09, 1.4))), s.ink[0].a), edge(done));
-    // Where it would go: two marks beside the line.
     if (s.p.z >= 0.0 && s.p.y > 0.0) {
         let q = vec2(at.x - s.p.z, abs(at.y - y) - thick - 5.5);
         c = over(c, s.ink[0], edge(box(q, vec2(1.3, 3.6), 0.6)) * s.p.y);
     }
     let p = (at - vec2(x, y)) / k;
-    // The air behind its motors, as loud as the music.
     let loud = s.p.w * (0.25 + 0.9 * bass());
     if (loud > 0.01 && p.x < 0.0) {
         let q = vec2(-p.x - 2.0, abs(p.y) - 17.0);
@@ -142,7 +129,6 @@ fn runway(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[3], soft(low + 1.0, long * 0.07 + 1.0));
     c = plane(c, p, k, s.ink[2].rgb, s.ink[0].rgb, s.ink[2].a);
     if (long > 34.0) {
-        // Lamps on the tips of its wings.
         let on = 0.35 + 0.65 * s.p.w * smoothstep(0.86, 1.0, sin(t * 5.2));
         for (var i = 0; i < 2; i++) {
             let m = vec2(-15.0, select(45.0, -45.0, i == 0));
@@ -154,9 +140,7 @@ fn runway(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// --- The board -------------------------------------------------------------------------------------
 
-/// Two flaps, one above the other, `v` from the hinge between them.
 fn pair(v: vec2<f32>, half: vec2<f32>, r: f32, tone: f32) -> vec4<f32> {
     let d = box(v, half, r);
     var c = vec4(s.ink[2].rgb, s.ink[2].a * soft(box(v - vec2(0.0, 1.4), half, r), 2.6 + half.y * 0.05));
@@ -167,7 +151,6 @@ fn pair(v: vec2<f32>, half: vec2<f32>, r: f32, tone: f32) -> vec4<f32> {
     c = over(c, vec4(1.0, 1.0, 1.0, 0.13), edge(abs(d + 0.6) - 0.5) * smoothstep(-0.7, -1.0, y));
     let line = clamp(half.y * 0.022, 0.5, 1.4);
     c = over(c, vec4(s.ink[2].rgb, 1.0), edge(abs(v.y) - line) * edge(d));
-    // The pins it hangs on.
     let pin = vec2(max(half.x * 0.055, 0.9), max(half.y * 0.085, 1.4));
     let q = vec2(abs(v.x) - half.x + pin.x * 0.4, v.y);
     c = over(c, vec4(lit(s.ink[2].rgb, 0.03), 1.0), edge(box(q, pin, 0.4)));
@@ -198,20 +181,17 @@ fn hull(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
     if (d > 1.0) { return c; }
     let y = v.y / half.y;
-    // The frame has a bright upper edge and a dark lower one.
     let a = abs(v) - half + r;
     let side = select(select(0.1, 0.24, v.y < 0.0) - 0.12, 0.0, a.x > a.y);
     c = over(c, vec4(lit(s.ink[1].rgb, side * exp(d * 0.3)), 1.0), edge(d));
     let i = d + s.p.y;
     var w = lit(s.ink[0].rgb, 0.045 * -y);
     w = lit(w, -0.32 * soft(-i - v.y * 0.0, 12.0) * step(v.y, 0.0));
-    // Light from above.
     w = mix(w, s.ink[3].rgb, s.ink[3].a * s.p.w * exp(-(v.y + half.y) / (half.y * 0.9)) * 0.1);
     w = lit(w, (hash(floor(at)) - 0.5) * 0.012);
     c = over(c, vec4(w, 1.0), edge(i));
     c = over(c, vec4(0.0, 0.0, 0.0, 0.55), edge(abs(i) - 0.6));
     if (min(half.x, half.y) > 90.0 && s.p.y > 5.0) {
-        // Four screws.
         let q = abs(v) - half + s.p.y + 9.0;
         c = over(c, vec4(lit(s.ink[1].rgb, 0.16), 1.0), edge(length(q) - 3.0));
         c = over(c, vec4(0.0, 0.0, 0.0, 0.6), edge(max(abs(q.x + q.y) - 0.7, length(q) - 2.2)));
@@ -219,7 +199,6 @@ fn hull(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// --- Walls and ground ------------------------------------------------------------------------------
 
 /// The wall of the hall: large plates with a thin joint, and daylight from above. p: how large a plate is,
 /// where the light ends. ink: wall, joint, light.
@@ -243,7 +222,6 @@ fn tarmac(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let grain = hash(floor(at * 1.4)) - 0.5;
     let patch_ = cloud(at * 0.011) * 0.6 + cloud(at * 0.031 + 7.0) * 0.4 - 0.5;
     var w = lit(s.ink[0].rgb, grain * 0.055 + patch_ * 0.05);
-    // Rubber that many wheels have left there.
     if (s.q.x > 0.0) {
         let y = abs(abs(at.y - s.q.x) - 9.0) - 4.0;
         let worn = cloud(vec2(at.x * 0.013, at.y * 0.34));
@@ -256,7 +234,6 @@ fn tarmac(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let y = at.y - s.p.x;
         let paint = 0.93 + 0.07 * cloud(at * vec2(0.4, 1.7));
         c = over(c, vec4(s.ink[1].rgb * paint, s.ink[1].a), edge(max(-y, y - s.p.y)));
-        // Lamps in the ground along it, each as bright as its part of the sound.
         let n = max(round(size.x / 118.0), 1.0);
         let i = floor(at.x / size.x * n);
         let m = vec2((i + 0.5) / n * size.x, s.p.x + s.p.y + 10.0);
@@ -270,7 +247,6 @@ fn tarmac(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// --- What covers travel in -------------------------------------------------------------------------
 
 /// A hard suitcase. The cover lies below this picture, so there is a hole for it. p: the room around, how
 /// thick its shell is, touched, how much of it is there. q: its size, its corners, seed. ink: shell,
@@ -285,7 +261,6 @@ fn trunk(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let hole = d + thick;
     let out = edge(-hole);
     var c = vec4(s.ink[2].rgb, s.ink[2].a * out * soft(box(v - vec2(0.0, 7.0 + 3.0 * hot), half - 3.0, r) + 3.0, 13.0 + 6.0 * hot));
-    // The handle is pulled out when somebody comes near.
     let up = 3.0 + 17.0 * hot;
     let wide = min(half.x * 0.3, 30.0);
     let top_ = -half.y - up;
@@ -295,7 +270,6 @@ fn trunk(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let grip = box(v - vec2(0.0, top_), vec2(wide + 3.0, 2.6), 2.4);
     c = over(c, vec4(0.13, 0.14, 0.16, 1.0), edge(grip));
     c = over(c, vec4(1.0, 1.0, 1.0, 0.24), edge(abs(grip + 0.8) - 0.4) * step(v.y, top_));
-    // Two wheels.
     let w = vec2(abs(v.x) - half.x * 0.68, v.y - half.y - 1.6);
     c = over(c, vec4(0.09, 0.1, 0.11, 1.0), edge(box(w, vec2(5.0, 3.6), 2.0)));
     c = over(c, vec4(1.0, 1.0, 1.0, 0.16), edge(box(w - vec2(0.0, 0.6), vec2(3.4, 0.7), 0.6)));
@@ -306,19 +280,16 @@ fn trunk(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         var l = select(select(-0.2, 0.16, v.y < 0.0), select(-0.08, 0.06, v.x < 0.0), side);
         l = l * (1.0 - deep) + 0.1 * sin(deep * 9.4) * 0.5;
         c = over(c, vec4(lit(s.ink[0].rgb, l), s.ink[0].a), edge(d) * out);
-        // Corners of metal with a rivet each.
         let q = -a;
         let corner = length(max(q, vec2(0.0))) - thick * 2.7;
         let shiny = lit(s.ink[1].rgb, 0.12 * sin((v.x - v.y) * 0.14) + select(-0.1, 0.1, v.y < 0.0));
         c = over(c, vec4(shiny, 1.0), edge(corner) * edge(d) * out);
         c = over(c, vec4(0.0, 0.0, 0.0, 0.3), edge(abs(corner) - 0.5) * edge(d) * out);
         c = over(c, vec4(0.0, 0.0, 0.0, 0.45), edge(length(q - thick * 0.95) - max(thick * 0.17, 0.7)) * edge(d) * out);
-        // Two locks that spring open.
         let lock = vec2(abs(v.x) - half.x * 0.44, v.y + half.y - thick * 0.5 + 1.6 * hot);
         let plate = box(lock, vec2(6.0, thick * 0.42), 1.2);
         c = over(c, vec4(0.0, 0.0, 0.0, 0.3), edge(plate - 0.7) * out);
         c = over(c, vec4(lit(s.ink[1].rgb, 0.12), 1.0), edge(plate) * out);
-        // The shell is higher than the picture.
         c = over(c, vec4(0.0, 0.0, 0.0, 0.34), edge(hole) * soft(-hole - 0.4 - 1.4 * step(0.0, v.y), 5.0));
         c = over(c, vec4(0.0, 0.0, 0.0, 0.5), edge(abs(hole) - 0.6));
     }
@@ -340,7 +311,6 @@ fn belt(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[1], edge(abs(f - 1.0) - 0.7));
     c = over(c, vec4(1.0, 1.0, 1.0, 0.08), edge(abs(f - 3.0) - 0.6));
     c = over(c, vec4(0.0, 0.0, 0.0, 0.4), soft(at.y - rail, 12.0));
-    // Steel on both sides.
     let e_ = min(at.y, size.y - at.y);
     let steel = lit(s.ink[2].rgb, 0.22 * sin(e_ / rail * PI) - 0.06);
     return over(c, vec4(steel, s.ink[2].a), edge(e_ - rail));
@@ -358,7 +328,6 @@ fn porthole(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = vec4(s.ink[2].rgb, s.ink[2].a * soft(box(v - vec2(0.0, 5.0 + 2.0 * hot), half + thick, r + thick), 12.0 + 5.0 * hot) * edge(-o));
     let n = v / max(length(v), 0.01);
     if (o < 1.0) {
-        // The rim curves inwards to the glass.
         let k = clamp(-o / thick, 0.0, 1.0);
         let l = 0.18 * (1.0 - 2.0 * k) * -n.y - 0.2 * smoothstep(0.7, 1.0, k);
         c = over(c, vec4(lit(s.ink[0].rgb, l), s.ink[0].a), edge(o) * edge(-d));
@@ -366,7 +335,6 @@ fn porthole(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = over(c, s.ink[3], edge(abs(d - thick * 0.42) - 0.4) * 0.5);
     }
     if (d < 1.0) {
-        // The blind. A little of it always stays.
         let open_ = eased(s.q.x);
         let low = -half.y + 2.0 * half.y * (1.0 - open_) + half.y * 0.24 * (1.0 - hot) * open_;
         let y = v.y - low;
@@ -374,7 +342,6 @@ fn porthole(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = over(c, vec4(0.0, 0.0, 0.0, 0.4), edge(d) * soft(y, 8.0) * step(0.0, y));
         c = over(c, vec4(lit(s.ink[1].rgb, ridge - 0.1 * soft(-y, 6.0)), 1.0), edge(d) * edge(y));
         c = over(c, vec4(lit(s.ink[1].rgb, -0.4), 1.0), edge(d) * edge(box(v - vec2(0.0, low - 5.0), vec2(half.x * 0.2, 1.3), 1.2)));
-        // The rim stands higher than the glass, and light runs over that.
         c = over(c, vec4(0.0, 0.0, 0.0, 0.42), edge(d) * soft(-d - 0.5 + 2.0 * step(v.y, 0.0), 7.0));
         let run = (v.x + v.y * 0.55) / half.x + 2.4 - 4.2 * hot;
         c = over(c, vec4(1.0, 1.0, 1.0, 0.24), edge(d) * edge(-y) * exp(-run * run * 7.0));
@@ -396,12 +363,10 @@ fn pass_(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (d > 1.0) { return vec4(c.rgb, c.a * eased(s.p.w)); }
     let rough = (cloud(at * 0.7) - 0.5) * 0.03 + 0.02 * -v.y / half.y;
     c = over(c, vec4(lit(s.ink[0].rgb, rough), 1.0), edge(d));
-    // The strip of the airline, and the line where it is torn.
     c = over(c, s.ink[1], edge(d) * edge(v.y + half.y - 9.0));
     let hole = abs(fract(v.x / 8.0) - 0.5) * 8.0 - 2.1;
     c = over(c, vec4(s.ink[2].rgb, 0.36), edge(max(abs(y) - 0.7, hole)) * step(abs(v.x), half.x - 9.0));
     c = over(c, vec4(0.0, 0.0, 0.0, 0.1), edge(abs(d + 0.5) - 0.5));
-    // Its code, upright beside the name.
     let b = vec2(half.x - 11.0 - v.x, half.y - 11.0 - v.y);
     let tall = 2.0 * half.y - s.p.y - 22.0;
     if (b.x > 0.0 && b.x < 20.0 && b.y > 0.0 && b.y < tall) {
@@ -409,7 +374,6 @@ fn pass_(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let bar_ = step(0.46, hash(vec2(i, s.q.y)));
         c = over(c, vec4(s.ink[2].rgb, 0.82), bar_);
     }
-    // A scanner runs over it.
     if (hot > 0.0) {
         let run = fract(s.q.z * 0.8);
         let m = y - 11.0 - tall * (0.5 - 0.5 * cos(run * 2.0 * PI));
@@ -441,10 +405,8 @@ fn luggage(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[1], edge(d) * out * edge(abs(v.y + half.y - head + 4.6) - 1.5));
     c = over(c, vec4(0.0, 0.0, 0.0, 0.12), edge(abs(shape + 0.5) - 0.5) * out);
     c = over(c, vec4(0.0, 0.0, 0.0, 0.3), edge(abs(pic) - 0.5));
-    // A ring around the eye, and the string through it.
     let l = length(eye);
     c = over(c, vec4(lit(s.ink[1].rgb, -0.1), 1.0), edge(abs(l - 6.4) - 1.9));
-    // One strand lies over the paper, the other one is behind it.
     let g = v - vec2(1.2, -half.y + head * 0.5 - 15.5);
     let strand = abs(length(g * vec2(2.7, 1.0)) - 15.5) * 0.62 - 0.75;
     let behind = max(strand, -g.x) + step(0.0, -max(shape, -g.x)) * 9.0;
@@ -456,9 +418,7 @@ fn vec4_there(c: vec4<f32>, k: f32) -> vec4<f32> {
     return vec4(c.rgb, c.a * k);
 }
 
-// --- Signs -----------------------------------------------------------------------------------------
 
-/// An arrow that points to the right, about 2 wide.
 fn pointer_d(p: vec2<f32>, thick: f32) -> f32 {
     let q = vec2(p.x, abs(p.y));
     return min(reach(q, vec2(-0.86, 0.0), vec2(0.8, 0.0)), reach(q, vec2(0.86, 0.0), vec2(0.2, 0.66))) - thick;
@@ -479,12 +439,10 @@ fn gate(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[3], edge(rod));
     let d = box(v, half, 7.0);
     c = over(c, s.ink[2], soft(box(v - vec2(0.0, 5.0 + 2.0 * hot), half - 1.0, 7.0), 11.0 + 6.0 * hot) * edge(-d));
-    // It is lit from inside: brighter in the middle.
     let mid = 1.0 - length(v / half) * 0.62;
     c = over(c, vec4(lit(s.ink[0].rgb, 0.03 + 0.15 * hot * mid - 0.05 * (1.0 - mid)), 1.0), edge(d));
     c = over(c, vec4(0.0, 0.0, 0.0, 0.2), edge(abs(d + 0.7) - 0.7) * step(0.0, v.y));
     c = over(c, vec4(1.0, 1.0, 1.0, 0.4), edge(abs(d + 0.7) - 0.6) * step(v.y, -half.y + 6.0));
-    // The arrow sets off, and the next one follows it.
     let a = s.p.x * PI * 0.25;
     let big = min(half.y * 0.44, 25.0);
     let m = v - vec2(half.x - big - 18.0, 0.0);
@@ -517,7 +475,6 @@ fn arrow(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[3], edge(one * big) * edge(field - v.x + 1.0) * edge(d + 2.0));
 }
 
-// --- Things that are pushed and pointed at ----------------------------------------------------------
 
 /// The lever that sets the thrust. p: first, last, where it is, touched. q: upright, its rest (below 0
 /// none). ink: paint, slot, marks, lever, shadow.
@@ -530,7 +487,6 @@ fn thrust(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let start = select(s.p.x - 2.5, s.q.y, s.q.y >= 0.0);
     let fill = max(slot + 0.9, max(min(start, s.p.z) - p.x, p.x - max(start, s.p.z)));
     c = over(c, s.ink[0], edge(fill));
-    // Marks beside it, as far apart as there is room for.
     let n = clamp(round(long / 13.0), 4.0, 14.0);
     let i = clamp(round((p.x - s.p.x) / long * n), 0.0, n);
     let m = s.p.x + i / n * long;
@@ -546,7 +502,6 @@ fn thrust(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let d = box(v, half, 2.6);
     let low = select(vec2(0.8, 2.6), vec2(-2.6, 0.8), up);
     c = over(c, s.ink[4], soft(box(v - low, half, 2.6), 5.5));
-    // Rounded over its length, with grooves for the fingers.
     let l = 0.16 - 0.3 * abs(v.x) / half.x;
     c = over(c, vec4(lit(s.ink[3].rgb, l), 1.0), edge(d));
     let groove = abs(abs(v.y) - 5.7) - 0.55;
@@ -554,7 +509,6 @@ fn thrust(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[0], edge(max(abs(v.y) - 1.5 - 0.5 * hot, d + 1.1)));
     return over(c, vec4(1.0, 1.0, 1.0, 0.22), edge(abs(d + 0.6) - 0.45) * step(v.x, 0.0));
 }
-/// What is on one side of the switch: a tick, or a dash.
 fn sign_on(v: vec2<f32>, h: f32, on: bool) -> f32 {
     if (on) { return min(reach(v, vec2(-0.4, 0.02) * h, vec2(-0.12, 0.3) * h), reach(v, vec2(-0.12, 0.3) * h, vec2(0.42, -0.3) * h)) - 0.085 * h; }
     return reach(v, vec2(-0.3, 0.0) * h, vec2(0.3, 0.0) * h) - 0.075 * h;
@@ -577,7 +531,6 @@ fn flap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let i = box(v, in_, 3.0);
     if (i > 1.0) { return c; }
     let cell = edge(i);
-    // Above there is already what comes, below still what was.
     c = over(c, side_of(v, in_, v.y < 0.0), cell);
     let a = PI * clamp(k + 0.05 * s.p.y * select(1.0, -1.0, k > 0.5), 0.0, 1.0);
     let tall = abs(cos(a));
@@ -589,7 +542,6 @@ fn flap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         var f = side_of(q, in_, !first);
         f = vec4(f.rgb * (1.0 - 0.4 * sin(a)), 1.0);
         c = over(c, f, there);
-        // And its shadow.
         let end = abs(v.y) - in_.y * tall;
         c = over(c, s.ink[5], soft(end, 5.0) * step(0.0, end) * own * cell * sin(a));
     }
@@ -608,7 +560,6 @@ fn turned_row(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let near = exp(-pow((at.x - s.p.y) / 190.0, 2.0));
     c = over(c, s.ink[2], edge(d) * near * k);
     c = over(c, s.ink[1], edge(abs(d + 0.5) - 0.5));
-    // The hinge can only be seen at its ends, or it would run through the words.
     let pin = vec2(half.x - abs(v.x), v.y);
     return over(c, s.ink[1], edge(box(pin - vec2(2.0, 0.0), vec2(2.0, 4.0 * k), 0.5)) * step(0.2, k));
 }
@@ -622,7 +573,6 @@ fn heap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return pair(v, vec2(size.x * 0.5, tall * 0.5 - 0.9), 1.6, 0.0);
 }
 
-// --- Things that answer ----------------------------------------------------------------------------
 
 /// A plane takes off over the whole window. p: how far, where it starts, how long it is. ink: plane,
 /// paint, shadow, air.
@@ -637,7 +587,6 @@ fn passing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let long = s.p.w * (0.5 + 1.0 * up);
     let k = long / 100.0;
     let there = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.9, 1.0, t));
-    // Its shadow stays on the ground, and falls behind.
     let low = to + vec2(-0.1, 0.62) * long * up + vec2(2.0, 6.0);
     let d = plane_d(turn(at - low, a) / (k * 0.92)) * k;
     var c = vec4(s.ink[2].rgb, s.ink[2].a * there * (1.0 - 0.55 * up) * soft(d, 6.0 + long * 0.22 * up));
@@ -675,7 +624,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let full_ = s.p.w > 0.5;
     let v = at - size * 0.5;
     let turns = select(2.0, 1.0, !full_);
-    // Quick at first, and the last flap knocks once.
     let run = min(t / 0.62, 1.0) * turns;
     let i = floor(min(run, turns - 0.001));
     var f = select(run - i, 1.0, run >= turns);
@@ -690,14 +638,12 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let first = a < PI * 0.5;
     if (tall > 0.03 && first == up) {
         let q = vec2(v.x, v.y / tall);
-        // What falls hides what is below it.
         c = vec4(c.rgb, c.a * step(12.0 * u * tall, abs(v.y)));
         c = heart_side(c, q, u, select(will, was, first));
         c = vec4(c.rgb * (1.0 - 0.3 * sin(a)), c.a);
     }
     c.a *= 1.0 - 0.8 * edge(abs(v.y) - 0.35 * u) * (1.0 - smoothstep(0.75, 1.0, t));
     if (full_) {
-        // Two short marks beside it when it is there.
         let k = clamp((t - 0.6) / 0.4, 0.0, 1.0);
         let q = vec2(abs(v.x) / u - 14.0 - 4.0 * eased(k), v.y / u);
         c = over(c, s.ink[0], edge(box(q, vec2(2.2 * (1.0 - k), 0.8), 0.6) * u) * step(0.01, k) * (1.0 - k));

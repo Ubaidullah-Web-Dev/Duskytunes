@@ -1,6 +1,3 @@
-//! Each interface's own animations. `opened` uncovers a new page (Ink cuts it open, Comic uses
-//! shrinking dots, Magazine turns a page). `moment` announces a new song.
-
 use super::fade::still;
 use super::scene::{scene, Kind};
 use crate::face::{self, Face};
@@ -26,81 +23,26 @@ fn key_of(k: impl Hash) -> u64 {
 #[derive(Debug, Clone)]
 enum Act {
     Page,
-    Boom {
-        word: String,
-        at: (f32, f32),
-        size: f32,
-        font: Font,
-    },
-    Stage {
-        word: String,
-        font: Font,
-    },
+    Boom { word: String, at: (f32, f32), size: f32, font: Font },
+    Stage { word: String, font: Font },
     Cuts,
-    /// A star falls.
     Falls,
-    /// The pen draws one line with loops through the window.
     Signed,
-    /// Two searchlights cross over the page.
     Crossed,
-    /// A clapperboard comes up from below, claps and goes. `up`: where the lower edge is.
-    Claps {
-        title: String,
-        by: String,
-        up: f32,
-    },
-    /// A small window in steel comes up, and the name rolls into it like the date.
-    Dates {
-        title: String,
-        by: String,
-        up: f32,
-    },
-    /// A card is dealt, turned over, and the name comes out from below it.
+    Claps { title: String, by: String, up: f32 },
+    Dates { title: String, by: String, up: f32 },
     Deals(Box<Dealt>),
-    /// The title block of a drawing is ruled and filled in.
     Signs(Box<Block>),
-    /// A wave of dots runs out from the player. `up`: how far its middle is from the lower edge.
-    Swells {
-        up: f32,
-    },
-    /// Somebody has jumped in, at this place of the window.
-    Dives {
-        x: f32,
-        y: f32,
-    },
-    /// The wind takes snow across the window.
+    Swells { up: f32 },
+    Dives { x: f32, y: f32 },
     Gusts,
-    /// Light runs over the lacquer.
     Gleams,
-    /// A plane takes off from this place of the window and flies over it.
-    Leaves {
-        x: f32,
-        y: f32,
-    },
-    /// The lamps go out, and come back on one after the other.
+    Leaves { x: f32, y: f32 },
     Lamps,
-    /// A ring of metal runs out from the player and breaks into drops. `up`: how far its middle is
-    /// from the lower edge.
-    Splashes {
-        up: f32,
-    },
-    /// The plate of a timing screen: a number races in, and the name opens up behind it.
-    Leads {
-        n: usize,
-        title: String,
-        by: String,
-        up: f32,
-    },
-    /// A train runs through, this far above the lower edge.
-    Passes {
-        up: f32,
-    },
-    /// The bar of a window flies into the taskbar.
-    Lands {
-        word: String,
-        font: Font,
-        to: Rectangle,
-    },
+    Splashes { up: f32 },
+    Leads { n: usize, title: String, by: String, up: f32 },
+    Passes { up: f32 },
+    Lands { word: String, font: Font, to: Rectangle },
 }
 
 pub struct Flourish {
@@ -140,8 +82,6 @@ pub fn crossed(key: impl Hash, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Crossed, inks }
 }
 
-/// The bar of a window with the name of the song flies down into its key in the taskbar. `to`: where
-/// that is, from the lower left corner.
 pub fn lands(
     key: impl Hash,
     word: impl Into<String>,
@@ -174,7 +114,6 @@ pub fn leads(
     Flourish { key: key_of(key), act: Act::Leads { n, title, by, up }, inks }
 }
 
-/// Where the middle of the card lies above the lower edge.
 fn up_of(d: &Dealt) -> f32 {
     d.up + 58.0
 }
@@ -203,7 +142,6 @@ pub struct Block {
     pub sheet: usize,
     pub up: f32,
 }
-/// `inks`: the paper, the words and the lines.
 pub fn signs(key: impl Hash, block: Block, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Signs(Box::new(block)), inks }
 }
@@ -249,7 +187,6 @@ pub fn passes(key: impl Hash, up: f32, inks: [Color; 3]) -> Flourish {
     Flourish { key: key_of(key), act: Act::Passes { up }, inks }
 }
 
-/// The same song always gets the same word.
 pub fn bang_word(key: impl Hash) -> &'static str {
     const WORDS: [&str; 9] =
         ["KABOOM!", "POW!", "WHAM!", "BAM!", "ZAP!", "BOOM!", "KRAK!", "THWACK!", "SMASH!"];
@@ -257,12 +194,10 @@ pub fn bang_word(key: impl Hash) -> &'static str {
 }
 
 thread_local! {
-    /// The page that was opened last, and in which interface.
     static PAGE: Cell<Option<(Face, u64)>> = const { Cell::new(None) };
 }
 
 impl Flourish {
-    /// Notes the page, and tells whether it is another one than before in the same interface.
     fn turned(&self) -> bool {
         if !matches!(self.act, Act::Page) {
             return false;
@@ -330,15 +265,12 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        // Do not animate what was there from the start. But some pages are built so differently that
-        // this starts anew between them, and then the page has changed all the same.
         let turned = self.turned() && !still();
         tree::State::new(State { key: self.key, since: None, t: if turned { 0.0 } else { 1.0 } })
     }
     fn diff(&self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
         if s.key != self.key {
-            // With another interface the whole window changes already.
             let page = matches!(self.act, Act::Page);
             let turned = self.turned();
             let rests = still() || (page && !turned);
@@ -444,7 +376,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let tall = (b.width * 0.055).clamp(56.0, 96.0);
                 let thick = tall * 0.2;
                 let area = Rectangle {
-                    // The track lies right on the player: the picture has room for stations below it.
                     y: b.y + b.height - up - tall * 1.12 - thick,
                     height: tall * 1.12 + thick * 1.65,
                     ..b
@@ -505,7 +436,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let open = out((s.t - 0.2) / 0.16) * (1.0 - swing((s.t - 0.84) / 0.07));
                 let go = ((s.t - 0.9) / 0.1).clamp(0.0, 1.0).powi(2);
                 let side = super::super::ui::faces::side(b.width).max(20.0);
-                // It comes out of the middle of the table and is pushed away to the side.
                 let rest =
                     Point::new(b.x + side + size.width / 2.0 + 6.0, b.y + b.height - up_of(d));
                 let far = Vector::new(b.width * 0.34, -b.height * 0.3) * (1.0 - come);
@@ -589,7 +519,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let side = super::super::ui::faces::side(b.width).max(20.0);
                 let most = (b.width - 2.0 * side).clamp(200.0, 560.0);
                 let small = most < 400.0;
-                // The length and the number of the sheet have boxes of their own.
                 let boxes = if small { 0.0 } else { 216.0 };
                 let long = (chars(&d.title) * 13.2).max(chars(&d.by) * 8.2 + boxes) + 44.0;
                 let size = Size::new(long.clamp(230.0f32.max(boxes + 120.0).min(most), most), 84.0);
@@ -613,7 +542,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         thin(size.width - 92.0, 48.0, 1.0, 36.0 * rule);
                     }
                 });
-                // Written from left to right, the name first.
                 let mut put = |s_: &str, x: f32, y: f32, wide: f32, size: f32, font, late: f32| {
                     let k = out((s.t - late) / 0.14) * gone;
                     let cut = Rectangle {
@@ -659,7 +587,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let name = Rectangle { x: x + 84.0 - lean, width: w * open + lean, ..first };
                 if open > 0.02 {
                     scene(Kind::Slant, &[lean], &[dark]).paint(r, name);
-                    // What the front leaves behind while it opens.
                     let front =
                         Rectangle { x: name.x + name.width - lean, width: lean + 5.0, ..name };
                     scene(Kind::Slant, &[lean], &[accent]).paint(r, front);
@@ -725,8 +652,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 });
                 let Some(cut) = inside.intersection(&room) else { return };
                 r.with_layer(cut, |r| {
-                    // Two turns of the wheel: the name, then who it is by. Each flies past its
-                    // place a little and falls back.
                     let turn = |from: f32| {
                         let t = ((s.t - from) / 0.13).clamp(0.0, 1.0) - 1.0;
                         1.0 + 2.1 * t.powi(3) + 1.1 * t.powi(2)
@@ -748,7 +673,6 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                         }
                         r.fill_text(t, to, c, cut);
                     }
-                    // The edge of the window throws its shade on the wheel.
                     for i in 0..4 {
                         let y = inside.y + i as f32 * 1.5;
                         let shade = Rectangle { y, height: 1.5, ..inside };
@@ -762,14 +686,12 @@ impl<M> Widget<M, Theme, Renderer> for Flourish {
                 let t = s.t;
                 let come = 1.0 - (1.0 - (t / 0.2).min(1.0)).powi(3);
                 let go = ((t - 0.8) / 0.2).clamp(0.0, 1.0).powi(2);
-                // It opens, waits a moment, and falls shut faster than it opened.
                 let lift = {
                     let open = ((t - 0.1) / 0.18).clamp(0.0, 1.0);
                     let shut = ((t - 0.36) / 0.045).clamp(0.0, 1.0);
                     0.44 * open * open * (3.0 - 2.0 * open) * (1.0 - shut * shut)
                 };
                 let hit = ((t - 0.4) / 0.26).clamp(0.0, 1.0);
-                // The blow goes through the hand that holds it.
                 let knock = if hit > 0.0 { 5.0 * u * (1.0 - hit).powi(4) } else { 0.0 };
                 let foot = b.y + b.height - up;
                 let area = Rectangle {

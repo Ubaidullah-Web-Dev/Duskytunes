@@ -1,7 +1,3 @@
-//! The watch of Chrono. Its large hand goes round once in a song and can be pulled along the ring,
-//! the small dials are the volume and the queue, and the two keys beside the crown start, stop and
-//! begin again. When nothing is there to play it tells the time.
-
 use super::fade::{still, Fade, QUICK};
 use super::glide::Glide;
 use super::scene::{scene, waits, Kind};
@@ -18,16 +14,12 @@ use iced::{
 };
 use std::time::Duration;
 
-/// The case, as a part of half the size. Its shade and the crown need the rest.
 const CASE: f32 = 0.9;
-/// The seat of the cover, and where the small dials lie, as parts of the case.
 const SEAT: f32 = 0.4;
 const AWAY: f32 = 0.605;
 const LITTLE: f32 = 0.165;
-/// From here on outwards is the ring.
 const RING: f32 = 0.825;
 
-/// How wide a cover is that fits into a watch of this size.
 pub fn seat(size: f32) -> f32 {
     (size * CASE * SEAT).round()
 }
@@ -36,11 +28,9 @@ pub fn seat(size: f32) -> f32 {
 pub struct Inks {
     pub metal: [Color; 2],
     pub dial: [Color; 2],
-    /// What is printed on the dial.
     pub print: Color,
     pub ring: Color,
     pub marks: Color,
-    /// The marks the song has passed.
     pub lit: Color,
     pub hand: Color,
 }
@@ -48,21 +38,16 @@ pub struct Inks {
 pub struct Watch<'a> {
     pub size: f32,
     pub cover: Element<'a, Message>,
-    /// 0 for how long it is if there is no song.
     pub max: f64,
     pub value: f64,
     pub run: f64,
-    /// 0 to 100.
     pub volume: f64,
-    /// How much of the queue is over.
     pub queue: f32,
-    /// Whether the marks move with the music.
     pub live: bool,
     pub inks: Inks,
     pub font: Font,
 }
 
-/// What a place on the watch does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum On {
     Ring,
@@ -81,12 +66,10 @@ struct State {
     press: [Fade; 2],
     volume: f32,
     queue: f32,
-    /// Where the pointer is on the ring.
     at: f32,
     placed: bool,
 }
 
-/// How the ring is divided: all marks, and how many of them one large one stands for.
 fn divided(max: f64) -> (f32, f32) {
     let minutes = (max / 60.0) as f32;
     match minutes {
@@ -98,7 +81,6 @@ fn divided(max: f64) -> (f32, f32) {
         m => (m / 5.0, 6.0),
     }
 }
-/// The numbers beside the large marks: how far round they stand, and what they say.
 fn numbers(max: f64) -> Vec<(f32, String)> {
     let (all, of) = divided(max);
     let n = (all / of).floor() as usize;
@@ -111,16 +93,13 @@ fn numbers(max: f64) -> Vec<(f32, String)> {
     let at = |i: usize| i as f32 * of / all;
     (0..=n)
         .step_by(every)
-        // The last one must not run into the first.
         .filter(|i| *i == 0 || at(*i) < 0.985)
         .map(|i| (at(i), if i == 0 && max <= 0.0 { 60 } else { i * each }.to_string()))
         .collect()
 }
-/// 0 to 1 from the top and to the right.
 fn turned(v: Vector) -> f32 {
     (v.x.atan2(-v.y) / std::f32::consts::TAU).rem_euclid(1.0)
 }
-/// The volume for a place on its dial, which is open at the bottom.
 fn loud(turn: f32) -> f64 {
     match (turn - 0.625).rem_euclid(1.0) {
         t if t <= 0.75 => (t / 0.75 * 100.0) as f64,
@@ -239,7 +218,6 @@ impl Widget<Message, Theme, Renderer> for Watch<'_> {
                         shell.publish(self.set_volume(b, p));
                     } else if s.held == Some(On::Ring) {
                         let was = s.glide.at / self.max.max(0.001);
-                        // It cannot be pulled over the top from the end to the beginning.
                         let to = match self.part(b, p) {
                             to if to - was > 0.5 => 0.0,
                             to if was - to > 0.5 => 1.0,
@@ -261,7 +239,6 @@ impl Widget<Message, Theme, Renderer> for Watch<'_> {
                 }
                 let pulled = s.held == Some(On::Ring);
                 s.glide.step(self.value, self.run, self.max.max(0.001), pulled, *now);
-                // The small hands swing to where they belong.
                 let straight = still() || !s.placed || s.held == Some(On::Volume);
                 for (at, to) in
                     [(&mut s.volume, self.volume as f32 / 100.0), (&mut s.queue, self.queue)]
@@ -349,14 +326,12 @@ impl Widget<Message, Theme, Renderer> for Watch<'_> {
                 let far = case * 0.9415;
                 let to = Point::new(mid.x + a.sin() * far, mid.y - a.cos() * far);
                 let tone = if known && turn <= at { c.lit } else { c.marks };
-                // Two digits are as wide as the ring.
                 let size = if n.len() > 1 { size * 0.82 } else { size };
                 words(r, n, size, to, tone);
             }
         }
         let little = case * LITTLE;
         if little >= 38.0 {
-            // Down where the hand of the volume never goes.
             let size = (little * 0.23).clamp(9.5, 15.0);
             for (x, name) in [(-AWAY, "Volume"), (AWAY, "Queue")] {
                 let to = Point::new(mid.x + x * case, mid.y + little * 0.63);
@@ -373,9 +348,7 @@ impl Widget<Message, Theme, Renderer> for Watch<'_> {
             let p = [large, hours, s.volume, s.queue, if known { 0.86 } else { 0.76 }];
             scene(Kind::Hands, &p, &[c.hand, c.metal[1], Color::BLACK]).paint(r, b);
         });
-        // Above the hands.
         r.with_layer(clip, |r| {
-            // The time under the pointer, on a small plate inside of the ring.
             let k = s.near.at;
             if k > 0.02 && known && case >= 110.0 {
                 let at = if s.held.is_some() { at } else { s.at };
@@ -445,7 +418,6 @@ mod tests {
             assert!(all.len() <= 13, "{max}: {}", all.len());
             assert!(all.windows(2).all(|w| w[1].0 - w[0].0 > 0.05), "{max}: too close");
             assert!(divided(max).0 <= 160.0, "{max}: too many marks");
-            // A number stands where that time is.
             let unit = if max <= 60.0 { 1.0 } else { 60.0 };
             for (at, n) in &all {
                 let n: f64 = n.parse().unwrap();

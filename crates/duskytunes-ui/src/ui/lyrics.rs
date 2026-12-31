@@ -1,5 +1,3 @@
-//! The lyrics panel. `verse.rs` draws the words themselves.
-
 use super::kit::*;
 use super::verse::{Sing, Song, Verse};
 use crate::app::{text, App, Message};
@@ -18,13 +16,9 @@ pub struct Lyrics {
     pub song: Arc<Song>,
     pub loading: bool,
     pub offset_ms: i64,
-    /// When `position` was last known to be right.
     pub heard: Option<Instant>,
-    /// The last position the daemon told us, in seconds.
     pub told: f64,
-    /// The source chosen by hand.
     pub asked: &'static str,
-    /// After scrolling by hand, wait a bit before following the song again.
     pub held: bool,
 }
 
@@ -188,7 +182,6 @@ pub fn view(app: &App, sing: Sing) -> El<'_> {
     .into()
 }
 
-/// Where lyrics can come from: the key the daemon knows, and the name.
 const SOURCES: [(&str, &str); 10] = [
     ("auto", "The best match"),
     ("lyricsplus", "LyricsPlus (Apple, Musixmatch, QQ)"),

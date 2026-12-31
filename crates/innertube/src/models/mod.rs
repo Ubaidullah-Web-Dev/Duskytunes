@@ -9,8 +9,6 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    /// YouTube changes its pages without telling anyone. These are made of the names the parsers
-    /// look for, put together at random.
     #[test]
     fn pages_of_any_shape_never_panic() {
         let source = concat!(

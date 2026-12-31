@@ -1,7 +1,3 @@
-// Mercury: liquid metal. Everything is made of drops, and drops that come close run together. A shape
-// is the distance to its edge (below 0 inside), and from that comes how it bulges and what it mirrors.
-//
-// The first two inks are always the dark and the bright side of the metal.
 
 const ROUNDS_ITSELF = -1;
 
@@ -25,7 +21,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-/// Two drops that run together when they are nearer than `k`.
 fn melt(a: f32, b: f32, k: f32) -> f32 {
     let h = max(k - abs(a - b), 0.0) / k;
     return min(a, b) - h * h * k * 0.25;
@@ -34,7 +29,6 @@ fn capsule(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     return reach(p, a, b) - r;
 }
 
-/// What a polished surface shows of a bright room with a dark floor. n: where it faces.
 fn mirror(n: vec3<f32>, at: vec2<f32>, t: f32) -> vec3<f32> {
     let rx = 2.0 * n.z * n.x;
     let ry = 2.0 * n.z * n.y;
@@ -48,12 +42,10 @@ fn mirror(n: vec3<f32>, at: vec2<f32>, t: f32) -> vec3<f32> {
     else if (q < 0.6) { v = 0.17 + 0.8 * pow((q - 0.16) / 0.44, 1.3); }
     else { v = 0.97 - 0.7 * (q - 0.6); }
     v += 0.9 * pow(max(dot(n, vec3(-0.42, -0.62, 0.66)), 0.0), 46.0);
-    // The colours of thin oil.
     let oil = 0.05 * sin(q * 7.0 + rx * 3.0);
     let c = clamp(vec3(v + 0.7 * oil, v + 0.1 * oil + 0.006, v - oil + 0.03), vec3(0.0), vec3(1.0));
     return mix(s.ink[0].rgb, s.ink[1].rgb, c);
 }
-/// `g`: the way out of the shape, `r`: how far from the edge it is still round.
 fn metal(d: f32, g: vec2<f32>, r: f32, at: vec2<f32>, t: f32) -> vec4<f32> {
     let cover = edge(d);
     if (cover <= 0.0) { return vec4(0.0); }
@@ -67,22 +59,17 @@ fn shadow(d: f32, r: f32, a: f32) -> f32 {
     return k * k * a;
 }
 
-// --- The ring around a cover -----------------------------------------------------------------------
 
-/// Swells and thins out on its way around, and the music pushes it outwards.
 fn ring_d(v: vec2<f32>, c: f32, t: f32) -> f32 {
     let a = atan2(v.y, v.x) + s.q.x;
     let w = 0.5 + 0.5 * (0.45 * sin(a + 1.1 + t * 0.31) + 0.35 * sin(a * 2.0 - 0.7 - t * 0.23) + 0.2 * sin(a * 3.0 + 2.0 + t * 0.4));
-    // Only a few bands, and without a crease at the top and bottom, or it gets corners.
     let beat = flows(0.04 + 0.2 * (1.0 - v.y / max(length(v), 1.0))) * s.p.w;
     let th = c * (0.085 + 0.2 * w * w + beat * (0.04 + 0.09 * w) + 0.02 * s.p.z) * s.p.y;
     var d = abs(length(v) - (c * 1.05 + th * 0.55)) - th;
-    // The drops around it come and go.
     for (var i = 0; i < 4; i++) {
         let n = f32(i);
         let turn_ = n * 1.62 + 0.5 + s.q.x + t * (0.035 + 0.012 * n);
         let far = c * mix(1.0, 1.58 + 0.24 * sin(t * (0.21 + 0.04 * n) + n * 2.1) - 0.1 * s.p.z, s.p.y);
-        // There is more room beside it than above.
         let o = vec2(cos(turn_), 0.84 * sin(turn_));
         let r = c * (0.06 + 0.055 * hash(vec2(n, 3.0))) * s.p.y * s.q.z;
         if (r <= 0.0) { continue; }
@@ -113,9 +100,7 @@ fn ring(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(all, m, 1.0);
 }
 
-// --- The song --------------------------------------------------------------------------------------
 
-/// How much sound there is this far along.
 fn swell_at(x: f32, w: f32) -> f32 {
     return flows(0.03 + 0.9 * clamp(x / w, 0.0, 1.0)) * s.q.y;
 }
@@ -131,7 +116,6 @@ fn stream_d(p: vec2<f32>, w: f32, t: f32) -> f32 {
     let big = rd * (0.86 + 0.14 * s.p.y + 0.1 * bass() * s.q.y);
     d = melt(d, length((p - vec2(head, 0.0)) * vec2(0.9, 1.0)) - big, rd * 1.9);
     if (s.q.z > 0.5) {
-        // What is still to come lies in drops, and the head takes them up one by one.
         let pitch = max(rd * 1.75, 13.0);
         let i = round((p.x - x0) / pitch);
         for (var j = -1; j < 2; j++) {
@@ -152,7 +136,6 @@ fn stream(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.a.z;
     let p = vec2(at.x, at.y - size.y * 0.5);
     let d = stream_d(p, size.x, t);
-    // The drops before it are too small to mirror a room: they only have a light and a dark side.
     let small = s.q.z * smoothstep(s.p.x + s.p.w * 1.3, s.p.x + s.p.w * 2.6, p.x);
     let under = stream_d(p - vec2(1.0, 4.5) * (1.0 - 0.6 * small), size.x, t);
     var all = vec4(s.ink[2].rgb, shadow(under, s.p.w * mix(0.85, 0.3, small), s.ink[2].a));
@@ -167,12 +150,10 @@ fn stream(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return all;
 }
 
-// --- Covers, people and moods ----------------------------------------------------------------------
 
 fn rim_d(v: vec2<f32>, half: vec2<f32>, t: f32) -> f32 {
     let k = s.p.z;
     let a = atan2(v.y / half.y, v.x / half.x);
-    // It wells up at the lower edge and runs around to the upper one.
     let up = 0.5 - 0.5 * v.y / half.y;
     let there = clamp(k * 2.2 - up * 1.2, 0.0, 1.0);
     let w = 0.62 + 0.38 * sin(a * 2.0 + t * 0.9) * cos(a - t * 0.5);
@@ -196,13 +177,11 @@ fn strand_d(v: vec2<f32>, t: f32, half: f32) -> f32 {
     let a = atan2(v.y, v.x);
     let th = (2.0 + 1.1 * sin(a * 2.0 + t * 0.8 + s.q.z * 2.0) + 4.0 * s.p.y * (0.75 + 0.25 * sin(a * 3.0 - t * 1.3))) * s.p.z;
     let d = abs(length(v) - r - th * 0.4) - th;
-    // At the edge it has to look the same as the string of the next one. It runs in from the left.
     let left = select(-r, -9999.0, s.q.x < 0.5);
     let run = select(-half - 4.0 + (2.0 * half + 4.0) * s.p.z, 9999.0, s.p.z >= 1.0);
     let right = min(select(r, 9999.0, s.q.y < 0.5), run);
     let x = clamp(v.x, min(left, right), right);
     let line = length(vec2(v.x - x, v.y)) - 1.9 - 0.5 * s.p.y * exp(-abs(abs(v.x) - r) / 9.0) * smoothstep(half, r, abs(v.x));
-    // Not across the picture.
     let out = max(line, r - length(v));
     return melt(d, out, 15.0);
 }
@@ -222,30 +201,25 @@ fn blob_d(v: vec2<f32>, t: f32) -> f32 {
     var d = 99.0;
     let b = 0.05 * sin(t * 1.7);
     switch i32(s.p.x) {
-        // A drop that falls.
         case 0: {
             d = length(v - vec2(0.0, 0.2)) - 0.52;
             d = melt(d, length(v - vec2(0.03, -0.42 - b)) - 0.14, 0.62);
             d = melt(d, length(v - vec2(0.05, -0.8 - b)) - 0.05, 0.4);
         }
-        // A ring.
         case 1: {
             let a = atan2(v.y, v.x);
             d = abs(length(v) - 0.52) - 0.2 - 0.07 * sin(a * 2.0 + t);
         }
-        // Two that are about to be one.
         case 2: {
             d = length(v - vec2(-0.36 + b, 0.16)) - 0.4;
             d = melt(d, length(v - vec2(0.42 - b, -0.24)) - 0.3, 0.42);
         }
-        // Three.
         case 3: {
             for (var i = 0; i < 3; i++) {
                 let a = f32(i) * 2.0944 - 0.5236 + 0.2 * sin(t * 0.6);
                 d = melt(d, length(v - vec2(cos(a), sin(a)) * (0.42 + b)) - 0.3, 0.4);
             }
         }
-        // A splash with five arms.
         case 4: {
             d = length(v) - 0.3;
             for (var i = 0; i < 5; i++) {
@@ -254,18 +228,15 @@ fn blob_d(v: vec2<f32>, t: f32) -> f32 {
                 d = melt(d, length(v - vec2(cos(a), sin(a)) * far) - 0.14, 0.52);
             }
         }
-        // A long puddle.
         case 5: {
             d = capsule(v, vec2(-0.5, 0.24), vec2(0.4, -0.16 + b), 0.26);
             d = melt(d, length(v - vec2(0.52, 0.36)) - 0.16, 0.3);
             d = melt(d, length(v - vec2(-0.3, -0.34 - b)) - 0.12, 0.3);
         }
-        // A crescent.
         case 6: {
             d = max(length(v) - 0.74, 0.52 - length(v - vec2(0.3 + b, -0.22)));
             d = melt(d, length(v - vec2(0.36, -0.28)) - 0.13, 0.1);
         }
-        // A wave of three drops, each larger than the one before.
         default: {
             d = length(v - vec2(-0.6, 0.2 + b)) - 0.18;
             d = melt(d, length(v - vec2(-0.2, -0.02 - b)) - 0.25, 0.3);
@@ -293,7 +264,6 @@ fn blob(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return all;
 }
 
-// --- What is pushed and pointed at -----------------------------------------------------------------
 
 fn bead_d(p: vec2<f32>) -> f32 {
     let x = s.p.z;
@@ -318,7 +288,6 @@ fn bead(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 
 fn joins_d(p: vec2<f32>, far: f32, r: f32) -> f32 {
     let k = s.p.x;
-    // What leaves one side arrives on the other.
     let left = r * sqrt(clamp(1.0 - k * 1.15, 0.0, 1.0));
     let right = r * sqrt(clamp(k * 1.15 - 0.15, 0.0, 1.0));
     var d = 99.0;
@@ -379,7 +348,6 @@ fn spreads(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let g = vec2(spreads_d(at + vec2(1.0, 0.0), size) - d, spreads_d(at + vec2(0.0, 1.0), size) - d);
     let k = s.p.x;
     let m = metal(d, g, 20.0, at, k * 3.0);
-    // Still metal at its edge when it is already a sheet inside.
     let flat_ = clamp(smoothstep(0.3, 0.75, k) * smoothstep(0.0, 16.0, -d) + smoothstep(0.8, 1.0, k), 0.0, 1.0);
     return vec4(mix(m.rgb, s.ink[2].rgb, flat_), m.a);
 }
@@ -428,14 +396,12 @@ fn column(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return metal(d, g, size.x * 0.5, at, 0.0);
 }
 
-// --- What answers ----------------------------------------------------------------------------------
 
 fn tapped_d(v: vec2<f32>, r: f32, th: f32, t: f32) -> f32 {
     let a = atan2(v.y, v.x);
     let some = 0.6 * sin(a * 7.0 + 1.0) + 0.4 * sin(a * 4.0 - 0.7);
     return abs(length(v) - r * (1.0 + 0.06 * sin(a * 5.0))) - th * min(some + 1.6 - 2.5 * t, 1.2);
 }
-/// A small splash where it was pressed.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let v = at - s.p.zw;
@@ -463,7 +429,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let shape = body(v, u, beat);
     var c = over(vec4(0.0), s.ink[1], line * select(1.0, 1.0 - smoothstep(0.36, 0.46, t), up));
     var d = max(shape, high - v.y);
-    // The drops that run off.
     let go = clamp((t - 0.34) / 0.66, 0.0, 1.0);
     if (up && go > 0.0 && go < 1.0) {
         for (var i = 0; i < 3; i++) {
@@ -474,7 +439,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         }
     }
     c = over(c, s.ink[0], edge(d));
-    // A spot of light on it, so that it is wet.
     let spot = length((v - vec2(-4.6, -4.2) * u) * vec2(1.0, 1.5)) - 1.7 * u;
     let wet_ = edge(spot) * edge(d + 1.5 * u) * smoothstep(0.55, 0.75, k) * select(1.0, 1.0 - smoothstep(0.75, 1.0, t), up);
     return over(c, vec4(mix(s.ink[0].rgb, vec3(1.0), 0.7), s.ink[0].a), wet_ * 0.8);
@@ -496,7 +460,6 @@ fn open_d(at: vec2<f32>, h: f32, t: f32) -> f32 {
     }
     return d;
 }
-/// The old page runs off downwards. Its edge is metal, and it leaves streaks that follow a little later.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let d = open_d(at, size.y, t);

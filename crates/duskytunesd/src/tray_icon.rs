@@ -1,14 +1,9 @@
-//! The mark in the tray: the framed D of `assets/tray.svg` in one colour. Few bars recolour a themed
-//! icon, so on Dusky it is drawn here in the text colour of the wallpaper's palette and drawn again
-//! when that changes. Without a palette the tray shows the application's icon.
-
 use serde_json::Value;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 pub type Rgb = [u8; 3];
 
-/// How much of each pixel the mark covers, by size (`rsvg-convert` of the drawing, alpha only).
 const SIZES: [(i32, &[u8]); 5] = [
     (22, include_bytes!("../assets/tray-22.a8")),
     (24, include_bytes!("../assets/tray-24.a8")),
@@ -28,7 +23,6 @@ pub fn draw([r, g, b]: Rgb) -> Vec<ksni::Icon> {
         .collect()
 }
 
-/// Dusky's palettes, the one it prefers first, as the window reads them.
 fn palettes() -> Vec<PathBuf> {
     let dir = |var: &str, home: &str| {
         let set = std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -59,7 +53,6 @@ pub fn colour() -> Option<Rgb> {
         .find_map(|v| ink(&v))
 }
 
-/// When the palettes were last written, to see a change without reading them.
 pub fn written() -> Vec<Option<SystemTime>> {
     palettes().iter().map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).collect()
 }

@@ -1,6 +1,3 @@
-//! A window on the desktop: a grey frame with light and dark edges, a bar with its name and up to
-//! three keys, and what is in it. The first key rolls it up until only the bar is left.
-
 use super::fade::{Fade, QUICK};
 use crate::app::Message;
 use crate::face::{RAISED, SUNK};
@@ -14,7 +11,6 @@ use iced::{
 };
 use std::time::Duration;
 
-/// How thick the frame is, and how high the bar with the name.
 pub const EDGE: f32 = 6.0;
 pub const BAR: f32 = 34.0;
 const KEY: Size = Size::new(27.0, 24.0);
@@ -32,7 +28,6 @@ pub enum Sign {
 pub struct Inks {
     pub face: Color,
     pub ink: Color,
-    /// The two ends of the bar.
     pub bar: [Color; 2],
 }
 
@@ -40,7 +35,6 @@ pub struct Pane<'a> {
     parts: [Element<'a, Message>; 2],
     size: (Length, Length),
     inks: Inks,
-    /// Without a message the key rolls the window up.
     keys: Vec<(Sign, Option<Message>)>,
 }
 
@@ -92,7 +86,6 @@ fn sign(r: &mut Renderer, k: Rectangle, s: Sign, c: Color) {
             dot(8.0, 6.0, 1.0, 11.0);
             dot(18.0, 6.0, 1.0, 11.0);
         }
-        // Two windows, one behind the other.
         Sign::Small => {
             for (x, y) in [(11.0, 5.0), (7.0, 10.0)] {
                 dot(x, y, 9.0, 2.0);
@@ -213,7 +206,6 @@ impl Widget<Message, Theme, Renderer> for Pane<'_> {
             _ if over != s.over || at.is_some() != s.inside => shell.request_redraw(),
             _ => {}
         }
-        // What is rolled up hears nothing.
         let shut = s.roll.at < 0.5;
         let kids = self.parts.iter_mut().zip(&mut tree.children).zip(layout.children());
         for (i, ((p, t), l)) in kids.enumerate() {
@@ -244,7 +236,6 @@ impl Widget<Message, Theme, Renderer> for Pane<'_> {
         quad(r, b, self.inks.face, edge(RAISED, 2.0));
         let bar =
             Rectangle { x: b.x + EDGE, y: b.y + EDGE, width: b.width - 2.0 * EDGE, height: BAR };
-        // It lights up under the pointer.
         let [from, to] = self.inks.bar;
         let light = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
             .add_stop(0.0, mix(from, to, 0.3 * s.hot.at))

@@ -1,5 +1,3 @@
-//! The mirror image of a cover in polished lacquer. It fades the further down it is.
-
 use super::fade::still;
 use crate::app::Message;
 use iced::advanced::image::{Handle, Image, Renderer as _};
@@ -16,10 +14,8 @@ const LASTS: f32 = 0.45;
 
 pub struct Mirror {
     pic: Option<Handle>,
-    /// How large the cover is, and how much of it is mirrored.
     px: f32,
     high: f32,
-    /// What it is mirrored in, and how clearly.
     ground: Color,
     see: f32,
 }

@@ -1,6 +1,3 @@
-//! Desktop: a computer of the nineties. Every part of a page is a window on the wall, playlists are
-//! folders, the song plays in a media player with a green display, and the taskbar holds the rest.
-
 use super::*;
 use crate::face::{FIELD, PRESS, RAISED, SUNK, SYSTEM, SYSTEM_BOLD};
 use crate::widgets::pane::{pane, Inks, Pane, Sign, BAR, EDGE};
@@ -9,7 +6,6 @@ use crate::widgets::wave::wave;
 use iced::widget::column;
 use iced::Border;
 
-/// The things that are drawn, by their number in the book.
 const HOME: u8 = 0;
 const FIND: u8 = 1;
 const FOLDER: u8 = 2;
@@ -19,16 +15,11 @@ pub const NOTE: u8 = 5;
 const COG: u8 = 6;
 const PEOPLE: u8 = 7;
 
-/// What a window has around its content, from top to bottom.
 const CHROME: f32 = 2.0 * EDGE + BAR;
 const MENU: f32 = 34.0;
 const STATUS: f32 = 40.0;
 const GAP: f32 = 24.0;
 
-// ---- colours ----
-
-/// The windows and keys. Some skins have one colour for everything, so it is kept apart from the
-/// fields in them.
 pub fn grey(l: &Look) -> Color {
     let (paper, lift) = (l.p.paper, l.p.paper_lift);
     if (theme::luma(paper) - theme::luma(lift)).abs() >= 0.1 {
@@ -37,7 +28,6 @@ pub fn grey(l: &Look) -> Color {
         mix(lift, l.p.ink, if l.paper_dark() { 0.12 } else { 0.16 })
     }
 }
-/// The wall is dark enough for white words on it.
 pub fn wall(l: &Look) -> Color {
     let c = theme::deep(face::chord(&l.t, l.accent)[1], 4.6);
     if l.paper_dark() {
@@ -46,7 +36,6 @@ pub fn wall(l: &Look) -> Color {
         c
     }
 }
-/// The ground of what is selected, for white words.
 pub fn select(l: &Look) -> Color {
     theme::deep(l.accent, 6.5)
 }
@@ -73,19 +62,15 @@ fn things(l: &Look) -> [Color; 8] {
         mix(select(l), c[5], 0.3),
     ]
 }
-/// The ground of the display and what glows on it.
 pub fn lamps(l: &Look) -> (Color, Color) {
     let c = face::chord(&l.t, l.accent)[4];
     let c = if theme::luma(c) < 0.55 { mix(c, Color::WHITE, 0.4) } else { c };
     (mix(Color::BLACK, c, 0.09), c)
 }
 
-// ---- parts ----
-
 fn bevel(color: Color, width: f32, radius: f32) -> Border {
     Border { color, width, radius: radius.into() }
 }
-/// A small drawn thing, as tall as a line of words.
 pub fn drawn<'a>(l: &Look, n: u8, h: f32) -> El<'a> {
     scene(Pic::Thing, &[n as f32, 0.0, 0.0], &things(l)).size((h * 1.18).round(), h).into()
 }
@@ -103,7 +88,6 @@ pub fn window<'a>(
     let head = row![drawn(l, pic, 22.0), words].spacing(9).align_y(Center);
     pane(head, body, size, inks(l, awake))
 }
-/// The white part of a window, a little deeper than the rest.
 pub fn field<'a>(l: &Look, content: impl Into<El<'a>>) -> container::Container<'a, Message> {
     let (paper, ink) = (l.p.paper, l.p.ink);
     container(content)
@@ -112,7 +96,6 @@ pub fn field<'a>(l: &Look, content: impl Into<El<'a>>) -> container::Container<'
         .width(Fill)
         .style(move |_| fill_style(paper, bevel(ink, 2.0, FIELD)))
 }
-/// A key, standing out or pressed in.
 fn key<'a>(
     l: &Look,
     pic: impl Into<El<'a>>,
@@ -144,12 +127,10 @@ fn sign_key<'a>(
     let pic = icon(name, (h * 0.5).round().min(26.0));
     key(l, container(pic).center_x(Fill), (w, h), down, msg)
 }
-/// A key with a sign and a word on it.
 fn word_key<'a>(l: &Look, name: &'static str, word: &str, down: bool, msg: Message) -> El<'a> {
     let r = row![icon(name, 18.0), label(word).size(16.0)].spacing(9).align_y(Center);
     key(l, container(r).padding([0, 14]), (iced::Shrink, 38.0), down, msg)
 }
-/// The key that closes a dialog, at the end of its bar.
 pub fn cross<'a>(l: &Look, msg: Message) -> El<'a> {
     let (face, ink) = (grey(l), l.p.ink);
     button(container(icon("close", 14.0).color(ink)).center(Fill))
@@ -164,11 +145,9 @@ pub fn cross<'a>(l: &Look, msg: Message) -> El<'a> {
         })
         .into()
 }
-/// The three keys of a small player.
 pub fn small_keys<'a>(app: &App, h: f32) -> El<'a> {
     main_keys(app, &top_song(app), ((h * 1.16).round(), (h * 0.84).round()))
 }
-/// The words under the bar of a window. The first letter of each has a line below it.
 fn menu<'a>(l: &Look, all: Vec<(&'static str, Message)>) -> El<'a> {
     let (ink, on) = (l.p.ink, select(l));
     let one = |(word, msg): (&'static str, Message)| -> El<'a> {
@@ -194,7 +173,6 @@ fn menu<'a>(l: &Look, all: Vec<(&'static str, Message)>) -> El<'a> {
         .align_y(Center)
         .into()
 }
-/// The line at the foot of a window: what is in it, and the key that opens all of it.
 fn status<'a>(app: &App, words: String, about: About, way: &Option<Message>) -> El<'a> {
     let l = &app.look;
     let words = label(words).size(15.0).color(l.p.ink).fill();
@@ -208,7 +186,6 @@ fn status<'a>(app: &App, words: String, about: About, way: &Option<Message>) -> 
 fn objects(n: usize) -> String {
     format!("{n} object{}", if n == 1 { "" } else { "s" })
 }
-/// The key that makes a window large opens the page with all of it.
 fn opens<'a>(p: Pane<'a>, way: &Option<Message>) -> El<'a> {
     let p = p.key(Sign::Low, None);
     match way {
@@ -216,7 +193,6 @@ fn opens<'a>(p: Pane<'a>, way: &Option<Message>) -> El<'a> {
         None => p.into(),
     }
 }
-/// The keys of a window that is a whole page.
 fn whole<'a>(app: &App, p: Pane<'a>) -> El<'a> {
     let mut p = p.key(Sign::Low, Some(Message::Mini(super::super::mini::M::Toggle)));
     if app.pb.now.is_some() {
@@ -235,14 +211,12 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// The room between the rail and the taskbar.
 fn room(app: &App) -> f32 {
     app.size.height - foot()
 }
 fn small_words<'a>(s: &str, c: Color) -> El<'a> {
     label(s).size(15.0).color(c).into()
 }
-/// A thing with its name: something a window holds.
 fn named<'a>(app: &'a App, it: &Value, pic: What<'a>, strong: bool) -> Thing<'a> {
     let l = &app.look;
     let font = if strong { SYSTEM_BOLD } else { SYSTEM };
@@ -261,7 +235,6 @@ fn pressed<'a>(app: &App, it: &Value, t: Thing<'a>) -> El<'a> {
         .interaction(iced::mouse::Interaction::Pointer);
     wave(base).into()
 }
-/// Covers with their names, `n` in a row.
 fn covers<'a>(app: &'a App, all: &[Value], (n, cell, d): (usize, f32, f32), gap: f32) -> El<'a> {
     let cells = all.iter().map(|it| {
         let pic = What::Cover(cover(app, it, d, 0.0), d);
@@ -269,25 +242,20 @@ fn covers<'a>(app: &'a App, all: &[Value], (n, cell, d): (usize, f32, f32), gap:
     });
     table(cells.collect(), n, cell, 0.0, gap)
 }
-/// How many things fit beside each other, and how much room each has.
 fn fits(w: f32, least: f32, most: usize) -> (usize, f32) {
     let n = ((w / least).floor() as usize).clamp(1, most.max(1));
     (n, (w / n as f32).floor())
 }
-
-// ---- the wall ----
 
 pub fn back(app: &App, live: bool) -> El<'_> {
     let inks = [wall(&app.look), Color::WHITE];
     scene(Pic::Wall, &[1.0], &inks).live(live && app.playing()).into()
 }
 
-/// A window over everything with nothing in it, as when something is set up.
 pub fn empty(app: &App) -> El<'_> {
     let nothing = container(space()).width(Fill).height(Fill);
     window(app, (HOME, "Duskytunes", true), nothing, (Fill, Fill)).into()
 }
-/// The bar of a window with the new song flies into its key in the taskbar.
 pub fn arrives(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let [from, to] = bars(l, true);
@@ -301,7 +269,6 @@ fn loads(app: &App) -> bool {
     app.downloads.jobs.iter().any(|j| text(j, "status") == "downloading")
 }
 
-/// What stands down the left side of the wall.
 pub fn rail(app: &App) -> El<'_> {
     let l = &app.look;
     let w = super::rail(app.size.width);
@@ -338,14 +305,12 @@ pub fn rail(app: &App) -> El<'_> {
     };
     let mut c = column![];
     for (name, n, page) in all {
-        let on = here(app, page.clone());
+        let on = here(app, page);
         c = c.push(one(name, n, on, go(app, page)));
     }
     let c = c.push(one("Account", PEOPLE, false, Message::AccountMenu));
     container(c).padding(pad(18.0, 0.0, 0.0, 6.0)).width(w).height(Fill).into()
 }
-
-// ---- the taskbar ----
 
 fn dusky<'a>(app: &App, words: bool) -> El<'a> {
     let l = &app.look;
@@ -364,7 +329,6 @@ fn track(app: &App, h: f32) -> El<'_> {
     let l = &app.look;
     seek(app, Rail::Groove, h, [select(l), l.p.ink, grey(l)])
 }
-/// The timeline on pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     track(app, h.min(36.0))
 }
@@ -448,13 +412,9 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, grey(l), 0.0, column![edge, r.width(Fill)].height(foot()))
 }
 
-// ---- the player ----
-
-/// The time and the song in green letters on a dark display.
 fn display<'a>(app: &'a App, t: &Top, h: f32, large: f32) -> El<'a> {
     let l = &app.look;
     let (ground, lamp) = lamps(l);
-    // A low display has smaller letters, and a very low one only the name of the song.
     let both = h >= 92.0;
     let large = large.min(h / if both { 4.0 } else { 3.2 }).round();
     let less = (large * 0.44).round().clamp(11.0, 20.0);
@@ -483,7 +443,6 @@ fn display<'a>(app: &'a App, t: &Top, h: f32, large: f32) -> El<'a> {
         .style(move |_| fill_style(ground, bevel(ink, 2.0, FIELD)))
         .into()
 }
-/// Columns of lamps, or the picture that was chosen for it.
 fn meter(app: &App, h: f32) -> El<'_> {
     let l = &app.look;
     let (ground, lamp) = lamps(l);
@@ -534,7 +493,6 @@ fn more_keys<'a>(app: &App, size: (f32, f32)) -> El<'a> {
         .spacing(4)
         .into()
 }
-/// The picture of the song, let into the window.
 fn sunk<'a>(l: &Look, pic: impl Into<El<'a>>) -> El<'a> {
     let (back, ink) = (l.p.paper, l.p.ink);
     container(pic).padding(4).style(move |_| fill_style(back, bevel(ink, 2.0, FIELD))).into()
@@ -550,12 +508,10 @@ fn song_menu<'a>(app: &App) -> El<'a> {
     all.push(("Timer", Message::SleepMenu));
     menu(&app.look, all)
 }
-/// `h`: how high the part between the menu and the timeline is.
 fn machine<'a>(app: &'a App, w: f32, h: f32, place: &'static str) -> El<'a> {
     let l = &app.look;
     let t = top_song(app);
     let film = film::size(app, 1.0);
-    // The picture never takes more than its part of the width.
     let px = ((h - 8.0) / film.1).min((w * 0.62 - 8.0) / film.0).floor().max(60.0);
     let (pw, ph) = film::size(app, px);
     let msg = if app.stage { Message::Stage(true) } else { Message::Poster };
@@ -564,7 +520,6 @@ fn machine<'a>(app: &'a App, w: f32, h: f32, place: &'static str) -> El<'a> {
     let side = w - pw - 8.0 - 18.0;
     let tall = (h * 0.14).clamp(36.0, 60.0);
     let kw = ((side - 8.0) / 3.0).min(tall * 1.35);
-    // The second group is narrower where there is less room.
     let less = ((side - 3.0 * kw - 40.0) / 3.0).min(kw);
     let keys: El = if less >= 38.0 && app.pb.now.is_some() {
         row![main_keys(app, &t, (kw, tall)), space::horizontal(), more_keys(app, (less, tall))]
@@ -583,7 +538,7 @@ fn player_window(app: &App, w: f32, h: f32) -> El<'_> {
     let t = top_song(app);
     let name = match (app.pb.now.is_some(), t.by.is_empty()) {
         (true, false) => format!("{}, {}", t.title, t.by),
-        _ => t.title.clone(),
+        _ => t.title,
     };
     let inside = w - 2.0 * EDGE - 24.0;
     let middle = h - CHROME - MENU - 52.0;
@@ -598,8 +553,6 @@ fn player_window(app: &App, w: f32, h: f32) -> El<'_> {
         false => p.into(),
     }
 }
-
-// ---- home ----
 
 fn recent<'a>(app: &'a App, d: &Day, (w, h): (f32, Option<f32>)) -> El<'a> {
     let inside = w - 2.0 * EDGE - 24.0;
@@ -626,7 +579,6 @@ fn folders<'a>(app: &'a App, d: &Day, w: f32, h: f32) -> El<'a> {
     let (n, cell) = fits(inside, 158.0, 8);
     let rows = if n >= 5 { 1 } else { 2 };
     let all: Vec<Value> = d.mixes.1.iter().take(n * rows).cloned().collect();
-    // Few folders in a wide window get larger.
     let big = (cell * 0.74).clamp(104.0, 176.0).round();
     let cells = all.iter().map(|it| {
         let d = (big * 0.62).round();
@@ -649,7 +601,6 @@ fn folders_h(w: f32) -> f32 {
     let rows = if n >= 5 { 1.0 } else { 2.0 };
     (CHROME + STATUS + rows * one + (rows - 1.0) * 18.0 + 52.0).round()
 }
-/// The words of the song in a small text window, where they are selected as they are sung.
 fn note(app: &App, w: f32, h: f32) -> El<'_> {
     let l = &app.look;
     let inside = h - CHROME - 8.0;
@@ -685,7 +636,6 @@ fn note(app: &App, w: f32, h: f32) -> El<'_> {
         .into()
 }
 
-/// The keys over a list, which name what is below them.
 fn heads<'a>(l: &Look, all: &[(&str, Length)]) -> El<'a> {
     let (face, ink) = (grey(l), l.p.ink);
     let one = |(name, w): &(&str, Length)| -> El<'a> {
@@ -701,7 +651,6 @@ fn heads<'a>(l: &Look, all: &[(&str, Length)]) -> El<'a> {
 }
 const TIME: f32 = 78.0;
 const LINE: f32 = 40.0;
-/// One line of such a list. `on`: it plays now.
 fn entry<'a>(
     app: &App,
     pic: El<'a>,
@@ -787,7 +736,6 @@ fn people<'a>(app: &'a App, d: &Day, (w, h): (f32, f32)) -> El<'a> {
     opens(p, &d.ways.artists)
 }
 
-/// One of several choices: a round hole, with a dot in the one that is taken.
 fn choice<'a>(l: &Look, name: &str, on: bool, msg: Message) -> El<'a> {
     let (paper, ink) = (l.p.paper, l.p.ink);
     let round = |r: f32| Border { radius: r.into(), ..Border::default() };
@@ -835,7 +783,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32, h: Option<f32>) -> El<'a> {
     let name = "What are you in the mood for?";
     window(app, (RADIO, name, true), body, (w, tall)).key(Sign::Low, None).into()
 }
-/// A row of the home page that has no window of its own kind.
 fn shelf<'a>(app: &'a App, s: &Value, w: f32) -> El<'a> {
     let all = items(s, "items");
     let way = super::super::home::whole(s);
@@ -860,7 +807,6 @@ fn shelf<'a>(app: &'a App, s: &Value, w: f32) -> El<'a> {
     let p = window(app, (FOLDER, text(s, "title"), true), column![body, foot], (w, iced::Shrink));
     opens(p, &way)
 }
-/// Two windows beside each other, or below each other when there is no room.
 fn pair<'a>(a: Option<El<'a>>, b: Option<El<'a>>, two: bool) -> El<'a> {
     if two {
         row![].push(a).push(b).spacing(GAP).into()
@@ -878,7 +824,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     if !d.mood.is_empty() {
         all = all.push(moods(app, d, w, None));
     } else {
-        // The first row is as high as the window lets it be, so that the next one can be seen.
         let a = part(0.57);
         let tall = (room(app) - 150.0).min(a * 0.62).clamp(330.0, 620.0).round();
         let first = player_window(app, a, tall);
@@ -954,8 +899,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     }
     container(all).padding(pad(22.0, edge, 0.0, edge)).into()
 }
-
-// ---- a playlist ----
 
 pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let l = &app.look;
@@ -1043,8 +986,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     container(whole(app, p)).padding(pad(22.0, edge, 22.0, edge)).into()
 }
 
-// ---- find ----
-
 pub fn search(app: &App) -> El<'_> {
     let l = &app.look;
     let (full, edge) = wide(app);
@@ -1110,7 +1051,6 @@ fn results<'a>(app: &'a App, f: &Found, w: f32) -> El<'a> {
     container(all).padding(pad(6.0, 18.0, 20.0, 18.0)).into()
 }
 
-/// The pages that all interfaces share, in a window.
 pub fn around<'a>(app: &'a App, page: El<'a>) -> El<'a> {
     let edge = side(super::super::home::full_width(app));
     let of = |k: &str| app.route().media.data.as_ref().map(|d| text(d, k)).unwrap_or("");
@@ -1124,7 +1064,6 @@ pub fn around<'a>(app: &'a App, page: El<'a>) -> El<'a> {
         _ => (FIND, "Find"),
     };
     let name = if name.is_empty() { "Open" } else { name };
-    // The head of the library stays where it is, the other pages scroll as a whole.
     let still = if app.page() == Page::Library {
         pad(14.0, 12.0, 0.0, 18.0)
     } else {
@@ -1134,10 +1073,8 @@ pub fn around<'a>(app: &'a App, page: El<'a>) -> El<'a> {
     let p = window(app, (pic, name, true), body, (Fill, Fill));
     container(whole(app, p)).padding(pad(22.0, edge, 22.0, edge)).into()
 }
-/// What the window takes from the width of such a page.
 pub const AROUND: f32 = 2.0 * EDGE + 8.0 + 18.0 + 27.0;
 
-/// The queue or the words beside the page.
 pub fn beside_page<'a>(app: &'a App, name: &str, tabs: El<'a>, content: El<'a>) -> El<'a> {
     let pic = if app.panel_lyrics { NOTE } else { DISC };
     let body = column![container(tabs).padding([8, 6]), field(&app.look, content).height(Fill)];
@@ -1145,8 +1082,6 @@ pub fn beside_page<'a>(app: &'a App, name: &str, tabs: El<'a>, content: El<'a>) 
         .key(Sign::Cross, Some(Message::TogglePanel))
         .into()
 }
-
-// ---- the words, and the large player ----
 
 pub fn lyrics(app: &App) -> El<'_> {
     let l = &app.look;
@@ -1210,7 +1145,6 @@ pub fn player(app: &App) -> El<'_> {
     let middle = h - CHROME - MENU - 82.0;
     let slim = inside < 620.0;
     let front: El = if slim {
-        // Picture above, display below.
         let film = film::size(app, 1.0);
         let tall = 46.0;
         let show = (middle * 0.24).clamp(92.0, 150.0);
@@ -1261,8 +1195,6 @@ pub fn player(app: &App) -> El<'_> {
     container(row![p].push(list).spacing(GAP)).padding(pad(22.0, edge, 22.0, edge)).into()
 }
 
-// ---- small ----
-
 pub fn mini_ground(app: &App) -> El<'_> {
     let (face, ink) = (grey(&app.look), app.look.p.ink);
     container(space())
@@ -1271,8 +1203,6 @@ pub fn mini_ground(app: &App) -> El<'_> {
         .style(move |_| fill_style(face, bevel(ink, 2.0, RAISED)))
         .into()
 }
-/// How large the cover of the small player is, how much is left for the display, and whether that
-/// is beside the cover and not below it.
 fn mini_parts(app: &App, s: Size) -> (f32, f32, bool) {
     let low = s.height < 400.0;
     let film = film::size(app, 1.0);
@@ -1286,7 +1216,6 @@ fn mini_parts(app: &App, s: Size) -> (f32, f32, bool) {
     let px = ((s.height - rest) / film.1).min((inside - 8.0) / film.0).max(56.0);
     (px.floor(), inside, false)
 }
-/// The room for the keys below the display.
 pub fn mini_tools(app: &App, s: Size) -> f32 {
     match mini_parts(app, s) {
         (_, inside, true) => inside + 48.0,

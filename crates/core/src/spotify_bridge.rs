@@ -1,16 +1,3 @@
-//! Pure mapping from the Spotify provider's models ([`duskytunes_spotify`]) to the YouTube-shaped
-//! browse JSON the client already renders. The daemon calls these when the selected provider is
-//! Spotify (browsing) or an id carries a `spotify:` prefix (a track/album/artist/playlist page).
-//!
-//! Every id the daemon emits is prefixed `spotify:<kind>:<base62>`; the crate returns bare base62
-//! ids, so these functions add the prefix on the way out (and the daemon strips it on the way back
-//! in). Durations are rendered "m:ss" (or "h:mm:ss" past an hour), play counts abbreviated the way
-//! YouTube writes them ("547M"). Cards and song rows are built as the real [`innertube`] structs and
-//! serialised through them, so serde field naming stays byte-identical to the YouTube surfaces.
-//!
-//! These are pure: no network, no `AppState`, no async. The daemon fetches the crate models; this
-//! turns them into the client's shapes.
-
 use std::time::Duration;
 
 use duskytunes_spotify::{
@@ -30,13 +17,8 @@ const ALBUM: &str = "spotify:album:";
 const ARTIST: &str = "spotify:artist:";
 const PLAYLIST: &str = "spotify:playlist:";
 
-/// The stable id of the liked-songs pseudo-playlist (the daemon pages `client.liked` behind it).
 pub const LIKED_PLAYLIST_ID: &str = "spotify:playlist:liked";
 
-// --- tracks ----------------------------------------------------------------------------------
-
-/// Spotify lists a cover in several sizes and names the size in the middle of its address. The
-/// lists we get often only have the smallest, 64 pixels wide, so ask for the largest instead.
 fn large(url: &Option<String>) -> Option<String> {
     let mut url = url.clone()?;
     for (kind, size) in [("/image/ab67616d", "0000b273"), ("/image/ab676161", "0000e5eb")] {
@@ -49,9 +31,6 @@ fn large(url: &Option<String>) -> Option<String> {
     Some(url)
 }
 
-/// A Spotify [`Track`] as a queue/playlist [`SongItem`]. `is_upload`/`is_video` are always false
-/// (Spotify has neither), the thumbnail is the track cover, and the rating reads "indifferent" —
-/// Spotify's saved state is a library flag, not a per-row like the row UI can toggle.
 pub fn track_to_song(track: &Track) -> SongItem {
     SongItem {
         video_id: format!("{TRACK}{}", track.id.clone().unwrap_or_default()),
@@ -80,7 +59,6 @@ pub fn track_to_song(track: &Track) -> SongItem {
     }
 }
 
-/// A Spotify [`Track`] as a `song` [`BrowseItem`] (a home/search card).
 pub fn track_to_card(track: &Track) -> BrowseItem {
     BrowseItem {
         kind: "song",
@@ -97,9 +75,6 @@ pub fn track_to_card(track: &Track) -> BrowseItem {
     }
 }
 
-// --- cards -----------------------------------------------------------------------------------
-
-/// A Spotify [`Album`] as an `album` [`BrowseItem`].
 pub fn album_to_card(album: &Album) -> BrowseItem {
     BrowseItem {
         kind: "album",
@@ -116,7 +91,6 @@ pub fn album_to_card(album: &Album) -> BrowseItem {
     }
 }
 
-/// A saved-library artist as an `artist` [`BrowseItem`].
 pub fn saved_artist_to_card(artist: &SavedArtist) -> BrowseItem {
     BrowseItem {
         kind: "artist",
@@ -133,8 +107,6 @@ pub fn saved_artist_to_card(artist: &SavedArtist) -> BrowseItem {
     }
 }
 
-/// A search-result [`ArtistRef`] as an `artist` [`BrowseItem`]. `None` when the ref links no artist
-/// id (Spotify search derives artists from track hits; an unlinked name cannot open a page).
 pub fn artist_ref_to_card(artist: &ArtistRef) -> Option<BrowseItem> {
     let id = artist.id.as_ref()?;
     Some(BrowseItem {
@@ -152,7 +124,6 @@ pub fn artist_ref_to_card(artist: &ArtistRef) -> Option<BrowseItem> {
     })
 }
 
-/// A Spotify [`Playlist`] as a `playlist` [`BrowseItem`].
 pub fn playlist_to_card(playlist: &Playlist) -> BrowseItem {
     BrowseItem {
         kind: "playlist",
@@ -169,7 +140,6 @@ pub fn playlist_to_card(playlist: &Playlist) -> BrowseItem {
     }
 }
 
-/// The fixed liked-songs row that heads the Spotify library ([`LIKED_PLAYLIST_ID`]).
 pub fn liked_card() -> BrowseItem {
     BrowseItem {
         kind: "playlist",
@@ -186,10 +156,6 @@ pub fn liked_card() -> BrowseItem {
     }
 }
 
-// --- pages -----------------------------------------------------------------------------------
-
-/// A Spotify [`AlbumDetail`] as the album page the client renders. `playlist_id` carries the
-/// `spotify:album:` id so the library-save toggle round-trips back to `set_album_saved`.
 pub fn album_page(detail: &AlbumDetail) -> AlbumPage {
     let album = &detail.album;
     AlbumPage {
@@ -211,8 +177,6 @@ pub fn album_page(detail: &AlbumDetail) -> AlbumPage {
     }
 }
 
-/// A Spotify artist ([`Artist`], from `client.artist`) as the artist page: top tracks become the
-/// "Popular" shelf, and the discography is grouped by release type into card carousels.
 pub fn artist_page(id: &str, artist: &Artist) -> ArtistPage {
     ArtistPage {
         name: Some(artist.name.clone()),
@@ -235,12 +199,12 @@ fn sorted(tracks: &[Track], sort: PlaylistSort, desc: bool) -> Vec<&Track> {
     let mut out: Vec<&Track> = tracks.iter().collect();
     match sort {
         PlaylistSort::Default => return out,
-        PlaylistSort::Newest => out.sort_by(|a, b| b.added_at.cmp(&a.added_at)),
-        PlaylistSort::Oldest => out.sort_by(|a, b| a.added_at.cmp(&b.added_at)),
+        PlaylistSort::Newest => out.sort_by_key(|t| std::cmp::Reverse(t.added_at)),
+        PlaylistSort::Oldest => out.sort_by_key(|a| a.added_at),
         PlaylistSort::Title => out.sort_by_cached_key(|t| t.name.to_lowercase()),
         PlaylistSort::Artist => out.sort_by_cached_key(|t| t.artists.to_lowercase()),
         PlaylistSort::Album => out.sort_by_cached_key(|t| t.album.to_lowercase()),
-        PlaylistSort::Top => out.sort_by(|a, b| b.popularity.cmp(&a.popularity)),
+        PlaylistSort::Top => out.sort_by_key(|t| std::cmp::Reverse(t.popularity)),
     }
     if desc {
         out.reverse();
@@ -248,7 +212,6 @@ fn sorted(tracks: &[Track], sort: PlaylistSort, desc: bool) -> Vec<&Track> {
     out
 }
 
-/// A Spotify [`PlaylistDetail`] as the playlist page.
 pub fn playlist_page(
     detail: &PlaylistDetail,
     sort: Option<PlaylistSort>,
@@ -271,7 +234,6 @@ pub fn playlist_page(
     }
 }
 
-/// The liked-songs page: the paged saved tracks under the "Liked Songs" title.
 pub fn liked_page(tracks: &[Track], sort: Option<PlaylistSort>, desc: bool) -> PlaylistPage {
     let key = sort.unwrap_or(PlaylistSort::Newest);
     let items: Vec<SongItem> = sorted(tracks, key, desc).into_iter().map(track_to_song).collect();
@@ -290,9 +252,6 @@ pub fn liked_page(tracks: &[Track], sort: Option<PlaylistSort>, desc: bool) -> P
     }
 }
 
-/// A Spotify [`HomeFeed`] as the home page: chips are always empty, then "Listen again",
-/// "Quick picks", then each genre section (playlists/albums; bare genres are dropped — they have
-/// no navigable card kind). Empty sections are omitted.
 pub fn home_page(feed: &HomeFeed) -> HomePage {
     let mut sections = Vec::new();
     if !feed.listen_again.is_empty() {
@@ -313,8 +272,6 @@ pub fn home_page(feed: &HomeFeed) -> HomePage {
     HomePage { chips: Vec::new(), sections, continuation: None }
 }
 
-/// Spotify [`SpotifyResults`] as the `search_all` payload. Spotify has no "top result" shelf, so
-/// `top` is empty; artists come from the track hits and drop any that link no id.
 pub fn search_all(results: &SpotifyResults) -> SearchResults {
     SearchResults {
         top: Vec::new(),
@@ -326,7 +283,6 @@ pub fn search_all(results: &SpotifyResults) -> SearchResults {
     }
 }
 
-/// One `search_cards` category (`songs`|`albums`|`artists`|`playlists`) as a flat card list.
 pub fn search_cards(results: &SpotifyResults, category: &str) -> Vec<BrowseItem> {
     match category {
         "songs" => results.tracks.iter().map(track_to_card).collect(),
@@ -337,15 +293,10 @@ pub fn search_cards(results: &SpotifyResults, category: &str) -> Vec<BrowseItem>
     }
 }
 
-/// The `search_page` items: the track hits as song rows.
 pub fn search_songs(results: &SpotifyResults) -> Vec<SongItem> {
     results.tracks.iter().map(track_to_song).collect()
 }
 
-// --- lyrics ----------------------------------------------------------------------------------
-
-/// Spotify [`Lyrics`] as the daemon's lyrics shape. Synced lines carry per-line and (when present)
-/// per-word timings; plain lyrics become un-timed lines.
 pub fn lyrics_to_lyrics(lyrics: &Lyrics) -> DaemonLyrics {
     match lyrics {
         Lyrics::Synced { lines } => DaemonLyrics {
@@ -384,8 +335,6 @@ fn synced_line(line: &LyricsLine) -> LyricLine {
         romanized: None,
     }
 }
-
-// --- helpers ---------------------------------------------------------------------------------
 
 fn card_section(title: impl Into<String>, items: Vec<BrowseItem>) -> Section {
     Section {
@@ -461,7 +410,6 @@ fn millis(duration: Duration) -> u64 {
     duration.as_millis() as u64
 }
 
-/// "m:ss", or "h:mm:ss" once the track runs an hour or more.
 fn fmt_duration(duration: Duration) -> String {
     let total = duration.as_secs();
     let (hours, minutes, seconds) = (total / 3600, (total % 3600) / 60, total % 60);
@@ -472,7 +420,6 @@ fn fmt_duration(duration: Duration) -> String {
     }
 }
 
-/// A play count the way YouTube abbreviates it: "547M", "2.5B", "1.2K", "999".
 fn abbreviate(n: u64) -> String {
     fn scale(value: f64, unit: &str) -> String {
         if value >= 10.0 {
@@ -493,7 +440,6 @@ fn abbreviate(n: u64) -> String {
     }
 }
 
-/// A full count with thousands separators ("12,345,678"), for the artist listener line.
 fn group_thousands(n: u64) -> String {
     let digits = n.to_string();
     let len = digits.len();
@@ -616,7 +562,6 @@ mod tests {
         assert!(song.explicit);
         assert!(!song.is_video && !song.is_upload);
         assert_eq!(song.rating, Some(Rating::Indifferent));
-        // Runs reproduce the display line, each linked name carrying a spotify: artist id.
         assert_eq!(song.artist_runs.len(), 3);
         assert_eq!(song.artist_runs[0].text, "Taylor Swift");
         assert_eq!(
@@ -834,7 +779,7 @@ mod tests {
         assert!(all.top.is_empty());
         assert_eq!(all.songs.len(), 1);
         assert_eq!(all.albums.len(), 1);
-        assert_eq!(all.artists.len(), 1); // the id-less ref is dropped
+        assert_eq!(all.artists.len(), 1);
         assert_eq!(all.playlists.len(), 1);
 
         assert_eq!(search_cards(&results, "albums").len(), 1);

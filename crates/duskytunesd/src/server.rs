@@ -1,6 +1,3 @@
-//! Unix-socket server: one task per connection, requests dispatched concurrently, responses
-//! and events multiplexed through a per-connection writer task.
-
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::FromRawFd;
 use std::panic::AssertUnwindSafe;
@@ -17,11 +14,8 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::lifecycle::Lifecycle;
 use crate::sink::{Out, SocketSink};
 
-/// The longest request. Imported playlists and the personal store are the big ones, and stay far
-/// below.
 const MAX_LINE: usize = 32 * 1024 * 1024;
 
-/// Told when a large answer went out: making it left a lot of memory to hand back.
 pub static BIG_ANSWER: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 #[async_trait::async_trait]
@@ -34,20 +28,14 @@ pub trait Dispatch: Send + Sync + 'static {
     ) -> Result<Value, ErrorBody>;
 }
 
-/// What a method handler may do to the connection it arrived on.
 pub struct Connection {
     pub tx: Out,
     pub sink: Arc<SocketSink>,
     lifecycle: Arc<Lifecycle>,
-    /// Set once so a connection counts as at most one subscriber for the idle-exit lifecycle, and so
-    /// the disconnect in [`handle`] only reports a departure for a connection that actually joined.
     subscribed: AtomicBool,
 }
 
 impl Connection {
-    /// `subscribe`: from now on every event reaches this connection, and the idle-exit deadline is
-    /// cancelled while it stays connected. Idempotent — a second `subscribe` on one connection is a
-    /// no-op rather than a double count.
     pub fn subscribe(&self) {
         if self.subscribed.swap(true, Ordering::AcqRel) {
             return;
@@ -64,8 +52,6 @@ pub struct Server {
 }
 
 impl Server {
-    /// Adopt the systemd socket when socket-activated, otherwise bind the path with the directory and the
-    /// socket at 0700, for the owner only.
     pub fn bind(
         path: &Path,
         sink: Arc<SocketSink>,
@@ -80,8 +66,6 @@ impl Server {
         std::fs::create_dir_all(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         let _ = std::fs::remove_file(path);
-        // The folder keeps everyone else out already, so there is no moment where the socket is
-        // open to them.
         let listener = UnixListener::bind(path)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
         Ok(Server { listener, sink, lifecycle })
@@ -108,33 +92,27 @@ impl Server {
     }
 }
 
-/// True when started by systemd socket activation: `LISTEN_FDS >= 1` and `LISTEN_PID` names this
-/// process. Both [`Server::bind`] (to adopt the fd) and `main` (to leave the systemd-owned socket
-/// file in place on exit) ask this.
 pub fn socket_activated() -> bool {
     let fds = std::env::var("LISTEN_FDS").ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
     let pid = std::env::var("LISTEN_PID").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     fds >= 1 && pid == std::process::id()
 }
 
-/// The passed-in listener at `SD_LISTEN_FDS_START` (fd 3) when socket-activated, else `None`.
 fn systemd_listener() -> std::io::Result<Option<UnixListener>> {
     if !socket_activated() {
         return Ok(None);
     }
-    // Safe: fd 3 is the single socket systemd created and passed for us to own.
+    // SAFETY: fd 3 is the single socket systemd created and passed for us to own.
     let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(3) };
     std_listener.set_nonblocking(true)?;
     Ok(Some(UnixListener::from_std(std_listener)?))
 }
 
-/// Reads up to the next line break. `Some(false)`: the line was too long and is gone.
 async fn next_line(
     rd: &mut (impl AsyncBufRead + Unpin),
     line: &mut Vec<u8>,
 ) -> std::io::Result<Option<bool>> {
     line.clear();
-    // A long request leaves a long buffer behind.
     line.shrink_to(64 * 1024);
     let mut whole = true;
     loop {
@@ -228,9 +206,6 @@ async fn handle(
             let resp = match answer {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => {
-                    // The one chokepoint every RPC error passes: record it (minus codes that
-                    // describe an expected state rather than a failure) so the Diagnostics page
-                    // sees what actually broke, with the method name attached.
                     if !matches!(e.code.as_str(), "spotify_signed_out" | "client_side") {
                         crate::diagnostics::record(
                             "error",
@@ -249,16 +224,13 @@ async fn handle(
             tx.send(line);
         });
     }
-    // The client is gone: if it had subscribed, its departure may re-arm the idle-exit deadline.
     if conn.subscribed.load(Ordering::Acquire) {
         lifecycle.client_gone();
     }
     drop(tx);
-    // The sink still holds this connection's sender, so the writer would idle until the next
-    // event failed a write to the dead socket; abort it now so the receiver goes and every clone
-    // of the sender reports closed. That is what lets `subscriber_count` see the departure
-    // straight away (a `show` right after a client was killed must launch one, not emit into
-    // the void).
+    // The sink still holds this connection's sender, so the writer would idle until the next event
+    // failed a write to the dead socket; abort it now so the receiver goes and every clone of the
+    // sender reports closed.
     writer.abort();
     let _ = writer.await;
 }
@@ -324,8 +296,6 @@ mod tests {
 
         drop(wr);
         drop(lines);
-        // The reader loop ends when the client goes and aborts the writer, so the sink's sender
-        // reports closed and the count drops on the next read, without an emit in between.
         let mut pruned = false;
         for _ in 0..100 {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -402,7 +372,6 @@ mod tests {
     fn tempfile_dir() -> std::path::PathBuf {
         use std::sync::atomic::{AtomicU32, Ordering};
         use std::time::{SystemTime, UNIX_EPOCH};
-        // Tests run at the same time, and the clock alone may give two of them the same name.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64;

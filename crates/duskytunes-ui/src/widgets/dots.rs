@@ -1,6 +1,3 @@
-//! A cover in square dots of two colours. Under the pointer the real picture comes through, dot by
-//! dot from the middle.
-
 use super::cover::draw;
 use super::fade::{still, Fade};
 use crate::app::Message;
@@ -18,16 +15,13 @@ pub struct Dots {
     pub handle: Handle,
     pub size: Size,
     pub dots: dotting::Dots,
-    /// What else counts as pointing at it.
     pub near: Padding,
-    /// It gets brighter with the bass.
     pub live: bool,
 }
 
 struct State {
     hot: Fade,
     over: bool,
-    /// Shown without dots for as long as it asks for it.
     own: Fade,
 }
 
@@ -67,26 +61,22 @@ impl Widget<Message, Theme, Renderer> for Dots {
     ) {
         let s = tree.state.downcast_mut::<State>();
         let b = layout.bounds();
-        // Also when the page moved under a pointer that did not.
         let over = touched(b, self.near, cursor) && cursor.is_over(*viewport);
         if over != s.over {
             s.over = over;
             shell.request_redraw();
         }
-        match event {
-            Event::Window(window::Event::RedrawRequested(now)) => {
-                let moves = s.hot.step(s.over, *now, COMES);
-                let own = s.own.step(self.dots.clear >= 1.0, *now, COMES);
-                if moves || own {
-                    shell.request_redraw();
-                }
-                if self.live && !still() && b.intersects(viewport) {
-                    if let Some(a) = crate::ui::viz::beat(true, event) {
-                        shell.request_redraw_at(a.into_inner().1);
-                    }
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            let moves = s.hot.step(s.over, *now, COMES);
+            let own = s.own.step(self.dots.clear >= 1.0, *now, COMES);
+            if moves || own {
+                shell.request_redraw();
+            }
+            if self.live && !still() && b.intersects(viewport) {
+                if let Some(a) = crate::ui::viz::beat(true, event) {
+                    shell.request_redraw_at(a.into_inner().1);
                 }
             }
-            _ => {}
         }
     }
     fn draw(

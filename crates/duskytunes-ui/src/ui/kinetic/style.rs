@@ -1,6 +1,3 @@
-//! What makes the moving lyrics of one interface different from those of the others: its letters,
-//! where they stand, how they come and go, how the camera flies, and what is in the air.
-
 use super::air::Air;
 use super::forms::Form;
 use super::letters::Sprite;
@@ -13,24 +10,16 @@ use crate::ui::print::Side;
 use iced::{Font, Vector};
 use std::f32::consts::PI;
 
-/// How the words of an interface stand.
 #[derive(Debug, Clone, Copy)]
 pub struct Way {
     pub leading: f32,
-    /// Between two words.
     pub gap: f32,
-    /// The largest letters, as a part of the height.
     pub most: f32,
     pub side: Side,
-    /// Every row is made as wide as the others.
     pub poster: bool,
-    /// How far words stand off their row.
     pub loose: f32,
-    /// How long a word needs until it is really there: it hits the ground, or can be read (ms). It
-    /// sets off this long before it is sung.
     pub lead: f64,
     pub capitals: bool,
-    /// Every row begins further in than the one above it.
     pub stairs: bool,
 }
 
@@ -91,21 +80,14 @@ pub fn way() -> Way {
     }
 }
 
-/// How the camera of an interface behaves.
 #[derive(Debug, Clone, Copy)]
 pub struct Lens {
-    /// How quickly it follows.
     pub quick: f32,
-    /// How close it goes while there are few words.
     pub near: f32,
-    /// How far it goes around a line while that is sung, in degrees.
     pub sway: f32,
-    /// How far it may roll, in degrees, and how much it leans into a curve.
     pub roll: f32,
     pub bank: f32,
-    /// As if somebody held it.
     pub hand: f32,
-    /// How hard it jumps at a loud word.
     pub punch: f32,
 }
 
@@ -116,11 +98,9 @@ pub struct Style {
     pub goes: &'static [Trick],
     pub beats: &'static [Beat],
     pub moves: &'static [Move],
-    /// Those for lines that follow each other at once.
     pub short: &'static [Move],
     pub forms: &'static [Form],
     pub air: Option<Air>,
-    /// How bright the light around the words is, and the strong word again, huge and faint behind.
     pub glow: f32,
     pub echo: f32,
 }
@@ -152,7 +132,6 @@ pub fn style() -> Style {
     let air = |sprites, many, size, drift, see| Some(Air { sprites, many, size, drift, see });
     let way = way();
     match face::now() {
-        // Blocks of stone: heavy, slow, and when they break they really break.
         Face::Lithic => Style {
             way,
             lens: lens(4.4, 1.3, 7.0, 0.0, 0.3, 0.0, 0.05),
@@ -166,7 +145,6 @@ pub fn style() -> Style {
             glow: 0.3,
             echo: 0.05,
         },
-        // Only type, but the camera does everything.
         Face::Minimal => Style {
             way,
             lens: lens(5.4, 1.7, 9.0, 0.0, 0.5, 0.0, 0.05),
@@ -209,7 +187,6 @@ pub fn style() -> Style {
             glow: 0.4,
             echo: 0.0,
         },
-        // Lenses, focus, and light behind glass.
         Face::Glass => Style {
             way,
             lens: lens(4.2, 1.5, 10.0, 1.4, 0.8, 0.0, 0.05),
@@ -223,7 +200,6 @@ pub fn style() -> Style {
             glow: 0.55,
             echo: 0.08,
         },
-        // Ink on paper: printed, cut and turned over.
         Face::Magazine => Style {
             way,
             lens: lens(5.2, 1.55, 6.0, 0.0, 0.3, 0.0, 0.05),
@@ -258,7 +234,6 @@ pub fn style() -> Style {
             glow: 0.5,
             echo: 0.0,
         },
-        // Loud. Everything is thrown, and the camera is thrown after it.
         Face::Comic => Style {
             way,
             lens: lens(8.6, 1.6, 9.0, 4.0, 1.4, 1.0, 0.13),
@@ -280,7 +255,6 @@ pub fn style() -> Style {
             glow: 0.3,
             echo: 0.0,
         },
-        // Wet ink, smoke, and one stroke of the sword.
         Face::Ink => Style {
             way,
             lens: lens(3.6, 1.45, 8.0, 0.0, 0.6, 0.0, 0.03),
@@ -294,7 +268,6 @@ pub fn style() -> Style {
             glow: 0.26,
             echo: 0.07,
         },
-        // Trains: along the line, around the corner, into the tunnel.
         Face::Metro => Style {
             way,
             lens: lens(5.4, 1.4, 7.0, 0.0, 0.8, 0.0, 0.05),
@@ -329,7 +302,6 @@ pub fn style() -> Style {
             glow: 0.7,
             echo: 0.0,
         },
-        // Paper that is torn, folded, dropped and blown away.
         Face::Scrapbook => Style {
             way,
             lens: lens(5.6, 1.45, 8.0, 4.0, 0.8, 0.8, 0.06),
@@ -351,7 +323,6 @@ pub fn style() -> Style {
             glow: 0.0,
             echo: 0.0,
         },
-        // A lift, doors, and searchlights.
         Face::Deco => Style {
             way,
             lens: lens(4.6, 1.35, 7.0, 0.0, 0.3, 0.0, 0.05),
@@ -365,7 +336,6 @@ pub fn style() -> Style {
             glow: 0.5,
             echo: 0.05,
         },
-        // Everything an old slide show could do.
         Face::Desktop => Style {
             way,
             lens: lens(6.4, 1.45, 7.0, 0.0, 0.0, 0.0, 0.05),
@@ -387,7 +357,6 @@ pub fn style() -> Style {
             glow: 0.16,
             echo: 0.0,
         },
-        // Titles: slow, wide, and the film burns.
         Face::Cinema => Style {
             way,
             lens: lens(3.9, 1.45, 8.0, 0.0, 0.5, 0.35, 0.05),
@@ -401,7 +370,6 @@ pub fn style() -> Style {
             glow: 0.5,
             echo: 0.05,
         },
-        // Hands, wheels and springs.
         Face::Chrono => Style {
             way,
             lens: lens(5.0, 1.45, 8.0, 4.0, 1.0, 0.0, 0.05),
@@ -423,7 +391,6 @@ pub fn style() -> Style {
             glow: 0.32,
             echo: 0.0,
         },
-        // As fast as it goes.
         Face::Prix => Style {
             way,
             lens: lens(8.0, 1.5, 8.0, 3.2, 2.2, 0.7, 0.09),
@@ -437,7 +404,6 @@ pub fn style() -> Style {
             glow: 0.42,
             echo: 0.0,
         },
-        // Dealt, turned over, and seen from every side of the table.
         Face::Cards => Style {
             way,
             lens: lens(5.4, 1.45, 9.0, 3.0, 0.9, 0.0, 0.06),
@@ -465,7 +431,6 @@ pub fn style() -> Style {
             glow: 0.3,
             echo: 0.0,
         },
-        // Put up on the walls, the floor and the ceiling of the house that is drawn.
         Face::Blueprint => Style {
             way,
             lens: lens(5.0, 1.5, 9.0, 0.0, 0.0, 0.0, 0.04),
@@ -487,7 +452,6 @@ pub fn style() -> Style {
             glow: 0.26,
             echo: 0.0,
         },
-        // Grain that gathers, and light that falls apart again.
         Face::Dither => Style {
             way,
             lens: lens(3.8, 1.55, 9.0, 0.0, 0.4, 0.0, 0.04),
@@ -501,7 +465,6 @@ pub fn style() -> Style {
             glow: 0.4,
             echo: 0.07,
         },
-        // Up along the ridge and around the top, in the wind and the light of the morning.
         Face::Summit => Style {
             way,
             lens: lens(6.2, 1.9, 8.0, 1.2, 1.0, 0.25, 0.05),
@@ -523,7 +486,6 @@ pub fn style() -> Style {
             glow: 0.5,
             echo: 0.05,
         },
-        // Hammers and strings: notes jump, ring and die away, and the camera walks along the keys.
         Face::Piano => Style {
             way,
             lens: lens(4.6, 1.5, 9.0, 1.0, 0.6, 0.2, 0.05),
@@ -545,7 +507,6 @@ pub fn style() -> Style {
             glow: 0.42,
             echo: 0.03,
         },
-        // Everything turns over a hinge, and the camera taxis, turns off and climbs.
         Face::Departures => Style {
             way,
             lens: lens(5.4, 1.7, 7.0, 1.2, 1.2, 0.0, 0.05),
@@ -567,7 +528,6 @@ pub fn style() -> Style {
             glow: 0.3,
             echo: 0.0,
         },
-        // Everything floats: it comes up, drifts, and goes under again.
         Face::Pool => Style {
             way,
             lens: lens(4.6, 1.6, 9.0, 1.6, 0.9, 0.0, 0.05),
@@ -589,7 +549,6 @@ pub fn style() -> Style {
             glow: 0.3,
             echo: 0.0,
         },
-        // Walking through the rooms: from wall to wall, and the lamps go on as you come.
         Face::Gallery => Style {
             way,
             lens: lens(3.7, 1.55, 11.0, 0.0, 0.3, 0.3, 0.04),
@@ -603,7 +562,6 @@ pub fn style() -> Style {
             glow: 0.5,
             echo: 0.0,
         },
-        // It runs, drips, and pulls itself together.
         Face::Mercury => Style {
             way,
             lens: lens(4.8, 1.5, 10.0, 2.4, 1.0, 0.0, 0.05),
@@ -620,23 +578,17 @@ pub fn style() -> Style {
     }
 }
 
-/// What a line does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Plan {
     pub comes: Trick,
-    /// The same for its strong word, which may have an entrance of its own.
     pub loud: Trick,
     pub goes: Trick,
     pub beat: Beat,
-    /// How the camera comes to it from the line before.
     pub by: Move,
     pub form: Form,
     pub seed: usize,
 }
 
-/// What line `i` of a song does. `time`: how long the camera has for its way (ms). `n`: how many
-/// words, and how long they take.
-/// `again`: it was sung before, so this is what everybody waits for.
 pub fn plan(
     s: &Style,
     song: usize,
@@ -650,7 +602,6 @@ pub fn plan(
     let comes = drawn(s.comes, i, seed);
     let other = drawn(s.comes, i + 2, seed + 5);
     let mut form = if i == 0 { s.forms[0] } else { drawn(s.forms, i, seed + 6) };
-    // A path needs a few words and some time, and a word alone has no form.
     let slow = long / n as f64 > 300.0;
     if n == 1 || (form.follows() && !(slow && (3..=7).contains(&n))) {
         form = Form::Rows;
@@ -663,10 +614,8 @@ pub fn plan(
     let loud = if chance(own + 3) > 0.1 { other } else { comes };
     Plan { comes, loud, goes: drawn(s.goes, i, seed + 1), beat, by, form, seed: own }
 }
-/// With less time than this the camera only makes a small step (ms).
 pub const SHORT: f64 = 780.0;
 
-/// Takes all of them in a new order again and again, and never the same twice in a row.
 fn drawn<T: Copy + PartialEq>(all: &[T], i: usize, seed: usize) -> T {
     let n = all.len();
     let order = |round: usize| {
@@ -680,7 +629,6 @@ fn drawn<T: Copy + PartialEq>(all: &[T], i: usize, seed: usize) -> T {
     if round > 0 {
         let mut last = order(round - 1);
         if round > 1 && n > 2 {
-            // The one before may have been changed the same way.
             last = settled(last, *order(round - 2).last().unwrap_or(&0), all);
         }
         now = settled(now, *last.last().unwrap_or(&0), all);
@@ -689,7 +637,6 @@ fn drawn<T: Copy + PartialEq>(all: &[T], i: usize, seed: usize) -> T {
 }
 fn settled<T: Copy + PartialEq>(mut now: Vec<usize>, last: usize, all: &[T]) -> Vec<usize> {
     if now.len() > 2 && all[now[0]] == all[last] {
-        // Not with the last one, what follows relies on that.
         if let Some(k) = (1..now.len() - 1).find(|k| all[now[*k]] != all[last]) {
             now.swap(0, k);
         }
@@ -710,7 +657,6 @@ pub fn font(i: usize, strong: bool) -> Font {
         Face::Ink => face::MINCHO_BOLD,
         Face::Metro => face::SIGNS_BOLD,
         Face::Cosmos => face::STARS,
-        // Cut out of different papers.
         Face::Scrapbook => {
             [face::PEN, face::TYPED, face::DIDONE_LARGE, face::PEN, face::SIGNS_BOLD][i % 5]
         }
@@ -731,7 +677,6 @@ pub fn font(i: usize, strong: bool) -> Font {
     }
 }
 
-/// The room the strong word needs beside it for what is put around it, in parts of its size.
 pub fn around() -> f32 {
     if matches!(
         face::now(),
@@ -743,20 +688,17 @@ pub fn around() -> f32 {
     }
 }
 
-/// `ms`: since the word began to come in. `n`: a number of its own.
 pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
     let ms = ms as f32;
     let t = |over: f32| (ms / over).clamp(0.0, 1.0);
     let seen = |over: f32| soft(ms / over);
     let lean = |deg: f32| (chance(n) * deg).to_radians();
     match face::now() {
-        // Cut into the stone from left to right.
         Face::Lithic => Pose {
             part: [0.0, 0.0, soft(t(430.0)), 1.0],
             by: Vector::new(0.0, 0.03 * (1.0 - lands(t(600.0)))),
             ..REST
         },
-        // Rises from behind its line.
         Face::Minimal => {
             Pose { by: Vector::new(0.0, 1.1 * (1.0 - lands(t(620.0)))), still: true, ..REST }
         }
@@ -766,7 +708,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             see: seen(120.0),
             ..REST
         },
-        // Comes into focus.
         Face::Glass => Pose {
             grow: 1.0 + 0.26 * (1.0 - lands(t(640.0))),
             see: seen(260.0),
@@ -774,14 +715,12 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             by: Vector::new(0.0, 0.12 * (1.0 - lands(t(640.0)))),
             ..REST
         },
-        // Set like type: every second word from below, the others from the side.
         Face::Magazine => {
             let far = 1.0 - lands(t(640.0));
             let by = if strong { Vector::new(-0.6 * far, 0.0) } else { Vector::new(0.0, far) };
             let part = if strong { [0.0, 0.0, 1.0 - far, 1.0] } else { REST.part };
             Pose { by, part, still: true, ..REST }
         }
-        // Falls in steps and bounces, as in an old game.
         Face::Arcade => {
             let u = t(460.0);
             let drop = if u < 0.55 {
@@ -792,7 +731,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             let step = |v: f32| (v * 8.0).round() / 8.0;
             Pose { by: Vector::new(0.0, -step(drop * 1.5)), see: f32::from(ms > 0.0), ..REST }
         }
-        // Thrown onto the page.
         Face::Comic => {
             let u = t(150.0);
             let shake = (-(ms - 150.0).max(0.0) / 110.0).exp() * f32::from(u >= 1.0);
@@ -804,14 +742,12 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // Wet ink that dries.
         Face::Ink => Pose {
             part: [0.0, 0.0, lands(t(420.0)), 1.0],
             ghost: 1.0 - soft((ms - 50.0) / 340.0),
             grow: 1.0 + 0.05 * (1.0 - lands(t(700.0))),
             ..REST
         },
-        // Pulls in like a train.
         Face::Metro => {
             let far = (1.0 - t(620.0)).powi(3);
             Pose { by: Vector::new(2.6 * far, 0.0), see: seen(260.0), ..REST }
@@ -823,7 +759,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             by: Vector::new(chance(n) * 0.18, 0.3) * (1.0 - lands(t(1200.0))),
             ..REST
         },
-        // Put down on the page, a little crooked.
         Face::Scrapbook => Pose {
             grow: 1.0 + 0.45 * (1.0 - lands(t(300.0))),
             turn: lean(3.4) + lean(-14.0) * (1.0 - springs(t(560.0))),
@@ -831,13 +766,11 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
             by: Vector::new(0.0, -0.3 * (1.0 - lands(t(300.0)))),
             ..REST
         },
-        // A window opens in a few steps, the other words are typed.
         Face::Desktop if strong => {
             let k = (t(180.0) * 5.0).ceil() / 5.0;
             Pose { grow: 0.35 + 0.65 * k, see: f32::from(ms > 0.0), ..REST }
         }
         Face::Desktop => Pose { part: [0.0, 0.0, (t(190.0) * 6.0).ceil() / 6.0, 1.0], ..REST },
-        // Comes up from below in three steps, as somebody who climbs, and stands.
         Face::Summit => {
             let u = t(230.0);
             let step = (u * 3.0).floor().min(2.0);
@@ -851,7 +784,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // Struck by a hammer: it is there at once, a little too large, and swings like a string.
         Face::Piano => {
             let u = t(130.0);
             let after = (ms - 130.0).max(0.0);
@@ -865,7 +797,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // The upper half is there first, then the lower one falls over the hinge and knocks once.
         Face::Departures => {
             let u = t(230.0);
             let fall = ((u - 0.3) / 0.7).clamp(0.0, 1.0).powf(1.5);
@@ -878,7 +809,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // Comes up from below, a little too far, and bobs.
         Face::Pool => {
             let u = t(780.0);
             let bob = (u * 7.0).sin() * (1.0 - u).powi(2);
@@ -890,13 +820,10 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // A lamp goes on, and flickers once.
         Face::Gallery => {
-            // Lit by the time it is sung.
             let u = t(420.0);
             Pose { see: face::flicker(u), grow: 1.0 + 0.05 * (1.0 - lands(t(1100.0))), ..REST }
         }
-        // Falls like a drop: long while it falls, flat when it lands, then it settles.
         Face::Mercury => {
             let u = t(260.0);
             let after = ((ms - 170.0) / 620.0).clamp(0.0, 1.0);
@@ -910,21 +837,18 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // Comes into focus.
         Face::Dither => Pose {
             see: seen(420.0),
             ghost: 1.0 - soft(t(440.0)),
             grow: 1.0 + if strong { 0.12 } else { 0.05 } * (1.0 - lands(t(900.0))),
             ..REST
         },
-        // Pushed into its place along one ruler, then along the other.
         Face::Blueprint => {
             let far = 1.0 - lands(t(330.0));
             let low = 1.0 - lands(((ms - 190.0) / 330.0).clamp(0.0, 1.0));
             let by = Vector::new(if strong { 1.5 } else { -1.1 } * far, 0.42 * low);
             Pose { by, see: seen(130.0), ..REST }
         }
-        // Dealt from the corner of the table, spinning until it lies still.
         Face::Cards => {
             let far = 1.0 - lands(t(if strong { 560.0 } else { 480.0 }));
             let by = Vector::new(2.8, -1.7) * far;
@@ -936,21 +860,18 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
                 ..REST
             }
         }
-        // Down the straight, and hard on the brakes.
         Face::Prix => {
             let far = 1.0 - lands(t(430.0));
             let dive = (-(ms - 210.0).max(0.0) / 90.0).exp() * f32::from(ms > 210.0);
             let far = if strong { 3.4 } else { 2.2 } * far - 0.05 * dive;
             Pose { by: Vector::new(-far, 0.0), see: seen(110.0), ..REST }
         }
-        // Swings in on a hand whose middle lies far below.
         Face::Chrono => {
             let a = -0.4 * (1.0 - springs(t(680.0)));
             let far = if strong { 4.2 } else { 3.0 };
             let by = Vector::new(far * a.sin(), far * (1.0 - a.cos()));
             Pose { by, turn: a, see: seen(130.0), ..REST }
         }
-        // The strong word opens like a screen, the others fade in while the camera moves back.
         Face::Cinema if strong => {
             let half = lands(t(560.0)) / 2.0;
             Pose { part: [0.0, 0.5 - half, 1.0, 0.5 + half], see: seen(120.0), ..REST }
@@ -958,7 +879,6 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
         Face::Cinema => {
             Pose { grow: 1.0 + 0.12 * (1.0 - lands(t(1100.0))), see: seen(300.0), ..REST }
         }
-        // The doors of the lift open.
         Face::Deco => {
             let half = lands(t(620.0)) / 2.0;
             Pose {
@@ -971,9 +891,7 @@ pub fn comes(ms: f64, n: usize, strong: bool) -> Pose {
     }
 }
 
-/// `t`: 0 to 1 over the whole line. `i` of `n`: which word it is.
 pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
-    // One word a little after the other.
     let late = i as f32 / n.max(1) as f32 * 0.35;
     let u = ((t - late) / 0.65).clamp(0.0, 1.0);
     let heavy = u * u;
@@ -989,10 +907,8 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
         }
         Face::Material => Pose { grow: 1.0 - 0.6 * heavy, see: 1.0 - soft(u), ..REST },
         Face::Glass => {
-            // Past the camera.
             Pose { grow: 1.0 + 0.7 * heavy, see: 1.0 - soft(u), ghost: soft(u * 1.6), ..REST }
         }
-        // Blinks away.
         Face::Arcade => Pose { see: f32::from(t < 0.85 && (t * 7.0) as i32 % 2 == 0), ..REST },
         Face::Comic => Pose {
             by: Vector::new(chance(seed) * 3.2, -1.4 + chance(seed + 7)) * heavy,
@@ -1011,7 +927,6 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             see: 1.0 - soft((u - 0.4) / 0.6),
             ..REST
         },
-        // The wind takes it away to the right, thinner and thinner.
         Face::Summit => Pose {
             by: Vector::new(0.95 * heavy, -0.16 * heavy + 0.05 * (u * 9.0).sin() * u),
             grow: 1.0 + 0.12 * heavy,
@@ -1020,7 +935,6 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             ghost: soft(u * 1.3) * 0.85,
             ..REST
         },
-        // Let go: it sinks back, and the sound dies away.
         Face::Piano => Pose {
             by: Vector::new(0.0, 0.34 * heavy),
             tall: 1.0 - 0.3 * heavy,
@@ -1028,14 +942,12 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             ghost: soft(u) * 0.7,
             ..REST
         },
-        // Turned away, as if the next flight took its place.
         Face::Departures => Pose {
             tip: 1.5 * heavy,
             tall: 1.0 - 0.85 * heavy,
             see: 1.0 - soft((u - 0.6) / 0.4),
             ..REST
         },
-        // Goes under.
         Face::Pool => Pose {
             by: Vector::new(chance(seed) * 0.16, 0.5 * heavy),
             grow: 1.0 - 0.24 * heavy,
@@ -1044,13 +956,11 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             ghost: soft(u) * 0.8,
             ..REST
         },
-        // The lamp goes out.
         Face::Gallery => {
             let off =
                 1.0 - soft(u / 0.34) + 0.5 * soft((u - 0.4) / 0.1) * (1.0 - soft((u - 0.54) / 0.4));
             Pose { see: off.clamp(0.0, 1.0), grow: 1.0 - 0.03 * u, ..REST }
         }
-        // Runs off downwards.
         Face::Mercury => Pose {
             by: Vector::new(0.0, 0.9 * heavy),
             tall: 1.0 + 0.7 * heavy,
@@ -1059,16 +969,13 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             ..REST
         },
         Face::Dither => Pose { grow: 1.0 - 0.05 * u, see: 1.0 - soft(u), ghost: soft(u), ..REST },
-        // Rubbed out from its beginning.
         Face::Blueprint => {
             Pose { part: [soft(u), 0.0, 1.0, 1.0], see: 1.0 - soft((u - 0.8) / 0.2), ..REST }
         }
-        // Swept off the table.
         Face::Cards => {
             let by = Vector::new(-3.4 * u.powi(3), 0.5 * heavy);
             Pose { by, turn: -0.5 * heavy, see: 1.0 - soft((u - 0.35) / 0.65), ..REST }
         }
-        // Foot down.
         Face::Prix => {
             let by = Vector::new(4.4 * u.powi(3), 0.0);
             Pose { by, see: 1.0 - soft((u - 0.3) / 0.7), ..REST }
@@ -1079,7 +986,6 @@ pub fn goes(t: f32, i: usize, n: usize, seed: usize) -> Pose {
             Pose { by, turn: a, see: 1.0 - soft(u), ..REST }
         }
         Face::Cinema => Pose { grow: 1.0 + 0.06 * u, see: 1.0 - soft(u), ..REST },
-        // Deleted again from its end.
         Face::Desktop => {
             let left = ((1.0 - u) * 6.0).ceil() / 6.0;
             Pose { part: [0.0, 0.0, left, 1.0], see: f32::from(u < 1.0), ..REST }
@@ -1117,7 +1023,6 @@ mod tests {
         }
     }
 
-    /// Whoever changes the interface wants to see something else.
     #[test]
     fn interfaces_do_not_repeat_each_other() {
         let mut used: HashMap<(Trick, bool), Vec<Face>> = HashMap::new();
@@ -1151,7 +1056,6 @@ mod tests {
         }
     }
 
-    /// What the user reads and what is heard have to be the same.
     #[test]
     fn a_word_is_there_when_it_is_sung() {
         for face in Face::ALL {

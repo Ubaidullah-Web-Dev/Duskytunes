@@ -1,7 +1,3 @@
-//! Playing cards on a table. `Hand` is the queue as a fan: the song in front, the next ones beside
-//! it, and what comes after them still face down. `Lying` is a single card, or a box of them, for
-//! playlists and albums.
-
 use super::cover;
 use super::fade::{still, Fade};
 use super::scene::{scene, waits, Kind};
@@ -17,27 +13,20 @@ use iced::{
 use iced_wgpu::tilting;
 use std::time::{Duration, Instant};
 
-/// Paper, black, red, the back, the lines on it, and the shadow.
 pub type Inks = [Color; 6];
 
-/// How much of a card its square picture is wide.
 pub const PICTURE: f32 = 0.72;
-/// How high a card is for its width.
 pub const TALL: f32 = 1.4;
-/// Room for the shadow.
 const ROOM: f32 = 34.0;
 
-/// Which card the nth song of a queue is: a whole suit after the other.
 pub fn dealt(n: usize) -> (u8, u8) {
     ((n % 13) as u8 + 1, (n / 13 % 4) as u8)
 }
-/// The best cards first, in changing suits, for things that are only laid out.
 pub fn shown(n: usize) -> (u8, u8) {
     let high = [1, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
     (high[n % 13], ((n + n / 4) % 4) as u8)
 }
 
-/// How a card looks: with a frame around its picture, with pips as well, or only its corners.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Look {
     Framed = 0,
@@ -50,7 +39,6 @@ struct Leaf {
     mid: Point,
     size: Size,
     angle: f32,
-    /// 0: its face, 1: its back.
     over: f32,
     lift: f32,
     see: f32,
@@ -84,7 +72,6 @@ impl Leaf {
         inks[5].a *= self.see;
         scene(Kind::Leaf, &p, &inks).paint(r, self.area());
     }
-    /// Its picture, squeezed as far as the card is turned.
     fn picture(&self, r: &mut Renderer, h: &Handle, px: f32) {
         let k = (self.over * std::f32::consts::PI).cos();
         if k <= 0.02 {
@@ -99,7 +86,6 @@ impl Leaf {
             r.draw_image(Image::new(h.clone()).opacity(self.see), area, area);
         });
     }
-    /// What stands there while there is no picture.
     fn empty(&self, r: &mut Renderer, suit: u8, px: f32, inks: &Inks) {
         let k = (self.over * std::f32::consts::PI).cos();
         if k <= 0.02 {
@@ -112,14 +98,12 @@ impl Leaf {
     }
 }
 
-/// Where something has to be drawn that was placed at `from`, so that it lies on a card.
 fn carried(from: Rectangle, mid: Point, size: Size) -> Transformation {
     let k = (size.width / from.width.max(1.0)).min(size.height / from.height.max(1.0));
     let c = from.center();
     Transformation::translate(mid.x - c.x * k, mid.y - c.y * k) * Transformation::scale(k)
 }
 
-/// A single card with its picture, wherever it is.
 pub fn one(
     r: &mut Renderer,
     (mid, size, angle): (Point, Size, f32),
@@ -138,10 +122,8 @@ pub fn one(
 }
 
 pub struct Card {
-    /// Its place in the queue.
     pub at: i64,
     pub art: Option<Handle>,
-    /// The picture that is still missing.
     pub want: Option<String>,
     pub press: Option<Message>,
 }
@@ -149,32 +131,25 @@ pub struct Card {
 pub struct Hand<'a> {
     pub cards: Vec<Card>,
     pub now: i64,
-    /// Changes with the song.
     pub key: u64,
-    /// The cover or the film of the song.
     pub front: Element<'a, Message>,
-    /// How large the film is, if there is one.
     pub film: Option<Size>,
     pub size: Size,
     pub inks: Inks,
 }
 
-/// How wide a card of a hand is that has this much room.
 pub fn width_in(room: Size) -> f32 {
     (room.width / 2.92).min(room.height / 1.82).floor()
 }
-/// How large a film may be in the same room.
 pub fn film_in(room: Size) -> f32 {
     (room.width * 0.72).min(room.height * 1.26).floor()
 }
 
-/// The card below a film.
 fn film_card(f: Size) -> Size {
     Size::new(f.width + f.height * 0.36, f.height * 1.16)
 }
 
 const REST: f32 = -3.0;
-/// How far a card is turned that is `o` places away from the one in front, in degrees.
 fn angle_at(o: f32) -> f32 {
     const AT: [f32; 7] = [-19.0, -13.0, REST, 7.5, 16.5, 24.5, 26.0];
     let x = (o + 2.0).clamp(0.0, 5.999);
@@ -191,9 +166,7 @@ struct State {
     goal: i64,
     at: f32,
     speed: f32,
-    /// How far the fan is open, in time.
     open: f32,
-    /// The whole hand was dealt again, so the front is turned over too.
     fresh: bool,
     lifts: Vec<(i64, Fade)>,
     over: Option<i64>,
@@ -224,7 +197,6 @@ impl State {
             return;
         }
         let goal = self.goal as f32;
-        // Songs far away are not dealt one by one.
         self.at = self.at.clamp(goal - 2.0, goal + 2.0);
         let n = (dt / 0.004).ceil().max(1.0);
         for _ in 0..n as usize {
@@ -249,13 +221,11 @@ impl Hand<'_> {
     fn leaf(&self, b: Rectangle, s: &State, i: i64, lifted: bool) -> Leaf {
         let w = width_in(self.size);
         let o = i as f32 - s.at;
-        // It goes a little further than it has to and comes back.
         let t = s.open - 1.0;
         let open = (1.0 + 2.3 * t.powi(3) + 1.3 * t.powi(2)).max(0.0);
         let film = self.film.is_some();
         let near = (1.0 - o.abs()).max(0.0);
         let mut angle = REST + (angle_at(o) - REST) * open;
-        // A hinge far below holds them.
         let far = w * 2.45;
         let rest = REST.to_radians();
         let hinge = Point::new(
@@ -264,7 +234,6 @@ impl Hand<'_> {
         );
         let lift = if lifted { s.lift(i) } else { 0.0 };
         if lifted {
-            // The others make room for the one that is touched.
             for (j, k) in &s.lifts {
                 angle += (i - j).signum() as f32 * 2.6 * k.at;
             }
@@ -272,7 +241,6 @@ impl Hand<'_> {
         let a = angle.to_radians();
         let far = far + w * 0.085 * lift;
         let mut mid = hinge + Vector::new(far * a.sin(), -far * a.cos());
-        // Two cards that change their places pass each other at a distance.
         let pass = (std::f32::consts::PI * o.abs().min(1.0)).sin();
         mid.x += pass * w * if o < 0.0 { -0.36 } else { 0.15 };
         let grow = 0.93 + 0.07 * (-(1.7 * o).powi(2)).exp() + 0.02 * lift;
@@ -285,7 +253,6 @@ impl Hand<'_> {
         let mut size = Size::new(w * grow, w * TALL * grow);
         let mut angle = a;
         if let (true, Some(f)) = (film, self.film) {
-            // A film is not turned, and its card is wider than it is high.
             let wide = film_card(f);
             angle *= 1.0 - near;
             let mix = |a: f32, b: f32| a + (b - a) * near;
@@ -295,7 +262,6 @@ impl Hand<'_> {
         }
         Leaf { mid, size, angle, over, lift: lift.max(pass * 0.7), see }
     }
-    /// The nearest to the front lies on top. These are from below to above.
     fn order(s: &State) -> Vec<i64> {
         let first = s.at.floor() as i64;
         let mut all: Vec<i64> = (first - 1..=first + 4).collect();
@@ -343,7 +309,6 @@ impl Widget<Message, Theme, Renderer> for Hand<'_> {
     fn diff(&self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
         if s.key != self.key && s.goal == self.now && !still() {
-            // Another queue: everything is dealt once more.
             (s.open, s.fresh) = (0.0, true);
         }
         if s.goal != self.now {
@@ -461,7 +426,6 @@ impl Widget<Message, Theme, Renderer> for Hand<'_> {
             let card = self.card(i);
             let which = dealt(i.max(0) as usize);
             let px = (l.size.width * PICTURE).min(l.size.height * 0.86);
-            // Nothing is on the card yet that will be dealt later.
             let look = if film { Look::Plain } else { Look::Pips };
             r.with_layer(clip, |r| {
                 l.draw(r, which, look, &self.inks);
@@ -469,7 +433,6 @@ impl Widget<Message, Theme, Renderer> for Hand<'_> {
                 let child = film && l.over < 0.001 || rests;
                 if let (true, Some(at)) = (child, layout.children().next()) {
                     let c = self.front.as_widget();
-                    // Its card may be pushed aside, lifted, or still on its way.
                     let (from, card) = (at.bounds(), l.size);
                     let room = match self.film.filter(|_| film) {
                         Some(f) => {
@@ -517,24 +480,18 @@ impl<'a> From<Hand<'a>> for Element<'a, Message> {
     }
 }
 
-/// A card or a box of them that lies on the page. Under the pointer the card is picked up and the
-/// one below it looks out, and out of the box comes its first card.
 pub struct Lying<'a> {
-    /// The picture on it, which is a square.
     pub pic: Element<'a, Message>,
     pub px: f32,
     pub wide: f32,
     pub card: (u8, u8),
     pub boxed: bool,
-    /// The words below belong to it.
     pub words: f32,
     pub inks: Inks,
 }
-/// What stands out of a box.
 const OUT: f32 = 0.15;
 
 impl Lying<'_> {
-    /// How wide the picture is on a card of this width, or on a box.
     pub fn picture(wide: f32, boxed: bool) -> f32 {
         if boxed {
             wide - 6.0
@@ -626,7 +583,6 @@ impl Widget<Message, Theme, Renderer> for Lying<'_> {
         let (b, k) = (layout.bounds(), tree.state.downcast_ref::<Touch>().hot.at);
         let Some(clip) = b.expand(ROOM).intersection(viewport) else { return };
         let Some(at) = layout.children().next() else { return };
-        // They do not all lean to the same side.
         let side = if self.card.1.is_multiple_of(2) { -1.0 } else { 1.0 };
         let pic = |r: &mut Renderer| {
             let c = self.pic.as_widget();
@@ -669,7 +625,6 @@ impl Widget<Message, Theme, Renderer> for Lying<'_> {
         r.with_layer(clip, |r| {
             let top = leaf(-0.035 * k, Vector::new(0.0, -w * 0.03 * k), 0.0, 0.7 * k);
             top.draw(r, self.card, Look::Pips, &self.inks);
-            // The picture is where it was placed, so it is moved with the card.
             let up = top.mid - b.center();
             r.with_translation(up, |r| tilting::tilted(top.angle, b.center(), || pic(r)));
         });
@@ -722,7 +677,6 @@ mod tests {
     #[test]
     fn a_picture_stays_on_its_card() {
         let from = Rectangle::new(Point::new(130.0, 90.0), Size::new(240.0, 240.0));
-        // Pushed aside by the card next to it, and picked up.
         let to = from * carried(from, Point::new(275.0, 206.0), Size::new(252.0, 252.0));
         assert!(to.center().distance(Point::new(275.0, 206.0)) < 0.01);
         assert!((to.width - 252.0).abs() < 0.01 && (to.height - 252.0).abs() < 0.01);

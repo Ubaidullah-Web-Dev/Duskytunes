@@ -1,5 +1,3 @@
-//! Blueprint: a technical drawing. Everything is drawn with one pen on blue paper, and measured.
-
 use super::*;
 use crate::face::{PLAN, PLAN_BOLD};
 use crate::widgets::drawn::{drawn, Drawn, Hub, Word};
@@ -14,18 +12,15 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// The line of tables and frames, and the finer one of what only helps.
 pub fn line_of(l: &Look) -> Color {
     alpha(l.p.ink, 0.62)
 }
 fn fine(l: &Look) -> Color {
     alpha(l.p.ink, 0.5)
 }
-/// The strip along the lower edge.
 pub fn edge_of(l: &Look) -> Color {
     l.p.paper_lift
 }
-/// How strong the squares are.
 pub fn grid(l: &Look) -> Color {
     alpha(l.p.ink, if l.paper_dark() { 0.17 } else { 0.13 })
 }
@@ -33,15 +28,12 @@ pub fn paper<'a>(l: &Look, ground: Color) -> El<'a> {
     scene(Pic::Paper, &[20.0, 100.0], &[ground, grid(l)]).into()
 }
 
-/// The mark of a middle: a circle with two lines through it.
 pub fn centre<'a>(size: f32, c: Color) -> El<'a> {
     scene(Pic::Round, &[size * 0.26, 1.0], &[c, c]).size(size, size).into()
 }
-/// A box that is ticked with its own lines.
 pub fn tick<'a>(size: f32, c: Color) -> El<'a> {
     scene(Pic::Crossed, &[3.0, 3.0, 1.0, 1.6], &[c, c]).size(size, size).into()
 }
-/// The song that plays has the marks of a sheet around its cover.
 pub fn cornered<'a>(l: &Look, pic: El<'a>, px: f32) -> El<'a> {
     let c = l.accent;
     let paint = move |m: crate::widgets::drawn::Moment, _: &[Size]| {
@@ -50,7 +42,6 @@ pub fn cornered<'a>(l: &Look, pic: El<'a>, px: f32) -> El<'a> {
     let all = drawn(Pic::Crossed, paint).size(px, px).room(5.0).when(0.0, 0.5);
     container(all.holds(pic, Point::ORIGIN)).padding(5).into()
 }
-/// A song to come: its number in a ring, and a line that leads to the cover.
 pub fn place<'a>(app: &App, url: &str, n: usize) -> El<'a> {
     let l = &app.look;
     let (line, ink) = (alpha(l.p.ink, 0.6), l.p.ink);
@@ -68,7 +59,6 @@ fn rule(app: &App, h: f32, ground: Color) -> El<'_> {
     let (rail, inks) = ruler(&app.look, ground);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     rule(app, h.min(56.0), app.look.p.paper)
 }
@@ -77,14 +67,12 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     let size = if slim(app) { 26.0 } else { 32.0 };
     label(s).font(PLAN).size(size).color(app.look.p.ink).fill().into()
 }
-/// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
     let (chars, word) = letters(s, 0.56);
     let room = if lines > 1.0 { lines * 0.8 } else { 1.0 };
     (w * room / (chars * 0.56)).min(w / (word * 0.62)).min(most)
 }
 
-/// A line with an arrow at both ends and a word in its middle.
 fn measure<'a>(word: String, size: f32, c: Color, key: u64) -> Drawn<'a> {
     let paint = move |m: crate::widgets::drawn::Moment, w: &[Size]| {
         let gap = w.first().map_or(0.0, |w| w.width / 2.0 + 7.0);
@@ -102,16 +90,13 @@ fn spoken(s: f64) -> String {
     }
 }
 
-/// How far the measures are away. The words on them must not touch the frame.
 fn away_of(out: f32) -> f32 {
     out.max(30.0)
 }
-/// What a frame needs around the picture: left and above, right and below.
 fn frame_room(px: f32, measured: bool) -> (f32, f32) {
     let out = if px < 200.0 { 20.0 } else { 34.0 };
     (out, if measured { away_of(out) + 26.0 } else { out })
 }
-/// A picture with a frame, the lines that lead away from its corners, and its two measures.
 fn framed<'a>(
     app: &App,
     pic: El<'a>,
@@ -145,7 +130,6 @@ fn framed<'a>(
     }
     d.into()
 }
-/// The cover or the film of the song, measured, in this much room.
 fn plate_of<'a>(app: &'a App, name: &'static str, url: &str, room: Size, open: Message) -> El<'a> {
     let film = app.film.showing();
     let roomy = room.width.min(room.height) >= 230.0;
@@ -155,7 +139,6 @@ fn plate_of<'a>(app: &'a App, name: &'static str, url: &str, room: Size, open: M
     let pic = bare_cover(app, name, url, px, 0.0);
     let size = if film { film::size(app, px) } else { (px, px) };
     let says = roomy.then(|| match film {
-        // The shape of a film, and the size of a record.
         true => ["16".into(), "9".into()],
         false => ["12 in".into(), "12 in".into()],
     });
@@ -163,7 +146,6 @@ fn plate_of<'a>(app: &'a App, name: &'static str, url: &str, room: Size, open: M
     framed(app, to_stage(pic, open), size, says, key)
 }
 
-/// A box with a thin line. Under the pointer its lines run on over the corners.
 fn boxed<'a>(l: &Look, (w, h): (f32, f32), below: f32) -> Drawn<'a> {
     const ROOM: f32 = 12.0;
     let (ink, hot) = (line_of(l), l.p.ink);
@@ -178,13 +160,11 @@ pub fn bordered<'a>(l: &Look, pic: El<'a>, gap: f32) -> El<'a> {
     let line = line_of(l);
     container(pic).padding(gap).style(plate(Color::TRANSPARENT, line, 0.0)).into()
 }
-/// A cover in a box, with a little paper between them.
 pub fn cover<'a>(app: &App, url: &str, px: f32, sign: &str) -> El<'a> {
     let gap = (px * 0.04).round().clamp(3.0, 9.0);
     let pic = plain_art(app, url, px - 2.0 * gap, 0.0, sign);
     bordered(&app.look, pic, gap)
 }
-/// The song that plays, in a room `px` wide and high.
 pub fn held<'a>(app: &App, name: &'static str, px: f32) -> El<'a> {
     let url = app.pb.now.as_ref().map(|n| Track(n).thumbnail()).unwrap_or_default();
     if app.film.showing() {
@@ -196,7 +176,6 @@ pub fn held<'a>(app: &App, name: &'static str, px: f32) -> El<'a> {
     framed(app, pic, (p, p), None, number(&url) as u64)
 }
 
-/// The eight things that are drawn here, and how wide they are.
 const THINGS: [&str; 8] =
     ["430 mm", "210 mm", "180 mm", "62 mm", "102 mm", "390 mm", "280 mm", "115 mm"];
 fn thing_of(title: &str) -> usize {
@@ -215,7 +194,6 @@ fn figure<'a>(l: &Look, n: usize, px: f32, near: iced::Padding, runs: bool, late
         .when(late, 1.5)
         .into()
 }
-/// A sheet with a figure, how wide the thing is, and its number. The cover is a small sample.
 fn sheet<'a>(
     app: &App,
     (w, h): (f32, f32),
@@ -266,7 +244,6 @@ pub fn nav(app: &App) -> El<'_> {
         let word = label(name).font(PLAN).size(if small { 15.5 } else { 18.0 });
         let word = container(link(word, c, l.p.ink, go(app, page)));
         let word = word.padding([7.0, if small { 7.0 } else { 13.0 }]);
-        // The page that is open gets a box, whose lines cross at the corners.
         let ink = l.p.ink;
         let paint = move |m: crate::widgets::drawn::Moment, _: &[Size]| {
             scene(Pic::Crossed, &[6.0, 5.0, m.drawn, 1.6], &[ink, Color::TRANSPARENT])
@@ -310,7 +287,6 @@ pub fn bar(app: &App) -> El<'_> {
     let more = extras_in(app, w, ink, hot);
     let ground = edge_of(l);
     let all: El = if one {
-        // One long ruler between its two times.
         let part = (w * 0.17).clamp(170.0, 290.0);
         row![
             to_stage(pic, open),
@@ -339,7 +315,6 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, ground, 0.0, stack![r, line])
 }
 
-/// The start, stop and time of the song.
 fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     let l = &app.look;
     let play = play_key(app, t.icon, d, t.play.clone());
@@ -365,7 +340,6 @@ fn clock<'a>(app: &App, size: f32) -> El<'a> {
         .align_y(Center)
         .into()
 }
-/// The empty room before the first letter, so that large words begin where everything else does.
 fn before(s: &str) -> f32 {
     match s.chars().next() {
         Some('A' | 'J' | 'T' | 'V' | 'W' | 'X' | 'Y' | 'Z' | '1' | 't' | 'v' | 'w' | 'y') => 0.03,
@@ -374,7 +348,6 @@ fn before(s: &str) -> f32 {
         _ => 0.04,
     }
 }
-/// The name of a song with its length right below, as wide as the name is.
 fn named<'a>(app: &App, t: &Top, size: f32, lines: f32) -> El<'a> {
     let l = &app.look;
     let out = before(&t.title) * size;
@@ -417,7 +390,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
                 .spacing(16);
         return container(all).padding(pad(0.0, edge, 0.0, edge)).into();
     }
-    // The next row should be seen below it.
     let low = room >= 640.0;
     let high = if low { (room - 112.0).min(680.0) } else { room };
     let right_w = (w * if app.film.showing() { 0.54 } else { 0.48 }).min(high * 1.3);
@@ -432,7 +404,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     let words = column![named(app, &t, size, 2.0), by((size * 0.3).clamp(19.0, 27.0))].spacing(12);
     let d = if high < 340.0 { 68.0 } else { 86.0 };
     let hello = label(t.hello).size(21.0).color(quiet(app));
-    // The marks around play reach up.
     let below = container(keys(app, &t, d, left_w)).padding(pad(6.0, 0.0, 0.0, 0.0));
     let left = column![hello, rolled(app, words), below]
         .push(switch)
@@ -462,7 +433,6 @@ fn cells(w: f32, least: f32, most: usize) -> (usize, f32, f32) {
     let gap = if n > 1 { ((w - cell * n as f32) / (n - 1) as f32).min(48.0) } else { gap };
     (n, cell, gap)
 }
-/// Covers in boxes with a little paper around them.
 fn covers<'a>(app: &'a App, all: &[Value], w: f32, rows: usize) -> El<'a> {
     let (n, cell, gap) = cells(w, 158.0, 7);
     let some = if n >= 4 { n * rows } else { (n * 2).max(2) };
@@ -478,12 +448,11 @@ fn covers<'a>(app: &'a App, all: &[Value], w: f32, rows: usize) -> El<'a> {
 }
 type Element<'a> = iced::Element<'a, Message>;
 
-/// Every playlist is something that makes music.
 fn figures<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let (n, cell, gap) = cells(w, 172.0, 7);
     let some = if n >= 4 { n } else { (n * 2).max(2) };
-    let asked: Vec<usize> = all.iter().take(some).map(|it| thing_of(text(it, "title"))).collect();
-    let which = apart(asked.into_iter(), THINGS.len());
+    let asked = all.iter().take(some).map(|it| thing_of(text(it, "title")));
+    let which = apart(asked, THINGS.len());
     let cards = all.iter().take(some).zip(which).enumerate().map(|(i, (it, which))| {
         let size = (cell, (cell * 1.22).round());
         let pic = sheet(app, size, (which, i), text(it, "thumbnail"), false, 62.0);
@@ -492,12 +461,10 @@ fn figures<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 32.0)
 }
 
-/// Whoever comes first is the largest. They all stand on one line.
 fn to_scale<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 24.0;
     let n = (((w + gap) / (126.0 + gap)).floor() as usize).clamp(2, 8).min(all.len().max(1));
-    // Each a bit smaller than the one before, but never so small that its name has no room.
     let falls = if n > 5 { 0.075 } else { 0.1 };
     let part = |i: usize| 1.0 - falls * i as f32;
     let sum: f32 = (0..n).map(part).sum();
@@ -531,7 +498,6 @@ fn to_scale<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     column![up, hline(line_of(l)), low].into()
 }
 
-/// One song in a table: its number, name, who made it, and how long it is.
 fn part<'a>(app: &App, t: &Track, n: usize, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let (ink, dim) =
@@ -558,14 +524,12 @@ fn part<'a>(app: &App, t: &Track, n: usize, w: f32, plays: bool, h: f32) -> El<'
         space().width(16)
     ];
     let r = container(r.align_y(Center)).height(h).width(Fill);
-    // The song that plays is the other way round: blue on white.
     if plays {
         r.style(bg(l.p.ink)).into()
     } else {
         r.into()
     }
 }
-/// A table with lines around it and between its rows.
 fn tabled<'a>(app: &App, rows: Vec<El<'a>>) -> El<'a> {
     let l = &app.look;
     let mut all = column![].width(Fill);
@@ -578,7 +542,6 @@ fn tabled<'a>(app: &App, rows: Vec<El<'a>>) -> El<'a> {
     container(all).padding(1).style(plate(Color::TRANSPARENT, line_of(l), 0.0)).into()
 }
 
-/// The moods as boxes in a row. The one that is open is filled.
 fn boxes<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -676,7 +639,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let (full, edge) = wide(app);
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.25).clamp(240.0, 370.0).round();
-    // The keys below must be there without scrolling.
     let most = room - 262.0;
     let on = app.playing() && (0..list.len()).any(|i| list.plays(app, i));
     let pic: Option<El> = if most < 96.0 {
@@ -719,7 +681,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let heart = container(row_heart(app, &t, heart)).height(Fill).align_y(Center);
         let heart = if on { heart.style(bg(l.p.ink)) } else { heart };
         let r = row![part(app, &t, i, w - 36.0, on, h - 1.0), heart].height(h - 1.0);
-        // Every row has the line above it, and the last one also that below.
         let above = hline(if i == 0 { line_of(l) } else { alpha(line_of(l), 0.4) });
         let end = (i + 1 == n).then(|| hline(line_of(l)));
         let side = || container(space()).width(1).height(Fill).style(bg(line_of(l)));
@@ -734,7 +695,6 @@ pub fn search(app: &App) -> El<'_> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let size = (w * 0.046).clamp(30.0, 58.0);
-    // The line below is measured by what is written on it.
     let n = app.search.query.trim().chars().count();
     let says = match n {
         0 => "any length".to_string(),
@@ -785,7 +745,6 @@ pub fn search(app: &App) -> El<'_> {
     };
     column![head, answer(app, (edge, edge), body)].into()
 }
-/// The best answer is measured like the song that plays.
 fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let name = text(t, "title").to_string();
@@ -909,7 +868,6 @@ pub fn player(app: &App) -> El<'_> {
             .spacing(if low { 6 } else { 16 })
             .into()
     } else {
-        // The whole song is one long ruler along the lower edge.
         let long = if low { 62.0 } else { 78.0 };
         let high = h - long - if low { 26.0 } else { 54.0 };
         let pic_w = (w * 0.5).min(high * if app.film.showing() { 1.6 } else { 1.0 });
@@ -1014,7 +972,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         let pic = card(Size::new(w, s.height - rest));
         all = all.push(container(grip(pic)).center_x(Fill)).push(grip(names(w, 27.0, true)));
     } else {
-        // Too low for a picture above, so it stands beside the name.
         let px = 56.0;
         let pic = bordered(l, bare_cover(app, spot::MINI, &t.art, px - 8.0, 0.0), 4.0);
         let head = row![pic, names(w - px - 60.0, 24.0, false)].spacing(14).align_y(Center);
@@ -1028,7 +985,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let all = container(all).padding(pad(edge, edge, 6.0, edge)).width(Fill).height(Fill);
     stack![all.align_y(Center), open].into()
 }
-/// A small sheet, with its second edge.
 pub fn mini_ground(app: &App) -> El<'_> {
     let l = &app.look;
     let edge = container(space()).width(Fill).height(Fill);
@@ -1036,7 +992,6 @@ pub fn mini_ground(app: &App) -> El<'_> {
     let sheet = scene(Pic::Paper, &[20.0, 100.0], &[l.p.paper, grid(l)]);
     stack![sheet, container(edge).padding(5)].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 26.0
@@ -1048,7 +1003,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height - 24.0).min(s.width - 290.0).max(100.0).round()
 }
 
-/// The title block of a drawing is filled in for the next song.
 pub fn signs(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);
@@ -1063,7 +1017,6 @@ pub fn signs(app: &App, song: &str) -> flourish::Flourish {
     flourish::signs(song, block, [edge_of(l), l.p.ink, line_of(l)])
 }
 
-/// A second line inside the edge, with the small marks in its middles that sheets are aligned by.
 pub fn margin<'a>(l: &Look, content: impl Into<El<'a>>, inset: f32) -> El<'a> {
     let line = plate(Color::TRANSPARENT, alpha(l.p.ink, 0.45), 0.0);
     container(container(content).padding(1).style(line)).padding(inset).into()

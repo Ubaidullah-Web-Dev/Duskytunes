@@ -1,11 +1,8 @@
-//! The queue and the lyrics beside the page. Lithic has its own in `frame.rs`.
-
 use super::*;
 use crate::theme::size::PANEL_W;
 use crate::ui::{float, frame};
 use iced::widget::column;
 
-/// The floating bars of Material and Glass can reach under the panel, which then ends above them.
 fn above_bar(app: &App) -> f32 {
     let win = app.size.width;
     let (gap, h, room) = match face::now() {
@@ -101,7 +98,6 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![edge(), sheet, edge()].into()
         }
-        // A leaf of a map with its fold in the light.
         Face::Summit => {
             let fold = |a: f32, w: f32| {
                 let line = plate_bare(alpha(l.p.ink, a), 0.0);
@@ -110,7 +106,6 @@ pub fn view(app: &App) -> El<'_> {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             row![fold(0.2, 1.0), fold(0.05, 7.0), sheet].into()
         }
-        // A strip of felt along the side of the lid.
         Face::Piano => {
             let g = piano::grand(l);
             let felt = container(space()).width(5).height(Fill).style(plate_bare(g.felt, 0.0));
@@ -148,7 +143,6 @@ pub fn view(app: &App) -> El<'_> {
             let all = cards::corners(l, 0, container(all).height(Fill), 7.0);
             container(all).height(Fill).style(plate_bare(l.p.paper_lift, 14.0)).into()
         }
-        // The wall in the pit lane.
         Face::Prix => {
             let sheet = container(all).height(Fill).style(plate_bare(l.p.paper_lift, 0.0));
             column![prix::band(l, 9.0), sheet].into()
@@ -171,12 +165,10 @@ pub fn view(app: &App) -> El<'_> {
             let all = container(all).padding(9).height(Fill).width(Fill);
             deco::gilt(l, container(all).style(back), (14.0, 2.4, 6.0)).into()
         }
-        // A page of a spiral pad.
         Face::Scrapbook => {
             let all = container(all).padding(pad(16.0, 0.0, 0.0, 0.0)).height(Fill);
             scrapbook::pad_page(l, all.width(Fill))
         }
-        // A hanging scroll with a rod at each end.
         _ => {
             let rod = || container(space()).width(Fill).height(12).style(plate_bare(line, 6.0));
             let sheet = container(all).height(Fill).style(ink::paper(app));
@@ -186,7 +178,6 @@ pub fn view(app: &App) -> El<'_> {
     container(body).padding(pad(14.0, 18.0, below, 0.0)).width(PANEL_W).height(Fill).into()
 }
 
-/// The small words above a part of the queue.
 pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
     let (size, c) = match face::now() {
         Face::Lithic => return container(eyebrow(words, l.ink_faint())).padding([4, 16]).into(),
@@ -216,7 +207,6 @@ pub fn part<'a>(l: &Look, words: &str) -> El<'a> {
     container(label(words).font(font).size(size).color(c)).padding(pad(6.0, 16.0, 6.0, 16.0)).into()
 }
 
-/// The song that plays, on top of the queue.
 pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
     let l = &app.look;
     let f = face::now();
@@ -284,7 +274,6 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
                 container(card(pic.into())).padding(10),
             )
         }
-        // The sign of the station the train stands in.
         Face::Metro => {
             container(card(art(54.0, 0.0))).padding(10).style(plate_bare(l.p.ink, 4.0)).into()
         }
@@ -331,7 +320,6 @@ pub fn now<'a>(app: &'a App, t: &Track) -> El<'a> {
     container(mouse_area(body).on_right_press(Message::NowMenu)).padding([2, 12]).into()
 }
 
-/// Cover, name and artist of a song that is still to come. `n`: how many songs away it is.
 pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
     let l = &app.look;
     let f = face::now();
@@ -379,7 +367,6 @@ pub fn song<'a>(app: &App, t: &Track, n: usize, tail: El<'a>) -> El<'a> {
     container(r.spacing(gap).align_y(Center)).padding(pad(0.0, 0.0, 0.0, left)).into()
 }
 
-/// A station on the line that runs down beside the queue.
 pub fn stop<'a>(l: &Look, n: usize) -> El<'a> {
     let (back, ink, c) = (l.p.paper_lift, l.p.ink, l.accent);
     let line = column![
@@ -394,7 +381,6 @@ pub fn stop<'a>(l: &Look, n: usize) -> El<'a> {
     container(all).width(22).height(Fill).into()
 }
 
-/// What separates two songs.
 pub fn between<'a>(l: &Look) -> Option<El<'a>> {
     let (c, h) = match face::now() {
         Face::Minimal => (l.line_soft(), 1.0),

@@ -1,6 +1,3 @@
-//! The settings page. The daemon's settings are in `app.pb.settings`, the window's own in
-//! `app.prefs`.
-
 use super::frame::scroll_bare;
 use super::kit::*;
 use super::sound::Snd;
@@ -45,16 +42,13 @@ pub enum Update {
 #[derive(Debug, Clone)]
 pub enum Set {
     Section(&'static str),
-    /// The next key pressed is for this place in the list of shortcuts.
     Hear(&'static str),
-    /// Back to the usual key, or all of them.
     UsualKey(Option<&'static str>),
     Find(String),
     AllSkins,
     Animations(bool),
     Put(&'static str, String),
     Pref(&'static str, Value),
-    /// Used while a slider is dragged: applied, but not saved yet.
     Drag(&'static str, Value),
     SavePrefs,
     Autostart(bool),
@@ -119,7 +113,6 @@ pub enum Got {
 #[derive(Default)]
 pub struct Settings {
     pub section: &'static str,
-    /// Which shortcut is getting a new key.
     pub hearing: Option<&'static str>,
     pub loaded: bool,
     find: String,
@@ -129,19 +122,15 @@ pub struct Settings {
     discord_name: String,
     proxy: String,
     skins: Vec<SkinFile>,
-    /// The colours of the wallpaper, whatever the window wears right now.
     desk: Option<theme::Palette>,
     skin_error: String,
     fork: Option<String>,
     folders: Vec<String>,
     pub(super) identities: Vec<Value>,
-    /// Still asking for them, or why they did not come.
     pub(super) identities_wait: bool,
     pub(super) identities_error: String,
-    /// The one just clicked.
     pub(super) switching: String,
     clearing: bool,
-    /// How many covers and lyrics lie beside the songs, and their size.
     extra: (u64, u64),
     tidying: bool,
     importing: bool,
@@ -206,7 +195,6 @@ fn fmt_bytes(n: u64) -> String {
     }
 }
 
-/// The version on disk. It is newer than the running one after an update.
 fn installed_version() -> String {
     std::fs::read_to_string(theme::share_dir().join("version"))
         .map(|s| s.trim().to_string())
@@ -215,7 +203,6 @@ fn installed_version() -> String {
 
 fn detach(cmd: &str, args: &[&str]) {
     if let Ok(mut child) = std::process::Command::new(cmd).args(args).spawn() {
-        // Wait for it to end, or a closed file manager stays behind as a zombie process.
         std::thread::spawn(move || child.wait());
     }
 }
@@ -303,7 +290,6 @@ impl App {
         self.settings.identities_error.clear();
         self.ask("get_account_identities", json!({}), Got::Identities);
     }
-    /// A Google account can have several YouTube channels, each with a library of its own.
     pub fn ask_channel(&mut self) {
         self.account = None;
         self.settings.switching.clear();
@@ -320,7 +306,6 @@ impl App {
         self.ask("get_stream_clients", json!({}), Got::Clients);
         self.enter(section);
     }
-    /// Brings the open section into view where the sections are a row.
     pub fn show_section(&self) -> Task<Message> {
         if self.page() != Page::Settings {
             return Task::none();
@@ -343,7 +328,6 @@ impl App {
             "library" => {
                 self.ask("get_local_library", json!({}), Got::Folders);
                 self.ask("get_extra_files", json!({}), Got::Extra);
-                // Keep what was typed but not saved yet.
                 if self.settings.form == self.settings.form_saved {
                     self.ask("get_download_settings", json!({}), Got::Form);
                 }
@@ -366,7 +350,6 @@ impl App {
         let s = &mut self.settings;
         match m {
             Set::Find(q) => {
-                // The search shows items of every section, so they all need their values.
                 let first = s.find.is_empty() && !q.is_empty();
                 s.find = q;
                 if first {
@@ -407,7 +390,6 @@ impl App {
                 let picked = matches!(k, "skin" | "interfaceColours" | "lithicColours");
                 let album = self.prefs.get("albumColors").and_then(Value::as_bool) == Some(true);
                 if picked && album {
-                    // They cover every skin, so nobody would see what was picked.
                     self.prefs.set("albumColors", false);
                     self.prefs.save();
                     self.sync_wear();
@@ -508,14 +490,14 @@ impl App {
             Set::UseAccount(key) => {
                 s.switching = key.clone();
                 s.identities_error.clear();
-                self.ask("switch_account", json!({ "selectionKey": key }), Got::Switched)
+                self.ask("switch_account", json!({ "selectionKey": key }), Got::Switched);
             }
             Set::Browse(what) => {
                 return Task::perform(pick(what), move |p| Message::Set(Set::Picked(what, p)))
             }
             Set::Picked(_, None) => {}
             Set::Picked(Pick::MusicFolder, Some(p)) => {
-                self.ask("add_local_folder", json!({ "path": p }), Got::Folders)
+                self.ask("add_local_folder", json!({ "path": p }), Got::Folders);
             }
             Set::Picked(Pick::DownloadFolder, Some(p)) => s.form["path"] = json!(p),
             Set::Picked(Pick::Import, Some(p)) => {
@@ -537,7 +519,7 @@ impl App {
             }
             Set::Rescan => self.ask("get_local_library", json!({}), Got::Folders),
             Set::RemoveFolder(p) => {
-                self.ask("remove_local_folder", json!({ "path": p }), Got::Folders)
+                self.ask("remove_local_folder", json!({ "path": p }), Got::Folders);
             }
             Set::Form(k, v) => s.form[k] = v,
             Set::FormSave => {
@@ -563,7 +545,6 @@ impl App {
                 s.update_info = Some(info);
                 s.update = Update::Idle;
             }
-            // GitHub's API could not be reached. The daemon knows another way.
             Set::Checked(Err(_)) => self.ask("check_for_updates", json!({}), Got::Update),
             Set::Install => {
                 if s.update == Update::Installing {
@@ -591,7 +572,6 @@ impl App {
                 }
             }
             Set::Restart => {
-                // The old daemon has to let go of its lock before the new window can start.
                 let run = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
                 let lock = format!("{run}/duskytunes/duskytunesd.sock.lock");
                 let script = "flock -w 60 \"$1\" -c true 2>/dev/null; exec duskytunes";
@@ -828,7 +808,6 @@ fn tf(on: bool) -> String {
     }
 }
 
-/// A small window in the colours of a skin: a cover, a title, who sings it, and what plays.
 fn swatch<'a>(p: &Palette, round: f32) -> El<'a> {
     let block = |w: iced::Length, h: f32, c: Color, r: f32| {
         container(space()).width(w).height(h).style(plate(c, Color::TRANSPARENT, r))
@@ -861,7 +840,6 @@ fn swatch<'a>(p: &Palette, round: f32) -> El<'a> {
         .into()
 }
 
-/// `p`: its colours, by night and by day if it has both.
 fn skin_card<'a>(
     l: &Look,
     name: &str,
@@ -908,7 +886,6 @@ fn skin_card<'a>(
         .into()
 }
 
-/// Wide letters need another line.
 fn card_room() -> f32 {
     if face::now() == Face::Blueprint {
         54.0
@@ -916,12 +893,9 @@ fn card_room() -> f32 {
         36.0
     }
 }
-/// How much of a card is not its picture.
 fn card_words() -> f32 {
     2.0 * 12.0 + 2.0 * 8.0 + (fs::LG * 1.3).round() + card_room()
 }
-/// `low`: only the picture and the name, for where there is little room.
-/// `tall`: how high the picture is. Below 100 there are no words under the name.
 pub fn face_card<'a>(app: &App, f: Face, on: bool, tall: f32) -> El<'a> {
     let l = &app.look;
     let (t, accent) = (l.t.clone(), l.accent);

@@ -1,6 +1,3 @@
-//! Remembers where the pointer was last pressed, so a menu can open there without sending a message
-//! for every mouse move.
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};

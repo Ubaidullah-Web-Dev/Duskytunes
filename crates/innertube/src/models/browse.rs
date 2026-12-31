@@ -1,12 +1,3 @@
-//! Browse-surface parsing: home feed, library playlists, playlist/album pages. browse parser.
-//!
-//! Same tolerant walk-the-tree approach as `metadata.rs` (reuses its helpers): we locate the few
-//! renderer node types we care about anywhere in the response and pull only the fields the UI
-//! needs — robust to YouTube reshuffling the surrounding container tree.
-//! - `musicCarouselShelfRenderer` → a home section (a titled row of cards).
-//! - `musicTwoRowItemRenderer`     → a card (playlist / album / artist / song).
-//! - `musicResponsiveListItemRenderer` → a track row (shared with search; via `parse_list_item`).
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -17,54 +8,34 @@ use super::metadata::{
     play_count, runs_text, runs_text_opt, ArtistRun, SongItem,
 };
 
-/// One clickable card in a home carousel or library grid. Flat + `kind`-tagged so the UI can
-/// switch cheaply: `song` plays `id` (a videoId); `playlist`/`album`/`artist` navigate to the
-/// browse page for `id` (a browseId).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowseItem {
-    /// `song` | `playlist` | `album` | `artist`.
     pub kind: &'static str,
-    /// videoId (song) or browseId (playlist/album/artist).
     pub id: String,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
-    /// "3:47" — only on song rows from a list-style carousel (a card shelf carries none). Kept out
-    /// of `subtitle` so the queue and the scrobbler still get a clean artist string.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<String>,
-    /// Song cards only: the `subtitle` artist line run by run, each tagged with its channel id when
-    /// it links one. Carried so a card that gets played (search rows, home shelves) reaches the
-    /// player bar with the same navigable artists a track row has. Empty when nothing links.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub artist_runs: Vec<ArtistRun>,
-    /// Song rows only: the play count as YouTube abbreviates it ("2.5B"), from a search row's
-    /// plays column. Absent on rows that carry no such column (home cards, carousels).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub play_count: Option<String>,
-    /// Song cards only: this card links a video upload, not the generated audio track.
-    /// Audio-only endpoints filter these cards before they reach the app.
     #[serde(default)]
     pub is_video: bool,
-    /// Song cards only: one of the signed-in user's own uploads.
     #[serde(default)]
     pub is_upload: bool,
-    /// YouTube marks this card explicit ([`is_explicit`]) — a track, or an album whose tracks are.
     #[serde(default)]
     pub explicit: bool,
 }
 
-/// A titled row of cards on the home feed.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Section {
     pub title: String,
-    /// The carousel header itself links to an artist channel. YouTube sometimes uses that raw
-    /// artist name for a mixed recommendation shelf; the UI normalizes those to a generic
-    /// recommendation heading instead of implying every card belongs to the seed artist.
     #[serde(default)]
     pub title_is_artist: bool,
     pub items: Vec<BrowseItem>,
@@ -74,8 +45,6 @@ pub struct Section {
     pub more_params: Option<String>,
 }
 
-/// A mood/genre filter chip above the home feed (`chipCloudChipRenderer`): its label plus the
-/// `params` token to re-browse `FEmusic_home` with, which returns a home feed filtered to it.
 #[derive(Debug, Clone, Serialize)]
 pub struct HomeChip {
     pub title: String,
@@ -84,7 +53,6 @@ pub struct HomeChip {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HomePage {
-    /// Empty when YouTube sends no chip cloud (it does for the unfiltered and filtered feeds alike).
     #[serde(default)]
     pub chips: Vec<HomeChip>,
     pub sections: Vec<Section>,
@@ -92,23 +60,15 @@ pub struct HomePage {
     pub continuation: Option<String>,
 }
 
-/// The orders YouTube can put a playlist in. browse parser.
-///
-/// YouTube stores this choice itself, which is why Duskytunes asks for a sorted page instead of
-/// sorting one in the UI: the list then reads the same way here, in YouTube Music, and in every
-/// other client on the account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaylistSort {
-    /// The playlist's own order — what dragging rows around in YouTube Music produces.
     Default,
     Newest,
     Oldest,
     Title,
     Artist,
     Album,
-    /// YouTube's "Top voted". Duskytunes's own menu does not offer it, but a list can already be in
-    /// it, so it still has to round-trip.
     Top,
 }
 
@@ -123,18 +83,9 @@ impl PlaylistSort {
         Self::Top,
     ];
 
-    /// The `browse` `params` that returns the list in this order. Every list that has a sort menu
-    /// honours these, in both directions, and asking for one writes nothing to the account (Liked
-    /// Music is the exception: YouTube remembers whatever it was last asked for).
-    ///
-    /// The values are a protobuf literal — field 139 wrapping `{1: order, 2: kind}`, order 1
-    /// ascending / 2 descending, kind 3 date / 4 top-voted / 5 title / 6 artist / 7 album, and an
-    /// empty submessage for the stored order. Copied from YouTube's own menu rather than encoded,
-    /// because these eleven are all of them.
     pub fn params(self, desc: bool) -> &'static str {
         match (self, desc) {
-            (Self::Default, _) => "2ggA", // da 08 00 — empty, i.e. leave the order alone
-            // "Newest" is already a descending sort on date, so reversing it *is* "Oldest".
+            (Self::Default, _) => "2ggA",
             (Self::Newest, false) | (Self::Oldest, true) => "2ggECAIQAw==",
             (Self::Oldest, false) | (Self::Newest, true) => "2ggECAEQAw==",
             (Self::Top, false) => "2ggECAIQBA==",
@@ -148,12 +99,9 @@ impl PlaylistSort {
         }
     }
 
-    /// The `browse/edit_playlist` action that stores this order on a playlist you own.
-    ///
-    /// There is deliberately no descending Title/Artist/Album here: YouTube's
-    /// `playlistDynamicSortPreference` accepts 1..3 and nothing else. Values outside that answer
-    /// HTTP 500 *and* leave the playlist serving an order its own menu then reports as manual, so
-    /// never widen this match to express a reversed sort.
+    /// The `browse/edit_playlist` action that stores this order on a playlist you own. There is
+    /// deliberately no descending Title/Artist/Album here: YouTube's
+    /// `playlistDynamicSortPreference` accepts 1..3 and nothing else.
     pub fn edit_action(self) -> Value {
         let (field, n) = match self {
             Self::Default => ("playlistVideoOrder", 0),
@@ -180,82 +128,54 @@ impl PlaylistSort {
     }
 }
 
-/// The sort menu in a playlist header, when YouTube offers one. browse parser.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SortMenu {
-    /// The order the list is in right now, when it is one we have a name for.
     pub selected: Option<PlaylistSort>,
-    /// The options are `playlistEditEndpoint`s, so the choice can be written back and every other
-    /// client will follow it. Playlists you own only. Everywhere else the menu is a view-only
-    /// `browseEndpoint`: Liked Music remembers the choice anyway, someone else's playlist does not.
     pub editable: bool,
 }
 
-/// A playlist or album detail page: header + tracks + a paging token.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaylistPage {
     pub title: Option<String>,
     pub subtitle: Option<String>,
     pub thumbnail: Option<String>,
-    /// The playlist's own blurb, as the edit dialog needs it back to leave it alone.
     pub description: Option<String>,
-    /// `PUBLIC` / `PRIVATE` / `UNLISTED`. Only owned playlists carry the edit header it comes from.
     pub privacy: Option<String>,
-    /// Custom artwork the user picked on this machine, filled in by the app (YouTube has no
-    /// playlist-thumbnail API). `thumbnail` stays YouTube's, so dropping the custom one is free.
     pub cover: Option<String>,
     pub items: Vec<SongItem>,
     pub continuation: Option<String>,
-    /// True only when the signed-in user owns this playlist (rename/delete allowed). YouTube wraps
-    /// the header in `musicEditablePlaylistDetailHeaderRenderer` exactly for owned playlists.
     pub owned: bool,
-    /// Collaboration is enabled for this playlist.
     pub collaborative: bool,
-    /// Absent on lists YouTube will not reorder at all: albums and its own radio mixes.
     pub sort_menu: Option<SortMenu>,
 }
 
-/// A page of extra tracks fetched via a continuation token.
 #[derive(Debug, Clone, Serialize)]
 pub struct PlaylistContinuation {
     pub items: Vec<SongItem>,
     pub continuation: Option<String>,
 }
 
-/// An artist detail page (`browse` on a `UC…` channel id). browse parser.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistPage {
     pub name: Option<String>,
-    /// The wide hero/banner image from the immersive header.
     pub thumbnail: Option<String>,
     pub description: Option<String>,
-    /// e.g. "32.7M subscribers" (the long form; the short one is a bare "32.7M").
     pub subscribers: Option<String>,
-    /// The header's other count line, e.g. "137M monthly audience". Absent on artists YouTube
-    /// publishes no listener figure for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub monthly_listeners: Option<String>,
-    /// Subscribe target — the channelId (falls back to the browseId, which is the same `UC…`).
     pub channel_id: String,
     pub subscribed: bool,
-    /// This artist's radio (`RDEM…` / `RDAO…`), from the header's "start radio" button. Server-
-    /// supplied: unlike a song or a playlist, an artist radio id can't be built client-side.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radio_playlist_id: Option<String>,
-    /// Top songs shelf (usually 5).
     pub top_songs: Vec<SongItem>,
-    /// The shelf's "Show all" target: a `VL…` playlist of the artist's songs, pageable like any
-    /// other playlist. Absent on artists whose shelf has no show-all link.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top_songs_id: Option<String>,
-    /// Card carousels (Albums / Singles / Videos / …), each with an optional "More" browse target.
     pub sections: Vec<ArtistCarousel>,
 }
 
-/// One titled card row on an artist page, plus where its "More" button navigates.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistCarousel {
@@ -265,44 +185,28 @@ pub struct ArtistCarousel {
     pub more_params: Option<String>,
 }
 
-/// An album detail page (`browse` on an `MPRE…` id). Like a playlist but with album-specific
-/// header fields (artist link, type/year, description). browse parser.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlbumPage {
     pub title: Option<String>,
     pub artist: Option<String>,
-    /// The album artist's channel browseId (`UC…`) — links to the artist page.
     pub artist_id: Option<String>,
-    /// The artist line run by run, so a collaborative album links each artist separately.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artist_runs: Vec<ArtistRun>,
     pub artist_thumbnail: Option<String>,
-    /// e.g. "Album • 2026".
     pub subtitle: Option<String>,
-    /// e.g. "18 songs • 1 hour, 8 minutes".
     pub second_subtitle: Option<String>,
     pub description: Option<String>,
-    /// The album cover.
     pub thumbnail: Option<String>,
     pub items: Vec<SongItem>,
     pub continuation: Option<String>,
-    /// The album itself is flagged explicit (its header wears the badge, not just some tracks).
     pub explicit: bool,
-    /// The album's audio playlist id (`OLAK5uy_…`) — the radio seed for autoplay continuation and
-    /// the target of the library save (an album in your library is a "like" on this playlist).
     pub playlist_id: Option<String>,
-    /// Whether the album is already saved to the signed-in user's library.
     pub in_library: bool,
-    /// The card shelves YouTube ships under the track list: other versions of this release, more
-    /// from the artist, related albums. Same response as the tracks, so they cost no extra fetch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<ArtistCarousel>,
 }
 
-/// Parse a `FEmusic_home` response into filter chips + titled carousel sections. browse parser.
-/// A chip's `params` fed back into `browse(FEmusic_home)` yields that mood's feed (same shape,
-/// hence the same parser — "Mixed for you" and friends are just more carousel shelves).
 pub fn parse_home(root: &Value) -> HomePage {
     let chips: Vec<HomeChip> = find_all(root, "chipCloudChipRenderer")
         .into_iter()
@@ -359,9 +263,6 @@ pub fn parse_home(root: &Value) -> HomePage {
     HomePage { chips, sections, continuation: continuation_token(root) }
 }
 
-/// Parse a `FEmusic_liked_*` response into a flat grid of cards. browse parser. Playlists and albums
-/// come back as a grid of two-row cards; library artists come back as a shelf of list rows
-/// instead, so fall back to those when the grid is empty.
 pub fn parse_library(root: &Value) -> Vec<BrowseItem> {
     let cards: Vec<BrowseItem> = find_all(root, "musicTwoRowItemRenderer")
         .into_iter()
@@ -376,11 +277,9 @@ pub fn parse_library(root: &Value) -> Vec<BrowseItem> {
         .collect()
 }
 
-/// Parse a playlist/album (`VL…` / `MPRE…`) browse response. browse parser.
 pub fn parse_playlist(root: &Value) -> PlaylistPage {
     let header = playlist_header(root);
     let title = header.and_then(|h| runs_text(h.get("title")));
-    // `secondSubtitle` usually carries "N songs • Xh Ym"; fall back to `subtitle`.
     let subtitle = header
         .and_then(|h| runs_text(h.get("secondSubtitle")).or_else(|| runs_text(h.get("subtitle"))));
     let thumbnail = header.and_then(last_thumbnail);
@@ -388,7 +287,6 @@ pub fn parse_playlist(root: &Value) -> PlaylistPage {
         .into_iter()
         .filter_map(parse_list_item)
         .collect();
-    // Present only for playlists the signed-in user owns — the sole reliable ownership signal.
     let owned = !find_all(root, "musicEditablePlaylistDetailHeaderRenderer").is_empty();
     let collaborative = find_all(root, "facepile")
         .iter()
@@ -399,7 +297,7 @@ pub fn parse_playlist(root: &Value) -> PlaylistPage {
         thumbnail,
         description: header_description(root, header),
         privacy: playlist_privacy(root),
-        cover: None, // the app fills this in from its own store
+        cover: None,
         items,
         continuation: shelf_continuation(root),
         owned,
@@ -408,9 +306,6 @@ pub fn parse_playlist(root: &Value) -> PlaylistPage {
     }
 }
 
-/// The track shelf's sort menu. Scoped to that shelf for the same reason `shelf_continuation` is:
-/// an owned playlist's page carries a suggestions section of its own, and the library grids this
-/// parser never sees have a sort menu with an unrelated vocabulary.
 fn sort_menu(root: &Value) -> Option<SortMenu> {
     let items = find_all(track_shelf(root)?, "sortFilterSubMenuRenderer")
         .into_iter()
@@ -428,19 +323,15 @@ fn sort_menu(root: &Value) -> Option<SortMenu> {
     })
 }
 
-/// Read a sort out of a menu entry, from whichever endpoint flavour the list uses. Both are keyed
-/// on the payload rather than the label, which YouTube localises.
 fn selected_sort(item: &Value) -> Option<PlaylistSort> {
     let endpoint = item.get("serviceEndpoint")?;
     if let Some(action) = endpoint.pointer("/playlistEditEndpoint/actions/0") {
         return PlaylistSort::from_edit_action(action);
     }
-    // The browse flavour hands its params back percent-encoded ("2ggECAEQBQ%3D%3D").
     let params = endpoint.pointer("/browseEndpoint/params")?.as_str()?;
     PlaylistSort::from_params(&urlencoding::decode(params).ok()?)
 }
 
-/// Parse a browse continuation response (more playlist tracks). browse parser.
 pub fn parse_playlist_continuation(root: &Value) -> PlaylistContinuation {
     // Shallow find: on an owned/editable playlist each track row embeds a nested copy of its own
     // renderer (an add-suggestion edit command), so a deep find_all would return every track twice.
@@ -448,16 +339,12 @@ pub fn parse_playlist_continuation(root: &Value) -> PlaylistContinuation {
         .into_iter()
         .filter_map(parse_list_item)
         .collect();
-    // A continuation response is mostly shelf already; the sweep stays as the fallback for the
-    // `…ShelfContinuation` shapes that carry no `…ShelfRenderer` node to scope to.
     PlaylistContinuation {
         items,
         continuation: shelf_continuation(root).or_else(|| continuation_token(root)),
     }
 }
 
-/// Categorized results for an unfiltered search: a mix of a "top result" set plus the per-type
-/// shelves YouTube returns (songs / albums / artists / playlists). browse parser.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
@@ -470,9 +357,6 @@ pub struct SearchResults {
     pub continuation: Option<String>,
 }
 
-/// One filtered search page. YouTube returns a bounded first page and an opaque continuation;
-/// carrying that token through the native boundary lets the UI incrementally extend search without
-/// speculative requests or an artificial fixed result ceiling.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchCardPage {
@@ -481,9 +365,6 @@ pub struct SearchCardPage {
     pub continuation: Option<String>,
 }
 
-/// Parse an unfiltered `search` response. The metadata client (WEB_REMIX) returns a **flat** list
-/// (one `musicCardShelfRenderer` "top result" + many `itemSectionRenderer` rows), NOT titled
-/// per-type shelves — so we classify each row by its own navigation target. browse parser.
 pub fn parse_search_all(root: &Value) -> SearchResults {
     let mut r = SearchResults::default();
     let Some(contents) = find_all(root, "sectionListRenderer")
@@ -494,7 +375,6 @@ pub fn parse_search_all(root: &Value) -> SearchResults {
     };
     for node in contents {
         if let Some(card) = node.get("musicCardShelfRenderer") {
-            // Top result: the primary match + its related rows.
             if let Some(main) = card_shelf_main(card) {
                 r.top.push(main);
             }
@@ -504,7 +384,6 @@ pub fn parse_search_all(root: &Value) -> SearchResults {
                 }
             }
         } else {
-            // A flat result row (usually wrapped in an itemSectionRenderer) → bucket by its kind.
             for li in find_all(node, "musicResponsiveListItemRenderer") {
                 bucket_item(li, &mut r);
             }
@@ -514,7 +393,6 @@ pub fn parse_search_all(root: &Value) -> SearchResults {
     r
 }
 
-/// Route a search row into its category bucket by the kind its navigation implies.
 fn bucket_item(li: &Value, r: &mut SearchResults) {
     let Some(bi) = list_item_to_browse_item(li) else { return };
     match bi.kind {
@@ -525,12 +403,10 @@ fn bucket_item(li: &Value, r: &mut SearchResults) {
     }
 }
 
-/// Parse a filtered (album/artist/playlist) search into a flat card list — the "Show more" pages.
 pub fn parse_search_cards(root: &Value) -> Vec<BrowseItem> {
     parse_search_cards_page(root).items
 }
 
-/// Parse one filtered search page plus its next continuation.
 pub fn parse_search_cards_page(root: &Value) -> SearchCardPage {
     SearchCardPage {
         items: find_all(root, "musicResponsiveListItemRenderer")
@@ -541,13 +417,10 @@ pub fn parse_search_cards_page(root: &Value) -> SearchCardPage {
     }
 }
 
-/// A search-result list row → a card. Album/artist/playlist rows navigate (item-level
-/// `browseEndpoint`); a plain song row plays (`videoId`).
 fn list_item_to_browse_item(node: &Value) -> Option<BrowseItem> {
     let title = flex_column_text(node, 0)?;
     let subtitle = flex_column_text(node, 1);
     let thumbnail = last_thumbnail(node);
-    // Item-level browse target (not a subtitle artist link) classifies album/artist/playlist.
     if let Some(bid) = node
         .get("navigationEndpoint")
         .and_then(|n| n.get("browseEndpoint"))
@@ -570,8 +443,6 @@ fn list_item_to_browse_item(node: &Value) -> Option<BrowseItem> {
         });
     }
     let vid = list_item_video_id(node)?;
-    // A song card's subtitle doubles as its artist string once it's played (and scrobbled), so it
-    // carries the artist alone, never the "Song • … • 3:02" descriptor YouTube puts on the row.
     let runs = flex_runs(node, 1);
     let subtitle = artists_from_runs(runs).or(subtitle);
     Some(BrowseItem {
@@ -589,7 +460,6 @@ fn list_item_to_browse_item(node: &Value) -> Option<BrowseItem> {
     })
 }
 
-/// The primary match of a top-result card shelf.
 fn card_shelf_main(card: &Value) -> Option<BrowseItem> {
     let title = runs_text(card.get("title"))?;
     let subtitle = runs_text(card.get("subtitle"));
@@ -607,7 +477,6 @@ fn card_shelf_main(card: &Value) -> Option<BrowseItem> {
         .and_then(|w| w.get("videoId"))
         .and_then(Value::as_str)
     {
-        // Same as a song row: the top-result card's subtitle becomes the artist when it plays.
         let runs = card.get("subtitle").and_then(|s| s.get("runs")).and_then(Value::as_array);
         let subtitle = artists_from_runs(runs).or(subtitle);
         return Some(BrowseItem {
@@ -644,14 +513,12 @@ fn card_shelf_main(card: &Value) -> Option<BrowseItem> {
     })
 }
 
-/// Parse an album (`MPRE…`) browse response. browse parser.
 pub fn parse_album(root: &Value) -> AlbumPage {
     let header = playlist_header(root);
     let title = header.and_then(|h| runs_text(h.get("title")));
     let subtitle = header.and_then(|h| runs_text(h.get("subtitle")));
     let second_subtitle = header.and_then(|h| runs_text(h.get("secondSubtitle")));
 
-    // The artist link + avatar live in the header's "strapline".
     let strapline = header.and_then(|h| h.get("straplineTextOne"));
     let artist = strapline.and_then(runs_text_opt);
     let strapline_runs = strapline.and_then(|s| s.get("runs")).and_then(Value::as_array);
@@ -660,8 +527,6 @@ pub fn parse_album(root: &Value) -> AlbumPage {
     let artist_thumbnail =
         header.and_then(|h| h.get("straplineThumbnail")).and_then(last_thumbnail);
 
-    // Target the header's own thumbnail subtree so we get the cover, not the artist avatar
-    // (which lives under "straplineThumbnail").
     let thumbnail = header.and_then(|h| {
         ["thumbnail", "thumbnailRenderer", "foregroundThumbnail"]
             .into_iter()
@@ -669,14 +534,6 @@ pub fn parse_album(root: &Value) -> AlbumPage {
     });
     let description = header_description(root, header);
 
-    // Album track rows carry no per-track thumbnail (every track shares the cover shown once in
-    // the header), so parse_list_item leaves them None. Fill missing ones with the album cover so
-    // the player bar + queue show it when a track plays.
-    //
-    // Same for the artist and the album name: on a single-artist album YouTube ships the artist
-    // column empty (`"text": {}`) because the header already says it, so every track would arrive
-    // with no artist at all, which is what the player bar shows and what Last.fm refuses to
-    // scrobble. A compilation fills the column per row; keep those, they differ per track.
     let items = find_all(root, "musicResponsiveListItemRenderer")
         .into_iter()
         .filter_map(parse_list_item)
@@ -709,11 +566,7 @@ pub fn parse_album(root: &Value) -> AlbumPage {
         items,
         continuation: shelf_continuation(root),
         explicit: header.is_some_and(is_explicit),
-        // Track rows carry the OLAK id; an album with no playable rows still has it on the
-        // header's save-to-library button.
         playlist_id: album_playlist_id(root).or_else(|| library_toggle_playlist_id(header)),
-        // Whole-tree, not the section list: an album page splits into two columns and the shelves
-        // sit in the one the tracks don't.
         sections: find_all(root, "musicCarouselShelfRenderer")
             .into_iter()
             .filter_map(parse_artist_carousel)
@@ -723,10 +576,6 @@ pub fn parse_album(root: &Value) -> AlbumPage {
     }
 }
 
-/// The header's save-to-library `toggleButtonRenderer` — the one whose action is a `likeEndpoint`
-/// on the album's playlist (the header's other buttons are play/menu). Saving an album to the
-/// library IS a like on its `OLAK5uy_` playlist; `isToggled` is the current state. Live-verified
-/// 2026-07.
 fn library_toggle(header: Option<&Value>) -> Option<&Value> {
     find_all(header?, "toggleButtonRenderer")
         .into_iter()
@@ -737,10 +586,6 @@ fn library_toggle_playlist_id(header: Option<&Value>) -> Option<String> {
     find_first_str(library_toggle(header)?, "playlistId")
 }
 
-/// Per-track "this row links the music video, not the album audio" flags, aligned with
-/// `parse_album().items` (same rows, same parse filter). A row is a video when its watch
-/// endpoint's `musicVideoType` is present and not `MUSIC_VIDEO_TYPE_ATV` (the audio track type) —
-/// absent means we can't tell, so we assume audio and leave it alone.
 pub fn album_video_flags(root: &Value) -> Vec<bool> {
     find_all(root, "musicResponsiveListItemRenderer")
         .into_iter()
@@ -752,10 +597,6 @@ pub fn album_video_flags(root: &Value) -> Vec<bool> {
 }
 
 /// The album's own audio playlist id (`OLAK5uy_…`), read from the track rows' watch endpoints.
-/// Scoped to `musicResponsiveListItemRenderer` on purpose: the response also carries OTHER albums'
-/// `OLAK5uy_` ids (the "more from artist" carousel play buttons, in `musicTwoRowItemRenderer`s),
-/// so a whole-tree "first OLAK id" would be wrong. Live-verified 2026-07: no
-/// `musicPlaylistShelfRenderer` exists anymore; every track row carries the id.
 fn album_playlist_id(root: &Value) -> Option<String> {
     find_all(root, "musicResponsiveListItemRenderer").into_iter().find_map(|row| {
         find_all(row, "playlistId")
@@ -766,8 +607,6 @@ fn album_playlist_id(root: &Value) -> Option<String> {
     })
 }
 
-/// The visibility of an owned playlist, off the header that wraps the edit form. Absent everywhere
-/// else: someone else's playlist never says whether it is public.
 fn playlist_privacy(root: &Value) -> Option<String> {
     find_all(root, "musicPlaylistEditHeaderRenderer")
         .into_iter()
@@ -775,7 +614,6 @@ fn playlist_privacy(root: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The blurb under an album's or playlist's title, wherever this response happens to keep it.
 fn header_description(root: &Value, header: Option<&Value>) -> Option<String> {
     if let Some(d) = header.and_then(|h| runs_text(h.get("description"))) {
         return Some(d);
@@ -785,8 +623,6 @@ fn header_description(root: &Value, header: Option<&Value>) -> Option<String> {
         .find_map(|s| runs_text(s.get("description")))
 }
 
-/// Parse an artist (`UC…`) browse response. `browse_id` is used as the subscribe channelId
-/// fallback (the artist browseId is itself the channelId). browse parser.
 pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
     let header = find_all(root, "musicImmersiveHeaderRenderer")
         .into_iter()
@@ -795,7 +631,6 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
 
     let name = header.and_then(|h| runs_text(h.get("title")));
     let description = header.and_then(|h| runs_text(h.get("description")));
-    // Target the header's own thumbnail subtree (avoids the subscribe-button avatar etc).
     let thumbnail = header
         .and_then(|h| h.get("thumbnail"))
         .and_then(last_thumbnail)
@@ -809,15 +644,12 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
         .unwrap_or_else(|| browse_id.to_owned());
     let subscribed =
         sub.and_then(|s| s.get("subscribed")).and_then(Value::as_bool).unwrap_or(false);
-    // Long form first: `subscriberCountText` is a bare "2.96M", `longSubscriberCountText` the
-    // labelled "2.96M subscribers" (localized by the context's hl, so don't relabel it here).
     let subscribers = sub.and_then(|s| {
         text_or_runs(s.get("longSubscriberCountText"))
             .or_else(|| text_or_runs(s.get("subscriberCountText")))
     });
     let monthly_listeners = header.and_then(|h| text_or_runs(h.get("monthlyListenerCount")));
 
-    // Walk the section list: the first list shelf = top songs; every carousel = a card row.
     let mut top_songs = Vec::new();
     let mut top_songs_id = None;
     let mut sections = Vec::new();
@@ -832,8 +664,6 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
                         .into_iter()
                         .filter_map(parse_list_item)
                         .collect();
-                    // "Show all" (and the shelf title, same endpoint) points at a `VL…` playlist
-                    // holding every top song. Prefix-checked: other shelves link a channel instead.
                     top_songs_id =
                         find_all(shelf.get("bottomEndpoint").unwrap_or(shelf), "browseId")
                             .into_iter()
@@ -866,10 +696,6 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
     }
 }
 
-/// The radio playlist behind a header or menu: the first watch endpoint pointing at an `RD…`
-/// playlist. Metrolist reads two different spots for this (the immersive header's
-/// `startRadioButton`, or a menu item whose icon is `MIX`); both are just a `watchEndpoint`
-/// carrying a playlist id no other endpoint uses, so one prefix check covers them.
 pub(crate) fn radio_playlist_id(node: &Value) -> Option<String> {
     find_all(node, "playlistId")
         .into_iter()
@@ -898,22 +724,15 @@ fn parse_artist_carousel(node: &Value) -> Option<ArtistCarousel> {
     Some(ArtistCarousel { title, items, more_browse_id, more_params })
 }
 
-/// Read a text field that may be `{ simpleText }` or `{ runs: [...] }`.
 fn text_or_runs(v: Option<&Value>) -> Option<String> {
     let v = v?;
     v.get("simpleText").and_then(Value::as_str).map(str::to_owned).or_else(|| runs_text_opt(v))
 }
 
-/// True if a browse response is YouTube's logged-out "Sign in" empty state — which is what the
-/// server returns when the cookie has gone stale (its `__Secure-*SIDTS` cookies rotate ~hourly).
-/// The endpoints turn this into a clear "session expired" error instead of a silently-empty page.
 pub(crate) fn is_signed_out(root: &Value) -> bool {
     !find_all(root, "signInEndpoint").is_empty()
 }
 
-// --- node parsers -------------------------------------------------------------------------
-
-/// A carousel content node is either a two-row card or a track row.
 fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
     if let Some(tr) = node.get("musicTwoRowItemRenderer") {
         return parse_two_row_item(tr);
@@ -937,23 +756,17 @@ fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
     None
 }
 
-/// A `musicTwoRowItemRenderer` → one card. Kind inferred from its navigation endpoint.
 fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
     let title = runs_text(node.get("title"))?;
     let subtitle = runs_text(node.get("subtitle"));
     let thumbnail = last_thumbnail(node);
     let nav = node.get("navigationEndpoint");
 
-    // Song → watchEndpoint.videoId.
     if let Some(vid) = nav
         .and_then(|n| n.get("watchEndpoint"))
         .and_then(|w| w.get("videoId"))
         .and_then(Value::as_str)
     {
-        // Same rule as a search row: a song card's subtitle becomes its artist once it plays (and
-        // scrobbles), so keep the artist field alone, never the whole "Aqua • 1.7B views" or
-        // "Miley Cyrus • Plastic Hearts • 2020" descriptor the card displays. Cards that navigate
-        // keep the full subtitle below: there it is only ever text on screen.
         let runs = node.get("subtitle").and_then(|s| s.get("runs")).and_then(Value::as_array);
         let subtitle = artists_from_runs(runs).or(subtitle);
         return Some(BrowseItem {
@@ -970,7 +783,6 @@ fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
             explicit: is_explicit(node),
         });
     }
-    // Playlist via watchPlaylistEndpoint (some carousels expose the raw playlistId).
     if let Some(pid) = nav
         .and_then(|n| n.get("watchPlaylistEndpoint"))
         .and_then(|w| w.get("playlistId"))
@@ -990,7 +802,6 @@ fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
             explicit: is_explicit(node),
         });
     }
-    // Otherwise a browseEndpoint → playlist/album/artist by browseId prefix.
     let browse_id = nav
         .and_then(|n| n.get("browseEndpoint"))
         .and_then(|b| b.get("browseId"))
@@ -1011,8 +822,6 @@ fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
     })
 }
 
-/// Classify a browseId: albums are `MPRE…`, artist/user channels are `UC…`, everything else
-/// (`VL…`, `PL…`, `RD…`) is treated as a playlist. browse parser.
 fn browse_kind_from_id(id: &str) -> &'static str {
     if id.starts_with("MPRE") || id.starts_with("VLMPRE") {
         "album"
@@ -1023,24 +832,17 @@ fn browse_kind_from_id(id: &str) -> &'static str {
     }
 }
 
-/// A browseId as the UI should store it: kind plus the id to navigate with. Library-artist rows
-/// link `MPLA` + the channelId (the "artist, filtered to your library" page); strip the prefix so
-/// they open the normal artist page like every other artist card. browse parser.
 fn browse_target(id: &str) -> (&'static str, String) {
     let id = id.strip_prefix("MPLA").unwrap_or(id);
     (browse_kind_from_id(id), id.to_owned())
 }
 
-/// The playlist/album header node — recursion finds the detail renderer even when it's wrapped in
-/// an editable-playlist header.
 fn playlist_header(root: &Value) -> Option<&Value> {
     ["musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer"]
         .into_iter()
         .find_map(|key| find_all(root, key).into_iter().next())
 }
 
-/// The shelf holding the playlist's/album's own tracks — the first one in the response, since the
-/// suggestions section always comes after it.
 fn track_shelf(root: &Value) -> Option<&Value> {
     find_all(root, "musicPlaylistShelfRenderer")
         .into_iter()
@@ -1048,15 +850,11 @@ fn track_shelf(root: &Value) -> Option<&Value> {
         .or_else(|| find_all(root, "musicShelfRenderer").into_iter().next())
 }
 
-/// The track shelf's own paging token. Scoped on purpose: an owned playlist's page also carries a
-/// "suggestions" section with a continuation of its own, and paging *that* appends recommended
-/// songs the playlist doesn't contain (a 6-track playlist grew to 13). Falls back to nothing rather
-/// than to a whole-tree sweep — a token from the wrong shelf is worse than no paging.
+/// The track shelf's own paging token.
 fn shelf_continuation(root: &Value) -> Option<String> {
     continuation_token(track_shelf(root)?)
 }
 
-/// Paging token, modern (`continuationCommand.token`) or legacy (`nextContinuationData`). browse parser.
 pub(crate) fn continuation_token(root: &Value) -> Option<String> {
     if let Some(t) = find_all(root, "continuationCommand")
         .into_iter()
@@ -1075,8 +873,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // An artist radio id can't be built client-side (no `RD…` prefix trick) — it only exists in
-    // the header's start-radio button, next to a pile of other playlist ids that aren't radios.
     #[test]
     fn parses_the_artist_radio_off_the_header() {
         let root = json!({
@@ -1091,7 +887,6 @@ mod tests {
             } }
         });
         assert_eq!(parse_artist(&root, "UCx").radio_playlist_id.as_deref(), Some("RDEMabc123"));
-        // No radio button (some channels have none) → the caller falls back to a top-song radio.
         let bare = json!({ "header": { "musicImmersiveHeaderRenderer": {
             "title": { "runs": [{ "text": "An Artist" }] }
         } } });
@@ -1106,7 +901,6 @@ mod tests {
                     "text": { "runs": [{ "text": "Workout" }] },
                     "navigationEndpoint": { "browseEndpoint": { "browseId": "FEmusic_home", "params": "ggNC0" } }
                 } },
-                // No browseEndpoint (e.g. the "clear filter" chip) → skipped.
                 { "chipCloudChipRenderer": { "text": { "runs": [{ "text": "Nowhere" }] } } }
             ] } },
             "contents": { "sectionListRenderer": {
@@ -1146,7 +940,6 @@ mod tests {
                         } }
                     ]
                 } },
-                // A list-style shelf ("Forgotten favourites", "Quick picks"): song rows, not cards.
                 { "musicCarouselShelfRenderer": {
                     "header": { "musicCarouselShelfBasicHeaderRenderer": {
                         "title": { "runs": [{ "text": "Forgotten favourites" }] }
@@ -1187,7 +980,6 @@ mod tests {
         assert_eq!(s2.title, "Recommended albums");
         assert_eq!(s2.more_browse_id, None);
         assert_eq!(s2.more_params, None);
-        // A song row keeps artist and duration apart: the row shows both, the queue gets the artist.
         let song = &home.sections[2].items[0];
         assert_eq!(song.kind, "song");
         assert_eq!(song.id, "vid123");
@@ -1196,10 +988,6 @@ mod tests {
         assert_eq!(home.continuation.as_deref(), Some("HOME_MORE"));
     }
 
-    /// A song *card* (`musicTwoRowItemRenderer`, used by home shelves and the artist page's
-    /// "Videos"/"Live performances" carousels) puts its whole display subtitle where the artist
-    /// goes. Playing it scrobbled "Aqua • 1.7B views" as the artist. Cards that navigate keep the
-    /// full subtitle: there it is only ever text under a cover.
     #[test]
     fn song_card_subtitle_is_the_artist_alone() {
         let card = |sub_runs: Value, nav: Value| {
@@ -1215,14 +1003,12 @@ mod tests {
         let song_nav = json!({ "watchEndpoint": { "videoId": "vidbarbie" } });
         let items = |root: &Value| parse_home(root).sections[0].items.clone();
 
-        // "Artist • 1.7B views" (an artist page's Videos carousel).
         let root = card(
             json!([{ "text": "Aqua" }, { "text": " • " }, { "text": "1.7B views" }]),
             song_nav.clone(),
         );
         assert_eq!(items(&root)[0].subtitle.as_deref(), Some("Aqua"));
 
-        // "Artist • Album • Year" (a home shelf card).
         let root = card(
             json!([
                 { "text": "Miley Cyrus", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCmiley" } } },
@@ -1232,7 +1018,6 @@ mod tests {
         );
         assert_eq!(items(&root)[0].subtitle.as_deref(), Some("Miley Cyrus"));
 
-        // An album card is not a queue entry, so its subtitle stays whole.
         let root = card(
             json!([{ "text": "Album" }, { "text": " • " }, { "text": "Miley Cyrus" }]),
             json!({ "browseEndpoint": { "browseId": "MPREb_hearts" } }),
@@ -1285,8 +1070,6 @@ mod tests {
         assert_eq!(items[0].subtitle.as_deref(), Some("12 songs"));
     }
 
-    /// Library artists come back as a shelf of list rows (no grid), and each links `MPLA` + the
-    /// channelId — which has to become a plain `UC…` artist card.
     #[test]
     fn parses_library_artists_shelf() {
         let root = json!({
@@ -1345,17 +1128,12 @@ mod tests {
         assert_eq!(p.thumbnail.as_deref(), Some("cover.jpg"));
         assert_eq!(p.items.len(), 2);
         assert_eq!(p.items[0].video_id, "vid1");
-        // Length lives in the row's fixed column, not the subtitle.
         assert_eq!(p.items[0].duration.as_deref(), Some("3:47"));
         assert_eq!(p.items[1].title, "Track Two");
         assert_eq!(p.continuation.as_deref(), Some("MORE_TOKEN"));
-        // A plain header (someone else's playlist) is not editable.
         assert!(!p.owned);
     }
 
-    /// An owned playlist's page carries a suggestions section ("add more to this playlist") with a
-    /// continuation of its own. Paging that appended recommended songs to the track list — a
-    /// 6-track playlist showed 13. Only the track shelf's own token counts.
     #[test]
     fn short_playlist_ignores_the_suggestion_shelf_token() {
         let root = json!({
@@ -1364,7 +1142,6 @@ mod tests {
             } },
             "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [{ "tabRenderer": { "content": {
                 "sectionListRenderer": { "contents": [
-                    // The tracks: no continuation, the playlist fits on one page.
                     { "musicPlaylistShelfRenderer": { "contents": [
                         { "musicResponsiveListItemRenderer": {
                             "playlistItemData": { "videoId": "mine1" },
@@ -1373,7 +1150,6 @@ mod tests {
                             ]
                         } }
                     ] } },
-                    // "Suggestions" shelf — its token must never be treated as more tracks.
                     { "musicShelfRenderer": {
                         "title": { "runs": [{ "text": "Suggestions" }] },
                         "contents": [],
@@ -1387,8 +1163,6 @@ mod tests {
         assert_eq!(p.continuation, None, "the suggestions token is not a track continuation");
     }
 
-    /// What the "Edit playlist" dialog prefills from. Both fields have to survive the round trip:
-    /// a description read back as `None` is one the dialog would offer to overwrite with nothing.
     #[test]
     fn an_owned_playlist_reports_its_description_and_privacy() {
         let root = json!({
@@ -1408,7 +1182,6 @@ mod tests {
         assert_eq!(p.description.as_deref(), Some("for the drive home"));
         assert_eq!(p.privacy.as_deref(), Some("PUBLIC"));
 
-        // Someone else's playlist has no edit header, so there is no visibility to report.
         let theirs = json!({
             "header": { "musicResponsiveHeaderRenderer": {
                 "title": { "runs": [{ "text": "Late night" }] }
@@ -1419,16 +1192,12 @@ mod tests {
 
     #[test]
     fn continuation_ignores_nested_edit_renderer() {
-        // An owned/editable playlist's continuation embeds, inside each track row, a NESTED copy of
-        // the same `musicResponsiveListItemRenderer` (an add-suggestion edit command). A deep sweep
-        // would count every track twice — the real "load more" duplication bug.
         let editable_row = |vid: &str, title: &str| {
             json!({ "musicResponsiveListItemRenderer": {
                 "playlistItemData": { "videoId": vid },
                 "flexColumns": [
                     { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": title }] } } }
                 ],
-                // The edit affordance carries a nested duplicate renderer with the SAME videoId.
                 "fixedColumns": [{ "musicResponsiveListItemFixedColumnRenderer": { "button": {
                     "buttonRenderer": { "command": { "playlistEditEndpoint": { "clientActions": [
                         { "musicAddSuggestionToPlaylistCommand": { "addToPlaylistCommand": {
@@ -1455,7 +1224,6 @@ mod tests {
 
     #[test]
     fn detects_owned_playlist() {
-        // YouTube wraps an owned playlist's header in `musicEditablePlaylistDetailHeaderRenderer`.
         let root = json!({
             "header": { "musicEditablePlaylistDetailHeaderRenderer": {
                 "header": { "musicResponsiveHeaderRenderer": {
@@ -1479,14 +1247,12 @@ mod tests {
             ] } }] } }
         });
         assert!(is_signed_out(&signed_out));
-        // A normal playlist response has no signInEndpoint.
         let ok = json!({ "contents": { "musicPlaylistShelfRenderer": { "contents": [] } } });
         assert!(!is_signed_out(&ok));
     }
 
     #[test]
     fn parses_search_all_sections() {
-        // Helper to build a search list row.
         let song_row = json!({ "musicResponsiveListItemRenderer": {
             "playlistItemData": { "videoId": "svid" },
             "flexColumns": [
@@ -1515,7 +1281,6 @@ mod tests {
                 { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "The Artist" }] } } }
             ]
         } });
-        // The real (WEB_REMIX) shape: a top-result card + flat itemSectionRenderer rows.
         let root = json!({ "contents": { "tabbedSearchResultsRenderer": { "tabs": [{ "tabRenderer": { "content": {
             "sectionListRenderer": { "contents": [
                 { "musicCardShelfRenderer": {
@@ -1537,7 +1302,6 @@ mod tests {
         assert_eq!(r.songs.len(), 1);
         assert_eq!(r.songs[0].kind, "song");
         assert_eq!(r.songs[0].id, "svid");
-        // A song card keeps its artist links: played from search, the player bar navigates.
         assert_eq!(
             r.songs[0]
                 .artist_runs
@@ -1546,7 +1310,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("An Artist", Some("UCart")), (" & ", None), ("Another", Some("UCtwo"))]
         );
-        // A card that navigates carries none — its subtitle is a descriptor, not an artist line.
         assert!(r.albums.is_empty() || r.albums[0].artist_runs.is_empty());
         assert_eq!(r.albums.len(), 1);
         assert_eq!(r.albums[0].kind, "album");
@@ -1590,7 +1353,6 @@ mod tests {
                             ]
                         } }
                     ] } },
-                    // "More from artist" carousel: a DIFFERENT album's OLAK id that must not win.
                     { "musicCarouselShelfRenderer": {
                       "header": { "musicCarouselShelfBasicHeaderRenderer": {
                           "title": { "runs": [{ "text": "Other versions" }] }
@@ -1615,7 +1377,6 @@ mod tests {
         assert_eq!(a.second_subtitle.as_deref(), Some("18 songs • 1 hour, 8 minutes"));
         assert_eq!(a.artist.as_deref(), Some("Drake & Metro"));
         assert_eq!(a.artist_id.as_deref(), Some("UCdrake"));
-        // A collab links each artist to its own page, separator run kept unlinked.
         assert_eq!(
             a.artist_runs.iter().map(|r| (r.text.as_str(), r.id.as_deref())).collect::<Vec<_>>(),
             vec![("Drake", Some("UCdrake")), (" & ", None), ("Metro", Some("UCmetro"))]
@@ -1625,30 +1386,22 @@ mod tests {
         assert_eq!(a.description.as_deref(), Some("Iceman is one of three studio albums."));
         assert_eq!(a.items.len(), 1);
         assert_eq!(a.items[0].video_id, "trk1");
-        // Track row has no thumbnail of its own → falls back to the album cover (for the player bar).
         assert_eq!(a.items[0].thumbnail.as_deref(), Some("cover_big.jpg"));
-        // The album's own OLAK id from the track rows — never the carousel's other-album id.
         assert_eq!(a.playlist_id.as_deref(), Some("OLAK5uy_iceman"));
-        assert!(!a.in_library); // no save button in this fixture
+        assert!(!a.in_library);
 
-        // The carousel becomes a shelf under the tracks; its card stays out of the track list.
         assert_eq!(a.sections.len(), 1);
         assert_eq!(a.sections[0].title, "Other versions");
         assert_eq!(a.sections[0].items.len(), 1);
         assert_eq!(a.sections[0].items[0].title, "Other Album");
     }
 
-    /// On a single-artist album YouTube ships the per-track artist column *empty* (`"text": {}`,
-    /// live-verified 2026-08 on Rumours / SOS / Nevermind / IGOR / Midnights / RENAISSANCE), because
-    /// the header already names the artist. Left as-is those tracks play with no artist at all: the
-    /// player bar shows a bare title and Last.fm drops the scrobble. A compilation fills the column
-    /// per row, and those differ from the header, so they must survive untouched.
     #[test]
     fn album_tracks_inherit_the_header_artist_only_when_they_have_none() {
         let row = |id: &str, title: &str, artist: Option<&str>| {
             let col = match artist {
                 Some(a) => json!({ "text": { "runs": [{ "text": a }] } }),
-                None => json!({ "text": {} }), // YouTube's empty artist column, verbatim
+                None => json!({ "text": {} }),
             };
             json!({ "musicResponsiveListItemRenderer": {
                 "playlistItemData": { "videoId": id },
@@ -1677,20 +1430,17 @@ mod tests {
 
         let a = parse_album(&root);
         assert_eq!(a.items.len(), 2);
-        // Empty column → the header's artist, links and all, so the row behaves like a search row.
         assert_eq!(a.items[0].artists, "Delara & Guest");
         assert_eq!(a.items[0].artist_id.as_deref(), Some("UCdelara"));
         assert_eq!(
             a.items[0].artist_runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
             vec!["Delara", " & ", "Guest"]
         );
-        // A row that names its own artist keeps it (compilations, features).
         assert_eq!(a.items[1].artists, "Someone Else");
         assert!(
             a.items[1].artist_runs.is_empty(),
             "an unlinked row artist must not borrow the header's links"
         );
-        // Every track on an album page is on *this* album; Last.fm takes the album too.
         assert_eq!(a.items[0].album.as_deref(), Some("Sjelen"));
         assert_eq!(a.items[1].album.as_deref(), Some("Sjelen"));
     }
@@ -1725,8 +1475,6 @@ mod tests {
         assert_eq!(a.items[0].thumbnail, None);
     }
 
-    /// The header's save-to-library toggle: `isToggled` is the state, and its like target carries
-    /// the OLAK id even when no track row does (an album with nothing playable).
     #[test]
     fn reads_album_library_toggle() {
         let header = |toggled: bool| {
@@ -1767,12 +1515,10 @@ mod tests {
         let root = json!({ "contents": [
             row("t1", "Audio Track", Some("MUSIC_VIDEO_TYPE_ATV")),
             row("t2", "MV Track", Some("MUSIC_VIDEO_TYPE_OMV")),
-            // Unparseable row (no title) — dropped by parse_album, so flags must skip it too.
             row("t3", "", Some("MUSIC_VIDEO_TYPE_OMV")),
             row("t4", "Untyped Track", None),
         ] });
         assert_eq!(album_video_flags(&root), [false, true, false]);
-        // Alignment invariant: one flag per parsed item.
         assert_eq!(parse_album(&root).items.len(), album_video_flags(&root).len());
     }
 
@@ -1850,32 +1596,25 @@ mod tests {
         assert_eq!(continuation_token(&root).as_deref(), Some("MODERN"));
     }
 
-    /// The exact params YouTube's own menu hands out, so a typo in the table cannot pass. Only the
-    /// ascending side of title/artist/album is ever sent by YouTube; the descending ones are the
-    /// same message with the order byte flipped, which the server accepts (verified live).
     #[test]
     fn sort_params_match_the_menu_youtube_sends() {
         use PlaylistSort::*;
         assert_eq!(Default.params(false), "2ggA");
-        assert_eq!(Default.params(true), "2ggA"); // no reversed manual order exists server-side
+        assert_eq!(Default.params(true), "2ggA");
         assert_eq!(Newest.params(false), "2ggECAIQAw==");
         assert_eq!(Oldest.params(false), "2ggECAEQAw==");
         assert_eq!(Top.params(false), "2ggECAIQBA==");
         assert_eq!(Title.params(false), "2ggECAEQBQ==");
         assert_eq!(Artist.params(false), "2ggECAEQBg==");
         assert_eq!(Album.params(false), "2ggECAEQBw==");
-        // Date is already directional, so reversing one date sort has to land on the other.
         assert_eq!(Newest.params(true), Oldest.params(false));
         assert_eq!(Oldest.params(true), Newest.params(false));
-        // Everything else keeps its kind and only flips the order byte.
         for s in [Title, Artist, Album, Top] {
             assert_ne!(s.params(true), s.params(false), "{s:?} must have a reversed form");
             assert_eq!(PlaylistSort::from_params(s.params(true)), Some(s));
         }
     }
 
-    /// 4/5/6 answer HTTP 500 *and* wedge the playlist into an order its own menu then reports as
-    /// manual, so `playlistDynamicSortPreference` must never leave 1..3.
     #[test]
     fn edit_actions_stay_inside_the_enums_youtube_accepts() {
         for s in PlaylistSort::ALL {
@@ -1896,7 +1635,6 @@ mod tests {
         } } })
     }
 
-    /// A playlist you own: the options are writes, so the choice carries to every other client.
     #[test]
     fn reads_the_selected_sort_off_an_owned_playlists_menu() {
         let root = shelf(json!({ "subMenuItems": [
@@ -1915,8 +1653,6 @@ mod tests {
         assert!(m.editable);
     }
 
-    /// Liked Music and other people's playlists: view-only endpoints, and the params come back
-    /// percent-encoded, which the plain table lookup would miss.
     #[test]
     fn reads_the_selected_sort_off_a_view_only_menu() {
         let root = shelf(json!({ "subMenuItems": [
@@ -1930,8 +1666,6 @@ mod tests {
         assert!(!m.editable, "a browseEndpoint menu cannot be written back");
     }
 
-    /// Albums and YouTube's radio mixes carry no menu at all — the UI falls back to sorting the
-    /// rows it has rather than asking for an order the server will not give.
     #[test]
     fn collaborative_facepile_is_detected() {
         let page = |facepile: Value| {

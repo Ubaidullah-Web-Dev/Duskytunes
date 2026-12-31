@@ -1,12 +1,8 @@
-//! Animation inside widgets. It never sends messages to the app: a moving widget asks for its next
-//! frame, a still one asks for nothing.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 static STILL: AtomicBool = AtomicBool::new(false);
 
-/// Follows the Animations switch in Settings.
 pub fn set_still(on: bool) {
     STILL.store(on, Ordering::Relaxed);
 }
@@ -38,7 +34,6 @@ impl Fade {
     pub fn resting(on: bool) -> Self {
         Self { on, from: 0.0, since: None, at: if on { 1.0 } else { 0.0 } }
     }
-    /// Where it is going, or already is.
     pub fn on(&self) -> bool {
         self.on
     }

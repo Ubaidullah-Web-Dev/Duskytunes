@@ -1,15 +1,4 @@
 //! Lyrics romanization: a Latin reading under each line for scripts the listener may not read.
-//!
-//! Ported from PeekMusic/PeekMusic (`app/src/main/kotlin/com/metrolist/music/lyrics/LyricsUtils.kt`,
-//! GPL-3.0), commit 83217188a, itself a fork of MetrolistGroup/Metrolist. Korean, Cyrillic,
-//! Devanagari and Gurmukhi are table- and rule-based; Chinese uses the MIT-licensed `pinyin` crate.
-//! Japanese needs a morphological dictionary and lives in [`japanese`]; without the dictionary
-//! file a Japanese song is left untouched rather than read as Chinese.
-//!
-//! The script is decided once for the whole song, not per line: a line of only kanji inside a
-//! Japanese song must not become pinyin, and a short Cyrillic line carries too few letters to
-//! tell Russian from Ukrainian. Romanization runs when lyrics are handed to a client, never on
-//! the cached or downloaded copy.
 
 mod japanese;
 
@@ -20,7 +9,6 @@ use pinyin::ToPinyin;
 use crate::lyrics::Lyrics;
 use crate::state::AppState;
 
-/// The `get_lyrics` reply as a client should see it: romanized when `lyrics_romanize` is on.
 pub async fn for_client(state: &AppState, lyrics: Option<Lyrics>) -> Option<Lyrics> {
     let mut lyrics = lyrics?;
     if state.db.get_setting("lyrics_romanize").as_deref() != Some("true") {
@@ -49,7 +37,6 @@ pub async fn for_client(state: &AppState, lyrics: Option<Lyrics>) -> Option<Lyri
     Some(lyrics)
 }
 
-/// Fill `romanized` on every line that has a reading different from its text.
 pub fn romanize_lyrics(lyrics: &mut Lyrics) {
     romanize_lyrics_with(lyrics, japanese::romanize_lines);
 }
@@ -75,7 +62,6 @@ fn song_text(lyrics: &Lyrics) -> String {
     lyrics.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
-/// Rule-based scripts, one line at a time.
 fn apply_local(lyrics: &mut Lyrics, script: Script) {
     for line in &mut lyrics.lines {
         let romanized = romanize_line(script, &line.text);
@@ -84,7 +70,6 @@ fn apply_local(lyrics: &mut Lyrics, script: Script) {
     }
 }
 
-/// Readings computed for the whole song (Japanese), one per line in order.
 fn apply_readings(lyrics: &mut Lyrics, readings: &[String]) {
     for (line, reading) in lyrics.lines.iter_mut().zip(readings) {
         line.romanized =
@@ -137,8 +122,6 @@ fn is_gurmukhi(c: char) -> bool {
     ('\u{0A00}'..='\u{0A7F}').contains(&c)
 }
 
-/// The song's dominant non-Latin script, or `None` when there is nothing to romanize (Latin-only
-/// lyrics).
 fn detect(text: &str) -> Option<Script> {
     let (mut hangul, mut kana, mut han, mut cyrillic, mut devanagari, mut gurmukhi) =
         (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
@@ -174,9 +157,6 @@ fn detect(text: &str) -> Option<Script> {
     })
 }
 
-/// Pick the Cyrillic language from letters only it uses, most distinctive first. Text that shows
-/// none of them reads as Russian; Bulgarian has no letter of its own, but it lacks ы/э/ё and
-/// uses ъ as a vowel, so a ъ without those three is taken as Bulgarian.
 fn cyrillic_language(text: &str) -> Cyrillic {
     let has = |set: &str| text.chars().any(|c| set.contains(c));
     if has("ҢңӨөҮү") {
@@ -200,7 +180,6 @@ fn romanize_line(script: Script, text: &str) -> String {
     match script {
         Script::Korean => romanize_korean(text),
         Script::Chinese => romanize_chinese(text),
-        // Read for the whole song with the dictionary (`apply_readings`); callers branch before this.
         Script::Japanese => unreachable!("Japanese is romanized per song, not per line"),
         Script::Cyrillic(language) => romanize_cyrillic(language, text),
         Script::Devanagari => romanize_indic(text, &DEVANAGARI),
@@ -208,7 +187,6 @@ fn romanize_line(script: Script, text: &str) -> String {
     }
 }
 
-/// Equal once spacing and case are ignored: such a reading adds nothing under the line.
 fn same_text(a: &str, b: &str) -> bool {
     fn norm(s: &str) -> impl Iterator<Item = char> + '_ {
         s.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase)
@@ -216,13 +194,9 @@ fn same_text(a: &str, b: &str) -> bool {
     norm(a).eq(norm(b))
 }
 
-// --- Korean (Revised Romanization, with the final consonant read against the next initial) -----
-
 fn romanize_korean(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
-    // A final consonant can merge with the next syllable's initial, so it is written only once
-    // the next character is known. `skip_cho` drops an initial the merged form already spelled.
     let mut pending_jong = 0usize;
     for &c in &chars {
         if is_hangul(c) {
@@ -257,15 +231,12 @@ fn romanize_korean(text: &str) -> String {
     out
 }
 
-// --- Chinese (toneless pinyin, one space between syllables) -------------------------------------
-
 fn romanize_chinese(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 3);
     let mut after_syllable = false;
     for (c, reading) in text.chars().zip(text.to_pinyin()) {
         match reading {
             Some(pinyin) => {
-                // Full-width punctuation carries its own spacing, as PeekMusic writes it.
                 let spaced = |c: char| {
                     c.is_whitespace()
                         || is_opening_punct(c)
@@ -297,8 +268,6 @@ fn is_closing_punct(c: char) -> bool {
     ",.!?;:)]}，。！？；：、）》〉】』」…".contains(c)
 }
 
-// --- Cyrillic ------------------------------------------------------------------------------------
-
 fn romanize_cyrillic(language: Cyrillic, text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 2);
     let mut word = String::new();
@@ -321,8 +290,6 @@ fn cyrillic_word(language: Cyrillic, word: &str, out: &mut String) {
     }
     let chars: Vec<char> = word.chars().collect();
     let mut end = chars.len();
-    // Russian genitive -ого/-его is sung -ovo/-evo ("его" → "yevo"); words like "много" or the
-    // interjection "ого" keep their g.
     const KEEPS_G: [&str; 7] = ["ого", "много", "немного", "дорого", "строго", "убого", "полого"];
     let mut genitive = false;
     if language == Cyrillic::Russian && chars.len() >= 3 {
@@ -375,22 +342,14 @@ fn is_consonant(c: char) -> bool {
     c.is_alphabetic() && !"АаЕеЄєИиІіЇїОоУуЮюЯяЫыЭэ".contains(c)
 }
 
-// --- Devanagari and Gurmukhi (consonants carry an inherent "a") ----------------------------------
-
-/// One Brahmic script: consonants (single code points or conjunct/nukta sequences), vowel signs
-/// that replace the inherent vowel, and everything else that maps on its own.
 struct Indic {
     consonants: &'static [(&'static str, &'static str)],
     vowel_signs: &'static [(char, &'static str)],
     others: &'static [(&'static str, &'static str)],
     virama: char,
-    /// Gurmukhi's addak (ੱ) doubles the following consonant.
     gemination: Option<char>,
-    /// Vowel carriers: read on their own, silent when a vowel sign follows (ੳ + ੁ is "u").
     carriers: &'static [(char, &'static str)],
-    /// Signs in `others` that attach to the vowel before them.
     modifiers: &'static [char],
-    /// Independent vowel letters in `others`: they voice a syllable like a vowel sign does.
     vowels: &'static [char],
 }
 
@@ -450,7 +409,6 @@ fn romanize_indic(text: &str, script: &Indic) -> String {
         } else if let Some((len, latin)) = longest(&chars[i..], script.others) {
             i += len;
             match (script.modifiers.contains(&c), word.last_mut()) {
-                // ं ँ ः and ੰ ਂ nasalise or aspirate the vowel before them.
                 (true, Some(last)) if last.tail.is_empty() => last.tail = latin,
                 _ if script.vowels.contains(&c) => word.push(Syllable {
                     consonant: "",
@@ -479,11 +437,8 @@ fn vowel_sign(script: &Indic, c: char) -> Option<&'static str> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Vowel {
-    /// The consonant's own "a", which may be dropped (schwa deletion).
     Inherent,
-    /// A written vowel, or an independent vowel letter.
     Sign(&'static str),
-    /// Killed by a virama: part of a consonant cluster.
     Dead,
 }
 
@@ -500,9 +455,6 @@ impl Syllable {
     }
 }
 
-/// Write one word, dropping the inherent "a" where Hindi and Punjabi do not say it: at the end
-/// of a word (कमल → kamal) and between a vowel and a consonant that has its own vowel
-/// (करता → karta, तुमसे → tumse). Working right to left keeps two dropped vowels from meeting.
 fn flush_word(word: &mut Vec<Syllable>, out: &mut String) {
     let n = word.len();
     let mut silent = vec![false; n];
@@ -755,11 +707,9 @@ static GURMUKHI: Indic = Indic {
     vowels: &['ਅ', 'ਆ', 'ਇ', 'ਈ', 'ਉ', 'ਊ', 'ਏ', 'ਐ', 'ਓ', 'ਔ'],
 };
 
-// --- Tables ported from PeekMusic (generated from its Kotlin maps) ------------------------------
-//
-// Changed from PeekMusic: a merged final/initial pair now replaces the next initial instead of
-// being followed by it (국내 → gungnae, not gungnnae), and three pairs were corrected: ᆩ+ᄋ "kk",
-// ᇂ+ᄋ silent, ᆻ+ᄂ/ᄅ "nn".
+// Tables ported from PeekMusic (generated from its Kotlin maps). Changed: a merged final/initial pair
+// replaces the next initial instead of being followed by it (국내 → gungnae, not gungnnae), and
+// three pairs were corrected: ᆩ+ᄋ "kk", ᇂ+ᄋ silent, ᆻ+ᄂ/ᄅ "nn".
 
 fn general_cyrillic(c: char) -> Option<&'static str> {
     Some(match c {
@@ -1218,7 +1168,6 @@ mod tests {
         assert_eq!(one("사랑해"), "saranghae");
         assert_eq!(one("감사합니다"), "gamsahamnida");
         assert_eq!(one("한국어"), "hangugeo");
-        // A merged final/initial pair is written once: not "gungnnae" / "sillra".
         assert_eq!(one("국내"), "gungnae");
         assert_eq!(one("신라"), "silla");
         assert_eq!(one("좋아"), "joa");
@@ -1235,15 +1184,12 @@ mod tests {
 
     #[test]
     fn japanese_songs_never_get_pinyin_even_on_kanji_only_lines() {
-        // "東京" alone would read as Chinese; the kana elsewhere in the song marks it Japanese.
         let lines = ["君の名は", "東京", "ありがとう"];
         assert_eq!(detect(&lines.join("\n")), Some(Script::Japanese));
         assert_eq!(detect("月亮代表我的心"), Some(Script::Chinese));
-        // Without a dictionary every line stays without a reading.
         let mut lyrics = song(&lines);
         romanize_lyrics_with(&mut lyrics, |_| None);
         assert!(lyrics.lines.iter().all(|line| line.romanized.is_none()));
-        // With one, readings land on their own lines; one equal to its line is dropped.
         let mut lyrics = song(&["君の名は", "OK", "東京"]);
         romanize_lyrics_with(&mut lyrics, |lines| {
             assert_eq!(lines, ["君の名は", "OK", "東京"]);
@@ -1258,7 +1204,6 @@ mod tests {
         assert_eq!(one("Я тебя люблю"), "Ya tebya lyublyu");
         assert_eq!(one("Ничего не говори"), "Nichevo ne govori");
         assert_eq!(one("Его нет, много дней"), "Yevo net, mnogo dney");
-        // Ukrainian: г is h, Я after a consonant is "ia".
         assert_eq!(one("Слава Україні, моя земля"), "Slava Ukrayini, moya zemlia");
         assert_eq!(one("Љубав и живот"), "Ljubav i život");
         assert_eq!(one("Обичам те, България"), "Obicham te, Balgariya");
@@ -1268,7 +1213,6 @@ mod tests {
 
     #[test]
     fn macedonian_song_reads_as_macedonian() {
-        // PeekMusic's MacedonianRomanizationTest: ц is "c" (Russian would give "ts").
         let lines = [
             "Една цреша што мене ме чека",
             "Сѐ што имам и куќа и нива",
@@ -1299,7 +1243,6 @@ mod tests {
     #[test]
     fn latin_lines_and_identical_readings_stay_empty() {
         assert_eq!(romanized(&["Hello world", "Oh oh oh"]), vec![None, None]);
-        // Mixed song: the English line has nothing to add under it.
         assert_eq!(romanized(&["사랑해", "I love you"]), vec![Some("saranghae".to_owned()), None]);
     }
 

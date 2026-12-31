@@ -1,6 +1,3 @@
-//! Turns raw sound into spectrum bars: a Fourier transform, bands spaced the way we hear, and bars
-//! that rise fast and fall slowly, like in cava.
-
 use std::f32::consts::TAU;
 
 pub const BANDS: usize = 40;
@@ -46,9 +43,7 @@ struct Bar {
 
 pub struct Spectrum {
     rate: f32,
-    /// Fall faster at a lower frame rate, so it looks the same.
     gravity: f32,
-    /// Low notes need a longer stretch of sound, so also keep it at a quarter of the rate.
     near: Vec<f32>,
     far: Vec<f32>,
     turn: Vec<(f32, f32)>,
@@ -92,7 +87,6 @@ impl Spectrum {
             .unzip()
     }
 
-    /// The number of samples has to divide by four.
     pub fn feed(&mut self, audio: &[f32]) -> Vec<f32> {
         let silent = audio.iter().all(|v| v.abs() < 1e-5);
         let push = |to: &mut Vec<f32>, new: &mut dyn Iterator<Item = f32>| {
@@ -113,7 +107,6 @@ impl Spectrum {
                 let first = bin(a).round() as usize;
                 let last = (bin(b).round() as usize).clamp(first + 1, SIZE / 2);
                 let mean = of[first..last].iter().sum::<f32>() / (last - first) as f32;
-                // High notes are always quieter. Lift them, or that end never moves.
                 mean * (a * b).sqrt().powf(0.75) * 1e-4
             })
             .collect();
@@ -130,7 +123,6 @@ impl Spectrum {
             b.held = v;
             over |= v > 1.0;
         }
-        // Quiet and loud songs should fill the same height.
         if over {
             self.gain *= 0.96;
             self.settling = false;

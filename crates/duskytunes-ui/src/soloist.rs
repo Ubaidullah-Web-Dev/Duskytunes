@@ -1,6 +1,3 @@
-//! Spotify Soloist: Spotify's own player makes the sound and this window only controls it. The
-//! daemon sends `soloist-event` and takes `soloist_control`.
-
 use crate::app::text;
 use crate::playback::{clamp_position, fmt_time, Playback};
 use serde_json::{json, Value};
@@ -12,7 +9,6 @@ pub struct Soloist {
     pub error: String,
 }
 
-/// Ignore events from the built-in player, they would overwrite what Spotify plays.
 pub const OURS: [&str; 8] = [
     "now-playing",
     "position",

@@ -1,7 +1,3 @@
-//! The other interfaces. Each has its own home, playlist, search and lyrics pages, player bar
-//! and mini player. All other pages are shared and only change fonts, shapes and colours. The parts
-//! they have in common are here.
-
 mod arcade;
 pub use arcade::{sky, wood};
 pub mod blueprint;
@@ -79,7 +75,6 @@ pub fn top() -> f32 {
         Face::Piano => 94.0,
         Face::Departures => 84.0,
         Face::Dither => 90.0,
-        // So that the squares of a page lie on those behind it.
         Face::Blueprint => 100.0,
         Face::Cards => 88.0,
         Face::Prix => 82.0,
@@ -113,7 +108,6 @@ pub fn foot() -> f32 {
         Face::Chrono => 108.0,
     }
 }
-/// What stands beside the pages of a window `w` wide.
 pub fn rail(w: f32) -> f32 {
     match face::now() {
         Face::Material => 112.0,
@@ -123,7 +117,6 @@ pub fn rail(w: f32) -> f32 {
         _ => 0.0,
     }
 }
-/// Page margin for a page `w` wide. It is smaller in small windows.
 pub fn side(w: f32) -> f32 {
     let at_1600 = match face::now() {
         Face::Lithic => 40.0,
@@ -188,14 +181,12 @@ pub fn mini_size() -> Size {
     }
 }
 
-/// What stands behind a full page of the interface that has nothing else to show.
 pub fn backdrop(app: &App) -> El<'_> {
     let (w, h) = (app.size.width, app.size.height);
     match face::now() {
         Face::Glass => glass::light(app).into(),
         Face::Arcade => arcade::land(app, 0, 4.0, (h * 0.03, h * 0.022, 0.84, 0.0)).into(),
         Face::Comic => {
-            // Fainter than on its own pages, because text stands right on it.
             let (paper, accent) = (app.look.p.paper, app.look.accent);
             let inks = [mix(paper, accent, 0.07), mix(paper, accent, 0.2), alpha(accent, 0.12)];
             scene(Pic::Rays, &[0.5, 0.46, 15f32.to_radians(), 1.0, 14.0, 0.32], &inks).into()
@@ -232,8 +223,6 @@ pub fn backdrop(app: &App) -> El<'_> {
     }
 }
 
-/// A small scene that stands for an interface. It moves while the card is touched, of which `card` is
-/// the room around the picture.
 pub fn preview<'a>(f: Face, p: &theme::Palette, dark: bool, card: iced::Padding) -> El<'a> {
     let inks = [p.paper, p.ink, p.sun, p.paper_lift];
     let night = if dark { 1.0 } else { 0.0 };
@@ -343,7 +332,6 @@ pub fn view(app: &App) -> El<'_> {
         Face::Mercury => mix(l.accent, l.p.ink, 0.55),
         _ => l.accent,
     };
-    // The outlines of a window have to show on the wall.
     let line = if f == Face::Desktop { Color::WHITE } else { l.p.ink };
     let page = stack![page, flourish::opened(key, [ground, loud, line])];
     let mut middle = row![].height(Fill);
@@ -361,12 +349,10 @@ pub fn view(app: &App) -> El<'_> {
         all = all.push(container(nav(app)).height(top()));
     }
     all = all.push(crate::widgets::wheel(app.prefs.scroll_factor(), middle));
-    // The taskbar always stays.
     if (app.pb.now.is_none() || poster) && f != Face::Desktop {
         return behind(app, all.into());
     }
     if f == Face::Summit {
-        // Pages go on behind the ridge on top of the bar.
         let all = all.push(space().height(summit::solid(app)));
         let bar = container(bar(app)).width(Fill).height(Fill).align_y(iced::Bottom);
         return behind(app, stack![all, bar].into());
@@ -392,7 +378,6 @@ fn behind<'a>(app: &'a App, front: El<'a>) -> El<'a> {
         Face::Cards => cards::cloth(app),
         Face::Blueprint => blueprint::paper(&app.look, app.look.p.paper),
         Face::Desktop => desktop::back(app, app.hero_live()),
-        // The mountain is on these pages themselves.
         Face::Summit if nav_on_page(app) => ground(l.p.paper).into(),
         Face::Summit if app.stage && app.pb.now.is_some() => summit::stage(app),
         Face::Summit => summit::ground(app),
@@ -414,7 +399,6 @@ fn called(app: &App) -> Option<flourish::Flourish> {
     let l = &app.look;
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
     let c = face::chord(&l.t, l.accent);
-    // The player page says it large enough already, and they would lie on its timeline.
     let said = matches!(
         face::now(),
         Face::Cinema | Face::Chrono | Face::Prix | Face::Cards | Face::Blueprint
@@ -436,7 +420,6 @@ fn called(app: &App) -> Option<flourish::Flourish> {
         }
         Face::Ink => flourish::cuts(&song, [l.p.paper, l.accent, l.p.ink]),
         Face::Metro => {
-            // It runs through just above the player.
             let up = if app.stage && app.poster { 40.0 } else { foot() };
             flourish::passes(&song, up, [l.accent, l.p.ink, l.p.paper])
         }
@@ -607,7 +590,6 @@ fn search(app: &App) -> El<'_> {
     }
 }
 
-/// Some have pages that all begin at the same edge, however wide the window is.
 fn widest(app: &App) -> f32 {
     let whole = matches!(
         face::now(),
@@ -634,7 +616,6 @@ fn widest(app: &App) -> f32 {
         super::home::WIDEST
     }
 }
-/// The room the pages have that all interfaces share.
 pub fn shared_width(app: &App) -> f32 {
     let w = super::home::full_width(app);
     let frame = if face::now() == Face::Desktop { desktop::AROUND } else { 0.0 };
@@ -671,7 +652,6 @@ fn shared(app: &App) -> El<'_> {
 
 pub use metro::badge as line_sign;
 
-/// The timeline of an interface on the pages they all share, where others show the sound wave.
 pub fn own_timeline(app: &App, height: f32) -> Option<El<'_>> {
     match face::now() {
         Face::Metro => Some(metro::plain_line(app, height)),
@@ -719,7 +699,6 @@ pub struct Day {
     pub rest: Vec<Value>,
     pub ways: Ways,
 }
-/// Where the rows lead that show only a part of what they have.
 #[derive(Default)]
 pub struct Ways {
     recent: Option<Message>,
@@ -728,7 +707,6 @@ pub struct Ways {
     songs: Option<Message>,
     artists: Option<Message>,
 }
-/// The name of a row, and the key that opens all of it.
 fn led<'a>(app: &App, name: impl Into<El<'a>>, about: About, way: &Option<Message>) -> El<'a> {
     let Some(m) = way else { return name.into() };
     let at = match face::now() {
@@ -738,7 +716,6 @@ fn led<'a>(app: &App, name: impl Into<El<'a>>, about: About, way: &Option<Messag
     let key = further(&app.look, about, m.clone());
     row![container(name).width(Fill), key].spacing(20).align_y(at).into()
 }
-/// Under the songs a search found.
 fn more_songs<'a>(app: &App, f: &Found) -> Option<El<'a>> {
     let key = further(&app.look, About::Things, found_all(&f.songs, "songs")?);
     let key = container(key).padding(pad(16.0, 0.0, 6.0, 0.0)).width(Fill);
@@ -750,11 +727,9 @@ fn more_songs<'a>(app: &App, f: &Found) -> Option<El<'a>> {
         .into(),
     )
 }
-/// Everything the search found of one kind.
 fn found_all(of: &[Value], key: &'static str) -> Option<Message> {
     (of.len() >= 3).then_some(Message::SearchMore(key))
 }
-/// The artists the listener hears most, as cards.
 pub fn known_artists(app: &App) -> Vec<Value> {
     let card = |a: &Value| {
         json!({ "kind": "artist", "id": text(a, "channelId"), "title": text(a, "name"),
@@ -763,13 +738,10 @@ pub fn known_artists(app: &App) -> Vec<Value> {
     app.home.familiar.iter().map(card).collect()
 }
 
-/// A number that is always the same for the same name.
 fn number(name: &str) -> u32 {
     let n = name.bytes().fold(7u32, |n, b| n.wrapping_mul(131).wrapping_add(b as u32));
     n ^ (n >> 11)
 }
-/// Which of `of` pictures each one gets: the one it asks for, or the next that is still free. Two
-/// are only alike when there are more of them than pictures.
 fn apart(asked: impl Iterator<Item = usize>, of: usize) -> Vec<usize> {
     let mut used = vec![0; of];
     asked
@@ -782,7 +754,6 @@ fn apart(asked: impl Iterator<Item = usize>, of: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Drops "(feat. ...)" from a headline. The artist line below already names the guests.
 fn plain(title: &str) -> String {
     let low = title.to_ascii_lowercase();
     let guests = ["(feat", "[feat", "(ft.", "[ft.", "(with ", "[with "];
@@ -1005,7 +976,6 @@ impl<'a> List<'a> {
         let face = container(face).height(h).align_y(Center).width(Fill);
         self.press(app, i, hovered_row(l, face))
     }
-    /// Only the rows near the visible part are built.
     pub fn rows(&self, app: &'a App, h: f32, build: impl Fn(usize) -> El<'a>) -> El<'a> {
         let n = self.len();
         let shown = super::tracks::window(n, h, app.route().media.scroll, app.size.height);
@@ -1037,11 +1007,9 @@ impl<'a> List<'a> {
         let shuffle = ib("shuffle").dia(44.0).size(20.0).on(&app.look, Some(shuffle));
         row![shuffle, self.more(app)].spacing(6).align_y(Center).into()
     }
-    /// The same for a page with a large shuffle button of its own.
     pub fn more(&self, app: &'a App) -> El<'a> {
         self.more_on(app, &app.look)
     }
-    /// In other colours than those of the page.
     pub fn more_on(&self, app: &'a App, l: &Look) -> El<'a> {
         let b = |n: &'static str| ib(n).dia(44.0).size(20.0);
         let mut r = row![].spacing(6).align_y(Center);
@@ -1189,7 +1157,6 @@ pub fn found(app: &App) -> Result<Found, El<'_>> {
     Ok(f)
 }
 
-/// The colours for what stands on the ground of the music views, where that is not the paper.
 pub fn outside(l: &Look) -> Look {
     match face::now() {
         Face::Pool => pool::afloat(l),
@@ -1201,19 +1168,16 @@ pub fn outside(l: &Look) -> Look {
 pub fn ask<'a>(app: &'a App, size: f32, font: Font, hint: &str) -> El<'a> {
     let enter = Message::Quick(super::quick::Q::Enter);
     let own = match face::now() {
-        // On its board.
         Face::Departures => departures::aboard(&app.look),
         _ => outside(&app.look),
     };
     let l = &own;
     field_in(l, "search", hint, &app.search.query, size, font, Message::SearchQuery, enter)
 }
-/// Suggestions over the results, as wide as the search field above them.
 pub fn answer<'a>(app: &'a App, at: (f32, f32), body: impl Into<El<'a>>) -> El<'a> {
     super::quick::under_at(app, super::quick::Place::Search, at, f32::INFINITY, body.into())
 }
 
-/// The heart of a song in a list. It shows up with the pointer and stays once the song is liked.
 pub fn row_heart<'a>(app: &App, t: &Track, (ink, full): (Color, Color)) -> El<'a> {
     let id = t.id();
     if id.is_empty() || crate::ids::is_local(&id) || crate::ids::is_radio(&id) {
@@ -1231,7 +1195,6 @@ pub fn row_heart<'a>(app: &App, t: &Track, (ink, full): (Color, Color)) -> El<'a
             ..looks::Style::default()
         });
     let b: El = if face::now() == Face::Arcade && app.page() != Page::Search {
-        // On a cover, so it needs a ground of its own.
         container(b).style(plate_bare(Color { a: 0.72, ..Color::BLACK }, 0.0)).into()
     } else {
         b.into()
@@ -1268,7 +1231,6 @@ pub const PAGES: [(&str, &str, Page); 4] = [
 ];
 pub fn here(app: &App, page: Page) -> bool {
     let at = match app.page() {
-        // All of a row of the home page.
         Page::List if !text(&app.route().params, "row").is_empty() => Page::Home,
         Page::Playlist | Page::Album | Page::Artist | Page::List => Page::Library,
         p => p,
@@ -1279,7 +1241,6 @@ pub fn here(app: &App, page: Page) -> bool {
 fn glyph<'a>(name: &'static str, size: f32) -> El<'a> {
     icon(name, size).into()
 }
-/// Beside the song that plays, moving with it.
 fn sounding<'a>(app: &App, size: f32, c: Color) -> El<'a> {
     icon("sounds", size).color(c).live(app.playing()).into()
 }
@@ -1296,9 +1257,8 @@ pub fn marked<'a>(face: impl Into<El<'a>>, mark: Option<Pill>) -> El<'a> {
 }
 
 pub fn sign<'a>(name: &'static str, size: f32, ink: Color, hot: Color, msg: Message) -> El<'a> {
-    signed(glyph(name, size).into(), size, ink, hot, msg)
+    signed(glyph(name, size), size, ink, hot, msg)
 }
-/// The heart of the song that plays: its colour, under the pointer, and once it is liked.
 pub fn like<'a>(app: &App, size: f32, (ink, hot, full): (Color, Color, Color)) -> El<'a> {
     signed(heart_now(app, size, full), size, ink, hot, Message::ToggleLike)
 }
@@ -1337,9 +1297,8 @@ pub fn solid<'a>(
     line: Option<(Color, f32)>,
     msg: Message,
 ) -> El<'a> {
-    solid_with(glyph(name, size).into(), wide, round, look, line, msg)
+    solid_with(glyph(name, size), wide, round, look, line, msg)
 }
-/// What the player bar lies on, in the colours of the song: every interface has its own.
 pub fn floor<'a>(app: &App, ground: Color, round: f32, bar: impl Into<El<'a>>) -> El<'a> {
     let live = pattern(app, 1.0).round(round);
     let edge = iced::Border { radius: round.into(), ..Default::default() };
@@ -1347,7 +1306,6 @@ pub fn floor<'a>(app: &App, ground: Color, round: f32, bar: impl Into<El<'a>>) -
         container(space()).width(Fill).height(Fill).style(move |_| fill_style(ground, edge));
     stack![bar.into()].push_under(live).push_under(under).into()
 }
-/// What lives on it while the song plays. `k`: how strong it is.
 pub fn pattern(app: &App, k: f32) -> Scene {
     let l = &app.look;
     let c = face::chord(&l.t, l.accent);
@@ -1364,11 +1322,9 @@ pub fn pattern(app: &App, k: f32) -> Scene {
     scene(Pic::Floor, &p, &[main, c[1]]).live(app.playing())
 }
 
-/// Play, on the button only this interface has.
 pub fn play_key<'a>(app: &App, name: &'static str, d: f32, msg: Message) -> El<'a> {
     sealed(&app.look, name, d, None, msg)
 }
-/// `look`: another ground, and the sign on it.
 pub fn sealed<'a>(
     l: &Look,
     name: &'static str,
@@ -1384,15 +1340,12 @@ pub fn sealed<'a>(
         Face::Summit => summit::key(l),
         Face::Piano => piano::key(l),
         Face::Departures => departures::key(l),
-        // Nothing is filled in on a drawing.
         Face::Blueprint => (l.p.ink, l.p.ink),
         Face::Cards => (cards::paper(l), cards::red(l)),
-        // By day the gold is lighter than the one for words, with dark signs on it.
         Face::Deco if !l.paper_dark() => (mix(theme::metal(hot)[0], hot, 0.2), l.p.ink),
         _ => (hot, on),
     });
     let plays = if f == Face::Metro { hot } else { ground };
-    // How much of it the sign takes. What has rays or spikes has less room inside.
     let k = match f {
         Face::Cosmos | Face::Deco => 0.5,
         Face::Blueprint | Face::Dither => 0.5,
@@ -1446,7 +1399,6 @@ pub fn solid_with<'a>(
 pub fn tap<'a>(app: &App, it: &Value, face: impl Into<El<'a>>) -> El<'a> {
     wave(reveal(tap_still(app, it, face), space()).lift(5.0)).into()
 }
-/// For what hangs together with its neighbours, so that it may not move alone.
 pub fn tap_still<'a>(app: &App, it: &Value, face: impl Into<El<'a>>) -> El<'a> {
     let base = mouse_area(reachable(app, it, face))
         .on_press(Message::OpenCard(it.clone()))
@@ -1490,8 +1442,6 @@ pub fn table<'a>(cells: Vec<El<'a>>, n: usize, cell: f32, gap: f32, under: f32) 
     }
     col.into()
 }
-/// How long a name and its longest word are, counted in letters like `n`, which are `one` of the size
-/// wide. Chinese, Japanese and Korean letters are as wide as they are high, and marks take no room.
 fn letters(s: &str, one: f32) -> (f32, f32) {
     let (mut all, mut word, mut most) = (0.0f32, 0.0f32, 1.0f32);
     for c in s.chars() {
@@ -1500,7 +1450,6 @@ fn letters(s: &str, one: f32) -> (f32, f32) {
             0x1100..=0x11ff | 0x2e80..=0xd7ff | 0xf900..=0xfaff | 0xff00..=0xff60 => 1.0 / one,
             _ => 1.0,
         };
-        // A line may end after every one of these.
         let apart = matches!(c as u32, 0x3040..=0x30ff | 0x3400..=0x9fff);
         word = if c.is_whitespace() || apart { 0.0 } else { word + long };
         most = most.max(if apart { long } else { word });
@@ -1508,9 +1457,8 @@ fn letters(s: &str, one: f32) -> (f32, f32) {
     }
     (all.max(1.0), most)
 }
-/// Whether its letters reach far below the line.
 fn deep(s: &str) -> bool {
-    s.chars().any(|c| matches!(c as u32, 0x600..=0x8ff | 0x900..=0xdff | 0xe00..=0xeff))
+    s.chars().any(|c| matches!(c as u32, 0x600..=0xeff))
 }
 pub fn big<'a>(
     s: impl Into<String>,
@@ -1624,7 +1572,6 @@ pub fn volume(app: &App, ink: Color, hot: Color) -> El<'_> {
             done: Message::VolumeDone,
         }
         .into(),
-        // The same as in the settings, in the colours of where it is.
         None => {
             let hot = match face::now() {
                 Face::Pool => pool::basin(l).red,
@@ -1664,17 +1611,13 @@ pub fn to_stage<'a>(content: impl Into<El<'a>>, msg: Message) -> El<'a> {
         .into()
 }
 
-/// True if the window is too narrow for the whole top bar. The mini player and account buttons then
-/// move into the menu.
 pub fn tight(app: &App) -> bool {
     face::now() != Face::Lithic && super::home::full_width(app) < 740.0
 }
 
-/// As narrow as a phone. What is there twice makes room for words.
 pub fn slim(app: &App) -> bool {
     app.size.width < 520.0
 }
-/// The key back to the song before, in the bar.
 pub fn back_key<'a>(app: &App, size: f32, ink: Color, hot: Color) -> El<'a> {
     if slim(app) {
         return space().into();
@@ -1786,7 +1729,6 @@ mod length_tests {
     #[test]
     fn wide_letters_count_as_wide() {
         assert_eq!(letters("Back To Black", 0.5), (13.0, 5.0));
-        // Korean words stay whole, Japanese ones may break anywhere.
         assert_eq!(letters("아이와 나의", 0.5), (11.0, 6.0));
         assert_eq!(letters("打上花火", 0.5), (8.0, 2.0));
         assert_eq!(letters("", 0.5), (1.0, 1.0));

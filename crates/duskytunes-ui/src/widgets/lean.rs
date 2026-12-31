@@ -1,7 +1,3 @@
-//! Things that lie on a page a little crooked: polaroids, notes, cassettes. The sheet is drawn by a
-//! scene, and what is on it turns with it. Under the pointer it is straightened and lifted, and
-//! with a new song it is put down again and swings until it lies still.
-
 use super::fade::{still, Fade};
 use super::scene::{scene, Kind};
 use crate::app::Message;
@@ -14,21 +10,15 @@ use iced::{
 use iced_wgpu::tilting;
 use std::time::{Duration, Instant};
 
-/// Room around the sheet for its shadow. The shader has the same number.
 const ROOM: f32 = 32.0;
 const LIFT: Duration = Duration::from_millis(240);
 const DEVELOPS: f32 = 1.9;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Sheet {
-    /// `pic`: how large the picture is. `rim`: the white around it, above and at the sides.
     Snap { pic: Size, rim: f32, tape: Option<Color>, film: Color },
-    /// `torn`: 0 not, 1 below, 2 also above, 3 out of a spiral pad. `lines`: how far apart, and
-    /// where they begin.
     Note { torn: u8, tapes: u8, tape: [Color; 2], lines: Option<(f32, f32, Color)>, margin: f32 },
-    /// How far the tape is wound, whether it turns, label and window.
     Cassette { wound: f32, turns: bool, label: Color, window: Color },
-    /// Only what is on it, held by a strip of tape above.
     Taped(Color),
 }
 
@@ -42,7 +32,6 @@ pub struct Lean<'a> {
     rises: bool,
 }
 
-/// `angle` in degrees.
 pub fn lean<'a>(
     angle: f32,
     ground: Color,
@@ -54,17 +43,14 @@ pub fn lean<'a>(
 }
 
 impl Lean<'_> {
-    /// No two sheets are torn alike.
     pub fn seed(mut self, n: f32) -> Self {
         self.seed = n;
         self
     }
-    /// A new key puts it down once more.
     pub fn key(mut self, k: u64) -> Self {
         self.key = k;
         self
     }
-    /// It stays where it is under the pointer.
     pub fn firm(mut self) -> Self {
         self.rises = false;
         self
@@ -75,10 +61,8 @@ struct State {
     key: u64,
     hot: Fade,
     over: bool,
-    /// How much more it is turned than it will be, and how fast that changes.
     swing: f32,
     speed: f32,
-    /// How far the picture has come out, from 0 to 1.
     film: f32,
     last: Option<Instant>,
 }
@@ -207,13 +191,11 @@ impl Widget<Message, Theme, Renderer> for Lean<'_> {
         }
         let (k, mid) = (s.hot.at, b.center());
         let angle = self.angle * (1.0 - 0.8 * k) + s.swing;
-        // In a small sheet the shadow must not go as far as in a large one.
         let area = b.expand(ROOM);
         let shadow = Color { a: 0.5, ..Color::from_rgb8(30, 20, 10) };
         match self.sheet {
             Sheet::Taped(_) => {}
             Sheet::Snap { pic, rim, tape, film } => {
-                // Turned corners reach further than the sheet itself.
                 let far = (b.width + b.height) * 0.5 * angle.sin().abs();
                 let area = area.expand(far);
                 let wide = tape.map_or(0.0, |_| (rim * 5.4).clamp(26.0, 128.0));
@@ -252,7 +234,6 @@ impl Widget<Message, Theme, Renderer> for Lean<'_> {
             });
         }
         if let (Sheet::Snap { pic, rim, film, .. }, true) = (self.sheet, s.film < 1.0) {
-            // The picture comes out of the milky film slowly.
             let up = Vector::new(0.0, rim + pic.height / 2.0 - b.height / 2.0);
             let (sin, cos) = angle.sin_cos();
             let c = Point::new(mid.x - up.y * sin, mid.y + up.y * cos);

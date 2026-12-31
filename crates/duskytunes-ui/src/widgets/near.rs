@@ -1,6 +1,3 @@
-//! A sideways shelf that does nothing while it is far off screen. Otherwise every cover on every
-//! shelf would load at once.
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};

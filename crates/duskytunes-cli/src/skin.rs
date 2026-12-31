@@ -1,11 +1,3 @@
-//! `duskytunes-cli skin <check DIR...|list|show ID>`: a local, socket-free skin toolbox.
-//!
-//! Parses a skin manifest (docs/SKINS.md / skins/skin.schema.json) into a typed shape, enforces the
-//! format-1 contract (id == folder, lowercase kebab; a mode with paper+ink; `#rrggbb` colours; WCAG
-//! contrast on the ink pairs; type/shape/motion/decor/accent/wash ranges; fonts present) and prints
-//! a swatch table with 24-bit ANSI blocks when stdout is a tty. Unknown keys warn; errors exit 1.
-//! None of this needs the daemon.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::IsTerminal;
@@ -13,8 +5,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
-
-// --- the typed manifest -----------------------------------------------------------------------
 
 const COLOR_KEYS: [&str; 8] =
     ["paper", "paperLift", "ink", "inkDim", "bone", "inkOnBone", "sun", "alert"];
@@ -41,7 +31,6 @@ struct Manifest {
     wash: Option<f64>,
     fonts: Option<Vec<String>>,
     generated: Option<String>,
-    // Captured only so `"$schema"` (paper/ember/mist reference the schema) is a known key.
     #[serde(rename = "$schema")]
     #[allow(dead_code)]
     schema: Option<String>,
@@ -114,9 +103,6 @@ struct Motion {
     extra: BTreeMap<String, Value>,
 }
 
-// --- colour + contrast ------------------------------------------------------------------------
-
-/// Parse exactly `#rrggbb` (case-insensitive) into 8-bit channels; anything else is `None`.
 fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
     let s = s.strip_prefix('#')?;
     if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -128,7 +114,6 @@ fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
-/// WCAG 2.x relative luminance of an sRGB colour.
 fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
     fn lin(c: u8) -> f64 {
         let c = c as f64 / 255.0;
@@ -141,14 +126,12 @@ fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
     0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
-/// WCAG contrast ratio (1..21) between two colours, order-independent.
 fn contrast_ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// Lowercase kebab-case: `a-z0-9` groups joined by single hyphens, no leading/trailing/double `-`.
 fn is_kebab(s: &str) -> bool {
     if s.is_empty() {
         return false;
@@ -162,8 +145,6 @@ fn is_kebab(s: &str) -> bool {
     }
     true
 }
-
-// --- validation -------------------------------------------------------------------------------
 
 #[derive(Default)]
 struct Report {
@@ -207,8 +188,6 @@ fn contrast_checks(name: &str, mode: &Mode, r: &mut Report) {
     }
 }
 
-/// The heart of `skin check`: every rule the format-1 contract enforces. `folder` is the directory
-/// name the id must equal; `dir` is where fonts and preview.png live.
 fn validate(m: &Manifest, folder: &str, dir: &Path) -> Report {
     let mut r = Report::default();
 
@@ -332,7 +311,6 @@ fn validate(m: &Manifest, folder: &str, dir: &Path) -> Report {
         }
     }
 
-    // Only the store shows it, and there a licence lies beside it.
     if dir.join("LICENSE").exists() && !dir.join("preview.png").exists() {
         r.warn("preview.png is missing (recommended: 800x500, scripts/dev/skin-preview.sh)".into());
     }
@@ -344,13 +322,10 @@ fn validate(m: &Manifest, folder: &str, dir: &Path) -> Report {
     r
 }
 
-// --- rendering --------------------------------------------------------------------------------
-
 fn block(rgb: (u8, u8, u8)) -> String {
     format!("\x1b[48;2;{};{};{}m  \x1b[0m", rgb.0, rgb.1, rgb.2)
 }
 
-/// Ordered (dark, light, then any extra) columns of the modes a manifest declares.
 fn mode_columns(m: &Manifest) -> Vec<(String, &Mode)> {
     let mut cols = Vec::new();
     let modes = match &m.modes {
@@ -399,8 +374,6 @@ fn print_swatches(m: &Manifest, tty: bool) {
     }
 }
 
-// --- skin directory resolution (list / show) --------------------------------------------------
-
 #[derive(Clone, Copy)]
 enum Origin {
     Dev,
@@ -433,9 +406,6 @@ fn data_home() -> String {
         .unwrap_or_else(|| format!("{}/.local/share", std::env::var("HOME").unwrap_or_default()))
 }
 
-/// The same search order the client uses (`crates/duskytunes-ui/src/theme.rs`): dev dirs, the user dir, the store's
-/// library (`~/.local/share/dusky/duskytunes-skins`, what RyoStore installs into), then the shipped
-/// dir (`/usr/share/duskytunes/skins` when installed, `./skins` in a checkout). First hit per id wins.
 fn skin_dirs() -> Vec<(Origin, PathBuf)> {
     let mut dirs = Vec::new();
     if let Ok(v) = std::env::var("DUSKYTUNES_SKIN_DIRS") {
@@ -508,9 +478,6 @@ fn catalogue() -> Vec<Cat> {
     out
 }
 
-// --- commands ---------------------------------------------------------------------------------
-
-/// Resolve a `check` argument (a skin folder or a skin.json path) to (manifest, folder-name, dir).
 fn load(path: &Path) -> Result<(Manifest, String, PathBuf), String> {
     let is_json_file =
         path.is_file() && path.file_name().map(|f| f == "skin.json").unwrap_or(false);
@@ -590,7 +557,7 @@ fn cmd_list() -> i32 {
         println!("no skins found (looked in DUSKYTUNES_SKIN_DIRS, ~/.config/duskytunes/skins, ./skins, /usr/share/duskytunes/skins)");
         return 0;
     }
-    println!("{:<18}{:<10}{:<10}{}", "id", "source", "version", "name");
+    println!("{:<18}{:<10}{:<10}name", "id", "source", "version");
     for c in &cat {
         println!("{:<18}{:<10}{:<10}{}", c.id, c.source, c.version, c.name);
     }
@@ -646,9 +613,6 @@ fn cmd_show(id: Option<&str>) -> i32 {
     0
 }
 
-/// `skin use <id|system>`: select a skin by merging `"skin"` into the client's prefs file
-/// (`~/.config/duskytunes/client.json`). The running client watches that file and repaints; no
-/// daemon involved. Every other key in the file is kept.
 fn cmd_use(id: Option<&str>) -> i32 {
     let Some(id) = id else {
         eprintln!("usage: duskytunes-cli skin use <id|system>");
@@ -718,10 +682,8 @@ mod tests {
 
     #[test]
     fn contrast_known_pairs() {
-        // Black on white is the WCAG maximum, 21:1; a colour on itself is 1:1.
         assert!((contrast_ratio((255, 255, 255), (0, 0, 0)) - 21.0).abs() < 0.01);
         assert!((contrast_ratio((10, 20, 30), (10, 20, 30)) - 1.0).abs() < 1e-9);
-        // #777777 on white is a well-known ~4.48 (just under AA body text).
         let c = contrast_ratio((0x77, 0x77, 0x77), (255, 255, 255));
         assert!(c > 4.4 && c < 4.6, "expected ~4.48, got {c}");
         assert!(
@@ -744,10 +706,10 @@ mod tests {
     fn parse_hex_is_strict() {
         assert_eq!(parse_hex("#050505"), Some((5, 5, 5)));
         assert_eq!(parse_hex("#FFFFFF"), Some((255, 255, 255)));
-        assert!(parse_hex("#fff").is_none()); // shorthand not allowed
-        assert!(parse_hex("050505").is_none()); // missing #
-        assert!(parse_hex("#gggggg").is_none()); // non-hex
-        assert!(parse_hex("#0505055").is_none()); // too long
+        assert!(parse_hex("#fff").is_none());
+        assert!(parse_hex("050505").is_none());
+        assert!(parse_hex("#gggggg").is_none());
+        assert!(parse_hex("#0505055").is_none());
     }
 
     #[test]
@@ -767,7 +729,6 @@ mod tests {
 
     #[test]
     fn low_contrast_ink_fails() {
-        // ink barely different from paper: below 4.5 -> error.
         let json = r##"{
             "format": 1, "id": "demo",
             "modes": { "dark": { "paper": "#202020", "ink": "#2a2a2a" } }

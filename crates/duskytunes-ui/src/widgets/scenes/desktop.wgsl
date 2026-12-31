@@ -1,5 +1,3 @@
-// Desktop: windows on a wall, as computers had them in the nineties. Small drawn things, folders,
-// lamps that follow the sound, and dotted lines that march around what is chosen.
 
 const ROUNDS_ITSELF = -1;
 
@@ -15,16 +13,13 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-/// How much later than the others each square of a group of sixteen changes.
 fn grain(i: vec2<f32>) -> f32 {
     var m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
     let q = vec2<i32>(i) & vec2(3);
     return (m[q.x + q.y * 4] + 0.5) / 16.0;
 }
 
-// ---- what happens ----
 
-/// Eight dots jump away from the pointer, and a square of them opens around it.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -42,7 +37,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// The heart fills up in small squares from below, and four of them fly out of it.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -64,7 +58,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// The page comes out of squares, from its middle, while the outline of a window grows over it.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let g = 12.0;
@@ -85,7 +78,6 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// ---- the wall ----
 
 /// ink: the wall, its squares. p: how strongly they follow the sound.
 fn wall(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -102,11 +94,9 @@ fn wall(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], 0.075 + 0.25 * lit * (1.0 - high * 0.6));
 }
 
-// ---- small drawn things ----
 
 var<private> u: f32;
 fn e(d: f32) -> f32 { return edge(d * u); }
-/// Filled, with a black line around it.
 fn inked(c: vec4<f32>, d: f32, fill: vec4<f32>) -> vec4<f32> {
     return over(over(c, s.ink[0], e(d - 1.0)), fill, e(d + 1.0));
 }
@@ -126,7 +116,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.a.z;
     var c = vec4(0.0);
     switch i32(s.p.x) {
-        // A computer. Its screen shows what is heard.
         case 0: {
             c = inked(c, at_box(v, vec2(6.0, 3.0), vec2(44.0, 31.0)), s.ink[5]);
             let glass = at_box(v, vec2(11.0, 8.0), vec2(39.0, 26.0));
@@ -139,7 +128,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = inked(c, at_box(v, vec2(3.0, 32.0), vec2(47.0, 39.0)), s.ink[5]);
             c = over(c, mix(s.ink[7], s.ink[1], k), e(at_box(v, vec2(32.0, 34.8), vec2(41.0, 36.8))));
         }
-        // A magnifying glass that looks around.
         case 1: {
             let w = v - vec2(sin(k * 6.3) * 2.4, (1.0 - cos(k * 6.3)) * 1.5);
             c = over(c, s.ink[0], e(reach(w, vec2(31.0, 27.0), vec2(43.0, 39.0)) - 3.2));
@@ -149,7 +137,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[6], e(r - 11.5));
             c = over(c, s.ink[2], e(max(abs(length(w - vec2(22.0, 18.0)) - 9.0) - 0.9, max(w.x - 19.0, w.y - 15.0))));
         }
-        // A folder. It opens under the pointer.
         case 2: {
             let back = min(at_box(v, vec2(2.0, 11.0), vec2(48.0, 40.0)),
                            four(v, vec2(2.0, 6.0), vec2(18.0, 6.0), vec2(23.0, 11.5), vec2(2.0, 11.5)));
@@ -162,7 +149,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[2], e(max(abs(v.y - y - 0.6) - 0.8, max(5.0 + lean - v.x, v.x - 45.5 - lean * 0.4))) * 0.8);
             c = over(c, vec4(0.0, 0.0, 0.0, 1.0), e(max(flap + 1.0, 37.0 - v.y)) * 0.26);
         }
-        // A radio with its aerial.
         case 3: {
             c = over(c, s.ink[0], e(reach(v, vec2(12.0, 12.0), vec2(36.0 + 3.0 * k, 3.0 - 1.5 * k)) - 1.0));
             c = inked(c, at_box(v, vec2(4.0, 12.0), vec2(46.0, 38.0)), s.ink[4]);
@@ -174,7 +160,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[4], e(at_box(v, vec2(x - 0.7, 19.0), vec2(x + 0.7, 24.6))));
             c = over(c, s.ink[2], e(at_box(v, vec2(29.0, 30.5), vec2(40.0, 33.5))));
         }
-        // A disc. It turns.
         case 4: {
             let p = v - vec2(25.0, 22.0);
             let r = length(p);
@@ -187,7 +172,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[0], e(r - 7.0));
             c = over(c, s.ink[2], e(r - 5.0));
         }
-        // A sheet of text that is being written.
         case 5: {
             let sheet = max(at_box(v, vec2(9.0, 2.0), vec2(42.0, 40.0)), (v.x - v.y - 33.0) * 0.707);
             c = inked(c, sheet, s.ink[2]);
@@ -198,7 +182,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             if (k > 0.0) { long = 15.0 + (long - 15.0) * clamp(k * 5.0 - i, 0.0, 1.0); }
             c = over(c, s.ink[7], e(at_box(v, vec2(15.0, 13.0 + i * 6.0), vec2(long, 15.0 + i * 6.0))));
         }
-        // A cog.
         case 6: {
             let p = turn(v - vec2(25.0, 22.0), -k * PI / 8.0);
             let r = length(p);
@@ -209,7 +192,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             c = over(c, s.ink[2], e(abs(r - 11.4) - 0.9) * 0.7);
             c = inked(c, r - 5.6, s.ink[7]);
         }
-        // A card with a face on it.
         case 7: {
             c = inked(c, at_box(v, vec2(3.0, 6.0), vec2(47.0, 38.0)), s.ink[2]);
             let pic = at_box(v, vec2(7.5, 10.5), vec2(25.0, 33.5));
@@ -222,7 +204,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
                 c = over(c, s.ink[0], e(at_box(v, vec2(29.5, y), vec2(select(42.0, 37.0, i == 2), y + 2.0))) * 0.75);
             }
         }
-        // The back of a folder that holds something, and its front.
         case 8: {
             let back = min(at_box(v, vec2(1.0, 7.0), vec2(49.0, 41.0)),
                            four(v, vec2(1.0, 2.0), vec2(18.0, 2.0), vec2(23.0, 7.5), vec2(1.0, 7.5)));
@@ -240,7 +221,6 @@ fn thing(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// ---- lamps ----
 
 /// Columns of lamps that follow the sound. p: how wide a column is, how high a lamp.
 /// ink: the low ones, the middle ones, the high ones.
@@ -261,7 +241,6 @@ fn meter(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return vec4(c.rgb, c.a * select(0.09, 1.0, row < on));
 }
 
-/// A dotted line around it that marches. ink[0].
 fn ants(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let i = floor(at);
     let d = min(min(i.x, i.y), min(size.x - 1.0 - i.x, size.y - 1.0 - i.y));

@@ -1,6 +1,3 @@
-//! Shows a music video. A helper (`crates/player/src/video.rs`) writes the pictures into shared
-//! memory, and each new one is copied to the graphics card once.
-
 use iced::border::Radius;
 use iced::{Rectangle, Renderer};
 use iced_wgpu::graphics::{color, Viewport};
@@ -22,7 +19,7 @@ pub struct Reel {
     len: usize,
     step: usize,
 }
-// We only read this memory. The parts that can change meanwhile are read as atomics.
+// SAFETY: this memory is only read, and the parts that can change meanwhile are atomics.
 unsafe impl Send for Reel {}
 unsafe impl Sync for Reel {}
 impl Drop for Reel {
@@ -70,7 +67,6 @@ impl Reel {
             slot: self.head(4) as usize,
             count,
         };
-        // These numbers come from another process, so check them.
         let fits = s.slot < PICTURES
             && (2..=4096).contains(&s.w)
             && (2..=4096).contains(&s.h)
@@ -80,13 +76,12 @@ impl Reel {
     }
     fn bytes(&self, s: Shot) -> &[u8] {
         let at = HEAD + s.slot * self.step;
+        // SAFETY: a `Shot` is only given out when it fits inside the mapping.
         unsafe {
             let from = (self.map as *const u8).add(at);
             std::slice::from_raw_parts(from, s.line as usize * s.h as usize)
         }
     }
-    /// Lets go of a picture that is on the graphics card. The helper still has it, and it counted as
-    /// this program's memory too.
     fn done(&self, s: Shot) {
         const PAGE: usize = 4096;
         let from = (self.map as usize + HEAD + s.slot * self.step).next_multiple_of(PAGE);
@@ -385,7 +380,7 @@ impl Primitive for Picture {
                 self.reel.done(shot);
             }
         }
-        let k = viewport.scale_factor() as f32;
+        let k = viewport.scale_factor();
         let [tl, tr, br, bl] = self.corners;
         let numbers: [f32; 12] = [
             bounds.x * k,

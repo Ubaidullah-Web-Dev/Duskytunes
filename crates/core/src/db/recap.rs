@@ -1,6 +1,3 @@
-//! What was listened to and for how long, and the recap of a week, a month or a year made from it.
-//! It never leaves this computer.
-
 use super::{now_secs, Db};
 use innertube::SongItem;
 use rusqlite::{params, Connection};
@@ -12,27 +9,22 @@ const TOP: usize = 10;
 const WEEK: i64 = 7 * 24 * 60 * 60;
 const SAVE_EVERY: f64 = 15.0;
 
-/// Counts how long the playing song was really heard. Pauses and jumps do not count.
 #[derive(Default)]
 pub struct Ear {
     play: (String, String),
     last: Option<(Instant, f64)>,
     secs: f64,
-    /// The row of this play, once enough was heard, and the seconds in it.
     row: Option<(i64, i64)>,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Heard {
     Nothing,
-    /// Enough for a play.
     Play(i64),
-    /// This row has this many seconds by now.
     More(i64, i64),
 }
 
 impl Ear {
-    /// Another play begins. Gives back what the last one still has to save.
     pub fn turn(&mut self, cpn: &str, song: &str) -> Heard {
         if self.play.0 == cpn && self.play.1 == song {
             return Heard::Nothing;
@@ -71,12 +63,10 @@ impl Ear {
     }
 }
 
-/// `4:05` in seconds.
 pub fn clock_secs(raw: &str) -> Option<i64> {
     raw.split(':').try_fold(0i64, |t, part| t.checked_mul(60)?.checked_add(part.parse().ok()?))
 }
 
-/// The song without what the queue or a playlist had written on it.
 pub fn plain_song(s: SongItem) -> SongItem {
     SongItem {
         queued: false,
@@ -91,7 +81,6 @@ pub fn plain_song(s: SongItem) -> SongItem {
     }
 }
 
-/// Makes the tables. The month of plays that On Repeat already had is the start of the recap.
 pub(super) fn prepare(conn: &mut Connection) -> rusqlite::Result<()> {
     let old: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'listens')",
@@ -141,7 +130,6 @@ fn write(conn: &Connection, id: &str, song: &str, at: i64, secs: i64) -> rusqlit
 struct Listen {
     id: String,
     secs: i64,
-    /// `2026-12-26`
     day: String,
     hour: usize,
 }
@@ -150,11 +138,9 @@ struct Listen {
 struct Tally {
     plays: i64,
     secs: i64,
-    /// Newest listen first in line when two are even.
     last: usize,
 }
 
-/// The piece of the date that names the period, as SQLite writes it.
 fn shape(period: &str) -> &'static str {
     if period.len() == 4 {
         "%Y"
@@ -163,7 +149,6 @@ fn shape(period: &str) -> &'static str {
     }
 }
 
-/// The month or year before this one.
 fn before(period: &str) -> Option<String> {
     let year: i32 = period.get(..4)?.parse().ok()?;
     match period.get(5..) {
@@ -183,7 +168,6 @@ fn tops<K: Ord + Clone>(of: &HashMap<K, Tally>) -> Vec<(K, i64, i64)> {
     all.into_iter().take(TOP).map(|(k, t)| (k.clone(), t.plays, t.secs)).collect()
 }
 
-/// The longest run of days in a row.
 fn streak(days: &BTreeSet<i64>) -> usize {
     let (mut best, mut run, mut last) = (0, 0, None);
     for d in days {
@@ -195,7 +179,6 @@ fn streak(days: &BTreeSet<i64>) -> usize {
 }
 
 impl Db {
-    /// Another play. Returns its row, which grows while the song plays on.
     pub fn add_listen(&self, song: &SongItem, at: i64, secs: i64) -> Option<i64> {
         let text = serde_json::to_string(&plain_song(song.clone())).ok()?;
         write(&self.0.lock(), &song.video_id, &text, at, secs).ok()
@@ -204,7 +187,6 @@ impl Db {
         let conn = self.0.lock();
         let _ = conn.execute("UPDATE listens SET secs = ?2 WHERE id = ?1", [row, secs]);
     }
-    /// Everything ever listened to, On Repeat included.
     pub fn forget_listens(&self) -> rusqlite::Result<()> {
         let mut conn = self.0.lock();
         let tx = conn.transaction()?;
@@ -244,12 +226,10 @@ impl Db {
         serde_json::from_str(&text).ok()
     }
 
-    /// `period` is `week`, a month like `2026-12` or a year like `2026`.
     pub fn recap(&self, period: &str) -> rusqlite::Result<Value> {
         let all = self.listens(period)?;
         let (mut songs, mut artists) = (HashMap::new(), HashMap::new());
         let mut known: HashMap<&str, Option<SongItem>> = HashMap::new();
-        // By name, so an artist is the same one on YouTube and on Spotify.
         let mut faces: HashMap<String, (String, Option<String>, Option<String>)> = HashMap::new();
         let mut hours = [0i64; 24];
         let mut days: BTreeMap<&str, i64> = BTreeMap::new();
@@ -303,7 +283,6 @@ impl Db {
             conn.query_row("SELECT CAST(julianday(?1) AS INTEGER)", [d], |r| r.get(0)).ok()
         };
         let run = streak(&days.keys().filter_map(|d| day_no(d)).collect());
-        // New songs mean nothing in the first period there is.
         let new: Option<i64> = conn
             .query_row(
                 "WITH firsts AS (SELECT MIN(at) AS at FROM listens GROUP BY video_id)
@@ -369,7 +348,6 @@ mod tests {
             ..SongItem::default()
         }
     }
-    /// Noon in the middle of the month, so the time zone of the computer does not matter.
     fn on(db: &Db, day: &str) -> i64 {
         let sql = "SELECT CAST(strftime('%s', ?1 || ' 12:00', 'utc') AS INTEGER)";
         db.0.lock().query_row(sql, [day], |r| r.get(0)).unwrap()
@@ -384,17 +362,14 @@ mod tests {
         for s in 0..30 {
             assert_eq!(ear.hear(at(s as f64), s as f64, 1.0, 200.0), Heard::Nothing);
         }
-        // A pause of a minute, then a jump forward.
         assert_eq!(ear.hear(at(89.0), 29.2, 1.0, 200.0), Heard::Nothing);
         assert_eq!(ear.hear(at(89.5), 150.0, 1.0, 200.0), Heard::Nothing);
         assert_eq!(ear.hear(at(90.5), 151.0, 1.0, 200.0), Heard::Play(31));
         ear.saved_as(7, 31);
         assert_eq!(ear.hear(at(92.5), 153.0, 1.0, 200.0), Heard::Nothing);
-        // Going back does not take anything away.
         assert_eq!(ear.hear(at(93.0), 10.0, 1.0, 200.0), Heard::Nothing);
         assert_eq!(ear.turn("b", "song"), Heard::More(7, 33));
         assert_eq!(ear.turn("b", "song"), Heard::Nothing);
-        // Twice as fast is half the time.
         for s in 0..=10 {
             ear.hear(at(100.0 + s as f64), 2.0 * s as f64, 2.0, 200.0);
         }
@@ -417,7 +392,6 @@ mod tests {
         assert_eq!(r["topSongs"][0]["song"]["video_id"], "b");
         assert_eq!(r["topSongs"][0]["song"]["queued"], false, "the queue's marks are gone");
         assert_eq!(r["topSongs"][1]["secs"], 200);
-        // The same artist, however the name is written.
         assert_eq!((&r["artists"], &r["topArtists"][0]["plays"]), (&json!(2), &json!(5)));
         assert_eq!(r["hours"][12], 600);
         assert_eq!(r["days"][3], json!(["2026-11-20", 300]));

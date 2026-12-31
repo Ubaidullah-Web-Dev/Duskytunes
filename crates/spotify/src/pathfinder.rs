@@ -9,13 +9,11 @@ mod album;
 mod artist;
 mod browse;
 mod hashes;
-mod plays;
 mod search;
 
 pub(crate) use album::album;
 pub(crate) use artist::{Overview, artist};
 pub(crate) use browse::{all as genres, page as genre};
-pub(crate) use plays::track;
 pub(crate) use search::{albums as search_albums, playlists as search_playlists};
 
 const ENDPOINT: &str = "https://api-partner.spotify.com/pathfinder/v2/query";

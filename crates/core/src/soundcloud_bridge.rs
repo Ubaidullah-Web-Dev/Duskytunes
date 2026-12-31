@@ -1,23 +1,3 @@
-//! Pure mapping from the SoundCloud provider's models ([`duskytunes_soundcloud`]) to the
-//! YouTube-shaped browse JSON the client already renders — the SoundCloud twin of
-//! [`crate::spotify_bridge`]. The daemon calls these when the selected provider is SoundCloud
-//! (browsing) or an id carries an `sc:` prefix (a track/user/playlist page).
-//!
-//! Ids are `sc:track:<num>` / `sc:user:<num>` / `sc:playlist:<num>` (albums are just playlists on
-//! SoundCloud); the crate uses bare numeric ids, so these functions add the prefix on the way out
-//! (the daemon strips it on the way back in). Durations render "m:ss" (or "h:mm:ss" past an hour),
-//! play counts abbreviated the way YouTube writes them ("547M"). Cards and song rows are built as
-//! the real [`innertube`] structs and serialised through them, so serde field naming stays
-//! byte-identical to the YouTube surfaces.
-//!
-//! Every page reuses the YouTube page structs verbatim except the artist page, which is a
-//! SoundCloud-specific superset ([`SoundcloudArtistPage`]): the Orange artist view (round avatar,
-//! banner, followers, and the albums/playlists/likes side columns) needs fields the YouTube
-//! [`innertube::ArtistPage`] has no room for.
-//!
-//! These are pure: no network, no `AppState`, no async. The daemon fetches the crate models; this
-//! turns them into the client's shapes.
-
 use duskytunes_soundcloud::{
     DiscoverItem, Playlist, PlaylistDetail, SearchResults as ScResults, Selection, SystemPlaylist,
     Track, User, UserRef,
@@ -30,13 +10,6 @@ const USER: &str = "sc:user:";
 const PLAYLIST: &str = "sc:playlist:";
 const SYSTEM: &str = "sc:system:";
 
-// --- tracks ----------------------------------------------------------------------------------
-
-/// A SoundCloud [`Track`] as a queue/playlist [`SongItem`]. The artist is the uploading user
-/// (SoundCloud has no separate album artist), the thumbnail is the track art falling back to the
-/// uploader's avatar, and `play_count` carries the play total abbreviated the way YouTube writes
-/// it. `rating` is `None` (a guest cannot like), `album`/`is_upload`/`is_video`/`explicit` are all
-/// empty/false — SoundCloud has none of them.
 pub fn track_to_song(track: &Track) -> SongItem {
     SongItem {
         video_id: format!("{TRACK}{}", track.id),
@@ -65,7 +38,6 @@ pub fn track_to_song(track: &Track) -> SongItem {
     }
 }
 
-/// A SoundCloud [`Track`] as a `song` [`BrowseItem`] (a home/search card).
 pub fn track_to_card(track: &Track) -> BrowseItem {
     BrowseItem {
         kind: "song",
@@ -82,9 +54,6 @@ pub fn track_to_card(track: &Track) -> BrowseItem {
     }
 }
 
-// --- cards -----------------------------------------------------------------------------------
-
-/// A SoundCloud [`User`] as an `artist` [`BrowseItem`].
 pub fn user_to_card(user: &User) -> BrowseItem {
     BrowseItem {
         kind: "artist",
@@ -101,8 +70,6 @@ pub fn user_to_card(user: &User) -> BrowseItem {
     }
 }
 
-/// A SoundCloud [`Playlist`] with `is_album` as an `album` [`BrowseItem`]; the subtitle reads
-/// "Album · <year>".
 pub fn album_to_card(pl: &Playlist) -> BrowseItem {
     BrowseItem {
         kind: "album",
@@ -119,8 +86,6 @@ pub fn album_to_card(pl: &Playlist) -> BrowseItem {
     }
 }
 
-/// A SoundCloud [`Playlist`] (not an album) as a `playlist` [`BrowseItem`]; the subtitle reads
-/// "<user> · N tracks".
 pub fn playlist_to_card(pl: &Playlist) -> BrowseItem {
     BrowseItem {
         kind: "playlist",
@@ -137,11 +102,6 @@ pub fn playlist_to_card(pl: &Playlist) -> BrowseItem {
     }
 }
 
-// --- pages -----------------------------------------------------------------------------------
-
-/// A SoundCloud album ([`PlaylistDetail`] whose playlist is `is_album`) as the album page. The
-/// `artist_id`/`playlist_id` carry `sc:` ids so the artist link and any downstream navigation
-/// round-trip back through the daemon.
 pub fn album_page(detail: &PlaylistDetail) -> AlbumPage {
     let pl = &detail.playlist;
     let count = detail.tracks.len().max(pl.track_count as usize) as u64;
@@ -164,7 +124,6 @@ pub fn album_page(detail: &PlaylistDetail) -> AlbumPage {
     }
 }
 
-/// A SoundCloud [`PlaylistDetail`] as the playlist page.
 pub fn playlist_page(detail: &PlaylistDetail) -> PlaylistPage {
     let pl = &detail.playlist;
     PlaylistPage {
@@ -182,9 +141,6 @@ pub fn playlist_page(detail: &PlaylistDetail) -> PlaylistPage {
     }
 }
 
-/// The SoundCloud home: one shelf per discover [`Selection`], in the order SoundCloud returns them
-/// ("Trending by genre", "Curated by SoundCloud", "Artists to watch out for", …). Empty shelves
-/// are dropped so a partial fetch never leaves a blank row.
 pub fn discover_home(selections: &[Selection]) -> HomePage {
     let sections = selections
         .iter()
@@ -196,9 +152,6 @@ pub fn discover_home(selections: &[Selection]) -> HomePage {
     HomePage { chips: Vec::new(), sections, continuation: None }
 }
 
-/// The signed-in user's own shelves, first on Home: their playlists, their liked tracks, and
-/// the artists they follow. Empty lists drop their shelf, so a partial fetch (or a fresh
-/// account) never renders a blank row.
 pub fn personal_home(playlists: &[Playlist], likes: &[Track], followings: &[User]) -> Vec<Section> {
     let mut sections = Vec::new();
     if !playlists.is_empty() {
@@ -222,8 +175,6 @@ pub fn personal_home(playlists: &[Playlist], likes: &[Track], followings: &[User
     sections
 }
 
-/// One discover shelf entry as a card: a regular playlist, or a SoundCloud system playlist (a
-/// curated/charts list keyed by permalink).
 fn discover_item_to_card(item: &DiscoverItem) -> BrowseItem {
     match item {
         DiscoverItem::Playlist(pl) => playlist_to_card(pl),
@@ -231,8 +182,6 @@ fn discover_item_to_card(item: &DiscoverItem) -> BrowseItem {
     }
 }
 
-/// A SoundCloud [`SystemPlaylist`] as a `playlist` [`BrowseItem`], id `sc:system:<permalink>`. The
-/// title is the short title and the subtitle reads "Trending · N tracks".
 pub fn system_to_card(sp: &SystemPlaylist) -> BrowseItem {
     BrowseItem {
         kind: "playlist",
@@ -249,8 +198,6 @@ pub fn system_to_card(sp: &SystemPlaylist) -> BrowseItem {
     }
 }
 
-/// A SoundCloud system playlist ([`PlaylistDetail`] from `system_playlist`) as the playlist page.
-/// System playlists have no owner, so the subtitle reads "SoundCloud".
 pub fn system_playlist_page(detail: &PlaylistDetail) -> PlaylistPage {
     let pl = &detail.playlist;
     PlaylistPage {
@@ -268,8 +215,6 @@ pub fn system_playlist_page(detail: &PlaylistDetail) -> PlaylistPage {
     }
 }
 
-/// SoundCloud [`ScResults`] as the `search_all` payload. SoundCloud has no "top result" shelf, so
-/// `top` is empty; albums are the `is_album` playlists, playlists the rest.
 pub fn search_all(results: &ScResults) -> SearchResults {
     SearchResults {
         top: Vec::new(),
@@ -281,7 +226,6 @@ pub fn search_all(results: &ScResults) -> SearchResults {
     }
 }
 
-/// One `search_cards` category (`songs`|`albums`|`artists`|`playlists`) as a flat card list.
 pub fn search_cards(results: &ScResults, category: &str) -> Vec<BrowseItem> {
     match category {
         "songs" => results.tracks.iter().map(track_to_card).collect(),
@@ -294,27 +238,17 @@ pub fn search_cards(results: &ScResults, category: &str) -> Vec<BrowseItem> {
     }
 }
 
-/// The `search_page` items: the track hits as song rows.
 pub fn search_songs(results: &ScResults) -> Vec<SongItem> {
     results.tracks.iter().map(track_to_song).collect()
 }
 
-// --- artist page -----------------------------------------------------------------------------
-
-/// The Orange/SoundCloud artist page. A superset of the YouTube [`innertube::ArtistPage`]: the
-/// user's card fields (round avatar, banner, follower/track counts, verified tick) plus the four
-/// content columns the view renders — the user's `tracks`, their `albums`, `playlists`, and
-/// `likes`. `kind` is always `"soundcloud"` so the client switches to the bespoke view.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SoundcloudArtistPage {
     pub kind: &'static str,
-    /// `sc:user:<id>` — the id the page navigated to.
     pub channel_id: String,
     pub name: String,
-    /// The round avatar.
     pub thumbnail: Option<String>,
-    /// The wide profile banner, blurred to paper behind the header.
     pub banner: Option<String>,
     pub followers: u64,
     pub track_count: u64,
@@ -322,15 +256,12 @@ pub struct SoundcloudArtistPage {
     pub country: Option<String>,
     pub description: Option<String>,
     pub verified: bool,
-    /// The user's own tracks (the left column list).
     pub tracks: Vec<SongItem>,
-    /// "Albums from this user".
     pub albums: Vec<BrowseItem>,
     pub playlists: Vec<BrowseItem>,
     pub likes: Vec<SongItem>,
 }
 
-/// Build the [`SoundcloudArtistPage`] from a resolved user and their four content lists.
 pub fn artist_page(
     user: &User,
     tracks: &[Track],
@@ -357,8 +288,6 @@ pub fn artist_page(
     }
 }
 
-// --- helpers ---------------------------------------------------------------------------------
-
 fn card_section(title: String, items: Vec<BrowseItem>) -> Section {
     Section { title, title_is_artist: false, items, more_browse_id: None, more_params: None }
 }
@@ -382,7 +311,6 @@ fn track_count_line(n: u64) -> String {
     format!("{n} track{}", if n == 1 { "" } else { "s" })
 }
 
-/// "<user> · N tracks" for a playlist card, or just "N tracks" when the playlist has no owner.
 fn playlist_subtitle(pl: &Playlist) -> String {
     if pl.user.username.is_empty() {
         track_count_line(pl.track_count)
@@ -391,14 +319,11 @@ fn playlist_subtitle(pl: &Playlist) -> String {
     }
 }
 
-/// The leading four-digit year of a SoundCloud date string (`2019-05-10T00:00:00Z`), if it starts
-/// with one.
 fn year_of(date: &str) -> Option<&str> {
     let year = date.get(0..4)?;
     year.chars().all(|c| c.is_ascii_digit()).then_some(year)
 }
 
-/// "m:ss", or "h:mm:ss" once the track runs an hour or more.
 pub(crate) fn fmt_duration_ms(ms: u64) -> String {
     let total = ms / 1000;
     let (hours, minutes, seconds) = (total / 3600, (total % 3600) / 60, total % 60);
@@ -409,7 +334,6 @@ pub(crate) fn fmt_duration_ms(ms: u64) -> String {
     }
 }
 
-/// A play/like count the way YouTube abbreviates it: "547M", "2.5B", "1.2K", "999".
 pub(crate) fn abbreviate(n: u64) -> String {
     fn scale(value: f64, unit: &str) -> String {
         if value >= 10.0 {

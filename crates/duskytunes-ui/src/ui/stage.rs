@@ -1,5 +1,3 @@
-//! Now Playing and Focus: the big cover with its lyrics.
-
 use super::kit::*;
 use crate::app::{text, App, Message};
 use crate::face::{self, Face};
@@ -73,7 +71,6 @@ fn stage_pill<'a>(
         .into()
 }
 
-/// How many lines these words need when `n` letters go in one. Long words are broken.
 fn lines_of(s: &str, n: usize) -> usize {
     let n = n.max(1);
     let (mut lines, mut used) = (1, 0);
@@ -91,7 +88,6 @@ fn lines_of(s: &str, n: usize) -> usize {
 }
 
 pub fn two_lines(s: &str, size: f32, w: f32) -> (String, f32) {
-    // Chinese and Japanese letters are twice as wide.
     let em = theme::letter(theme::display());
     let room = |size: f32| (2.0 * w / (size * em) * 0.84) as usize;
     let n: usize = s.chars().map(|c| if c as u32 >= 0x2e80 { 2 } else { 1 }).sum();
@@ -133,7 +129,6 @@ pub fn now_playing(app: &App, w: f32, h: f32) -> El<'_> {
     .spacing(16)
     .align_y(Center);
 
-    // In a narrow window the song stands above the words.
     let slim = w < 640.0;
     let col_w = if slim { w - 40.0 } else { (w * 0.34).round().min(440.0) };
     let art = if slim { 84.0 } else { (h - 340.0).min(col_w).max(160.0) };
@@ -242,7 +237,6 @@ pub fn focus(app: &App) -> El<'_> {
     let Some(now) = &app.pb.now else { return space().into() };
     let t = Track(now);
     let (w, h) = (app.size.width, app.size.height);
-    // What is left for the cover and the words between the two lines, and how high the words are.
     let (above, below) = (101.0, 185.0);
     let room = h - above - below;
     let art = (w * 0.31).min(room - 150.0).clamp(160.0, 560.0).round();
@@ -257,7 +251,6 @@ pub fn focus(app: &App) -> El<'_> {
         f => f,
     };
     let f = face::now();
-    // A dark square would stand over covers of another shape.
     let square = matches!(f, Face::Lithic | Face::Minimal | Face::Magazine | Face::Metro);
     let sign = icon(icon_now, fs::TITLE).color(Color::WHITE);
     let veil = if square {
@@ -430,7 +423,6 @@ pub fn focus(app: &App) -> El<'_> {
     ]
     .spacing(20);
     let front = container(body).padding(pad(24.0, 40.0, 28.0, 40.0)).width(Fill).height(Fill);
-    // Some have a place of their own, in the others the room takes the colours of the cover.
     let own = matches!(
         f,
         Face::Arcade
@@ -454,14 +446,12 @@ pub fn focus(app: &App) -> El<'_> {
     );
     let behind: El = match &app.room {
         _ if own => {
-            // Small words stand right on it, so the strong ones are toned down.
             let k = match f {
                 Face::Arcade => 0.66,
                 Face::Ink => 0.5,
                 _ => 0.0,
             };
             let veil = container(space()).width(Fill).height(Fill).style(bg(alpha(l.p.paper, k)));
-            // The first one gives the size, and a plain ground has none of its own.
             let ground = container(super::faces::backdrop(app)).width(Fill).height(Fill);
             stack![ground, veil].into()
         }

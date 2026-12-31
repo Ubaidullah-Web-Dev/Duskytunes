@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Bumped on any incompatible change to method names, shapes or events.
 pub const PROTOCOL_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -46,14 +45,12 @@ pub struct Event {
     pub data: Value,
 }
 
-/// What a client may send. Only requests today; the enum leaves room for a `cancel`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum Incoming {
     Request(Request),
 }
 
-/// What the daemon sends.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum Outgoing {
@@ -62,7 +59,6 @@ pub enum Outgoing {
 }
 
 impl Outgoing {
-    /// One line, newline included.
     pub fn to_line(&self) -> String {
         let mut s = serde_json::to_string(self).expect("wire types serialize");
         s.push('\n');

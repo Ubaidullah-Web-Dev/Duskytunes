@@ -1,5 +1,3 @@
-//! Things that come in on a moving belt and stand still when they are there.
-
 use super::fade::still;
 use super::scene::Scene;
 use crate::app::Message;
@@ -15,9 +13,7 @@ const LASTS: f32 = 1.5;
 
 pub struct Carried<'a> {
     content: Element<'a, Message>,
-    /// Gets how far the belt has run.
     belt: Box<dyn Fn(f32) -> Scene + 'a>,
-    /// Where it is below the upper edge, and how high.
     at: (f32, f32),
     late: f32,
 }
@@ -39,7 +35,6 @@ impl Carried<'_> {
 #[derive(Default)]
 struct State {
     since: Option<Instant>,
-    /// How much of the way is left.
     left: f32,
 }
 

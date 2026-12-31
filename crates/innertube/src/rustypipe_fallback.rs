@@ -1,16 +1,12 @@
-//! The D3 safety-net extractor: rustypipe whole-videoId resolution. desktop policy §rustypipe.
-//!
-//! rustypipe is all-or-nothing per videoId — it runs its
-//! own `/player` + cipher + PoToken internally. We cannot hand it a `signatureCipher` from our
-//! own response. So it slots in at the videoId level only: "our direct clients all failed →
-//! ask rustypipe to resolve the whole id." It must be able to carry the queue SOLO.
+//! The D3 safety-net extractor: rustypipe whole-videoId resolution. rustypipe is all-or-nothing
+//! per videoId — it runs its own `/player` + cipher + PoToken internally. We cannot hand it a
+//! `signatureCipher` from our own response.
 
 use futures_util::FutureExt;
 use rustypipe::client::RustyPipe;
 use rustypipe::error::{Error as RpError, ExtractionError, UnavailabilityReason};
 use rustypipe::model::AudioStream;
 
-/// A resolved stream from the fallback. Mirrors what the orchestrator needs.
 #[derive(Debug, Clone)]
 pub struct StreamCandidate {
     pub url: String,
@@ -18,7 +14,6 @@ pub struct StreamCandidate {
     pub mime: String,
     pub bitrate: u32,
     pub expires_in_seconds: u32,
-    /// rustypipe's loudness value (inverse ReplayGain) used for playback gain.
     pub loudness_db: Option<f32>,
     pub title: Option<String>,
     pub duration_secs: Option<u32>,
@@ -36,11 +31,7 @@ pub enum FallbackError {
     RustyPipe(String),
 }
 
-/// Resolve a videoId to its best audio stream via rustypipe. `prefer_high`: pick the
-/// highest-bitrate opus/mp4a stream (matches our HIGH preference); else lowest ≤128k.
 pub async fn resolve(video_id: &str, prefer_high: bool) -> Result<StreamCandidate, FallbackError> {
-    // Keep rustypipe's cache out of the app CWD (it defaults to ./rustypipe_cache.json +
-    // ./rustypipe_reports/, and an installed app's CWD may not be writable).
     let storage = std::env::temp_dir().join("duskytunes-rustypipe");
     std::fs::create_dir_all(&storage).ok();
     let query = RustyPipe::builder()

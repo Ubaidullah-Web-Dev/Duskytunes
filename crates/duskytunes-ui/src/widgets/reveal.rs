@@ -1,5 +1,3 @@
-//! Shows something while the pointer is over a widget, like the play button on a card.
-
 use super::fade::{Fade, QUICK};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
@@ -99,7 +97,6 @@ impl<M> Widget<M, Theme, Renderer> for Reveal<'_, M> {
         let shown = over || state.hot.at > 0.0;
         let mut parts = layout.children();
         let (Some(base), Some(top)) = (parts.next(), parts.next()) else { return };
-        // A button must also hear about a release outside of it.
         let ends = matches!(
             event,
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::ButtonReleased(_))
@@ -131,7 +128,6 @@ impl<M> Widget<M, Theme, Renderer> for Reveal<'_, M> {
         );
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
             if let Some(at) = cursor.position_over(layout.bounds()) {
-                // If a button in it was pressed, that one has already told it.
                 let round = self.ring.map_or(0.0, |b| b.radius.top_left.max(0.0));
                 super::tap::tapped(at, layout.bounds(), round);
                 shell.request_redraw();

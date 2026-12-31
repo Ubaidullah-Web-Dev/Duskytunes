@@ -1,9 +1,6 @@
-//! Writing files so that a crash or a power cut never leaves half of one.
-
 use std::io::Write;
 use std::path::Path;
 
-/// Writes beside the file, then puts it in its place in one step.
 pub fn write_whole(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));

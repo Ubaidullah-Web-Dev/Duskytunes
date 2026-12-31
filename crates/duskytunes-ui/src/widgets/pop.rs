@@ -1,6 +1,3 @@
-//! Opens menus and dialogs out of the point they belong to, and closes them back into it. Every
-//! interface has its own way of doing that.
-
 use super::fade::along;
 use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
@@ -19,44 +16,24 @@ pub const CLOSE: Duration = Duration::from_millis(130);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Manner {
-    /// Grows. How small it starts, how far it flies past its size, and how far it rises.
     Grow { small: f32, past: f32, rise: f32 },
-    /// Uncovered from the edge it hangs on, sideways or downwards, in `steps` jumps (0 is smooth),
-    /// with a bar of this thickness on the moving edge.
     Unroll { sideways: bool, steps: f32, bar: f32 },
-    /// Opens from the middle to both sides like the doors of a train.
     Doors { bar: f32 },
-    /// Four stars fly from the point it belongs to into its corners, with lines between them.
     Chart,
-    /// Rises in five parts like a tower, the middle first, each with a bar on its edge.
     Tower,
-    /// A line across, which then opens up like an old television.
     Tube,
-    /// Pulled out of the corner it hangs on.
     Corner,
-    /// The outlines of a window grow one after the other, then it is there.
     Frames,
-    /// The masks above and below a screen move apart.
     Masks { bar: f32 },
-    /// Uncovered in this many ticks. Each is quick, then it stands for a moment.
     Ticks { n: f32, bar: f32 },
-    /// Two pens draw the frame from the corner it hangs on, then it is filled from there.
     Pens,
-    /// Dots gather until they are a sheet, and the rest comes out of it.
     Gathers,
-    /// A drop falls and spreads out until it is a sheet.
     Spreads,
-    /// Comes up out of the water and sways until it lies still.
     Floats,
-    /// Long flaps turn over, one below the other, until all of it is there.
     Turns,
-    /// Folded in three like a map, and opened leaf by leaf.
     Leaves,
-    /// A lid of lacquer lies on it, and is opened.
     Lid,
-    /// Let down on two wires from above.
     Hangs,
-    /// A bar races across, and the rest follows behind it.
     Races { bar: f32 },
 }
 
@@ -86,12 +63,10 @@ fn manner(f: Face) -> (Manner, u64) {
         Face::Cards => (Manner::Grow { small: 0.72, past: 1.0, rise: -34.0 }, 320),
         Face::Prix => (Manner::Races { bar: 7.0 }, 300),
         Face::Chrono => (Manner::Ticks { n: 5.0, bar: 2.0 }, 340),
-        // Laid down like a note.
         Face::Scrapbook => (Manner::Grow { small: 1.09, past: 1.4, rise: -22.0 }, 260),
     }
 }
 
-/// From 0 to 1 and a little past it before it settles.
 fn back(k: f32, past: f32) -> f32 {
     let t = k - 1.0;
     1.0 + (past + 1.0) * t.powi(3) + past * t.powi(2)
@@ -128,8 +103,6 @@ impl<M> Pop<'_, M> {
         self.manner = Manner::Grow { small: k, past: 0.0, rise: 0.0 };
         self
     }
-    /// Opens the way the interface does. `edge`: the colour of the bar on the moving edge.
-    /// Large things start closer to their full size.
     pub fn as_worn(mut self, edge: Color, large: bool) -> Self {
         let (manner, ms) = manner(face::now());
         self.manner = match manner {
@@ -162,18 +135,15 @@ struct State {
     closing: bool,
     since: Option<Instant>,
     at: f32,
-    /// Tells its rows from those of the page behind it.
     place: u32,
 }
 
-/// The part of `b` that shows at `k`, and the bars on its moving edges.
 fn uncovered(
     b: Rectangle,
     from: (f32, f32),
     k: f32,
     how: Manner,
 ) -> (Rectangle, [Option<Rectangle>; 2]) {
-    // A frame may have a hard shadow beside it.
     const SHADOW: f32 = 12.0;
     let (mut c, mut bars) = (b, [None, None]);
     match how {
@@ -213,7 +183,6 @@ fn uncovered(
             c.width = b.width * k * k * (3.0 - 2.0 * k);
             let end = b.x + b.width;
             let x = (b.x + b.width * ahead - bar).min(end - bar);
-            // It is gone as soon as it is through.
             let left = (end - x).min(bar) * ((1.0 - k) * 4.0).min(1.0);
             bars[0] = Some(Rectangle { x, width: left, ..b });
             bars[1] = Some(Rectangle { x: c.x + c.width, width: (x - c.x - c.width) * 0.6, ..b })
@@ -231,8 +200,8 @@ fn uncovered(
             c.height = b.height * k.min(1.0);
             c.y = b.y + (b.height - c.height) * from.1;
             bars[0] =
-                (from.1 < 0.95).then(|| Rectangle { y: c.y + c.height - bar, height: bar, ..b });
-            bars[1] = (from.1 > 0.05).then(|| Rectangle { height: bar, y: c.y, ..b });
+                (from.1 < 0.95).then_some(Rectangle { y: c.y + c.height - bar, height: bar, ..b });
+            bars[1] = (from.1 > 0.05).then_some(Rectangle { height: bar, y: c.y, ..b });
         }
         Manner::Chart => {
             (c.width, c.height) = (b.width * k, b.height * k);
@@ -262,7 +231,6 @@ fn uncovered(
             c.y = b.y + (b.height - c.height) * from.1.round();
         }
         Manner::Frames => {
-            // It is only the outlines until the first of them has arrived.
             if k < 0.72 {
                 (c.width, c.height) = (0.0, 0.0);
             }
@@ -283,10 +251,8 @@ fn uncovered(
     (c, bars)
 }
 
-/// The five parts of a tower at `k`, each with the bar on its moving edge.
 fn floors(b: Rectangle, down: bool, k: f32) -> [(Rectangle, Rectangle); 5] {
     const BAR: f32 = 2.0;
-    // Frames throw a shadow.
     let out = 14.0;
     let wide = b.width / 5.0;
     std::array::from_fn(|i| {
@@ -331,7 +297,6 @@ impl<M> Pop<'_, M> {
             r.fill_quad(q, Color::TRANSPARENT);
         }
     }
-    /// Every line runs on a little after its corner, and the ends go back in once all is there.
     fn pens(&self, r: &mut Renderer, b: Rectangle, k: f32) {
         const THICK: f32 = 1.6;
         let t = 1.0 - (1.0 - (k / 0.62).min(1.0)).powi(2);
@@ -518,7 +483,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 let see = (k / 0.16).min(1.0);
                 let up = self.from.1 < 0.5;
                 let one = b.height / N as f32;
-                // How far the leaf `i` has been turned over: a half of it is seen from behind.
                 let far = |i: usize| {
                     let from = 0.08 + 0.42 * (i as f32 - 1.0);
                     let u = ((k - from) / 0.5).clamp(0.0, 1.0);
@@ -529,7 +493,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                     }
                 };
                 let place = |y: f32, h: f32| Rectangle {
-                    // `y` is measured from the edge it hangs on.
                     y: if up { b.y + y } else { b.y + b.height - y - h },
                     height: h,
                     ..b
@@ -564,7 +527,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                             let turn = (u * std::f32::consts::PI).cos();
                             let line = one * i as f32;
                             let h = one * turn.abs();
-                            // Before it stands upright its back lies over the leaf before it.
                             let (at, dark) = if turn > 0.0 {
                                 (place(line - h, h), 0.05 + 0.2 * (1.0 - turn))
                             } else {
@@ -594,7 +556,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 return;
             }
             Manner::Lid => {
-                // It is there first, and turns over the hinge that is further away.
                 let see = (k / 0.22).min(1.0);
                 let u = ((k - 0.16) / 0.84).clamp(0.0, 1.0);
                 let u = u * u * (3.0 - 2.0 * u);
@@ -607,7 +568,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                     ..b
                 };
                 iced_wgpu::fading::faded(see, || {
-                    // Nothing is seen through the lid, only what it has uncovered.
                     let around = b.expand(48.0);
                     let open = match high {
                         h if h < 1.0 => around,
@@ -628,7 +588,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                     let (ground, round) =
                         self.veil.map_or((self.edge, 6.0), |v| (v.0, v.1.top_left));
                     let dark = crate::theme::luma(ground) < 0.4;
-                    // It catches the light as it turns.
                     let light = (u * std::f32::consts::PI).sin();
                     let to = |k: f32| Color {
                         a: 1.0,
@@ -660,7 +619,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                             ..renderer::Quad::default()
                         };
                         r.fill_quad(q, iced::Background::Gradient(lit.into()));
-                        // The strip of brass along its edge.
                         let y = if up { lid.y + lid.height - 1.6 } else { lid.y };
                         let bounds = Rectangle {
                             x: lid.x + round,
@@ -690,7 +648,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                     let open = 1.0 - (1.0 - u) * (1.0 - u);
                     let (first, last) = (i == 0, i as f32 + 1.0 >= n);
                     let y = b.y + i as f32 * tall;
-                    // Shadows and corners belong to the outer ones.
                     let out = if u >= 1.0 { 48.0 } else { 0.0 };
                     let mut part = Rectangle {
                         x: b.x - out,
@@ -746,7 +703,6 @@ impl<M> Widget<M, Theme, Renderer> for Pop<'_, M> {
                 let e = if self.closing { k } else { back(k, 1.5) };
                 let down = Transformation::translate(0.0, -far * (1.0 - e));
                 let see = (k * 2.6).min(1.0);
-                // The wires are gone as soon as it hangs still.
                 let wire = Color { a: 0.7 * see * (1.0 - k.powi(4)), ..self.edge };
                 let long = far * 1.6 + 60.0;
                 r.with_layer(*viewport, |r| {

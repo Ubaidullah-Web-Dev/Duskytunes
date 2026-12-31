@@ -1,6 +1,3 @@
-//! Earlier versions saved the cover and the lyrics as files beside every song. This moves those
-//! to the trash, but only what the song itself carries too.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,7 +14,6 @@ use crate::download_media::detect_image;
 const MAX_IMAGE: u64 = 12 * 1024 * 1024;
 const MAX_LYRICS: u64 = 1024 * 1024;
 
-/// A song and the files beside it that have its name.
 struct Song {
     audio: PathBuf,
     beside: Vec<(PathBuf, u64)>,
@@ -33,13 +29,11 @@ pub struct Extra {
 pub struct Tidied {
     pub removed: usize,
     pub size: u64,
-    /// Not in the song, or not possible to put there.
     pub kept: usize,
     pub error: Option<String>,
 }
 
 fn songs(folder: &Path) -> Vec<Song> {
-    // Two formats of one song share the files, so nobody can say whose they are.
     let mut by_name: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     duskytunes_core::saved::files(folder, &mut |file| {
         by_name.entry(file.with_extension("")).or_default().push(file.to_path_buf());
@@ -48,8 +42,7 @@ fn songs(folder: &Path) -> Vec<Song> {
     one.filter_map(|audio| {
         let beside = ["jpg", "png", "lrc", "txt"].iter().filter_map(|ext| {
             let file = audio.with_extension(ext);
-            // A link is something the user made.
-            let meta = std::fs::symlink_metadata(&file).ok().filter(|m| m.is_file())?;
+            let meta = std::fs::symlink_metadata(&file).ok().filter(std::fs::Metadata::is_file)?;
             Some((file, meta.len()))
         });
         let beside: Vec<_> = beside.collect();
@@ -66,7 +59,6 @@ pub fn look(folder: &Path) -> Extra {
     Extra { count: sizes.len(), size: sizes.iter().sum() }
 }
 
-/// Reads and writes files, so not on the async threads.
 pub fn tidy(folder: &Path, trash: impl Fn(&[PathBuf]) -> Result<(), String>) -> Tidied {
     let mut done = Tidied::default();
     let mut spare: Vec<(PathBuf, u64)> = Vec::new();
@@ -100,7 +92,6 @@ pub fn tidy(folder: &Path, trash: impl Fn(&[PathBuf]) -> Result<(), String>) -> 
     done
 }
 
-/// The files whose content is in the song. Puts it there first if the song has none of its own.
 fn inside(song: &Song) -> Result<Vec<(PathBuf, u64)>, String> {
     let audio = song.audio.canonicalize().map_err(|e| e.to_string())?;
     let tagged = lofty::read_from_path(&audio).map_err(|e| e.to_string())?;
@@ -123,7 +114,6 @@ fn inside(song: &Song) -> Result<Vec<(PathBuf, u64)>, String> {
         } else {
             let Ok(text) = String::from_utf8(bytes) else { continue };
             if !holds(lyrics(&tagged), &text) {
-                // The times of an .lrc may be added to the same words, never to others.
                 let free = lyrics(&tagged).is_none_or(|own| holds(Some(&text), own));
                 if !free || words.is_some() || text.trim().is_empty() {
                     continue;
@@ -140,14 +130,13 @@ fn inside(song: &Song) -> Result<Vec<(PathBuf, u64)>, String> {
 }
 
 fn pictures(t: &TaggedFile) -> impl Iterator<Item = &[u8]> {
-    t.tags().iter().flat_map(|t| t.pictures()).map(|p| p.data())
+    t.tags().iter().flat_map(lofty::tag::Tag::pictures).map(lofty::picture::Picture::data)
 }
 fn lyrics(t: &TaggedFile) -> Option<&str> {
     let mut all = t.tags().iter().filter_map(|t| t.get_string(&ItemKey::Lyrics));
     all.find(|l| !l.trim().is_empty())
 }
 
-/// Whether lyrics say everything that `text` does, its times included.
 fn holds(own: Option<&str>, text: &str) -> bool {
     let lines = |s: &str| -> Vec<String> {
         s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
@@ -158,7 +147,6 @@ fn holds(own: Option<&str>, text: &str) -> bool {
     let Some(own) = own else { return false };
     lines(own) == lines(text) || (lines(text) == bare(text) && bare(own) == lines(text))
 }
-/// `[01:02.34]words` without the time.
 fn without_time(line: &str) -> &str {
     let Some((time, words)) = line.strip_prefix('[').and_then(|l| l.split_once(']')) else {
         return line;
@@ -172,7 +160,6 @@ fn without_time(line: &str) -> &str {
     }
 }
 
-/// Works on a copy, which takes the song's place once it was read back.
 fn put_in(
     audio: &Path,
     length: Duration,
@@ -214,7 +201,6 @@ fn put_in(
         if !(whole && cover_in && words_in) {
             return Err("the song did not take the cover or lyrics".into());
         }
-        // Saved songs are sorted by this time. One second later is enough to notice the change.
         let time = std::fs::metadata(audio).and_then(|m| m.modified()).map_err(|e| text(&e))?;
         let file = std::fs::File::options().write(true).open(&copy).map_err(|e| text(&e))?;
         file.set_modified(time + Duration::from_secs(1)).map_err(|e| text(&e))?;
@@ -226,7 +212,6 @@ fn put_in(
     })
 }
 
-/// The trash of the desktop. What cannot go there stays where it is.
 pub fn to_trash(files: &[PathBuf]) -> Result<(), String> {
     let out = Command::new("gio").arg("trash").arg("--").args(files).stdin(Stdio::null()).output();
     match out {
@@ -264,7 +249,6 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             path
         }
-        /// Two seconds of silence.
         fn song(&self, name: &str) -> PathBuf {
             let data = vec![0u8; 32_000];
             let mut wav = b"RIFF".to_vec();
@@ -314,13 +298,11 @@ mod tests {
         dir.song("One [dQw4w9WgXcQ].wav");
         dir.put("One [dQw4w9WgXcQ].jpg", JPG);
         tidy(&dir.0, bin);
-        // Another picture, something that is none, the user's own files, a song of their own.
         dir.put("One [dQw4w9WgXcQ].jpg", &[0xFF, 0xD8, 0xFF, 9]);
         dir.put("One [dQw4w9WgXcQ].png", b"no picture");
         dir.put("notes.txt", b"mine");
         dir.song("Mine.wav");
         dir.put("Mine.jpg", JPG);
-        // Two formats of one song.
         dir.song("Two [aaaaaaaaaaa].wav");
         dir.put("Two [aaaaaaaaaaa].mp3", b"");
         dir.put("Two [aaaaaaaaaaa].jpg", JPG);

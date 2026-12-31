@@ -1,8 +1,3 @@
-//! yt-dlp as the last resort for a YouTube stream.
-//!
-//! It follows YouTube's changes faster than any client table of ours, and it is installed anyway:
-//! downloads run on it. It takes seconds, so it is asked only once every direct client has failed.
-
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::process::Stdio;
@@ -12,9 +7,7 @@ use serde::Deserialize;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 
-/// Starting Python and loading YouTube's pages is slow on small machines.
 const TIMEOUT: Duration = Duration::from_secs(45);
-/// Only for the current and the next song, so there are never many Pythons at once.
 static RUNNING: Semaphore = Semaphore::const_new(2);
 
 #[derive(Debug, Deserialize)]
@@ -31,7 +24,6 @@ pub struct Found {
 
 impl Found {
     pub fn itag(&self) -> i64 {
-        // `251-drc` is itag 251 in another cut.
         self.format_id.split('-').next().and_then(|n| n.parse().ok()).unwrap_or(0)
     }
 
@@ -39,7 +31,6 @@ impl Found {
         self.http_headers.as_ref()?.get("User-Agent").map(String::as_str)
     }
 
-    /// Seconds this link is good for, by its own `expire=`.
     pub fn expires_in(&self, now: i64) -> i64 {
         reqwest::Url::parse(&self.url)
             .ok()
@@ -48,8 +39,6 @@ impl Found {
     }
 }
 
-/// Ask yt-dlp for the audio of `video_id`: signed out first, and with the account's `cookie` only
-/// where YouTube asks to sign in.
 pub async fn find(video_id: &str, high: bool, cookie: Option<&str>) -> Result<Found, String> {
     let _turn = RUNNING.acquire().await.map_err(|e| e.to_string())?;
     let error = match run(video_id, high, None).await {
@@ -105,7 +94,6 @@ fn args(video_id: &str, high: bool) -> Vec<String> {
     .to_vec()
 }
 
-/// The picture alone of a video, up to `most` pixels high.
 pub async fn picture(video_id: &str, most: i32) -> Result<(String, Option<String>), String> {
     let _turn = RUNNING.acquire().await.map_err(|e| e.to_string())?;
     let mut args = args(video_id, true);
@@ -127,7 +115,6 @@ fn wants_sign_in(error: &str) -> bool {
     error.contains("Sign in") || error.contains("cookies")
 }
 
-/// The account's cookies in the form yt-dlp reads: private to this user, gone when dropped.
 fn cookie_file(header: &str) -> Option<tempfile::NamedTempFile> {
     let lines = cookie_lines(header);
     if lines.is_empty() {
@@ -135,7 +122,6 @@ fn cookie_file(header: &str) -> Option<tempfile::NamedTempFile> {
     }
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
-    // tempfile creates it 0600.
     let mut file = tempfile::Builder::new().prefix("duskytunes-ytdlp-").tempfile_in(dir).ok()?;
     file.write_all(b"# Netscape HTTP Cookie File\n").ok()?;
     file.write_all(lines.as_bytes()).ok()?;

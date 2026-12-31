@@ -1,7 +1,3 @@
-//! The cover of the playing song. It fades into the next cover, and when another page shows it
-//! elsewhere it travels there. Pages only mark its place (`Cover`), one layer on top draws the
-//! flight (`flights`).
-
 use super::fade::{along, still};
 use super::film;
 use iced::advanced::layout::{self, Layout};
@@ -28,7 +24,6 @@ struct Spot {
     frame: u64,
     lean: Leans,
 }
-/// How far a cover is turned, and how far that moves its middle.
 #[derive(Debug, Clone, Copy, Default)]
 struct Leans {
     angle: f32,
@@ -54,7 +49,6 @@ struct Flight {
 #[derive(Default)]
 struct Sky {
     spots: HashMap<&'static str, Spot>,
-    /// Known when a cover is drawn, not when it is placed.
     leans: HashMap<&'static str, Leans>,
     flight: Option<Flight>,
     frame: u64,
@@ -64,13 +58,11 @@ thread_local! {
     static SKY: RefCell<Sky> = RefCell::default();
     static POINTED: Cell<u32> = const { Cell::new(0) };
 }
-/// The pointer is over a cover of the playing song that is large enough for a video.
 pub fn pointed() -> bool {
     POINTED.get() > 0
 }
 
 impl Sky {
-    /// iced gives every widget in a frame the same time, so a new time means a new frame.
     fn tick(&mut self, now: Instant) {
         if self.now != Some(now) {
             (self.now, self.frame) = (Some(now), self.frame + 1);
@@ -93,14 +85,11 @@ pub const FRONT: &str = "front";
 pub const BAR: &str = "bar";
 pub const FLOAT: &str = "float";
 pub const MINI: &str = "mini";
-/// Beside the name of the song in the mini player.
 pub const SMALL: &str = "small";
 
-/// The flight is drawn in the main window, so covers of the mini player must not wait for one.
 pub fn travels(name: &str) -> bool {
     !matches!(name, MINI | SMALL)
 }
-/// Too small for a video.
 pub fn little(name: &str) -> bool {
     matches!(name, BAR | SMALL)
 }
@@ -109,13 +98,10 @@ pub struct Cover<'a, M> {
     pub name: &'static str,
     pub base: Element<'a, M>,
     pub handle: Option<Handle>,
-    /// It is the right cover in another size, until the right one has loaded.
     pub rough: bool,
-    /// Which cover it is, whatever its size.
     pub which: u64,
     pub radius: Radius,
     pub filter: FilterMethod,
-    /// Do not animate while the page scrolls, because the place moves then too.
     pub flies: bool,
     pub film: bool,
 }
@@ -127,17 +113,14 @@ struct State {
     since: Option<Instant>,
     at: f32,
     which: u64,
-    /// Only a sharper copy of the same cover arrives, so it does not move.
     same: bool,
     there: bool,
     film: bool,
     lit_since: Option<Instant>,
     lit: f32,
-    /// Pointed at. Dotted videos are shown as they are then.
     hot: super::fade::Fade,
     over: Over,
 }
-/// Counts itself among the covers that are pointed at, also when its cover goes away meanwhile.
 #[derive(Default)]
 struct Over(bool);
 impl Over {
@@ -355,19 +338,15 @@ impl<M> Widget<M, Theme, Renderer> for Cover<'_, M> {
             }
             return;
         }
-        // Keep the old cover until the next one has loaded.
         let old = if self.handle.is_none() { &s.shown } else { &s.last };
         let k = if self.handle.is_none() { 0.0 } else { s.at };
         if k < 1.0 {
             if let Some(h) = old {
                 draw(r, h, self.filter, b, self.radius, 1.0);
                 if let Some(h) = self.handle.as_ref().filter(|_| k > 0.0) {
-                    // A turned cover reaches out of its place.
                     let out = b.width * tilting::now().map_or(0.0, |t| t.0.sin().abs());
-                    // A layer knows nothing of the one around it.
                     let Some(clip) = b.expand(out).intersection(viewport) else { return };
                     r.with_layer(clip, |r| {
-                        // Dots stay on their grid.
                         let dotted = dotting::is_dotted(&self.radius);
                         let size = if dotted || s.same { 1.0 } else { 1.0 + 0.07 * (1.0 - k) };
                         let c = b.center();
@@ -424,7 +403,6 @@ fn swing(t: f32) -> f32 {
 fn part(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
 }
-/// Cut and scalloped corners cannot be blended, so they switch where the movement is fastest.
 fn corners(a: Radius, b: Radius, k: f32) -> Radius {
     let plain = |r: &Radius| {
         [r.top_left, r.top_right, r.bottom_right, r.bottom_left]

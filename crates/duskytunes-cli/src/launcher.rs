@@ -1,9 +1,3 @@
-//! `duskytunes` native launcher for Dusky OS.
-//!
-//! Linux launcher for Duskytunes: communicates with `duskytunesd` over unix domain socket,
-//! ensures the systemd socket or daemon process is started if not already running,
-//! and requests the native UI (`duskytunes-ui`) to open.
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -13,15 +7,12 @@ use std::time::{Duration, Instant};
 fn main() {
     let sock = duskytunes_protocol::socket_path();
 
-    // Fast path: a live daemon (or an idle systemd socket) answers `show` straight away.
     if show(&sock).is_ok() {
         return;
     }
 
-    // Nothing is listening: bring the daemon up via systemd or direct process spawn.
     if let Err(e) = ensure_daemon() {
         eprintln!("duskytunes: could not start duskytunesd: {e}");
-        // Fallback directly to launching the client if the daemon fails to spawn
         let _ = spawn_client();
         std::process::exit(1);
     }
@@ -33,14 +24,12 @@ fn main() {
                 "duskytunes: could not reach the Duskytunes daemon (duskytunesd): {e}\n\
                  Start it with `systemctl --user start duskytunesd.socket`, or run `duskytunesd`."
             );
-            // Even if socket handshake times out, try opening the client directly
             let _ = spawn_client();
             std::process::exit(1);
         }
     }
 }
 
-/// Send `show` over the daemon socket.
 fn show(sock: &Path) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(sock)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -58,7 +47,6 @@ fn show(sock: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Retry `show` while the daemon binds its socket.
 fn show_until_ready(sock: &Path) -> std::io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -73,7 +61,6 @@ fn show_until_ready(sock: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Start systemd socket unit or fallback to spawning daemon directly.
 fn ensure_daemon() -> std::io::Result<()> {
     if start_socket_unit() {
         return Ok(());

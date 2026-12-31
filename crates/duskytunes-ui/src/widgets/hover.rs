@@ -1,7 +1,3 @@
-//! The highlight behind the pointer in a list. There is only one: it glides from row to row, and
-//! every row draws the part of it that lies on itself. How it looks and moves is up to the
-//! interface.
-
 use super::fade::{still, Fade};
 use crate::face::{now as worn, Face};
 use iced::advanced::layout::{self, Layout};
@@ -53,7 +49,6 @@ struct Glide {
 
 thread_local! {
     static GLIDE: RefCell<Glide> = RefCell::default();
-    /// How far the row being drawn is lit, for the parts inside it that move along.
     static HOT: Cell<f32> = const { Cell::new(0.0) };
 }
 
@@ -72,7 +67,6 @@ impl Drop for Place {
     }
 }
 
-/// Draws something while the parts inside it know how lit it is.
 pub fn lit<T>(k: f32, draw: impl FnOnce() -> T) -> T {
     let was = HOT.replace(k);
     let out = draw();
@@ -84,7 +78,6 @@ pub fn hot() -> f32 {
     HOT.get()
 }
 
-/// The colour of words on a row that may be selected.
 pub fn chosen(c: Color) -> Color {
     let k = hot();
     if k > 0.0 && worn() == Face::Desktop {
@@ -99,7 +92,6 @@ fn edges(b: Rectangle) -> [f32; 4] {
 }
 
 impl Glide {
-    /// Once per frame, whichever row asks first.
     fn tick(&mut self, now: Instant) {
         if self.last == Some(now) {
             return;
@@ -108,7 +100,6 @@ impl Glide {
         self.last = Some(now);
         self.was_held = std::mem::take(&mut self.held);
         let fading = self.clear.step(self.was_held, now, COME);
-        // Something is selected or it is not, there is nothing in between.
         let jump = still() || dt > 0.4 || worn() == Face::Desktop;
         let (stiff, damp) = match worn() {
             Face::Comic => (700.0, 1.05),
@@ -143,7 +134,6 @@ impl Glide {
                 self.edges[i] = Spring { at: to, speed: 0.0 };
                 continue;
             }
-            // The edge in front runs ahead, so the shape stretches on its way.
             let ahead = (to > self.edges[i].at) == (i >= 2);
             self.edges[i].step(to, if ahead { stiff } else { stiff * 0.55 }, damp, dt);
             if self.edges[i].rests(to) {
@@ -166,11 +156,9 @@ impl Glide {
             && (goal[0] - self.goal[0]).abs() < 4.0
             && (worn() != Face::Scrapbook || goal == self.goal)
             && self.place == PLACE.get();
-        // Far away or gone for a while: open where the pointer is instead of flying there.
         if self.clear.at <= 0.02 || !near {
             let mid = b.y + b.height / 2.0;
             let start = match worn() {
-                // The light comes from the left.
                 Face::Cinema => [goal[0], goal[1], goal[0] + 60.0, goal[3]],
                 Face::Arcade | Face::Desktop => goal,
                 Face::Material | Face::Comic => {
@@ -214,11 +202,9 @@ impl Glide {
 pub struct Look {
     pub accent: Color,
     pub ink: Color,
-    /// A second, loud colour for the interfaces that have one.
     pub loud: Color,
     pub ground: Color,
     pub radius: f32,
-    /// The corners above and below, where the row lies in the end of a panel.
     pub ends: Option<(f32, f32)>,
 }
 
@@ -229,17 +215,14 @@ pub struct Hover<'a, M> {
     calm: bool,
 }
 impl<M> Hover<'_, M> {
-    /// The corners of the panel that the row lies in.
     pub fn ends(mut self, above: f32, below: f32) -> Self {
         self.look.ends = Some((above, below));
         self
     }
-    /// Keeps the content where it is, for rows with a control at their right edge.
     pub fn firm(mut self) -> Self {
         self.firm = true;
         self
     }
-    /// A click on the row itself does nothing, so it does not answer one either.
     pub fn calm(mut self, on: bool) -> Self {
         self.calm = on;
         self
@@ -267,11 +250,7 @@ fn clear(c: Color, a: f32) -> Color {
 fn plain(radius: impl Into<Radius>) -> Border {
     Border { radius: radius.into(), ..Border::default() }
 }
-/// The part of `all` that lies on `row`, with these corners above and below. Where the end of the
-/// highlight is only a little past the row its corners are divided between both rows, so they never
-/// jump from round to square.
 fn slice(all: Rectangle, row: Rectangle, (above, below): (f32, f32)) -> (Rectangle, Radius) {
-    // How far the edge has moved in at this distance from the end. Below zero the corners are cut.
     let inset = |round: f32, from: f32| {
         let m = round.abs();
         match m - from.max(0.0) {
@@ -303,7 +282,6 @@ fn slice(all: Rectangle, row: Rectangle, (above, below): (f32, f32)) -> (Rectang
     (part, radius)
 }
 
-/// Light around `x`, fading out to both sides.
 fn beam(b: Rectangle, x: f32, c: Color, edge: Color) -> Background {
     let at = ((x - b.x) / b.width.max(1.0)).clamp(0.05, 0.95);
     let g = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2));
@@ -311,7 +289,6 @@ fn beam(b: Rectangle, x: f32, c: Color, edge: Color) -> Background {
 }
 
 impl Look {
-    /// The light of the projector in Cinema. Its colour is the one that words take on in it.
     fn projected(&self, g: &Glide) -> shining::Light {
         let all = g.shape();
         let dark = crate::theme::luma(self.ground) < 0.3;
@@ -322,7 +299,6 @@ impl Look {
         };
         shining::Light {
             at: iced::Point::new(all.x + 5.0, all.center_y()),
-            // Words it does not reach stand a little in the dark.
             dim: if dark { 0.22 } else { 0.08 } * g.clear.at,
             wide: 5.0,
             spread: all.height * 0.0022,
@@ -342,7 +318,6 @@ impl Look {
             (own, own)
         })
     }
-    /// The part of the highlight that lies on the row `row`.
     fn draw(&self, r: &mut Renderer, row: Rectangle, g: &Glide, page: &Rectangle) {
         let all = g.shape();
         let inside = all.y >= row.y - 0.5 && all.y + all.height <= row.y + row.height + 0.5;
@@ -384,7 +359,6 @@ impl Look {
         match worn() {
             Face::Lithic => {
                 quad(r, part, plain(corners), clear(self.accent, 0.10 * k));
-                // It stops where a corner is cut away.
                 let (head, foot) = (corners.top_left.abs(), corners.bottom_left.abs());
                 let high = (part.height - head - foot).max(0.0);
                 let bar = Rectangle { y: part.y + head, height: high, ..bar(3.0) };
@@ -426,7 +400,6 @@ impl Look {
                 }
             }
             Face::Cosmos => {
-                // A star on the line below that follows the pointer and draws a tail behind it.
                 let (c, none) = (clear(self.accent, 0.13 * k), clear(self.accent, 0.0));
                 quad(r, b, plain(0.0), beam(b, g.x.at, c, none));
                 if g.goal[3] == row.y + row.height {
@@ -448,7 +421,6 @@ impl Look {
                         Rectangle { x: x - d / 2.0, y: u.y + 0.75 - d / 2.0, width: d, height: d };
                     let p = [9.0, (x - row.x) * 0.012, 0.3];
                     let inks = [clear(self.ink, k), clear(self.accent, k)];
-                    // The star stands half in the next row.
                     r.with_layer(at.expand(2.0), |r| {
                         super::scene::scene(super::scene::Kind::Star, &p, &inks).paint(r, at);
                     });
@@ -463,7 +435,6 @@ impl Look {
                 });
             }
             Face::Summit => {
-                // Somebody walks through the snow along its lower edge.
                 use super::scene::{scene, Kind};
                 let dark = crate::theme::luma(self.ground) < 0.3;
                 let inks = [
@@ -473,7 +444,6 @@ impl Look {
                 scene(Kind::Prints, &[k, g.x.at - b.x], &inks).round(widest).paint(r, b);
             }
             Face::Piano => {
-                // Strings are struck below the words, and they swing until they are still.
                 use super::scene::{scene, Kind};
                 let dark = crate::theme::luma(self.ground) < 0.3;
                 let inks = [
@@ -484,7 +454,6 @@ impl Look {
                 scene(Kind::Strings, &[k, g.x.at - b.x], &inks).round(widest).paint(r, b);
             }
             Face::Departures => {
-                // A long flap turns over below the words.
                 use super::scene::{scene, Kind};
                 let dark = crate::theme::luma(self.ground) < 0.3;
                 let back = if dark { 0.09 } else { 0.07 };
@@ -496,7 +465,6 @@ impl Look {
                 scene(Kind::Turned, &[k, g.x.at - b.x], &inks).round(widest).paint(r, b);
             }
             Face::Pool => {
-                // Water runs over the row from where the pointer is.
                 use super::scene::{scene, Kind};
                 let g_at = g.x.at;
                 let g = crate::face::basin(self.ground, self.ink, self.accent);
@@ -504,7 +472,6 @@ impl Look {
                 scene(Kind::Wash, &[g_at - b.x, k], &inks).round(widest).paint(r, b);
             }
             Face::Gallery => {
-                // A lamp follows the pointer along the row.
                 use super::scene::{scene, Kind};
                 let hall = crate::face::hall(self.ground, self.ink, self.accent);
                 let dark = crate::theme::luma(self.ground) < 0.3;
@@ -513,7 +480,6 @@ impl Look {
                 scene(Kind::Beam, &[g.x.at - b.x, k], &inks).paint(r, b);
             }
             Face::Mercury => {
-                // A drop runs along the left edge, from row to row.
                 use super::scene::{scene, Kind};
                 quad(r, part, plain(corners), clear(self.accent, 0.085 * k));
                 let at = Rectangle { x: b.x - 7.0, width: 22.0, ..b };
@@ -522,14 +488,12 @@ impl Look {
                     .paint(r, at);
             }
             Face::Dither => {
-                // Dots gather where the pointer is. They stay faint, so that everything can be read.
                 use super::scene::{scene, Kind};
                 let p = [g.x.at - b.x, k, 3.0, 260.0, 0.34, b.height / 2.0];
                 scene(Kind::Crowd, &p, &[clear(self.accent, 0.24)]).paint(r, b);
                 quad(r, bar(3.0), plain(0.0), clear(self.accent, k));
             }
             Face::Blueprint => {
-                // The cross of a drawing table: marks in the corners, and a hair where the pointer is.
                 quad(r, b, plain(0.0), clear(self.accent, 0.09 * k));
                 let (c, long) = (clear(self.accent, k), 15.0 * k.clamp(0.0, 1.0));
                 let mut line = |x: f32, y: f32, width: f32, height: f32, c: Color| {
@@ -550,7 +514,6 @@ impl Look {
                 }
             }
             Face::Cards => {
-                // The outline of a card: a line inside its edge, and a pip in two corners.
                 use super::scene::{scene, Kind};
                 quad(r, part, plain(corners), clear(self.accent, 0.1 * k));
                 let inner = b.shrink(4.0);
@@ -571,8 +534,6 @@ impl Look {
                 pip(inner.x + end.x, inner.y + end.y, std::f32::consts::PI);
             }
             Face::Prix => {
-                // A plate that leans forward, with its front in full colour. It stays narrow at both
-                // ends, or it runs into the text of a row.
                 use super::scene::{scene, Kind};
                 let lean = (b.height * 0.24).min(8.0);
                 let back = clear(self.accent, 0.15 * k);
@@ -581,14 +542,12 @@ impl Look {
                     let area = Rectangle { x: b.x + x, width: wide + lean, ..b };
                     scene(Kind::Slant, &[lean], &[clear(self.accent, a * k)]).paint(r, area);
                 };
-                // The air behind it catches up while it comes in.
                 let late = 9.0 * (1.0 - k.min(1.0));
                 bar(b.width - lean - 4.0, 4.0, 1.0);
                 bar(late, 2.0, 0.6);
                 bar(late * 2.0 + 4.0, 1.5, 0.35);
             }
             Face::Chrono => {
-                // Minutes along the lower edge, which rise around the hand under the pointer.
                 let far = clear(self.accent, 0.03 * k);
                 quad(r, part, plain(corners), beam(b, g.x.at, clear(self.accent, 0.15 * k), far));
                 if g.goal[3] == row.y + row.height {
@@ -620,8 +579,6 @@ impl Look {
                 }
             }
             Face::Cinema => {
-                // The projector stands at the left end of the row and shines behind the words, as
-                // far as the pointer is.
                 use super::scene::{scene, Kind};
                 let dark = crate::theme::luma(self.ground) < 0.3;
                 let far = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
@@ -644,8 +601,6 @@ impl Look {
                 }
             }
             Face::Deco => {
-                // A spotlight on the row. A line of gold runs from it to both ends, and a diamond
-                // with each.
                 let none = clear(self.accent, 0.0);
                 quad(r, b, plain(0.0), beam(b, g.x.at, clear(self.accent, 0.2 * k), none));
                 if g.goal[3] == row.y + row.height {
@@ -667,10 +622,8 @@ impl Look {
                     });
                 }
             }
-            // Every row has its own stroke of the marker, see `Hover::draw`.
             Face::Scrapbook => {}
             Face::Metro => {
-                // A line below, and a station on it that follows the pointer.
                 quad(r, b, plain(0.0), clear(self.ink, 0.06 * k));
                 if g.goal[3] == row.y + row.height {
                     let (u, d) = (under(5.0), 15.0);
@@ -689,7 +642,6 @@ impl Look {
             }
         }
     }
-    /// How far the content moves aside for the highlight.
     fn aside(&self) -> f32 {
         match worn() {
             Face::Minimal => 10.0,
@@ -754,7 +706,6 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             if more && b.intersects(viewport) {
                 shell.request_redraw();
             } else if s.over && worn() == Face::Cinema && !still() {
-                // The dust floats on.
                 shell.request_redraw_at(*now + crate::ui::viz::PACE);
             }
         } else if here.is_some() != s.over
@@ -822,7 +773,6 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
                     (b.x, b.width)
                 }
             });
-            // It is swiped out from the pointer to both ends, and fades when the pointer leaves.
             let tall = (b.height - 8.0).min(44.0);
             let area = Rectangle { x, y: b.center_y() - tall / 2.0, width: wide, height: tall };
             let dark = crate::theme::luma(self.look.ground) < 0.3;
@@ -843,8 +793,6 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             Some(light) => shining::lit(light, draw),
             None => draw(),
         };
-        // Pictures are drawn after all plain surfaces of a layer. In a layer of its own the row keeps
-        // its buttons in front of the highlight.
         let here = GLIDE.with_borrow(|g| g.is_on(&layout.bounds()));
         let above = !solid && (here || worn() == Face::Scrapbook && k > 0.0);
         let content = |r: &mut Renderer| {
@@ -895,8 +843,6 @@ impl<'a, M: 'a> From<Hover<'a, M>> for Element<'a, M> {
     }
 }
 
-/// Two things in one place: `rest` rolls out and `hot` rolls in while the row around them is under
-/// the pointer.
 pub struct Swap<'a, M> {
     rest: Element<'a, M>,
     hot: Element<'a, M>,
@@ -964,8 +910,6 @@ impl<M> Widget<M, Theme, Renderer> for Swap<'_, M> {
     }
 }
 
-/// Words over several lines that change colour on a selected row, as a `label` does by itself.
-/// The text inside must not have a colour of its own.
 pub struct Words<'a, M> {
     text: Element<'a, M>,
     color: Color,
@@ -1072,7 +1016,6 @@ mod tests {
         for round in [18.0, -8.0] {
             let at = |y: f32| Rectangle { y, ..row(0.0) };
             assert_eq!(slice(at(0.0), row(0.0), (round, round)).1, Radius::from(round));
-            // From one row to the next in small steps.
             let mut last = slice(at(0.0), row(0.0), (round, round));
             for i in 1..=1520 {
                 let y = i as f32 / 40.0;

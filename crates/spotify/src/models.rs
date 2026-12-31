@@ -1,11 +1,4 @@
-//! Domain types for the Spotify provider.
-//!
-//! Lifted verbatim from nolight132/sonora `crates/music/src/models.rs`, trimmed to the types the
-//! Spotify code actually produces. The only behavioural change: [`Lyrics::plain`] no longer
-//! romanizes (Sonora pulled in kakasi/deunicode for that); the `romanized` fields remain in the
-//! shapes so serialization matches, they are simply never populated here.
-//!
-//! See `README.md` for how these map onto `duskytunes_core::innertube` (`SongItem`-like) shapes.
+//! Adapted from nolight132/sonora `crates/music/src/models.rs` (GPL-3.0-or-later).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -216,8 +209,6 @@ pub enum Lyrics {
 }
 
 impl Lyrics {
-    /// Unsynced lyrics. Duskytunes does not romanize (Sonora did, via kakasi); `romanized` stays
-    /// `None` so daemon-side serialization keeps the same shape.
     pub fn plain(text: impl Into<String>) -> Self {
         Self::Plain { text: text.into(), romanized: None }
     }

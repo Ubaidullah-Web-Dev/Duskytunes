@@ -1,10 +1,3 @@
-//! Every socket method. Names, parameter keys and result shapes are the Tauri commands'
-//! (`src-tauri/src/commands.rs`); parameter objects use the same camelCase keys the Svelte
-//! `ui/src/lib/api.ts` sends. The bodies here are ports of those command bodies: the seams that
-//! needed Tauri (native file/folder dialogs) take an explicit `path` over the socket instead, and
-//! the ones that only used the `AppHandle` for asset-scope allow-listing drop it (the daemon serves
-//! no webview assets). Plus the control methods `hello`, `subscribe`, `quit` and `sign_in`.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -41,7 +34,6 @@ fn arg<T: DeserializeOwned>(params: &Value, key: &str) -> Result<T, ErrorBody> {
         .map_err(|e| ErrorBody { code: "bad_params".into(), message: format!("{key}: {e}") })
 }
 
-/// Like [`arg`] but for a field the caller may legitimately omit or blank.
 fn opt_arg<T: DeserializeOwned>(params: &Value, key: &str) -> Option<T> {
     serde_json::from_value(params.get(key).cloned().unwrap_or(Value::Null)).ok()
 }
@@ -58,35 +50,22 @@ fn null() -> Result<Value, ErrorBody> {
     Ok(Value::Null)
 }
 
-// --- Spotify routing --------------------------------------------------------------------------
-
-/// Guards the sign-in flow so two OAuth attempts never run at once (it is fire-and-forget).
 static SPOTIFY_SIGNING_IN: AtomicBool = AtomicBool::new(false);
-/// The authorization URL of the flow in progress, so a repeat `spotify_sign_in` (the user clicked
-/// again because the browser never opened, or closed it) reopens the same page instead of
-/// answering "started" and doing nothing visible.
 static SPOTIFY_AUTH_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-/// One `client.liked` page (mirrors the crate's private `LIKED_PAGE`); the liked-songs view pages
-/// until a batch comes back short.
 const SPOTIFY_LIKED_PAGE: usize = 100;
 
-/// Resets [`SPOTIFY_SIGNING_IN`] whenever the spawned flow ends — success, failure or panic.
 struct SignInGuard;
 impl Drop for SignInGuard {
     fn drop(&mut self) {
         SPOTIFY_SIGNING_IN.store(false, Ordering::SeqCst);
-        *SPOTIFY_AUTH_URL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *SPOTIFY_AUTH_URL.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 }
 
-/// Guards the SoundCloud browser-import flow so two watchers never run at once.
 static SC_SIGNING_IN: AtomicBool = AtomicBool::new(false);
-/// How often the browser-import watcher re-reads the browser cookie stores, and how long the
-/// user gets to finish signing in there before the flow gives up.
 const SC_SIGN_IN_POLL_SECS: u64 = 2;
 const SC_SIGN_IN_TIMEOUT_SECS: u64 = 5 * 60;
 
-/// Resets [`SC_SIGNING_IN`] whenever the capture flow ends — success, failure or panic.
 struct SoundcloudSignInGuard;
 impl Drop for SoundcloudSignInGuard {
     fn drop(&mut self) {
@@ -94,7 +73,6 @@ impl Drop for SoundcloudSignInGuard {
     }
 }
 
-/// The same one-at-a-time latch for the TIDAL device flow: a live code is useless twice over.
 static TIDAL_SIGNING_IN: AtomicBool = AtomicBool::new(false);
 
 struct TidalSignInGuard;
@@ -104,8 +82,6 @@ impl Drop for TidalSignInGuard {
     }
 }
 
-/// Finish a SoundCloud sign-in from an imported session: prove the bearer against /me before
-/// persisting it, and carry the account name back for the status line.
 async fn complete_soundcloud_sign_in(
     st: &Arc<AppState>,
     mut auth: duskytunes_soundcloud::SoundcloudAuth,
@@ -131,22 +107,17 @@ async fn complete_soundcloud_sign_in(
     }
 }
 
-/// Persist (or forget) the SoundCloud OAuth blob under the daemon-only settings key. The
-/// crate's rotate hook writes the same key on every refresh; this writes it at sign-in and
-/// sign-out, the two moments the lifetime changes.
 fn persist_soundcloud_auth(
     st: &Arc<AppState>,
     auth: Option<&duskytunes_soundcloud::SoundcloudAuth>,
 ) {
-    match auth.map(|a| serde_json::to_string(a)) {
+    match auth.map(serde_json::to_string) {
         Some(Ok(json)) => st.db.set_setting(duskytunes_core::state::SOUNDCLOUD_AUTH_KEY, &json),
         Some(Err(e)) => tracing::error!(error = %e, "soundcloud: cannot serialize auth"),
         None => st.db.delete_setting(duskytunes_core::state::SOUNDCLOUD_AUTH_KEY),
     }
 }
 
-/// The `{signedIn, name}` block for `soundcloud_status` and the subscribe snapshot. A stored
-/// token that never verified reads as signed out (the blob only persists after a /me proof).
 fn soundcloud_status_json(st: &Arc<AppState>) -> Value {
     match st.soundcloud.auth() {
         Some(auth) => json!({ "signedIn": true, "name": auth.username }),
@@ -154,7 +125,6 @@ fn soundcloud_status_json(st: &Arc<AppState>) -> Value {
     }
 }
 
-/// A Spotify crate error as the daemon's error body.
 fn spotify_err(e: impl ToString) -> ErrorBody {
     ErrorBody { code: "spotify".into(), message: e.to_string() }
 }
@@ -164,12 +134,10 @@ fn soloist_err(e: impl ToString) -> ErrorBody {
     ErrorBody { code: "soloist".into(), message: e.to_string() }
 }
 
-/// The error a by-prefix Spotify command returns when no session is signed in.
 fn spotify_signed_out() -> ErrorBody {
     ErrorBody { code: "spotify_signed_out".into(), message: "Sign in to Spotify".into() }
 }
 
-/// A SoundCloud crate error as the daemon's error body.
 fn soundcloud_err(e: impl ToString) -> ErrorBody {
     ErrorBody { code: "soundcloud".into(), message: e.to_string() }
 }
@@ -189,7 +157,6 @@ impl Dispatch for Methods {
             }
         }
         match method {
-            // --- control methods -------------------------------------------------------------
             "hello" => {
                 ok(json!({ "protocol": PROTOCOL_VERSION, "daemon": env!("CARGO_PKG_VERSION") }))
             }
@@ -228,12 +195,10 @@ impl Dispatch for Methods {
                 null()
             }
             "show" => {
-                // Raise a subscribed client's window, or launch the client when none is listening.
                 crate::tray::show(&conn.sink);
                 null()
             }
 
-            // --- search ----------------------------------------------------------------------
             "search" => ok(st.search(&arg::<String>(&params, "query")?).await.map_err(err)?),
             "search_page" => {
                 let query = arg::<String>(&params, "query")?;
@@ -269,7 +234,6 @@ impl Dispatch for Methods {
                     ok(st.search_all(&query).await.map_err(err)?)
                 }
             }
-            // Only YouTube finishes what you type; the other sources have no such request.
             "search_suggestions" => {
                 let query = arg::<String>(&params, "query")?;
                 if st.spotify.browsing_tidal()
@@ -308,7 +272,6 @@ impl Dispatch for Methods {
                 ok(st.search_cards_more(&arg::<String>(&params, "token")?).await.map_err(err)?)
             }
 
-            // --- playback / queue ------------------------------------------------------------
             "play" => {
                 st.clone().play_song(arg(&params, "item")?).await;
                 null()
@@ -405,7 +368,6 @@ impl Dispatch for Methods {
             "get_queue" => ok(st.queue_snapshot().await),
             "get_playback" => ok(st.playback_snapshot().await),
 
-            // --- settings --------------------------------------------------------------------
             "get_settings" => ok(st.settings_snapshot()),
             "discord_status" => ok(st.discord_status()),
             "set_setting" => {
@@ -422,7 +384,7 @@ impl Dispatch for Methods {
             }
             "get_stream_clients" => {
                 let mut v = vec![innertube::MAIN_CLIENT.to_string()];
-                v.extend(innertube::STREAM_FALLBACK_ORDER.iter().map(|s| s.to_string()));
+                v.extend(innertube::STREAM_FALLBACK_ORDER.iter().map(ToString::to_string));
                 for key in innertube::UPLOAD_FALLBACK_ORDER {
                     if !v.iter().any(|s| s == key) {
                         v.push(key.to_string());
@@ -436,7 +398,6 @@ impl Dispatch for Methods {
                 ok(json!({ "visitorDataRefreshed": refreshed }))
             }
 
-            // --- auth ------------------------------------------------------------------------
             "get_account" => ok(st.account_snapshot()),
             "get_account_identities" => ok(st.account_identities().await.map_err(err)?),
             "switch_account" => ok(st
@@ -448,7 +409,6 @@ impl Dispatch for Methods {
                 null()
             }
 
-            // --- provider + Spotify auth -----------------------------------------------------
             "set_provider" => {
                 let provider = arg::<String>(&params, "provider")?;
                 let selected = Provider::parse(&provider)
@@ -460,7 +420,6 @@ impl Dispatch for Methods {
             }
             "get_provider" => ok(json!({ "provider": st.spotify.selected().as_str() })),
             "spotify_status" => ok(spotify_status_json(st).await),
-            // --- Soloist trial bridge (opt-in; does not touch the MPV player) ----------------
             "soloist_status" => {
                 let bridge = duskytunes_core::soloist::SoloistBridge::discover();
                 match bridge.status().await {
@@ -501,7 +460,7 @@ impl Dispatch for Methods {
                 };
                 match serde_json::to_string(&creds) {
                     Ok(json) => {
-                        st.db.set_setting(duskytunes_core::state::TIDAL_CREDENTIALS_KEY, &json)
+                        st.db.set_setting(duskytunes_core::state::TIDAL_CREDENTIALS_KEY, &json);
                     }
                     Err(e) => tracing::error!(error = %e, "tidal: cannot serialize credentials"),
                 }
@@ -513,8 +472,10 @@ impl Dispatch for Methods {
                     .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                     .is_err()
                 {
-                    // A flow is already waiting on the browser: hand the same URL out again.
-                    let url = SPOTIFY_AUTH_URL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let url = SPOTIFY_AUTH_URL
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .clone();
                     if let Some(url) = url {
                         st.emit("spotify-auth", json!({ "state": "url", "url": url }));
                     }
@@ -527,7 +488,9 @@ impl Dispatch for Methods {
                     let result = task
                         .spotify
                         .sign_in(move |url| {
-                            *SPOTIFY_AUTH_URL.lock().unwrap_or_else(|e| e.into_inner()) =
+                            *SPOTIFY_AUTH_URL
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
                                 Some(url.clone());
                             emitter.emit("spotify-auth", json!({ "state": "url", "url": url }));
                         })
@@ -560,16 +523,9 @@ impl Dispatch for Methods {
                 ok(json!({ "signedIn": false }))
             }
 
-            // --- browse / library ------------------------------------------------------------
             "get_home" => {
-                // The merged home: YouTube Music is the spine (the default source, signed in
-                // or not), and every signed-in provider contributes its own shelves to the
-                // same page. A YouTube chip filter narrows the YouTube feed alone — the other
-                // providers have no equivalent filter — so a filtered page is YouTube-only.
                 let params = arg::<Option<String>>(&params, "params")?;
                 if st.spotify.browsing_tidal() {
-                    // TIDAL has no guest catalogue and no chip filter, so its home is its own
-                    // collection whatever the caller asked for.
                     return tidal_home(st).await;
                 }
                 match params.as_deref() {
@@ -578,8 +534,6 @@ impl Dispatch for Methods {
                 }
             }
             "get_home_more" => {
-                // The merged page's continuation is always the YouTube spine's: the provider
-                // shelves that ride with it are finite rows, not paged feeds.
                 ok(st.home_more(&arg::<String>(&params, "token")?).await.map_err(err)?)
             }
             "get_library" => {
@@ -667,7 +621,6 @@ impl Dispatch for Methods {
                 .await
                 .map_err(err)?),
 
-            // --- local music (dialogs replaced by an explicit `path`) ------------------------
             "get_local_library" => ok(scan_local(st).await.map_err(err)?),
             "add_local_folder" => {
                 let path = canonical_music_folder(&arg::<String>(&params, "path")?).map_err(err)?;
@@ -679,7 +632,6 @@ impl Dispatch for Methods {
                 ok(scan_local(st).await.map_err(err)?)
             }
 
-            // --- playback of collections -----------------------------------------------------
             "play_playlist" => {
                 let items = arg::<Vec<SongItem>>(&params, "items")?;
                 let start = arg::<Option<usize>>(&params, "start")?;
@@ -718,18 +670,15 @@ impl Dispatch for Methods {
                 null()
             }
 
-            // --- portable playlist transfer (dialogs replaced by an explicit `path`) ---------
             "export_playlist_file" => export_playlist_file(&params),
             "import_playlist_file" => import_playlist_file(&params),
 
-            // --- write actions ---------------------------------------------------------------
             "rate" => {
                 let video_id = arg::<String>(&params, "videoId")?;
                 let rating = arg::<Rating>(&params, "rating")?;
                 if matches!(rating, Rating::Like)
                     && st.db.get_setting("download_liked").as_deref() == Some("true")
                 {
-                    // What cannot be downloaded (live radio, a Spotify stream) is liked all the same.
                     if let Some(i) = st.queued_item(&video_id).await {
                         let entry = crate::downloads::CollectionEntry {
                             video_id: i.video_id,
@@ -752,8 +701,6 @@ impl Dispatch for Methods {
                         .map_err(spotify_err)?;
                     return null();
                 }
-                // No YouTube rating to set (a guest, a SoundCloud or local track): the heart
-                // lands in the device's Liked Songs instead, which the library lists.
                 let no_youtube = radio::is_radio_id(&video_id)
                     || local::is_local_song(&video_id)
                     || is_sc_id(&video_id)
@@ -924,7 +871,6 @@ impl Dispatch for Methods {
                 null()
             }
 
-            // --- Listen Together -------------------------------------------------------------
             "lt_get_state" => ok(st.lt.snapshot().await),
             "lt_set_server_url" => {
                 let url = normalize_lt_server_url(&arg::<String>(&params, "url")?).map_err(err)?;
@@ -981,7 +927,6 @@ impl Dispatch for Methods {
                 null()
             }
 
-            // --- lyrics + misc ---------------------------------------------------------------
             "get_lyrics" => {
                 let video_id = arg::<String>(&params, "videoId")?;
                 let source = arg::<Option<String>>(&params, "source")?;
@@ -1011,7 +956,6 @@ impl Dispatch for Methods {
                 .await;
                 ok(duskytunes_core::romanize::for_client(st, lyrics).await)
             }
-            // Whether the song has a music video (`has_video`), and where its picture is.
             "has_video" | "get_video" | "get_video_times" => {
                 let wanted = duskytunes_core::video::Wanted {
                     video_id: arg::<String>(&params, "videoId")?,
@@ -1046,7 +990,6 @@ impl Dispatch for Methods {
             }
             "lastfm_status" => ok(duskytunes_core::lastfm::status(st)),
 
-            // --- downloads -------------------------------------------------------------------
             "get_download_settings" => ok(self.downloads.settings()),
             "set_download_settings" => {
                 ok(self.downloads.set_settings(arg(&params, "settings")?).map_err(err)?)
@@ -1080,7 +1023,6 @@ impl Dispatch for Methods {
                 ok(self.downloads.retry(&arg::<String>(&params, "id")?).map_err(err)?)
             }
             "soundcloud_sign_in" => {
-                // One flow at a time; a second click is a no-op while the window is open.
                 if SC_SIGNING_IN
                     .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                     .is_err()
@@ -1090,7 +1032,6 @@ impl Dispatch for Methods {
                 let task = st.clone();
                 tokio::spawn(async move {
                     let _guard = SoundcloudSignInGuard;
-                    // Already signed in in the browser? Import it right now — no round trip.
                     if let Some(auth) = tokio::task::spawn_blocking(crate::browser_auth::import_any)
                         .await
                         .ok()
@@ -1142,8 +1083,6 @@ impl Dispatch for Methods {
                 ok(json!({ "started": true }))
             }
             "tidal_sign_in" => {
-                // The device flow: TIDAL shows the user a short code, the daemon polls until it is
-                // approved. One flow at a time, so a second click while a code is live is a no-op.
                 if TIDAL_SIGNING_IN
                     .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                     .is_err()
@@ -1177,9 +1116,6 @@ impl Dispatch for Methods {
                         tokio::time::sleep(std::time::Duration::from_secs(login.interval)).await;
                         match task.tidal.device_poll(&login.device_code).await {
                             Ok(auth) => {
-                                // The token response names the account by its login, which is an
-                                // email. Ask once for the profile name so the status line can
-                                // show it; an account without one keeps the email.
                                 let auth = match task.tidal.load_profile_name().await {
                                     Ok(filled) => filled,
                                     Err(e) => {
@@ -1213,8 +1149,6 @@ impl Dispatch for Methods {
                                     return;
                                 }
                             }
-                            // TIDAL declares the code dead on its own schedule as well as ours,
-                            // and that is the same answer to the user, not a failure.
                             Err(duskytunes_tidal::Error::LoginExpired) => {
                                 task.emit(
                                     "tidal-auth",
@@ -1268,7 +1202,6 @@ impl Dispatch for Methods {
                 null()
             }
 
-            // --- diagnostics ---------------------------------------------------------------
             "get_logs" => {
                 let level =
                     arg::<Option<String>>(&params, "level")?.unwrap_or_else(|| "warn".into());
@@ -1279,8 +1212,6 @@ impl Dispatch for Methods {
                 Ok(crate::diagnostics::snapshot(&level, &source, &query, limit))
             }
             "log_client_error" => {
-                // The client's own failures (including ones it buffered while the daemon was
-                // down) join the same record, tagged `client` so the UI can filter them apart.
                 let message = arg::<String>(&params, "message")?;
                 let target =
                     arg::<Option<String>>(&params, "target")?.unwrap_or_else(|| "client".into());
@@ -1295,7 +1226,6 @@ impl Dispatch for Methods {
                 null()
             }
 
-            // --- client-side / not ported ----------------------------------------------------
             "frontend_ready" | "open_mini" | "close_mini" | "login_webview" => Err(ErrorBody {
                 code: "client_side".into(),
                 message: format!("{method} is handled by the client"),
@@ -1310,10 +1240,6 @@ impl Dispatch for Methods {
     }
 }
 
-// --- Spotify command bodies -------------------------------------------------------------------
-
-/// The `{signedIn, stored, name, premium}` block for `spotify_status` and the subscribe snapshot.
-/// A free account browses here; its songs play from their match on YouTube Music.
 async fn spotify_status_json(st: &Arc<AppState>) -> Value {
     let signed_in = st.spotify.status().await;
     let name = if signed_in { spotify_name(st).await } else { None };
@@ -1326,7 +1252,6 @@ async fn spotify_status_json(st: &Arc<AppState>) -> Value {
     })
 }
 
-/// The signed-in profile's display name, fetched fresh. `None` when signed out or unreachable.
 async fn spotify_name(st: &Arc<AppState>) -> Option<String> {
     let client = st.spotify.client().await?;
     client.profile().await.ok().map(|profile| profile.display_name)
@@ -1374,7 +1299,6 @@ async fn spotify_library_artists(st: &Arc<AppState>) -> Result<Value, ErrorBody>
     ok(artists.iter().map(spotify_bridge::saved_artist_to_card).collect::<Vec<_>>())
 }
 
-/// `spotify:playlist:liked` pages every saved track; any other id is a real Spotify playlist.
 async fn spotify_playlist(
     st: &Arc<AppState>,
     pid: &str,
@@ -1413,8 +1337,6 @@ async fn spotify_artist(st: &Arc<AppState>, id: &str) -> Result<Value, ErrorBody
     ok(spotify_bridge::artist_page(id, &artist))
 }
 
-/// Rename / set-public for a Spotify playlist. Description is dropped (the crate has no setter);
-/// the liked-songs view is not editable.
 async fn spotify_edit_playlist(
     st: &Arc<AppState>,
     params: &Value,
@@ -1438,17 +1360,6 @@ async fn spotify_edit_playlist(
     null()
 }
 
-// --- SoundCloud command bodies ----------------------------------------------------------------
-
-/// The merged Home: YouTube Music's own feed (works signed out — the default), with the
-/// signed-in providers' shelves woven in. Spotify contributes its made-for-you rows whenever
-/// a Premium session exists; a signed-in SoundCloud contributes its personal rows (playlists,
-/// likes, following) ahead of its discover rows. Every shelf is the same HomePage `Section`
-/// shape, and every card id (`spotify:…`, `sc:…`) already round-trips through the by-prefix
-/// dispatch in get_playlist/get_album/get_artist, so the client renders and navigates the
-/// mix without knowing where each row came from. One provider failing never blanks the
-/// page: its shelves are simply absent, and so is a dead YouTube spine — offline, the merged
-/// home still shows what the signed-in providers hold.
 async fn home_merged(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     let mut spine = st.home(None).await.unwrap_or(innertube::HomePage {
         chips: Vec::new(),
@@ -1457,14 +1368,10 @@ async fn home_merged(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     });
     let mut extra: Vec<innertube::Section> = Vec::new();
 
-    // SoundCloud: personal shelves first when signed in, then the discover rows everyone gets.
     if let Some(mut sc) = soundcloud_home_sections(st).await {
         extra.append(&mut sc);
     }
 
-    // Spotify: whenever a Premium session exists — the merged home aggregates every
-    // signed-in provider, regardless of which catalogue the selector points at for
-    // Library/Search. A session that died since startup recovers once from the cache.
     if let Some(client) = st.spotify.client().await {
         if let Ok(feed) = client.home().await {
             extra.extend(spotify_bridge::home_page(&feed).sections);
@@ -1472,18 +1379,12 @@ async fn home_merged(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     }
 
     if !extra.is_empty() {
-        // Provider rows lead when YouTube itself has nothing to show (a signed-out first run
-        // with a dead spine); otherwise they follow the spine's opening rows so the default
-        // experience is unchanged.
         let at = spine.sections.len().min(3);
         spine.sections.splice(at..at, extra);
     }
     ok(spine)
 }
 
-/// SoundCloud's contribution to the merged home: the signed-in account's own rows first
-/// (playlists / likes / following), then the public discover shelves. A dead token clears
-/// itself so the personal rows stop demanding re-auth on every open.
 async fn soundcloud_home_sections(st: &Arc<AppState>) -> Option<Vec<innertube::Section>> {
     let mut sections = Vec::new();
     if st.soundcloud.signed_in() {
@@ -1495,15 +1396,12 @@ async fn soundcloud_home_sections(st: &Arc<AppState>) -> Option<Vec<innertube::S
             (Ok(playlists), Ok(likes), Ok(followings)) => {
                 sections = soundcloud_bridge::personal_home(&playlists, &likes, &followings);
             }
-            // A 401/403 from the personal calls means the session is gone, not thin: forget
-            // it and say so, exactly like the Spotify restore_failed announcement. Any other
-            // error (a network blip) keeps the token — clearing it would turn one failed
-            // page load into a sign-out.
+            // A 401/403 from the personal calls means the session is gone, not thin: forget it and say so,
+            // exactly like the Spotify restore_failed announcement.
             (a, b, c) => {
                 let is_dead = |e: &duskytunes_soundcloud::Error| {
                     matches!(e, duskytunes_soundcloud::Error::Api { status: 401 | 403, .. })
                 };
-                // The three calls differ in payload type, so test their errors one by one.
                 let dead = a.as_ref().err().is_some_and(is_dead)
                     || b.as_ref().err().is_some_and(is_dead)
                     || c.as_ref().err().is_some_and(is_dead);
@@ -1527,8 +1425,6 @@ async fn soundcloud_home_sections(st: &Arc<AppState>) -> Option<Vec<innertube::S
             sections.extend(soundcloud_bridge::discover_home(&selections).sections);
             Some(sections)
         }
-        // Discover is public; failing it is a network problem, and the personal rows (if any)
-        // still ride.
         Err(_) if !sections.is_empty() => Some(sections),
         Err(_) => None,
     }
@@ -1571,8 +1467,6 @@ async fn soundcloud_system_playlist(
     ok(soundcloud_bridge::system_playlist_page(&detail))
 }
 
-/// The Orange/SoundCloud artist page: the user profile plus their tracks, albums, playlists and
-/// likes, fetched concurrently. A missing sub-list degrades to empty rather than failing the page.
 async fn soundcloud_artist(st: &Arc<AppState>, id: u64) -> Result<Value, ErrorBody> {
     let sc = &st.soundcloud;
     let user = sc.user(id).await.map_err(soundcloud_err)?;
@@ -1593,14 +1487,11 @@ async fn soundcloud_artist(st: &Arc<AppState>, id: u64) -> Result<Value, ErrorBo
     ok(page)
 }
 
-/// The waveform for a SoundCloud track: 240 peak samples (0..=100) for the seek bar.
 async fn soundcloud_waveform(st: &Arc<AppState>, id: u64) -> Result<Value, ErrorBody> {
     let track = st.soundcloud.track(id).await.map_err(soundcloud_err)?;
     let samples = st.soundcloud.waveform(&track).await.map_err(soundcloud_err)?;
     ok(json!({ "samples": samples }))
 }
-
-// --- ported command bodies that are too large for a match arm ---------------------------------
 
 fn set_setting(st: &Arc<AppState>, params: &Value) -> Result<Value, ErrorBody> {
     let key = arg::<String>(params, "key")?;
@@ -1609,8 +1500,6 @@ fn set_setting(st: &Arc<AppState>, params: &Value) -> Result<Value, ErrorBody> {
         return Err(err(format!("unknown setting: {key}")));
     }
     let value = normalize_ui_setting(&key, &value).map_err(err)?;
-    // Autostart is an OS/desktop-file concern the daemon does not manage; it persists the value
-    // like any other so the setting round-trips, but performs no launcher registration.
     if key == "discord_presence_name" {
         let name = duskytunes_core::discord::normalize_presence_name(&value).map_err(err)?;
         st.db.set_setting(&key, &name);
@@ -1627,8 +1516,6 @@ fn set_setting(st: &Arc<AppState>, params: &Value) -> Result<Value, ErrorBody> {
     if key == "lyrics_boidu" {
         st.db.clear_lyrics_cache();
     }
-    // Romanization is added on the way out of get_lyrics, so open lyrics views refetch (from the
-    // cache) to show or drop the reading without waiting for the next track.
     if key == "lyrics_romanize" {
         st.emit("lyrics-changed", json!({}));
     }
@@ -1651,7 +1538,6 @@ async fn get_library(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     ok(items)
 }
 
-/// The playlists that live on this computer: those that make themselves, then the user's.
 pub(crate) fn own_playlists(st: &Arc<AppState>) -> Vec<BrowseItem> {
     let often = on_repeat_songs(st);
     let mut items = vec![
@@ -1682,8 +1568,6 @@ async fn get_playlist(st: &Arc<AppState>, params: &Value) -> Result<Value, Error
         return soundcloud_playlist(st, pid).await;
     }
     if is_local_playlist_id(&id) {
-        // Liked Songs exists from the first read, so the library's Songs tab renders empty
-        // rather than erroring before the first heart.
         if id == LIKED_SONGS_ID && st.db.local_playlist(&id).is_none() {
             st.db
                 .create_local_playlist(LIKED_SONGS_ID, LIKED_SONGS_TITLE)
@@ -1825,8 +1709,6 @@ async fn edit_playlist_details(st: &Arc<AppState>, params: &Value) -> Result<Val
     null()
 }
 
-/// What the UI needs to draw after a cover changed: where the local copy is, and (on a removal)
-/// the thumbnail YouTube rebuilt in its place.
 #[derive(serde::Serialize)]
 struct CoverResult {
     cover: Option<String>,
@@ -1864,8 +1746,6 @@ async fn set_playlist_cover(st: &Arc<AppState>, params: &Value) -> Result<Value,
         if let Some(old) = stored {
             let _ = std::fs::remove_file(old);
         }
-        // Device playlists never had a YouTube copy to fall back on; hand back the automatic
-        // collage/first-cover so the UI redraws the default the instant the override is removed.
         let thumbnail = if is_local_playlist_id(&playlist_id) {
             thumbnail.or_else(|| local_playlist_artwork(st, &playlist_id))
         } else {
@@ -1875,8 +1755,6 @@ async fn set_playlist_cover(st: &Arc<AppState>, params: &Value) -> Result<Value,
         return ok(CoverResult { cover: None, thumbnail });
     }
 
-    // The renderer never supplies a filesystem path in the Tauri app; over the socket the client
-    // has already run its own picker and hands us the chosen file.
     let src = std::path::PathBuf::from(arg::<String>(params, "path")?);
     let ext = src.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     if !matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
@@ -1971,8 +1849,6 @@ fn import_playlist_file(params: &Value) -> Result<Value, ErrorBody> {
     transfer.items = transfer.items.into_iter().map(plain_song).collect();
     ok(json!({ "title": transfer.title, "items": transfer.items }))
 }
-
-// --- ported private helpers ------------------------------------------------------------------
 
 fn metadata_client(state: &Arc<AppState>) -> Result<&YouTubeClient, String> {
     state.clients.get(innertube::METADATA_CLIENT).ok_or_else(|| "metadata client missing".into())
@@ -2072,15 +1948,8 @@ fn smart_playlist_page(title: &str, subtitle: String, items: Vec<SongItem>) -> P
     }
 }
 
-/// The client-only marker that packs a device playlist's four-cover mosaic into one thumbnail
-/// string. The shared native client (`crates/duskytunes-ui/src/art.rs`) splits on this prefix and renders the JSON array as a
-/// 2x2 grid; it is never a real URL, never sent to a provider, and never fetched over the network.
 const COLLAGE_PREFIX: &str = "duskytunes-collage:";
 
-/// Automatic artwork for a device playlist from its songs' thumbnails, taken in playlist order.
-/// Exactly four distinct non-empty covers become a 2x2 collage marker; one to three collapse to
-/// the first cover; none yields nothing. This is the single selection rule shared by the library
-/// card and the playlist page.
 fn auto_playlist_artwork<I, S>(thumbnails: I) -> Option<String>
 where
     I: IntoIterator<Item = S>,
@@ -2104,8 +1973,6 @@ where
     }
 }
 
-/// [`auto_playlist_artwork`] for a stored device playlist, read straight from the database so a
-/// card or a cover reset reflects the current tracks without deserializing every song.
 fn local_playlist_artwork(state: &Arc<AppState>, id: &str) -> Option<String> {
     auto_playlist_artwork(state.db.local_playlist_track_thumbnails(id))
 }
@@ -2176,8 +2043,6 @@ fn custom_cover(state: &Arc<AppState>, playlist_id: &str) -> Option<String> {
     std::path::Path::new(&path).is_file().then_some(path)
 }
 
-/// Push a just-saved cover on to YouTube Music behind the caller's back (the local copy is already
-/// the answer). A failure is a `cover-error` event, not a rollback.
 fn sync_cover(state: &Arc<AppState>, playlist_id: &str, path: String) {
     if is_smart_playlist_id(playlist_id)
         || is_local_playlist_id(playlist_id)
@@ -2226,8 +2091,6 @@ async fn clear_cover_on_youtube(
 async fn scan_local(state: &Arc<AppState>) -> Result<local::LocalLibrary, String> {
     let covers = local::covers_dir(&state.paths);
     let state = state.clone();
-    // Disk IO + tag parsing off the async worker threads. The daemon serves no webview assets, so
-    // the Tauri host's asset-scope allow-listing has no equivalent here.
     tokio::task::spawn_blocking(move || local::scan(&state.db, &covers))
         .await
         .map_err(|e| e.to_string())
@@ -2340,7 +2203,7 @@ fn canonical_music_folder(raw: &str) -> Result<String, String> {
 }
 
 fn transfer_path(mut path: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
-    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()) {
+    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase) {
         None => {
             path.set_extension("json");
             Ok(path)
@@ -2371,95 +2234,6 @@ fn portable_song(item: &SongItem) -> bool {
         && thumbnail_ok
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every method the window calls by name is one this daemon answers.
-    #[test]
-    fn the_window_calls_only_methods_that_exist() {
-        fn sources(dir: &std::path::Path, out: &mut String) {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    sources(&p, out);
-                } else if p.extension().is_some_and(|x| x == "rs") {
-                    let s = std::fs::read_to_string(p).unwrap();
-                    out.push_str(s.split("#[cfg(test)]").next().unwrap());
-                }
-            }
-        }
-        let mut ui = String::new();
-        sources(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../duskytunes-ui/src"),
-            &mut ui,
-        );
-        let me = include_str!("methods.rs");
-        let mut called = std::collections::BTreeSet::new();
-        for call in ["Message::Call(", ".request(", ".send("] {
-            for rest in ui.split(call).skip(1) {
-                let Some(rest) = rest.trim_start().strip_prefix('"') else { continue };
-                called.insert(&rest[..rest.find('"').unwrap()]);
-            }
-        }
-        assert!(called.len() > 50, "found only {called:?}");
-        for name in called {
-            assert!(
-                me.contains(&format!("\"{name}\" ")),
-                "the window calls {name}: no such method"
-            );
-        }
-    }
-
-    #[test]
-    fn arg_decodes_camel_case_and_defaults_missing_to_null() {
-        let params = json!({ "videoId": "abc", "isUpload": true });
-        assert_eq!(arg::<String>(&params, "videoId").unwrap(), "abc");
-        assert_eq!(arg::<Option<bool>>(&params, "isUpload").unwrap(), Some(true));
-        // A missing key decodes as an absent optional, and as an error for a required scalar.
-        assert_eq!(arg::<Option<String>>(&params, "from").unwrap(), None);
-        assert!(arg::<String>(&params, "missing").is_err());
-    }
-
-    #[test]
-    fn proxy_setting_is_validated() {
-        assert!(normalize_proxy_setting("http://127.0.0.1:8080").is_ok());
-        assert!(normalize_proxy_setting("file:///tmp/socket").is_err());
-        assert!(normalize_proxy_setting("http://user:pw@proxy.example:8080").is_err());
-    }
-
-    #[test]
-    fn listen_together_url_must_be_a_websocket() {
-        assert!(normalize_lt_server_url("wss://example.com/room").is_ok());
-        assert!(normalize_lt_server_url("https://example.com").is_err());
-    }
-
-    #[test]
-    fn playlist_artwork_collages_four_distinct_covers_else_first_or_none() {
-        // Nothing usable -> no artwork at all.
-        assert_eq!(auto_playlist_artwork(Vec::<String>::new()), None);
-        assert_eq!(auto_playlist_artwork(vec!["", "   "]), None);
-        // One to three distinct covers collapse to the first, in playlist order, trimmed & deduped.
-        assert_eq!(
-            auto_playlist_artwork(vec![" a ", "a", "", "b", "c"]),
-            Some("a".to_string()),
-            "fewer than four distinct covers use the first"
-        );
-        // Exactly four distinct covers become the collage marker; order preserved, extras dropped.
-        assert_eq!(
-            auto_playlist_artwork(vec!["a", "a", "b", "c", "d", "e"]),
-            Some(r#"duskytunes-collage:["a","b","c","d"]"#.to_string()),
-            "four distinct covers form the 2x2 collage; duplicates and extras are ignored"
-        );
-    }
-}
-
-// --- TIDAL -------------------------------------------------------------------------------------
-
-/// A TIDAL crate error as the daemon's error body. The two refusals keep their own codes so the
-/// client can say what happened instead of showing a network failure: a protected asset is a
-/// deliberate refusal, and a preview means the account is not entitled to the tier that was asked
-/// for. Neither is retryable.
 fn tidal_err(e: duskytunes_tidal::Error) -> ErrorBody {
     let code = match &e {
         duskytunes_tidal::Error::Protected(_) => "tidal_protected",
@@ -2471,8 +2245,6 @@ fn tidal_err(e: duskytunes_tidal::Error) -> ErrorBody {
     ErrorBody { code: code.into(), message: e.to_string() }
 }
 
-/// The `{signedIn, name, quality, hasCredentials}` block for `tidal_status` and the subscribe
-/// snapshot. `quality` is the ceiling the session can actually reach, not the one requested.
 fn tidal_status_json(st: &Arc<AppState>) -> Value {
     let creds = st.tidal.credentials();
     match st.tidal.auth() {
@@ -2529,8 +2301,6 @@ async fn tidal_playlist(st: &Arc<AppState>, uuid: &str) -> Result<Value, ErrorBo
     ok(tidal_bridge::playlist_page(&pl, &tracks.items))
 }
 
-/// TIDAL's home is the account's own collection: it has no guest catalogue, so a signed-out
-/// session gets an empty page rather than an error, and the client renders its sign-in prompt.
 async fn tidal_home(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     if !st.tidal.signed_in() {
         return ok(json!({ "chips": [], "sections": [], "continuation": null }));
@@ -2542,4 +2312,82 @@ async fn tidal_home(st: &Arc<AppState>) -> Result<Value, ErrorBody> {
     let albums: Vec<_> = albums.items.into_iter().map(|f| f.item).collect();
     let sections = tidal_bridge::library_sections(&tracks, &albums, &playlists.items);
     ok(json!({ "chips": [], "sections": sections, "continuation": null }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_calls_only_methods_that_exist() {
+        fn sources(dir: &std::path::Path, out: &mut String) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    sources(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let s = std::fs::read_to_string(p).unwrap();
+                    out.push_str(s.split("#[cfg(test)]").next().unwrap());
+                }
+            }
+        }
+        let mut ui = String::new();
+        sources(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../duskytunes-ui/src"),
+            &mut ui,
+        );
+        let me = include_str!("methods.rs");
+        let mut called = std::collections::BTreeSet::new();
+        for call in ["Message::Call(", ".request(", ".send("] {
+            for rest in ui.split(call).skip(1) {
+                let Some(rest) = rest.trim_start().strip_prefix('"') else { continue };
+                called.insert(&rest[..rest.find('"').unwrap()]);
+            }
+        }
+        assert!(called.len() > 50, "found only {called:?}");
+        for name in called {
+            assert!(
+                me.contains(&format!("\"{name}\" ")),
+                "the window calls {name}: no such method"
+            );
+        }
+    }
+
+    #[test]
+    fn arg_decodes_camel_case_and_defaults_missing_to_null() {
+        let params = json!({ "videoId": "abc", "isUpload": true });
+        assert_eq!(arg::<String>(&params, "videoId").unwrap(), "abc");
+        assert_eq!(arg::<Option<bool>>(&params, "isUpload").unwrap(), Some(true));
+        assert_eq!(arg::<Option<String>>(&params, "from").unwrap(), None);
+        assert!(arg::<String>(&params, "missing").is_err());
+    }
+
+    #[test]
+    fn proxy_setting_is_validated() {
+        assert!(normalize_proxy_setting("http://127.0.0.1:8080").is_ok());
+        assert!(normalize_proxy_setting("file:///tmp/socket").is_err());
+        assert!(normalize_proxy_setting("http://user:pw@proxy.example:8080").is_err());
+    }
+
+    #[test]
+    fn listen_together_url_must_be_a_websocket() {
+        assert!(normalize_lt_server_url("wss://example.com/room").is_ok());
+        assert!(normalize_lt_server_url("https://example.com").is_err());
+    }
+
+    #[test]
+    fn playlist_artwork_collages_four_distinct_covers_else_first_or_none() {
+        assert_eq!(auto_playlist_artwork(Vec::<String>::new()), None);
+        assert_eq!(auto_playlist_artwork(vec!["", "   "]), None);
+        assert_eq!(
+            auto_playlist_artwork(vec![" a ", "a", "", "b", "c"]),
+            Some("a".to_string()),
+            "fewer than four distinct covers use the first"
+        );
+        assert_eq!(
+            auto_playlist_artwork(vec!["a", "a", "b", "c", "d", "e"]),
+            Some(r#"duskytunes-collage:["a","b","c","d"]"#.to_string()),
+            "four distinct covers form the 2x2 collage; duplicates and extras are ignored"
+        );
+    }
 }

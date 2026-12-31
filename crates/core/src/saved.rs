@@ -1,9 +1,3 @@
-//! The downloaded songs, by the id they have everywhere else in the app. Playing one of them
-//! takes the file, so it needs no internet.
-//!
-//! The end of a file's name says which song it is (`Title [id].opus`), so songs saved by older
-//! versions count too.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,7 +17,6 @@ pub struct Saved {
     db: Arc<Db>,
     covers: PathBuf,
     songs: RwLock<HashMap<String, Entry>>,
-    /// Files the player could not read. They are streamed until the next start.
     broken: Mutex<HashSet<String>>,
 }
 
@@ -40,7 +33,6 @@ impl Saved {
     pub fn has(&self, id: &str) -> bool {
         self.songs.read().contains_key(id) && !self.broken.lock().contains(id)
     }
-    /// The file to play for this song, if it is still there.
     pub fn path(&self, id: &str) -> Option<PathBuf> {
         if !self.has(id) {
             return None;
@@ -55,7 +47,6 @@ impl Saved {
     pub fn ids(&self) -> Vec<String> {
         self.songs.read().keys().cloned().collect()
     }
-    /// The newest first.
     pub fn songs(&self) -> Vec<SongItem> {
         let all = self.songs.read();
         let mut list: Vec<&Entry> = all.values().collect();
@@ -63,14 +54,11 @@ impl Saved {
         list.into_iter().map(|e| e.song.clone()).collect()
     }
 
-    /// One song that was just saved. Reads the file, so not on the async threads.
     pub fn add(&self, id: &str, path: &Path) {
         let entry = self.read(id, path, crate::local::mtime_of(path));
         self.put(vec![(id.to_owned(), entry)], Vec::new());
     }
 
-    /// Brings the list in line with the download folder. True if anything changed. Reads files, so
-    /// not on the async threads.
     pub fn sync(&self, folder: &Path) -> bool {
         let mut found: HashMap<String, PathBuf> = HashMap::new();
         crate::local::audio_files(folder, &mut |file| {
@@ -83,7 +71,6 @@ impl Saved {
             let songs = self.songs.read();
             for (id, path) in found {
                 let mtime = crate::local::mtime_of(&path);
-                // Saved twice: the one that is known already stays.
                 let known = songs.get(&id).is_some_and(|e| {
                     if e.path == path {
                         e.mtime == mtime
@@ -95,7 +82,6 @@ impl Saved {
                     fresh.push((id, path, mtime));
                 }
             }
-            // Songs from an earlier download folder stay as long as their files do.
             gone.extend(songs.iter().filter(|(_, e)| !e.path.is_file()).map(|(id, _)| id.clone()));
         }
         gone.retain(|id| !fresh.iter().any(|f| f.0 == *id));
@@ -110,7 +96,6 @@ impl Saved {
     }
 
     fn read(&self, id: &str, path: &Path, mtime: i64) -> Entry {
-        // The time is part of the name, so a song that is saved again gets its new cover.
         let song = crate::local::read_saved(path, mtime, &self.covers);
         Entry { path: path.into(), mtime, song: SongItem { video_id: id.into(), ..song } }
     }
@@ -142,7 +127,6 @@ impl Saved {
     }
 }
 
-/// Every song in `folder` that was downloaded.
 pub fn files(folder: &Path, on_file: &mut impl FnMut(&Path)) {
     crate::local::audio_files(folder, &mut |file| {
         if id_in_name(file).is_some() {
@@ -151,10 +135,8 @@ pub fn files(folder: &Path, on_file: &mut impl FnMut(&Path)) {
     });
 }
 
-/// `Title [dQw4w9WgXcQ].opus`, `Title [spotify_track_4uLU6h] (1).mp3` or `Title [sc_track_12].m4a`.
 pub fn id_in_name(file: &Path) -> Option<String> {
     let mut name = file.file_stem()?.to_str()?;
-    // A second file of the same name got a number.
     if let Some((before, n)) = name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")) {
         if !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()) {
             name = before;
@@ -215,7 +197,6 @@ mod tests {
         saved.give_up_on("BBBBBBBBBBB");
         assert!(!saved.has("BBBBBBBBBBB"));
 
-        // Deleted outside the app, and another folder chosen.
         std::fs::remove_file(&two).unwrap();
         let other = dir.path().join("other");
         std::fs::create_dir_all(&other).unwrap();

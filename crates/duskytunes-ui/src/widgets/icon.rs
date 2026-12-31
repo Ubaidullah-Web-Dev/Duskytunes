@@ -1,6 +1,4 @@
-//! The icons (Hugeicons, MIT) from `assets/icons`, drawn the way each interface draws. They take
-//! the colour of the text around them unless given one. The few that matter most (play, next,
-//! waiting) are not icons at all: every interface has its own in `scenes/signs.wgsl`.
+//! The icons in `assets/icons` are from Hugeicons (MIT).
 
 use super::fade::{still, Fade};
 use super::scene::{scene, waits, Kind};
@@ -19,7 +17,6 @@ const TURN: Duration = Duration::from_millis(300);
 
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
-/// The icon in the hand of the interface that is worn. Each is drawn once, when it is first seen.
 fn handle(name: &str) -> Option<Handle> {
     thread_local! {
         static DRAWN: RefCell<HashMap<(Face, &'static str), Handle>> = RefCell::default();
@@ -34,9 +31,7 @@ fn handle(name: &str) -> Option<Handle> {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Shape {
-    /// Play, or pause if it is true. One shape that turns into the other.
     Play(bool),
-    /// A sign by its number in the shader.
     Sign(u8),
     Drawn(String),
 }
@@ -54,7 +49,6 @@ impl Shape {
             n => Shape::Drawn(n.into()),
         }
     }
-    /// The same sign with another detail, like a speaker with and without its sound.
     fn kin(&self, other: &Shape) -> bool {
         let (Shape::Drawn(a), Shape::Drawn(b)) = (self, other) else { return false };
         let more = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|x| x.starts_with('-'));
@@ -82,21 +76,17 @@ impl Icon {
         self.color = Some(c);
         self
     }
-    /// Moves with the sound.
     pub fn live(mut self, on: bool) -> Self {
         self.live = on;
         self
     }
 }
 
-/// When the icon changes, the old one turns away and the new one turns in. If only a detail is
-/// different it stays where it is and the detail fades.
 struct State {
     now: (Shape, Option<Handle>),
     was: Option<(Shape, Option<Handle>)>,
     since: Option<Instant>,
     t: f32,
-    /// From play to pause.
     turned: Fade,
 }
 
@@ -117,7 +107,6 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for Icon {
         let s = tree.state.downcast_mut::<State>();
         let new = (self.shape.clone(), self.handle.clone());
         if s.now.0 == new.0 {
-            // Another interface draws it differently, but it is still the same icon.
             s.now = new;
             return;
         }
@@ -188,11 +177,9 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for Icon {
         let s = tree.state.downcast_ref::<State>();
         let kin = s.was.as_ref().is_some_and(|w| w.0.kin(&s.now.0));
         let mut one = |(shape, handle): &(Shape, Option<Handle>), k: f32, turn: f32| {
-            // Between two pixels a thin line can disappear, so use whole ones.
             let mut size =
                 if k < 1.0 && !kin { (b.width * (0.5 + 0.5 * k)).round() } else { b.width };
             if face::now() == Face::Arcade && matches!(shape, Shape::Drawn(_)) {
-                // Squares are only sharp if each has the same whole number of pixels.
                 let n = super::hand::SQUARES;
                 size = ((b.width + 6.0) / n).floor().max(1.0) * n;
             }
@@ -222,7 +209,6 @@ impl<Message, Theme> Widget<Message, Theme, Renderer> for Icon {
             _ => 1.2,
         };
         if let Some(was) = s.was.as_ref().filter(|_| kin && s.t < 1.0) {
-            // Together they stay as bright as one.
             let (new, old) = (s.t * std::f32::consts::FRAC_PI_2).sin_cos();
             one(was, old, 0.0);
             one(&s.now, new, 0.0);

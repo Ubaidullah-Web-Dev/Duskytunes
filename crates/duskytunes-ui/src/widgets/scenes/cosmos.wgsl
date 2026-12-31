@@ -1,4 +1,3 @@
-// Cosmos: the night sky, the dial with its orbits, constellations and moons.
 
 const ROUNDS_ITSELF = -1;
 
@@ -18,7 +17,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-/// Distance to a star with four points that reach `r` far.
 fn star(v: vec2<f32>, r: f32) -> f32 {
     let q = abs(v);
     let p = vec2(max(q.x, q.y), min(q.x, q.y));
@@ -33,11 +31,9 @@ fn glow(d: f32, far: f32) -> f32 {
 fn ring(d: f32, r: f32, w: f32) -> f32 {
     return edge(abs(d - r) - w * 0.5);
 }
-/// A line of dots `pitch` apart, `along` being the way travelled on it.
 fn dotted(along: f32, off: f32, pitch: f32, r: f32) -> f32 {
     return edge(length(vec2((fract(along / pitch) - 0.5) * pitch, off)) - r);
 }
-/// From the top, the way a clock runs, 0 to 2 PI.
 fn clock(v: vec2<f32>) -> f32 {
     let a = atan2(v.x, -v.y);
     return select(a, a + 2.0 * PI, a < 0.0);
@@ -46,7 +42,6 @@ fn hands(a: f32) -> vec2<f32> {
     return vec2(sin(a), -cos(a));
 }
 
-/// A star flashes, and a small planet runs once around it.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -58,7 +53,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[2], edge(length(v - hands(slow * 6.2) * r) - 2.8 * gone) * step(t, 0.97));
 }
 
-/// The heart fills like the moon, and stars fly from it.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -69,7 +63,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = over(vec4(0.0), s.ink[1], edge(abs(heart(v, u)) - 0.75 * u));
     let far = u * 12.0;
     let k = select(1.0 - soft, min(soft * 1.5, 1.0), up);
-    // The shadow leaves to the left, or comes back from the right.
     let half = sqrt(max(far * far - v.y * v.y, 0.0));
     let lit = (1.0 - 2.0 * k) * half - v.x;
     c = over(c, full, edge(max(body(v, u, 1.0), lit)));
@@ -87,7 +80,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// An orbit with its marks grows out of the middle and runs past the page.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let v = at - size * vec2(0.5, 0.46);
@@ -122,7 +114,6 @@ fn spot(p: vec2<f32>) -> f32 {
     return mix(a, b, u.y);
 }
 fn cloud(p: vec2<f32>) -> f32 {
-    // Every layer is turned, or the squares of the noise would show.
     let q = turn(p, 0.62);
     return spot(q) * 0.5 + spot(turn(q, 1.1) * 2.1 + 7.0) * 0.27 + spot(turn(q, 2.3) * 4.3 + 3.0) * 0.15
         + spot(turn(q, 0.5) * 8.9 + 5.0) * 0.08;
@@ -131,12 +122,10 @@ fn cloud(p: vec2<f32>) -> f32 {
 /// ink: stars, the band.
 fn sky(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let v = at + s.p.xy;
-    // The band runs from the upper left to the lower right.
     let along = at.x / size.x + 1.0 - at.y / size.y + s.p.x * 0.00016;
     let wisp = cloud(v * 0.0042);
     let off = (along - 1.0) * 2.1 + (wisp - 0.5) * 0.7;
     var light = exp(-off * off * 1.9) * (0.74 + 0.5 * cloud(v * 0.006 + 31.0));
-    // Without a little noise the soft light would show steps.
     light += (hash(at) - 0.5) * 0.03;
     var c = vec4(s.ink[1].rgb, clamp(light * s.p.w, 0.0, 1.0) * s.ink[1].a);
     let lives = s.a.z > 0.0;
@@ -160,7 +149,6 @@ fn sky(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         if (lives) { r *= 1.0 + 0.55 * heard(w.x) + 0.1 * sin(s.a.z * 1.3 + w.x * 30.0); }
         let q = (fract(u / large) - 0.1 - w * 0.8) * large;
         c = over(c, s.ink[0], glow(length(q), r * 2.4) * 0.16);
-        // The large ones are the first to go when it gets darker.
         c = over(c, s.ink[0], edge(star(q, r)) * 0.78 * s.ink[0].a);
     }
     return c;
@@ -179,7 +167,6 @@ fn dial(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let light = s.ink[1];
     var c = vec4(0.0);
     if (d < r + 3.0) {
-        // The light around the cover beats with the bass.
         c = over(c, gold, glow(d - r0, r0 * 0.42) * step(r0, d) * (0.05 + 0.4 * bass()));
         c = over(c, gold, ring(d, r0 + 9.0 * k, 1.4) * 0.8);
         c = over(c, gold, ring(d, r0 * 1.36, 1.0) * 0.48);
@@ -189,7 +176,6 @@ fn dial(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
     c = over(c, gold, ring(d, r, 1.0) * 0.38);
     c = over(c, gold, ring(d, r + 16.0 * k, 1.0) * 0.38);
-    // The marks reach out with the music, low in the middle below, high at the top.
     let many = select(180.0, 90.0, r < 125.0);
     let pitch = 2.0 * PI / many;
     let i = i32(round(a / pitch)) % i32(many);
@@ -200,7 +186,6 @@ fn dial(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let side = abs(a - round(a / pitch) * pitch) * d - 0.55;
     let mark = max(side, max(r + 16.0 * k - long - d, d - r - 16.0 * k - out));
     c = over(c, gold, edge(mark) * select(0.5, 0.95, i % 15 == 0));
-    // The way of the song.
     let end = clamp(s.p.y, 0.0, 1.0) * 2.0 * PI;
     let thick = (2.4 + s.p.z) * k;
     var way = min(length(v - vec2(0.0, -r)), length(v - hands(end) * r));
@@ -257,7 +242,6 @@ fn figure(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// Sixteen constellations, each drawn in one line that may go back over itself.
 fn known(i: i32) -> array<vec2<f32>, 12> {
     let o = vec2(0.0, 0.0);
     switch i {
@@ -367,7 +351,6 @@ fn ruler(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
     c = over(c, s.ink[2], edge(reach(vec2(along, y), vec2(0.0, 0.0), vec2(wide, 0.0)) - 0.5) * 0.5);
     let front = x - edges;
-    // What is played is brighter towards the star.
     let near = 0.55 + 0.45 * smoothstep(front - 190.0, front, along);
     c = over(c, s.ink[0], edge(reach(vec2(along, y), vec2(0.0), vec2(max(front, 0.0), 0.0)) - 1.5 - 0.6 * s.p.y) * near);
     let v = vec2(along - front, y);
@@ -404,7 +387,6 @@ fn comet(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = over(c, s.ink[0], glow(abs(y), 15.0 * (1.0 - behind)) * 0.32 * (1.0 - behind));
         c = over(c, mix(s.ink[1], s.ink[0], min(behind * 2.4, 1.0)), edge(abs(y) - w) * pow(1.0 - behind, 1.3));
     }
-    // Sparks stay behind and go out.
     for (var i = 0; i < 9; i++) {
         let h = hash(vec2(f32(i) + 3.0, s.p.z));
         let on = (0.12 + 0.84 * (f32(i) + h) / 9.0);

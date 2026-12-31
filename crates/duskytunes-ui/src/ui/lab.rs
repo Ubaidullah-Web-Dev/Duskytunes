@@ -1,5 +1,3 @@
-//! The Audio Lab, a strip above the page.
-
 use super::kit::*;
 use super::viz::{Phase, Shape, Tint, Trace};
 use crate::app::{App, Lab, Message};

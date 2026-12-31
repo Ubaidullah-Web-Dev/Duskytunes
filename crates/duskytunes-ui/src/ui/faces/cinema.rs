@@ -1,6 +1,3 @@
-//! Cinema: the song that plays is a film on a wide screen, with its strip below. Playlists are the
-//! posters in the foyer, and songs are set like the credits at the end.
-
 use super::*;
 use crate::face::{ORBIT_BOLD, TITLE};
 use crate::widgets::roam::roam;
@@ -8,7 +5,6 @@ use crate::widgets::wave::wave;
 use iced::widget::column;
 use iced_wgpu::toning::toned;
 
-/// The size of the cover that is on the film. The bar loads it.
 const REEL: f32 = 190.0;
 
 fn quiet(app: &App) -> Color {
@@ -18,7 +14,6 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// White as it is on a screen, and the dark around it. The same by day and by night.
 pub fn screen(l: &Look) -> (Color, Color) {
     if l.paper_dark() {
         (l.p.ink, mix(l.p.paper, Color::BLACK, 0.35))
@@ -26,12 +21,10 @@ pub fn screen(l: &Look) -> (Color, Color) {
         (mix(l.p.paper_lift, l.p.paper, 0.4), mix(l.p.ink, Color::BLACK, 0.45))
     }
 }
-/// The film itself, which is dark in every light.
 pub fn celluloid(l: &Look) -> Color {
     let (white, dark) = screen(l);
     mix(dark, white, 0.07)
 }
-/// The accent where the ground is always dark.
 pub fn lamp(l: &Look) -> Color {
     let white = screen(l).0;
     if l.paper_dark() {
@@ -46,17 +39,14 @@ pub fn reel(app: &App) -> Option<image::Handle> {
     let at = |px: f32| app.art.get(&cover_key(app, &art, px)).map(|a| a.handle.clone());
     [REEL, 330.0, 66.0, 56.0].into_iter().find_map(at)
 }
-/// The timeline of this interface on any ground.
 pub fn strip(app: &App, h: f32) -> El<'_> {
     let l = &app.look;
     seek(app, Rail::Strip, h, [lamp(l), celluloid(l), screen(l).0])
 }
-/// The edge of a film with its holes, across all of the width.
 pub fn holes<'a>(l: &Look, h: f32) -> El<'a> {
     let inks = [celluloid(l), alpha(screen(l).0, 0.82)];
     scene(Pic::Holes, &[h, h * 14.0, 0.0, 0.0], &inks).size(Fill, h).into()
 }
-/// The dark hall, with the light of the picture on its walls.
 pub fn hall(app: &App) -> El<'_> {
     let l = &app.look;
     let h = app.size.height;
@@ -66,7 +56,6 @@ pub fn hall(app: &App) -> El<'_> {
         }
         None => space().into(),
     };
-    // Darker behind moving words. All of it in one picture, every layer over the whole screen costs.
     let words = crate::ui::theatre::words(app) == crate::ui::theatre::Words::Moving;
     let dark = if words { 0.3 } else { 0.0 };
     let glass = scene(Pic::Lens, &[0.1, 0.0, h * 0.42, 0.8, dark], &[l.p.paper, l.p.paper]);
@@ -79,12 +68,10 @@ pub fn claps(app: &App, song: &str) -> flourish::Flourish {
     let (white, _) = screen(l);
     flourish::claps(song, plain(&t.title).to_uppercase(), t.by, up, [celluloid(l), white, white])
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     strip(app, h.min(64.0))
 }
 
-/// A picture of any shape, cut out of the middle of a cover.
 pub fn still<'a>(
     app: &App,
     url: &str,
@@ -110,7 +97,6 @@ pub fn still<'a>(
             .into(),
     }
 }
-/// The cover of the song that plays, or its film, in this size.
 pub fn now_showing<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f32)) -> El<'a> {
     if app.film.showing() && !spot::little(name) {
         return film::cut_screen(app, name, art, (w, h), 0.0.into());
@@ -130,25 +116,21 @@ pub fn now_showing<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32
     }
     .into()
 }
-/// What lies over it: grain, dark corners, and the page that reaches in from `above` and `below`.
 fn glass(app: &App, page: Color, (above, below): (f32, f32), dark: f32, live: bool) -> Scene {
     let l = &app.look;
     let p = [0.13, above, below, 0.74, dark];
     scene(Pic::Lens, &p, &[page, screen(l).1]).live(live)
 }
-/// How much darker the picture has to be for white words in front of it.
 fn needs_shade(app: &App, art: &str) -> f32 {
     if app.film.showing() {
         return 0.28;
     }
-    let glare = app.art.get(&cover_key(app, art, REEL)).map_or(0.0, |a| a.glare());
+    let glare = app.art.get(&cover_key(app, art, REEL)).map_or(0.0, crate::art::Art::glare);
     (1.0 - 0.34 / (glare * 0.78).max(0.01)).clamp(0.0, 0.64)
 }
-/// Darkens it where words stand: around `middle`, and `reach` above and below.
 fn shaded(app: &App, glass: Scene, art: &str, middle: f32, reach: f32) -> Scene {
     glass.with(5, needs_shade(app, art)).with(6, middle).with(7, reach)
 }
-/// A new song begins behind a picture that fades in from the dark.
 fn projected<'a>(
     app: &'a App,
     name: &'static str,
@@ -157,19 +139,15 @@ fn projected<'a>(
     glass: Scene,
 ) -> El<'a> {
     let live = app.hero_live() && !app.film.showing();
-    // A little less high, so that nothing looks out below the page that covers its end.
     let pic = roam(live, now_showing(app, name, art, (size.0, size.1 - 1.0)));
     stack![pic, glass.size(size.0, size.1)].width(size.0).height(size.1).into()
 }
 
-/// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
     let (chars, word) = letters(s, 0.405);
-    // A second line never gets quite full.
     let room = if lines > 1.0 { lines * 0.84 } else { 1.0 };
     (w * room / (chars * 0.405)).min(w / (word * 0.43)).min(most)
 }
-/// One line if that is large enough, or else two.
 fn headline(s: &str, w: f32, most: f32) -> (f32, f32) {
     let one = fits(s, w, 1.0, most);
     let two = fits(s, w, 2.0, most * 0.62);
@@ -188,7 +166,6 @@ fn long(s: f64) -> String {
         (m, s) => format!("{} {}", many(m, "minute"), many(s, "second")),
     }
 }
-/// "from the album Currents, 7 minutes 48 seconds"
 fn origin(app: &App, t: &Top) -> String {
     let plays = app.pb.now.is_some() && app.pb.duration > 0.0;
     match (t.album.is_empty(), plays) {
@@ -219,7 +196,6 @@ pub fn nav(app: &App) -> El<'_> {
         let on = here(app, page);
         let ink = if on { l.p.ink } else { quiet(app) };
         let word = link(label(name).size(words), ink, l.accent, go(app, page));
-        // The dot that tells the projectionist to change the reel.
         let round = iced::Border { radius: 4.0.into(), ..Default::default() };
         let mark: El = if on {
             container(mark_of("nav", l.accent, round)).width(7).height(7).into()
@@ -283,7 +259,6 @@ pub fn bar(app: &App) -> El<'_> {
     let r = container(r.push(extras(app, w))).padding([0.0, edge]).height(Fill).align_y(Center);
     floor(app, ground, 0.0, column![hline(alpha(l.p.ink, 0.14)), r.width(Fill)].height(foot()))
 }
-/// Loads the size the film is made of, whatever is shown.
 fn small_still<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f32)) -> El<'a> {
     spot::Cover {
         name,
@@ -311,7 +286,6 @@ fn small_still<'a>(app: &'a App, name: &'static str, art: &str, (w, h): (f32, f3
     .into()
 }
 
-/// Presenter, title and where it is from, as before a film begins.
 fn titles<'a>(app: &App, t: &Top, w: f32, most: f32) -> (El<'a>, f32) {
     let l = &app.look;
     let (white, _) = screen(l);
@@ -331,7 +305,6 @@ fn titles<'a>(app: &App, t: &Top, w: f32, most: f32) -> (El<'a>, f32) {
     (rolled(app, words), tall)
 }
 
-/// Between cover and video, in a corner of the screen.
 fn chooser(app: &App, edge: f32) -> Option<El<'_>> {
     let s = film::switch(app, 260.0)?;
     Some(container(s).width(Fill).align_x(iced::Right).padding(pad(18.0, edge, 0.0, 0.0)).into())
@@ -345,10 +318,8 @@ fn hero(app: &App, full: f32) -> El<'_> {
     let (white, _) = screen(l);
     let hot = lamp(l);
     let room = app.size.height - top() - if plays { foot() } else { 0.0 };
-    // The row below looks in, so that one knows that there is more.
     let strip_h = (room * 0.13).clamp(52.0, 104.0);
     let foot_ = if plays { strip_h + 40.0 } else { 24.0 };
-    // In a narrow window the switch takes a line of its own above the words.
     let ahead = if full < 700.0 && app.film.there() { 50.0 } else { 0.0 };
     let least = 400.0 + ahead;
     let h = (room * 0.86).clamp(least, 1000.0).min(full * 0.72 + foot_).max(least).round();
@@ -405,15 +376,12 @@ fn hero(app: &App, full: f32) -> El<'_> {
     all.push(chooser(app, edge)).width(Fill).height(h).into()
 }
 
-/// The two colours a poster is printed in, and that of its words.
 fn print_of(l: &Look, n: usize) -> (Color, Color, Color) {
     let c = face::chord(&l.t, l.accent);
     let (white, dark) = screen(l);
     let field = mix(theme::deep(c[n % 6], 3.2), dark, 0.12);
     (mix(field, dark, 0.62), mix(field, white, 0.72), field)
 }
-/// A poster. The same name always has the same one: the picture over all of it, below a title, or
-/// small in the middle of one colour.
 fn poster<'a>(app: &App, art: &str, name: &str, by: &str, n: usize, (w, h): (f32, f32)) -> El<'a> {
     let l = &app.look;
     let (white, _) = screen(l);
@@ -439,7 +407,6 @@ fn poster<'a>(app: &App, art: &str, name: &str, by: &str, n: usize, (w, h): (f32
         container(content).width(w).height(h).padding(m).center_x(w).align_y(y)
     };
     match n % 3 {
-        // The whole sheet is the picture.
         0 => {
             let pic = still(app, art, (w, h), toned(dark, light, 0.92, 2.0), "playlist");
             let veil = scene(Pic::Lens, &[0.1, 0.0, h * 0.62, 0.3, 0.0], &[field, dark]);
@@ -450,7 +417,6 @@ fn poster<'a>(app: &App, art: &str, name: &str, by: &str, n: usize, (w, h): (f32
             ]
             .into()
         }
-        // The title over the picture.
         1 => {
             let tall = (h * 0.6).round();
             let pic = still(app, art, (w, tall), toned(dark, light, 0.92, 2.0), "playlist");
@@ -465,7 +431,6 @@ fn poster<'a>(app: &App, art: &str, name: &str, by: &str, n: usize, (w, h): (f32
             ]
             .into()
         }
-        // One round picture on plain colour, in the middle of what the words leave free.
         _ => {
             let by_h = (w * 0.07).clamp(13.0, 17.0) * 1.45;
             let free = h - m - lines * size * 0.98 - w * 0.025 - by_h;
@@ -488,7 +453,6 @@ fn posters<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 28.0)
 }
 
-/// Scenes as wide as they were filmed.
 fn scenes<'a>(app: &'a App, all: &[Value], w: f32, least: f32) -> El<'a> {
     let l = &app.look;
     let gap = 24.0;
@@ -506,7 +470,6 @@ fn scenes<'a>(app: &'a App, all: &[Value], w: f32, least: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 26.0)
 }
 
-/// The cast. Portraits in black and white, in colour under the pointer.
 fn cast<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 22.0;
@@ -529,7 +492,6 @@ fn cast<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.map(|c: El| wave(c).into()).collect(), n, cell, gap, 20.0)
 }
 
-/// A line of the credits: what it is ends where whose it is begins.
 fn credit<'a>(name: &str, by: &str, (ink, dim): (Color, Color), size: f32, on: bool) -> El<'a> {
     let mut left = label(name.to_string()).size(size).color(ink).fill().align_right();
     if on {
@@ -615,7 +577,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let l = &app.look;
     let (full, edge) = wide(app);
     let left_w = (full * 0.225).clamp(240.0, 350.0).round();
-    // The keys below must be there without scrolling.
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let h = (left_w * 1.46).min(room - 196.0).max(270.0).round();
     let n = list.title.bytes().map(usize::from).sum::<usize>();
@@ -705,7 +666,6 @@ pub fn search(app: &App) -> El<'_> {
     };
     column![head, answer(app, (edge, edge), body)].into()
 }
-/// The best answer on the wide screen, its name in it.
 fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let (white, dark) = screen(l);
@@ -725,7 +685,6 @@ fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     tap(app, t, stack![pic, glass, words].width(w).height(h))
 }
 
-/// The bars above and below a wide picture on a narrower screen.
 fn masked<'a>(l: &Look, h: f32) -> El<'a> {
     let bar = || container(space()).width(Fill).height(h).style(bg(screen(l).1));
     column![bar(), space().height(Fill), bar()].width(Fill).height(Fill).into()
@@ -738,7 +697,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let (white, dark) = screen(l);
     let t = top_song(app);
     let sung_ = sings(app);
-    // The words stand where subtitles do, the next line already in the bar below.
     let bars = (h * 0.13).clamp(44.0, 120.0).round();
     let shade = if sung_ { 0.3 } else { 0.78 };
     let mut glass = glass(app, dark, (bars * 1.2, h * 0.52), shade, app.hero_live());
@@ -781,7 +739,6 @@ pub fn lyrics(app: &App) -> El<'_> {
         .align_x(iced::Right)
         .padding(pad(8.0, edge, 0.0, 0.0));
     let mut all = stack![pic, masked(l, bars), container(all).clip(true).height(Fill), tools];
-    // Beside the lyric tools, or below them where both do not fit.
     let low = if w < 620.0 { bars + 12.0 } else { 7.0 };
     if let Some(s) = film::switch(app, 260.0) {
         all = all.push(container(s).padding(pad(low, 0.0, 0.0, edge)));
@@ -789,7 +746,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     all.width(Fill).height(Fill).into()
 }
 
-/// The small print below a film poster. Only what is known.
 fn billing(app: &App, t: &Top) -> String {
     let mut all = Vec::new();
     if !t.by.is_empty() {

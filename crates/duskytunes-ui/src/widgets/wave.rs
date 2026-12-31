@@ -1,6 +1,3 @@
-//! When a page opens, its songs and cards come in one after the other, starting at the top left.
-//! There is one clock for the whole page, so rows that appear later by scrolling are simply there.
-
 use super::fade::still;
 use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
@@ -13,7 +10,6 @@ use std::cell::Cell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 
-/// The last ones start this much later than the first.
 const LATEST: f32 = 0.42;
 
 #[derive(Clone, Copy)]
@@ -26,7 +22,6 @@ thread_local! {
     static CLOCK: Cell<Clock> = const { Cell::new(Clock { key: 0, since: None, gone: 9.0 }) };
 }
 
-/// Called while the page is built. A new key starts the clock again.
 pub fn begin(key: impl Hash) {
     let mut h = DefaultHasher::new();
     key.hash(&mut h);
@@ -53,7 +48,6 @@ fn tick(now: Instant) -> f32 {
     })
 }
 
-/// How far something at this place has come after `gone` seconds.
 fn along(gone: f32, b: Rectangle, view: Rectangle) -> f32 {
     let (x, y) = ((b.x - view.x).max(0.0), (b.y - view.y).max(0.0));
     let late = (y * 0.00052 + x * 0.00016).min(LATEST);
@@ -75,15 +69,11 @@ fn scaled(b: Rectangle, k: f32) -> Transformation {
         * Transformation::translate(-c.x, -c.y)
 }
 
-/// What is visible of it at `t`, and where its content is meanwhile.
 fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
     let k = 1.0 - (1.0 - t).powi(3);
-    // Goes a little too far and comes back.
     let past = 1.0 + 2.2 * (t - 1.0).powi(3) + 1.2 * (t - 1.0).powi(2);
-    // Cards have shadows and rings around them.
     let room = b.expand(12.0);
     match face::now() {
-        // Like a gate: opens from the middle.
         Face::Lithic => {
             let w = room.width * k;
             let open = Rectangle { x: b.center_x() - w / 2.0, width: w, ..room };
@@ -102,48 +92,40 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 0.92 + 0.08 * k))
         }
-        // Lines rise out of the line below them.
         Face::Magazine => (b, Transformation::translate(0.0, b.height * (1.0 - k))),
         Face::Arcade => {
             let down = ((1.0 - t) * 4.0).ceil() * 6.0;
             (room.expand(24.0), Transformation::translate(0.0, down))
         }
-        // Written from left to right.
         Face::Ink => {
             let open = Rectangle { width: room.width * k, ..room };
             (open, Transformation::IDENTITY)
         }
-        // Comes round on its orbit.
         Face::Cosmos => {
             let turn = (1.0 - k) * 1.1;
             let far = 96.0;
             let by = Transformation::translate(far * turn.sin(), far * (1.0 - turn.cos()));
             (room.expand(110.0), by * scaled(b, 0.86 + 0.14 * k))
         }
-        // Painted from top to bottom in a few steps, as a slow computer did.
         Face::Desktop => {
             let open = Rectangle { height: room.height * (t * 5.0).ceil() / 5.0, ..room };
             (open, Transformation::IDENTITY)
         }
-        // The curtain goes up.
         Face::Deco => {
             let h = room.height * k;
             let open = Rectangle { y: room.y + room.height - h, height: h, ..room };
             (open, Transformation::translate(0.0, 14.0 * (1.0 - k)))
         }
-        // Laid down on the page.
         Face::Scrapbook => {
             let large = 1.0 + 0.16f32.min(40.0 / b.width.max(1.0)) * (1.0 - past);
             let down = Transformation::translate(0.0, -16.0 * (1.0 - k));
             (room.expand(40.0), down * scaled(b, large))
         }
-        // The camera moves back while the screen gets higher.
         Face::Cinema => {
             let h = room.height * (0.24 + 0.76 * k);
             let open = Rectangle { y: b.center_y() - h / 2.0, height: h, ..room };
             (open, scaled(b, 1.16 - 0.16 * k))
         }
-        // Climbs up to its place from the lower left.
         Face::Summit => {
             let from = 1.0 - (1.0 - t).powi(3);
             let step = (t * std::f32::consts::PI * 3.0).sin().abs() * (1.0 - t) * 5.0;
@@ -152,32 +134,25 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
                 Transformation::translate(-26.0 * (1.0 - from), 24.0 * (1.0 - from) - step),
             )
         }
-        // Comes up again like a key that was let go.
         Face::Piano => {
             let from = 1.0 - (1.0 - t).powi(4);
             let after = (t * 9.0).sin() * (1.0 - t).powi(2) * 3.0;
             (room.expand(40.0), Transformation::translate(0.0, 26.0 * (1.0 - from) - after))
         }
-        // Turned over like a flap, from its upper edge.
         Face::Departures => {
             let open = Rectangle { height: room.height * k.max(0.01), ..room };
             (open, Transformation::translate(0.0, -14.0 * (1.0 - past)))
         }
-        // Comes up from below and bobs until it lies still.
         Face::Pool => {
             let sway = (1.0 - k) * (t * 9.0).sin() * 5.0;
             (room.expand(50.0), Transformation::translate(sway, 52.0 * (1.0 - past)))
         }
-        // Hung up, a little too low at first.
         Face::Gallery => (room.expand(40.0), Transformation::translate(0.0, -26.0 * (1.0 - past))),
-        // A drop rises, goes a little too far and settles.
         Face::Mercury => {
             let by = Transformation::translate(0.0, 44.0 * (1.0 - past));
             (room.expand(50.0), by * scaled(b, 0.84 + 0.16 * past))
         }
-        // It comes out of the dots, see `draw`.
         Face::Dither => (room.expand(8.0), Transformation::IDENTITY),
-        // Uncovered along one ruler, then pushed into place along the other.
         Face::Blueprint => {
             let first = 1.0 - (1.0 - (t / 0.62).min(1.0)).powi(3);
             let then = ((t - 0.5) / 0.5).clamp(0.0, 1.0);
@@ -185,18 +160,14 @@ fn pose(b: Rectangle, t: f32) -> (Rectangle, Transformation) {
             let open = Rectangle { width: room.width * first, ..room.expand(14.0) };
             (open, Transformation::translate(0.0, 13.0 * (1.0 - then)))
         }
-        // Dealt across the table.
         Face::Cards => {
             let by = Transformation::translate(64.0 * (1.0 - past), -34.0 * (1.0 - k));
             (room.expand(70.0), by * scaled(b, 0.93 + 0.07 * k))
         }
-        // Races in from the left and brakes a little late.
         Face::Prix => (room, Transformation::translate(-room.width * 0.7 * (1.0 - past), 0.0)),
-        // Rolls down into its window like the date at midnight.
         Face::Chrono => {
             (b.expand(4.0), Transformation::translate(0.0, -(b.height + 4.0) * (1.0 - past)))
         }
-        // Runs in from the right and stops in its place.
         Face::Metro => (room, Transformation::translate(room.width * (1.0 - k), 0.0)),
     }
 }
@@ -275,7 +246,6 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
             Face::Piano => (t * 2.6).min(1.0),
             Face::Departures => (t * 3.0).min(1.0),
             Face::Pool => (t * 2.4).min(1.0),
-            // A lamp goes on, and flickers once.
             Face::Gallery => crate::face::flicker(t),
             Face::Mercury => (t * 2.2).min(1.0),
             Face::Dither => t * t * (3.0 - 2.0 * t),
@@ -284,8 +254,6 @@ impl<M> Widget<M, Theme, Renderer> for Wave<'_, M> {
         iced_wgpu::fading::faded(seen, || {
             r.with_layer(clip, |r| {
                 r.with_transformation(to, |r| {
-                    // Covers cut themselves off at the edge they are told, not at the one around
-                    // them.
                     c.draw(tree, r, theme, style, layout, cursor, &(clip * to.inverse()));
                 });
             });

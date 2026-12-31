@@ -1,5 +1,3 @@
-//! The welcome when Duskytunes opens for the first time, and what is new after an update.
-
 use super::kit::*;
 use super::settings::{face_card, link, service_rows, Set};
 use super::{float, keycaps};
@@ -28,14 +26,10 @@ const MUSIC: usize = 2;
 const KEYS: usize = 3;
 const READY: usize = 4;
 const STEPS: usize = 5;
-/// Comes in when the letters have landed.
 const LATE: usize = 8;
-/// What is on the plates needs this long to go.
 const GO: Duration = Duration::from_millis(170);
-/// The marks need this long to fly out of the window.
 const LEAVE: Duration = Duration::from_millis(900);
 
-/// The keys to try, what they do, and roughly where they are on a keyboard from left to right.
 const TRY: [(Act, &str, f32); 8] = [
     (Act::Play, "Play or pause", 0.42),
     (Act::Next, "Next song", 0.5),
@@ -51,14 +45,12 @@ const TRY: [(Act, &str, f32); 8] = [
 pub enum W {
     Open,
     To(usize),
-    /// The old step has left the screen.
     There(u64),
     Press(usize),
     Leave(Then),
     Gone(u64, Then),
 }
 
-/// What opens after the welcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Then {
     Nothing,
@@ -75,7 +67,6 @@ pub struct Welcome {
     taps: u32,
     tapped_at: f32,
     pub leaving: bool,
-    /// For somebody who used an older Duskytunes. Only the words differ.
     knows: bool,
     id: u64,
 }
@@ -180,7 +171,6 @@ impl App {
         }
     }
 
-    /// The window with the news opens a moment after the app itself.
     pub fn tell_news(&mut self) -> Task<Message> {
         if !std::mem::take(&mut self.news_due) {
             return Task::none();
@@ -190,7 +180,6 @@ impl App {
     }
     pub fn news(&mut self, go: Option<Go>) -> Task<Message> {
         let Some(go) = go else {
-            // Something is being asked already. The news can wait for the answer.
             if self.dialog.is_some() {
                 self.news_due = true;
                 return self.tell_news();
@@ -231,7 +220,6 @@ pub fn view<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
 
     let go = |n: usize| Message::Welcome(W::To(n));
     let to = w.to.unwrap_or(w.step);
-    // Always there, so they can fade.
     let shy = |name: &'static str, on: bool, b: El<'a>| -> El<'a> {
         drift(name, 0, (0.0, 12.0), b).out(!on).into()
     };
@@ -244,7 +232,6 @@ pub fn view<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
     let side = |x: El<'a>| container(x).width(Fill);
     let foot = row![side(back), places(l, w), side(next).align_right(Fill)].align_y(Center);
     let edge = if size.width < 820.0 { 20.0 } else { 44.0 };
-    // Below the bar of the window, if there is one.
     let above = if face::now() == Face::Desktop { 58.0 } else { 22.0 };
     let chrome = column![
         row![space::horizontal(), skip],
@@ -270,11 +257,9 @@ pub fn view<'a>(app: &'a App, w: &'a Welcome) -> El<'a> {
         container(body).center(Fill).into()
     };
     let body = container(body).padding(pad(above, edge, below, edge)).width(Fill).height(Fill);
-    // The buttons are on top, but only take what is really pressed on them.
     stack![ground, marks, body, chrome].width(Fill).height(Fill).into()
 }
 
-/// Which step this is. The marker slides along.
 fn places<'a>(l: &Look, w: &Welcome) -> El<'a> {
     let now = w.to.unwrap_or(w.step);
     let round = match face::now() {
@@ -296,13 +281,11 @@ fn places<'a>(l: &Look, w: &Welcome) -> El<'a> {
     row(all).spacing(7).align_y(Center).into()
 }
 
-/// Something without a plate, `nth` to come in.
 fn part<'a>(w: &Welcome, nth: usize, x: impl Into<El<'a>>) -> Drift<'a, Message> {
     let way = if w.back { -1.0 } else { 1.0 };
     drift((w.step, nth), nth, (0.0, 22.0 * way), x).out(w.to.is_some() || w.leaving)
 }
 
-/// Something on a plate, which flows from one step into the next.
 fn on_plate<'a>(
     w: &Welcome,
     slot: (usize, usize),
@@ -312,7 +295,6 @@ fn on_plate<'a>(
     morph(slot, Plate { back, line, round }, x).out(w.to.is_some()).gone(w.leaving)
 }
 
-/// A button whose ground is a plate.
 fn wide_plate<'a>(
     l: &Look,
     w: &Welcome,
@@ -355,7 +337,6 @@ fn loud(s: &str) -> String {
     }
 }
 
-/// Little height, so things move closer together.
 fn low(app: &App) -> bool {
     app.size.height < 780.0
 }
@@ -415,7 +396,6 @@ fn hello<'a>(app: &'a App, w: &Welcome) -> El<'a> {
         space().height(14),
         go,
         warm,
-        // Leaves the wave below free.
         space().height(app.size.height * 0.12)
     ];
     col.spacing(10).align_x(Center).into()
@@ -424,7 +404,6 @@ fn hello<'a>(app: &'a App, w: &Welcome) -> El<'a> {
 fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
     let l = &app.look;
     let low = low(app);
-    // There are many, so they are small: all of them should be seen at once.
     let across = match app.size.width {
         x if x >= 1080.0 => 5,
         x if x >= 860.0 => 4,
@@ -433,7 +412,6 @@ fn look<'a>(app: &'a App, w: &Welcome) -> (El<'a>, f32) {
         _ => 1,
     };
     let rows = Face::ALL.len().div_ceil(across) as f32;
-    // What the title and the buttons leave of the window, less the name and the edges of a card.
     let pic = ((app.size.height - 404.0) / rows - 67.0).clamp(58.0, 96.0);
     let worn = face::now();
     let rows = Face::ALL.chunks(across).enumerate().map(|(r, some)| {
@@ -562,7 +540,6 @@ pub const NEWS_W: f32 = 620.0;
 pub fn news_view(app: &App) -> El<'_> {
     let l = &app.look;
     let new = news::since(&app.news_from);
-    // Opened again from Settings, when everything was seen already.
     let new = if new.is_empty() { &news::all()[..news::all().len().min(1)] } else { new };
     let wide = NEWS_W.min(app.size.width - 48.0) - 48.0;
     let mut nth = 1;
@@ -653,7 +630,7 @@ mod tests {
     fn who_knows_duskytunes_ends_at_the_news() {
         let mut a = App::new().0;
         a.welcome = Some(Welcome { step: READY, ..Welcome::again() });
-        let then = a.welcome.as_ref().map(|w| w.then());
+        let then = a.welcome.as_ref().map(super::Welcome::then);
         assert_eq!(then, Some(Then::News));
         let _ = a.welcome(W::Leave(Then::News));
         let _ = a.welcome(W::Gone(1, Then::News));
@@ -669,7 +646,7 @@ mod tests {
             assert!(a.welcome.as_ref().is_some_and(|w| !w.all_lit()));
             let _ = a.welcome(W::Press(i));
         }
-        assert!(a.welcome.as_ref().is_some_and(|w| w.all_lit()));
+        assert!(a.welcome.as_ref().is_some_and(super::Welcome::all_lit));
     }
     #[test]
     fn every_step_can_be_drawn_everywhere() {

@@ -1,5 +1,3 @@
-//! Listen Together: join or host a room. The daemon runs the room itself.
-
 use super::kit::*;
 use crate::app::{text, App, Message, Pending};
 use crate::playback::ToastKind;
@@ -38,7 +36,6 @@ fn make_invite(server: &str, code: &str) -> String {
 
 fn parse_invite(raw: &str) -> Option<(String, String)> {
     let s = raw.trim();
-    // Ryotunes uses the same invites under its own name.
     let Some(b64) = s.strip_prefix("DUSKY~").or_else(|| s.strip_prefix("RYO~")) else {
         return (!s.is_empty()).then(|| (String::new(), s.to_uppercase()));
     };

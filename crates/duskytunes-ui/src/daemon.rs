@@ -1,7 +1,3 @@
-//! The connection to duskytunesd: one JSON object per line, both ways (see `crates/protocol`). It
-//! reconnects every two seconds while the daemon is away. What to do with each reply is up to the
-//! app, see `app::Pending`.
-
 use futures::channel::mpsc;
 use futures::{SinkExt, StreamExt};
 use iced::Subscription;
@@ -40,30 +36,27 @@ pub fn connection() -> Subscription<Event> {
 
 fn run() -> impl futures::Stream<Item = Event> {
     iced::stream::channel(256, async |mut out: mpsc::Sender<Event>| loop {
-        match tokio::net::UnixStream::connect(socket_path()).await {
-            Ok(stream) => {
-                let (rd, mut wr) = stream.into_split();
-                let (tx, mut rx) = mpsc::unbounded::<String>();
-                let _ = out.send(Event::Connected(Link(tx))).await;
-                let mut lines = BufReader::new(rd).lines();
-                loop {
-                    tokio::select! {
-                        line = lines.next_line() => match line {
-                            Ok(Some(l)) => if let Some(ev) = parse(&l) { let _ = out.send(ev).await; },
-                            _ => break,
-                        },
-                        req = rx.next() => match req {
-                            Some(mut l) => {
-                                l.push('\n');
-                                if wr.write_all(l.as_bytes()).await.is_err() { break; }
-                            }
-                            None => break,
-                        },
-                    }
+        if let Ok(stream) = tokio::net::UnixStream::connect(socket_path()).await {
+            let (rd, mut wr) = stream.into_split();
+            let (tx, mut rx) = mpsc::unbounded::<String>();
+            let _ = out.send(Event::Connected(Link(tx))).await;
+            let mut lines = BufReader::new(rd).lines();
+            loop {
+                tokio::select! {
+                    line = lines.next_line() => match line {
+                        Ok(Some(l)) => if let Some(ev) = parse(&l) { let _ = out.send(ev).await; },
+                        _ => break,
+                    },
+                    req = rx.next() => match req {
+                        Some(mut l) => {
+                            l.push('\n');
+                            if wr.write_all(l.as_bytes()).await.is_err() { break; }
+                        }
+                        None => break,
+                    },
                 }
-                let _ = out.send(Event::Disconnected).await;
             }
-            Err(_) => {}
+            let _ = out.send(Event::Disconnected).await;
         }
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     })

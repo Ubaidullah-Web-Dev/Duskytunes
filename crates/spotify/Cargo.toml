@@ -27,9 +27,6 @@ librespot-protocol = "0.8.0"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Resolver pin, not used directly: librespot-core's build script uses vergen-gitcl 1.0.8, which
-# depends on vergen-lib 0.1.x. vergen 9.1.0 bumped vergen-lib to 9.x, so cargo pairing them breaks
-# librespot-core's build.rs (two vergen-lib versions). Constrain the shared `vergen` build-dep to
-# 9.0.6 (the version Sonora locks) so any re-resolution stays consistent.
+# Not used directly: librespot-core's build script breaks with vergen 9.1, so it is held at 9.0.6.
 [build-dependencies]
 vergen = "=9.0.6"

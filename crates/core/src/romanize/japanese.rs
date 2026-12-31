@@ -1,12 +1,3 @@
-//! Japanese readings from a morphological dictionary: vibrato with mecab-ipadic, the reading per
-//! word turned into romaji. Kanji have no reading of their own, so only a dictionary-backed
-//! tokenizer can say that 君の名は is "kimi no na wa".
-//!
-//! The dictionary (`system.dic.zst`, ~7.7 MiB) ships as package data, not in the binary, and costs
-//! ~60 MiB of memory while loaded. So it is loaded only for a Japanese song, freed straight after,
-//! and the result is kept per song text so refreshes and toggles don't load it again. Without the
-//! file (a development build, another distribution) Japanese simply gets no reading.
-
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -15,21 +6,14 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-/// Where the package installs the dictionary.
 const DICT_PATH: &str = "/usr/share/duskytunes/dict/ipadic/system.dic.zst";
-/// Overrides [`DICT_PATH`], for development builds and the dictionary-backed tests.
 const DICT_ENV: &str = "DUSKYTUNES_JA_DICT";
-/// Songs whose readings are kept in memory, a few KiB each.
 const CACHED_SONGS: usize = 32;
 
 static CACHE: Mutex<VecDeque<(u64, Arc<Vec<String>>)>> = Mutex::new(VecDeque::new());
-/// One dictionary load at a time: two views asking for the same song wait for one result.
 static LOADING: Mutex<()> = Mutex::new(());
-/// Set once a dictionary file failed to parse, so a corrupt file is not decompressed again for
-/// every Japanese song. A missing file is cheap to retry and is not remembered.
 static BROKEN: AtomicBool = AtomicBool::new(false);
 
-/// Romaji for each line, or `None` when no dictionary is installed.
 pub(super) fn romanize_lines(lines: &[&str]) -> Option<Arc<Vec<String>>> {
     let path = std::env::var_os(DICT_ENV).map(PathBuf::from).unwrap_or_else(|| DICT_PATH.into());
     romanize_lines_with(&path, lines)
@@ -65,7 +49,6 @@ fn song_key(lines: &[&str]) -> u64 {
     hasher.finish()
 }
 
-/// A hit moves to the back, so the songs played most stay cached (least recently used goes first).
 fn cached(key: u64) -> Option<Arc<Vec<String>>> {
     let mut cache = CACHE.lock();
     let at = cache.iter().position(|(k, _)| *k == key)?;
@@ -75,7 +58,6 @@ fn cached(key: u64) -> Option<Arc<Vec<String>>> {
     Some(readings)
 }
 
-/// Load the dictionary, run `f`, and give the memory back before returning.
 fn with_dictionary<T>(path: &Path, f: impl FnOnce(&vibrato::Tokenizer) -> T) -> Option<T> {
     let file = std::fs::File::open(path).ok()?;
     let decoder = match ruzstd::decoding::StreamingDecoder::new(std::io::BufReader::new(file)) {
@@ -111,18 +93,12 @@ fn release_memory() {
     }
 }
 
-// --- tokens to romaji ----------------------------------------------------------------------------
-
-/// The parts of an IPADIC token the romaji pass uses.
 #[derive(Clone, Debug)]
 struct Token {
     surface: String,
-    /// Part of speech (品詞) and its first subdivision.
     pos: String,
     pos1: String,
-    /// Dictionary form (基本形), which tells the copula だ/です apart from other auxiliaries.
     base: String,
-    /// Katakana reading, or empty for words the dictionary does not know.
     reading: String,
 }
 
@@ -146,28 +122,21 @@ fn read_line(worker: &mut vibrato::tokenizer::worker::Worker<'_>, line: &str) ->
     assemble(&tokens)
 }
 
-/// What one token contributes to the line.
 enum Piece {
-    /// Katakana for a word or a part of one.
     Kana(String),
-    /// Text kept as written (Latin words, digits).
     Literal(String),
-    /// Punctuation: `true` for an opening bracket, which hugs the word after it.
     Punct(String, bool),
     Space,
 }
 
-/// Words are separated by spaces; auxiliaries, conjunctive て/で and dependent verbs join the word
-/// before them (奪っ + た → ubatta, 重なっ + て + い + た → kasanatteita), the way romaji lyrics
-/// are written. The copula stays its own word (だけ だった → dake datta).
 fn assemble(tokens: &[Token]) -> String {
     let tokens = &merge_compounds(tokens)[..];
     let mut out = String::new();
-    let mut word = String::new(); // katakana of the word being built
+    let mut word = String::new();
     let mut prev_conjugates = false;
     let mut prev_verb = false;
-    let mut glue_next = false; // after an opening bracket
-    let mut quote_open = false; // a straight " alternates between opening and closing
+    let mut glue_next = false;
+    let mut quote_open = false;
     let flush = |word: &mut String, out: &mut String| {
         if !word.is_empty() {
             out.push_str(&katakana_to_romaji(word));
@@ -217,7 +186,6 @@ fn assemble(tokens: &[Token]) -> String {
                 prev_verb = false;
             }
             Piece::Kana(kana) => {
-                // Grammar decides what joins; a trailing っ alone (えっ, あっ) does not glue the next word.
                 let joins = !word.is_empty() && attaches(token, prev_conjugates, prev_verb);
                 if !joins {
                     flush(&mut word, &mut out);
@@ -240,8 +208,6 @@ fn space_before(out: &mut String, glued: bool) {
     }
 }
 
-/// Words IPADIC splits in two and then reads wrongly: 一人/二人 as a number plus the suffix 人
-/// (ni nin instead of futari), and 苛つく, whose 苛 it does not know at all.
 fn merge_compounds(tokens: &[Token]) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut i = 0;
@@ -276,21 +242,15 @@ fn merge_compounds(tokens: &[Token]) -> Vec<Token> {
     out
 }
 
-/// Readings IPADIC gets wrong in lyrics, where the right one depends on the next word. A short,
-/// curated list: each entry is a misreading seen in real songs, not a general fix.
 fn corrected_reading(tokens: &[Token], i: usize) -> Option<&'static str> {
     let token = &tokens[i];
     let prev = i.checked_sub(1).map(|p| &tokens[p]);
     let next = tokens.get(i + 1).map(|n| n.surface.as_str()).unwrap_or("");
     match token.surface.as_str() {
-        // 如何か どうか, 如何に いかに; IPADIC reads いかが in every position.
         "如何" if next.starts_with('か') => Some("ドウ"),
         "如何" if next.starts_with('に') => Some("イカ"),
-        // 前世 is ぜんせ; IPADIC has ぜんせい (前前前世 → zen zen zense).
         "前世" => Some("ゼンセ"),
-        // 愛して / 愛してる after other text can come out as いとし.
         "愛し" if token.reading == "イトシ" && next.starts_with('て') => Some("アイシ"),
-        // 手 after a pronoun (僕ら手を) is the noun て, not the suffix しゅ of 歌手.
         "手" if token.reading == "シュ" && prev.is_some_and(|p| p.pos1 == "代名詞") => {
             Some("テ")
         }
@@ -308,7 +268,6 @@ fn piece(token: &Token) -> Piece {
         return Piece::Punct(surface.to_owned(), opening);
     }
     if token.pos == "助詞" {
-        // The particles は/へ/を are read wa/e/o.
         match surface {
             "は" => return Piece::Kana("ワ".into()),
             "へ" => return Piece::Kana("エ".into()),
@@ -322,7 +281,6 @@ fn piece(token: &Token) -> Piece {
     if surface.chars().all(|c| is_kana(c) || c == 'ー') {
         return Piece::Kana(surface.chars().map(to_katakana).collect());
     }
-    // Full-width letters and digits (ＬＯＶＥ, ２０２４) read as their ASCII forms.
     Piece::Literal(surface.chars().map(halfwidth).collect())
 }
 
@@ -334,11 +292,8 @@ fn halfwidth(c: char) -> char {
     }
 }
 
-/// Whether a token continues the previous word instead of starting one.
 fn attaches(token: &Token, prev_conjugates: bool, prev_verb: bool) -> bool {
     match token.pos.as_str() {
-        // だ right after a verb is the past tense (込んだ, 飛んだ), not the copula; after anything
-        // else だ/です stand alone (だけ だった, よかった でしょう).
         "助動詞" => {
             prev_conjugates && (prev_verb || !matches!(token.base.as_str(), "だ" | "です"))
         }
@@ -354,7 +309,6 @@ fn is_kana(c: char) -> bool {
     ('\u{3041}'..='\u{3096}').contains(&c) || ('\u{30A1}'..='\u{30FA}').contains(&c)
 }
 
-/// CJK punctuation and full-width symbols, but not 々〆〇, which are written like kanji.
 fn is_cjk_punct(c: char) -> bool {
     let symbols = ('\u{3000}'..='\u{303F}').contains(&c) && !('\u{3005}'..='\u{3007}').contains(&c);
     let fullwidth =
@@ -370,7 +324,6 @@ fn to_katakana(c: char) -> char {
     }
 }
 
-/// Hepburn-style romaji. っ doubles the next consonant, ー repeats the vowel before it.
 fn katakana_to_romaji(kana: &str) -> String {
     let chars: Vec<char> = kana.chars().collect();
     let mut out = String::with_capacity(kana.len());
@@ -395,7 +348,6 @@ fn katakana_to_romaji(kana: &str) -> String {
             None => (mora(c).unwrap_or(""), 1),
         };
         if c == 'ン' {
-            // Hepburn marks a syllabic n before a vowel or y: ren'ai, kin'you.
             let next = chars.get(i + 1).and_then(|&n| mora(n)).unwrap_or("");
             out.push_str(if next.starts_with(['a', 'i', 'u', 'e', 'o', 'y']) { "n'" } else { "n" });
             double = false;
@@ -406,7 +358,6 @@ fn katakana_to_romaji(kana: &str) -> String {
             out.push(c);
         } else {
             if double {
-                // ch is doubled as tch (マッチ → matchi).
                 let first =
                     if latin.starts_with("ch") { 't' } else { latin.chars().next().unwrap_or('t') };
                 if !"aeiou".contains(first) {
@@ -421,7 +372,6 @@ fn katakana_to_romaji(kana: &str) -> String {
     out
 }
 
-/// Two-kana sounds: the yōon from PeekMusic's table plus the extended katakana loanwords use.
 fn digraph(a: char, b: char) -> Option<&'static str> {
     Some(match (a, b) {
         ('キ', 'ャ') => "kya",
@@ -569,7 +519,6 @@ fn mora(c: char) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    /// A token as IPADIC would tag it: surface, part of speech, subdivision, base form, reading.
     fn t(surface: &str, pos: &str, pos1: &str, base: &str, reading: &str) -> Token {
         Token {
             surface: surface.into(),
@@ -591,7 +540,6 @@ mod tests {
 
     #[test]
     fn auxiliaries_join_their_verb_and_the_copula_stands_alone() {
-        // 僕の心の全てを奪った
         let tokens = [
             t("僕", "名詞", "代名詞", "僕", "ボク"),
             t("の", "助詞", "連体化", "の", "ノ"),
@@ -603,14 +551,12 @@ mod tests {
             t("た", "助動詞", "", "た", "タ"),
         ];
         assert_eq!(assemble(&tokens), "boku no kokoro no subete o ubatta");
-        // だけだった: だっ is the copula, so it does not glue onto だけ.
         let tokens = [
             t("だけ", "助詞", "副助詞", "だけ", "ダケ"),
             t("だっ", "助動詞", "", "だ", "ダッ"),
             t("た", "助動詞", "", "た", "タ"),
         ];
         assert_eq!(assemble(&tokens), "dake datta");
-        // 重なっていた: て and the dependent いる join the verb.
         let tokens = [
             t("重なっ", "動詞", "自立", "重なる", "カサナッ"),
             t("て", "助詞", "接続助詞", "て", "テ"),
@@ -641,11 +587,9 @@ mod tests {
 
     #[test]
     fn review_cases_interjections_quotes_fullwidth_and_syllabic_n() {
-        // えっ何: the trailing っ of an interjection does not glue the next word.
         let tokens =
             [t("えっ", "感動詞", "", "えっ", "エッ"), t("何", "名詞", "代名詞", "何", "ナニ")];
         assert_eq!(assemble(&tokens), "e nani");
-        // A straight quote opens, then closes.
         let tokens = [
             t("君", "名詞", "代名詞", "君", "キミ"),
             t("は", "助詞", "係助詞", "は", "ハ"),
@@ -654,7 +598,6 @@ mod tests {
             t("\"", "記号", "一般", "\"", ""),
         ];
         assert_eq!(assemble(&tokens), "kimi wa \"tenshi\"");
-        // Full-width letters read as ASCII; 〇 is not punctuation.
         assert_eq!(assemble(&[t("ＬＯＶＥ", "記号", "アルファベット", "", "")]), "LOVE");
         assert!(!is_cjk_punct('〇') && !is_cjk_punct('々') && is_cjk_punct('、'));
         assert_eq!(katakana_to_romaji("レンアイ"), "ren'ai");
@@ -664,8 +607,6 @@ mod tests {
 
     #[test]
     fn cache_keeps_the_most_recently_used_song() {
-        // Keys no real song hashes to; only their relative order is checked, so tests running in
-        // parallel may add entries meanwhile.
         let (older, newer) = (u64::MAX - 2, u64::MAX - 1);
         let position = |key| CACHE.lock().iter().position(|(k, _)| *k == key);
         {
@@ -680,7 +621,6 @@ mod tests {
 
     #[test]
     fn known_misreadings_are_corrected_from_context() {
-        // 兄弟よ如何かしよう: IPADIC tags 如何 イカガ.
         let tokens = [
             t("兄弟", "名詞", "一般", "兄弟", "キョウダイ"),
             t("よ", "助詞", "終助詞", "よ", "ヨ"),
@@ -690,14 +630,12 @@ mod tests {
             t("う", "助動詞", "", "う", "ウ"),
         ];
         assert_eq!(assemble(&tokens), "kyoudai yo dou ka shiyou");
-        // 僕ら手を: 手 tagged as the suffix シュ.
         let tokens = [
             t("僕ら", "名詞", "代名詞", "僕ら", "ボクラ"),
             t("手", "名詞", "接尾", "手", "シュ"),
             t("を", "助詞", "格助詞", "を", "ヲ"),
         ];
         assert_eq!(assemble(&tokens), "bokura te o");
-        // A real suffix stays: 運転手を.
         let tokens = [
             t("運転", "名詞", "サ変接続", "運転", "ウンテン"),
             t("手", "名詞", "接尾", "手", "シュ"),
@@ -715,28 +653,24 @@ mod tests {
 
     #[test]
     fn split_compounds_and_past_tense_da() {
-        // 二人で: 二 + suffix 人 is futari.
         let tokens = [
             t("二", "名詞", "数", "二", "ニ"),
             t("人", "名詞", "接尾", "人", "ニン"),
             t("で", "助詞", "格助詞", "で", "デ"),
         ];
         assert_eq!(assemble(&tokens), "futari de");
-        // 苛ついて: 苛 has no reading in IPADIC.
         let tokens = [
             t("苛", "名詞", "一般", "", ""),
             t("つい", "動詞", "自立", "つく", "ツイ"),
             t("て", "助詞", "接続助詞", "て", "テ"),
         ];
         assert_eq!(assemble(&tokens), "iratsuite");
-        // 迷い込んだ: だ after a verb is the past tense.
         let tokens = [
             t("迷い", "動詞", "自立", "迷う", "マヨイ"),
             t("込ん", "動詞", "非自立", "込む", "コン"),
             t("だ", "助動詞", "", "だ", "ダ"),
         ];
         assert_eq!(assemble(&tokens), "mayoikonda");
-        // …but stays apart after an auxiliary: よかったでしょう.
         let tokens = [
             t("よかっ", "形容詞", "自立", "よい", "ヨカッ"),
             t("た", "助動詞", "", "た", "タ"),
@@ -753,8 +687,6 @@ mod tests {
         );
     }
 
-    /// Runs only with the dictionary: `DUSKYTUNES_JA_DICT=…/system.dic.zst cargo test`, or with the
-    /// package's copy installed.
     #[test]
     fn real_dictionary_reads_song_lines() {
         let path =

@@ -1,15 +1,8 @@
-//! `PlayerJsFetcher` (cipher runtime §1) — fetch and disk-cache YouTube's `player.js`.
-//!
-//! `iframe_api` → player hash → `base.js`, cached under `cipher_cache/` with a 6-hour TTL. The
-//! hash pins the exact player we derive the STS from and decipher with (cipher runtime §3).
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use regex::Regex;
 
-// Desktop web UA: YouTube serves the web `player.js` to this (cipher runtime). Sent per request rather
-// than baked into a client, so it stays visible at the fetch whose answer it decides.
 use crate::files::write_whole;
 use crate::http::WEB_UA;
 
@@ -42,7 +35,6 @@ impl PlayerJsFetcher {
         PlayerJsFetcher { cache_dir }
     }
 
-    /// Return the current `player.js` (cached if fresh, else fetched fresh and cached).
     pub async fn fetch(&self) -> Result<PlayerJs, Error> {
         let hash = self.current_hash().await?;
         let cached = self.cache_dir.join(format!("player_{hash}.js"));
@@ -58,8 +50,6 @@ impl PlayerJsFetcher {
         Ok(PlayerJs { js, hash })
     }
 
-    /// Delete cached `player_*.js` + `current_hash.txt` (NOT the shared config files). cipher runtime.
-    /// Forces the next `fetch` to re-download — the self-heal path after a stale-signature 403.
     pub fn invalidate(&self) {
         if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
             for e in entries.flatten() {
@@ -74,9 +64,6 @@ impl PlayerJsFetcher {
         }
     }
 
-    /// The player hash, pinned on disk for the cache TTL so a listening session keeps one
-    /// player: YouTube hands different builds to consecutive `iframe_api` requests, and
-    /// following every answer meant a fresh 3 MB `base.js` and a webview rebuild per track.
     pub async fn current_hash(&self) -> Result<String, Error> {
         let pin = self.cache_dir.join("current_hash.txt");
         if let Some(hash) = read_if_fresh(&pin).and_then(|s| s.lines().next().map(str::to_owned)) {
@@ -91,14 +78,10 @@ impl PlayerJsFetcher {
     }
 }
 
-/// GET as the desktop web player. Both of this module's requests decide what YouTube hands
-/// back based on the User-Agent, so neither may go out without it.
 async fn get(url: &str) -> reqwest::Result<reqwest::Response> {
     crate::http::client().get(url).header("User-Agent", WEB_UA).send().await
 }
 
-/// Extract the player hash from `iframe_api`. The URL there has escaped slashes
-/// (`...\/s\/player\/<hash>\/www-widgetapi...`), so the separators are optional-backslash.
 fn extract_hash(iframe_api_js: &str) -> Option<String> {
     let re = Regex::new(r"player\\?/([0-9A-Za-z_-]+)\\?/").ok()?;
     re.captures(iframe_api_js)?.get(1).map(|m| m.as_str().to_owned())

@@ -1,5 +1,3 @@
-//! Turns a pasted YouTube playlist link into its id.
-
 const HOSTS: [&str; 5] =
     ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"];
 
@@ -22,7 +20,6 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `None` means it is not a link at all, just words to search for.
 pub fn playlist(input: &str) -> Option<Result<String, &'static str>> {
     let s = input.trim();
     if s.contains(char::is_whitespace) || s.len() > 4096 {

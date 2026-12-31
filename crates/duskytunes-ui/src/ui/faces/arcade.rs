@@ -1,5 +1,3 @@
-//! Arcade: looks like an old cartridge game. Playlists are maps and the hills move with the music.
-
 use super::*;
 use crate::face::{PIXEL, PRESS};
 use crate::theme::hex;
@@ -10,8 +8,7 @@ const LINE: f32 = 4.0;
 fn caps(s: &str) -> String {
     s.to_uppercase()
 }
-fn press<'a>(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::shout::Shout {
-    // A black shadow under dark letters only blurs them.
+fn press(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::shout::Shout {
     let under =
         if crate::theme::luma(c) < 0.25 { mix(c, Color::WHITE, 0.62) } else { Color::BLACK };
     shout(s, size, c, under).thick(0.0).shadow((size / 7.0).clamp(2.0, 5.0)).font(PRESS, 1.25)
@@ -32,7 +29,6 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
-/// Whether it uses its own colours instead of a skin's.
 fn own(app: &App) -> bool {
     app.look.t.skin_id.starts_with("own:")
 }
@@ -43,7 +39,6 @@ fn world(app: &App, i: usize) -> usize {
         i => i,
     }
 }
-/// Sky colours from top to bottom, taken from the skin if one is used.
 pub fn sky(app: &App, i: usize) -> [Color; 8] {
     const PAL: [[&str; 8]; 6] = [
         ["#120b3a", "#23135c", "#43207c", "#7c2c8c", "#cf4a86", "#ff8a6b", "#4a2a86", "#2b1a5e"],
@@ -61,7 +56,6 @@ pub fn sky(app: &App, i: usize) -> [Color; 8] {
     if !own(app) {
         return made;
     }
-    // A cover colours the sky without taking the place it shows away.
     let k = l.t.tones.map_or(0.0, |(_, k)| k * 0.72);
     let usual = PAL[world(app, i)].map(hex);
     std::array::from_fn(|n| mix(usual[n], made[n], k))
@@ -73,7 +67,7 @@ pub fn wood(app: &App) -> (Color, Color) {
     }
     (mix(l.accent, l.p.paper, 0.35), mix(l.accent, Color::BLACK, 0.5))
 }
-pub(super) fn land<'a>(
+pub(super) fn land(
     app: &App,
     i: usize,
     px: f32,
@@ -349,7 +343,6 @@ fn cartridge<'a>(app: &App, it: &Value, w: f32, on: bool) -> El<'a> {
     } else if own(app) {
         (hex("#8d8da6"), hex("#5f5f7a"), hex("#3a3a50"))
     } else {
-        // Dark enough that the white name stays readable.
         let p = &app.look.p;
         let at = |dark: f32, light: f32| {
             let grey = mix(p.paper, p.ink, if app.look.paper_dark() { dark } else { light });
@@ -431,7 +424,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         ]
     };
     let scroll = (app.route().media.scroll / PX).floor();
-    // In a small window the name gets its own line.
     let tall = if inside < 760.0 { 112.0 } else { 74.0 };
     let head_h = top() + 44.0 + tall;
     let map = scene(Pic::Map, &[H / PX, -(head_h / PX).floor(), scroll, 0.0, PX], &inks);
@@ -719,7 +711,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let words = container(words).width(Fill).height(Fill).clip(true);
     let pic = playing_cover(app, spot::FRONT, &t.art, art, 0.0);
     let pic = container(pic).padding(6).style(plate_bare(gold(app), 0.0));
-    // The words need the whole width of a small window.
     let r = if w < 620.0 { row![words] } else { row![pic, words].spacing(34) };
     let next = container(press("v", 18.0, gold(app)))
         .width(Fill)

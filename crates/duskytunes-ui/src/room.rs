@@ -1,6 +1,3 @@
-//! The blurred background behind the pages. It is drawn once per change (size, cover, colours) at a
-//! third of the resolution on a worker thread, then stretched. The blur hides the lower resolution.
-
 use iced::widget::image::Handle;
 use iced::Color;
 use std::sync::Arc;
@@ -22,7 +19,6 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// Sizes are rounded, so dragging the window does not redraw this for every pixel.
     pub fn bucketed(mut self) -> Self {
         self.w = (self.w / 24 + 1) * 24;
         self.h = (self.h / 24 + 1) * 24;

@@ -1,13 +1,5 @@
-//! Duskytunes Spotify provider.
-//!
-//! Lifted from nolight132/sonora (`crates/music/src/spotify`, GPL-3.0-or-later), commit 695242e,
-//! and rewired for Duskytunes. See `README.md` for provenance, the `SongItem` mapping, and the
-//! daemon-wiring notes.
-//!
-//! Boundary: this crate knows nothing about GPUI, Tauri, mpv, or UI state. Metadata comes from
-//! librespot's session (Pathfinder GraphQL + protobuf extended-metadata + the collection v2 API).
-//! Audio reaches Duskytunes' single libmpv engine through librespot-playback's `pipe` backend written
-//! to a per-session FIFO that mpv opens as raw S16LE / 44100 Hz / stereo — never cpal or rodio.
+//! Duskytunes Spotify provider. Lifted from nolight132/sonora (`crates/music/src/spotify`,
+//! GPL-3.0-or-later), commit 695242e, and rewired for Duskytunes.
 
 pub mod credentials;
 pub mod models;
@@ -35,7 +27,6 @@ pub use models::*;
 pub use provider::{SpotifyConfig, SpotifyProvider};
 pub use stream::{StreamEvent, StreamHandle};
 
-/// The media kinds [`Client::share_url`] can address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaKind {
     Track,
@@ -44,8 +35,6 @@ pub enum MediaKind {
     Playlist,
 }
 
-/// The first `wanted` distinct cover URLs across `tracks`, in playback order — used to build the
-/// composite covers a playlist shows before its own artwork is known.
 pub fn distinct_covers(tracks: &[models::Track], wanted: usize) -> Vec<String> {
     let mut covers: Vec<String> = Vec::with_capacity(wanted);
     for cover in tracks.iter().filter_map(|track| track.cover.as_deref()) {

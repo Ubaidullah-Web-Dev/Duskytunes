@@ -1,5 +1,3 @@
-//! The visualizer styles.
-
 use crate::app::Message;
 use crate::theme::{alpha, mix};
 use iced::advanced::layout::{self, Layout};
@@ -42,8 +40,6 @@ const ROWS: usize = 90;
 
 const FRAME: f32 = 1.0 / 30.0;
 
-/// The latest sound. The analyser writes it and the visualizers read it while drawing, so the app
-/// itself does not wake up thirty times a second.
 struct Feed {
     levels: Vec<f32>,
     last: Vec<f32>,
@@ -51,7 +47,6 @@ struct Feed {
     past: VecDeque<Vec<f32>>,
     at: Option<Instant>,
     loud: (f32, u32),
-    /// The same, but it never jumps, and when it was worked out.
     soft: (Vec<f32>, Option<Instant>),
 }
 
@@ -66,7 +61,7 @@ static FEED: Mutex<Feed> = Mutex::new(Feed {
 });
 
 fn feed() -> std::sync::MutexGuard<'static, Feed> {
-    FEED.lock().unwrap_or_else(|e| e.into_inner())
+    FEED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub fn hear(v: Vec<f32>) {
@@ -75,11 +70,9 @@ pub fn hear(v: Vec<f32>) {
 
 pub fn loudness() -> Option<f32> {
     let (sum, n) = std::mem::take(&mut feed().loud);
-    (n > 3).then(|| sum / n as f32)
+    (n > 3).then_some(sum / n as f32)
 }
 
-/// For pictures in the background: up quickly, down slowly, and smooth between two readings even
-/// when these come late.
 pub fn flowing() -> Vec<f32> {
     feed().flows(Instant::now())
 }
@@ -88,12 +81,8 @@ pub fn levels() -> Vec<f32> {
     feed().levels_at(Instant::now())
 }
 
-/// A little less than the time between two frames of the screen. With every second frame even slow
-/// things are seen to jerk.
 pub const PACE: Duration = Duration::from_millis(14);
 
-/// When the next frame is needed. Every frame redraws the window, so there are only as many as
-/// what moves needs, and in silence none.
 pub fn beat(live: bool, ev: &canvas::Event) -> Option<canvas::Action<Message>> {
     let canvas::Event::Window(iced::window::Event::RedrawRequested(now)) = ev else { return None };
     let f = feed();
@@ -139,7 +128,6 @@ impl Feed {
         }
         soft.clone()
     }
-    /// Move the bars evenly between two readings, so it looks smooth on any display.
     fn levels_at(&self, now: Instant) -> Vec<f32> {
         let k = self.loudness(now);
         if k <= 0.0 {
@@ -285,7 +273,6 @@ fn field(b: Size) -> (f32, f32, f32, f32) {
 }
 
 impl Chart {
-    /// Styles made only of rectangles are drawn as plain boxes, which is much cheaper.
     pub fn view<'a>(self, height: impl Into<Length>) -> Element<'a, Message> {
         let height = height.into();
         if self.shape.square() {
@@ -449,7 +436,6 @@ impl Widget<Message, iced::Theme, Renderer> for Slabs {
         };
         self.chart.slabs(b.size(), &mut |q, ink| {
             let Some(bounds) = (q + Vector::new(b.x, b.y)).intersection(&clip) else { return };
-            // Do not snap to whole pixels, or slow movement looks jerky.
             let quad = renderer::Quad { bounds, snap: false, ..renderer::Quad::default() };
             match ink {
                 Ink::Flat(c) => r.fill_quad(quad, c),
@@ -620,7 +606,6 @@ impl Shape {
     pub fn name(self) -> String {
         super::kit::sentence(self.key())
     }
-    /// Through all of them, with none at all in between.
     pub fn cycle(now: Option<Shape>, back: bool) -> Option<Shape> {
         let (first, last) = (Shape::ALL[0], Shape::ALL[Shape::ALL.len() - 1]);
         let (start, end) = if back { (last, first) } else { (first, last) };
@@ -643,13 +628,11 @@ impl Shape {
     }
 }
 
-/// Each song gets its own set of ruins.
 static RUINS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(5);
 pub fn ruins_of(song: &str) {
     let n = song.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
     RUINS.store(n, std::sync::atomic::Ordering::Relaxed);
 }
-/// The same input always gives the same number between 0 and 1.
 fn roll(seed: u32, i: u32, k: u32) -> f32 {
     let mut h = seed ^ i.wrapping_mul(0x9E37_79B1) ^ k.wrapping_mul(0x85EB_CA77);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
@@ -716,8 +699,6 @@ impl Chart {
         }
     }
 
-    /// A row of ruined columns, a different set for each song. The sound lights them up and lifts
-    /// them a little.
     fn columns(&self, pen: Pen<'_>, b: Size, levels: &[f32]) {
         const FLUTES: usize = 5;
         let n = ((b.width / 58.0) as usize).clamp(6, 30);
@@ -975,7 +956,6 @@ mod tests {
         f.hear(vec![0.0], t);
         f.flows(t);
         let mut was = 0.0;
-        // The readings come late and all at once.
         for i in 1..60u64 {
             if [3, 11, 12, 13, 30].contains(&i) {
                 f.hear(vec![if i % 2 == 1 { 1.0 } else { 0.0 }], ms(i * 16));

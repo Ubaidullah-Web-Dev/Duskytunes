@@ -1,38 +1,26 @@
-//! Lyrics browse parsing. The lyrics-tab browseId (from `next`, see `metadata::parse_next`)
-//! is a plain `browse` call, but the response shape depends on the client:
-//!
-//! - **Mobile clients** (IOS_MUSIC) return line-synced lyrics: an element-renderer tree holding
-//!   `timedLyricsData: [{ lyricLine, cueRange: { startTimeMilliseconds, … } }, …]` — the same
-//!   real-time lyrics the YT Music app shows.
-//! - **WEB_REMIX** returns plain text: `musicDescriptionShelfRenderer` with the lyrics in
-//!   `description` and the attribution ("Source: Musixmatch") in `footer`.
+//! Lyrics browse parsing.
 
 use serde_json::Value;
 
 use super::metadata::{find_all, runs_text};
 
-/// One line of synced lyrics. `time_ms` is the line's start cue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimedLyricLine {
     pub time_ms: u64,
     pub text: String,
 }
 
-/// Un-timed lyrics text + the attribution footer, when present.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlainLyrics {
     pub text: String,
     pub footer: Option<String>,
 }
 
-/// Pull the synced lines out of a mobile-client lyrics browse response. Empty when the track has
-/// no timed lyrics (the response degrades to a plain-text description or an error message).
 pub fn parse_lyrics_timed(root: &Value) -> Vec<TimedLyricLine> {
     let mut out = Vec::new();
     for data in find_all(root, "timedLyricsData") {
         let Some(entries) = data.as_array() else { continue };
         for e in entries {
-            // Credit/footer entries carry no cueRange — skip them, keep only real cue lines.
             let Some(text) = e.get("lyricLine").and_then(Value::as_str) else { continue };
             let Some(ms) = e
                 .get("cueRange")
@@ -45,14 +33,12 @@ pub fn parse_lyrics_timed(root: &Value) -> Vec<TimedLyricLine> {
             out.push(TimedLyricLine { time_ms: ms, text: text.to_owned() });
         }
         if !out.is_empty() {
-            break; // first populated block is the lyrics; don't merge duplicates
+            break;
         }
     }
     out
 }
 
-/// Pull plain lyrics out of a WEB_REMIX lyrics browse response. `None` when the track has none
-/// (the shelf is absent or empty).
 pub fn parse_lyrics_plain(root: &Value) -> Option<PlainLyrics> {
     let shelf = find_all(root, "musicDescriptionShelfRenderer").into_iter().next()?;
     let text = runs_text(shelf.get("description"))?;

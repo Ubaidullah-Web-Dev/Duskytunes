@@ -1,5 +1,3 @@
-//! Metro: a subway map. The song is a train on its line, the next songs are the next stations.
-
 use super::*;
 use crate::face::{on, SIGNS, SIGNS_BOLD};
 use iced::widget::{column, pin};
@@ -7,7 +5,6 @@ use iced::widget::{column, pin};
 const TALL: f32 = 78.0;
 const RED: f32 = 7.0;
 const MAPPED: f32 = 1000.0;
-/// Room for the names below the line of the train.
 const NAMES: f32 = 66.0;
 
 fn quiet(app: &App) -> Color {
@@ -17,15 +14,12 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// The colours of the six lines.
 fn lines(app: &App) -> [Color; 6] {
     face::chord(&app.look.t, app.look.accent)
 }
-/// The part of a line that still lies ahead.
 fn ahead(app: &App) -> Color {
     mix(app.look.accent, app.look.p.paper, 0.56)
 }
-/// Enamel signs and departure boards: the ground and what is written on it.
 fn board(app: &App) -> (Color, Color) {
     let p = &app.look.p;
     if app.look.paper_dark() {
@@ -34,7 +28,6 @@ fn board(app: &App) -> (Color, Color) {
         (p.ink, p.paper)
     }
 }
-/// The round sign with the letter of a line.
 pub fn badge<'a>(t: &str, c: Color, d: f32) -> El<'a> {
     let t = label(t).font(SIGNS_BOLD).size(d * 0.55).line_height(1.0).color(on(c));
     container(container(t).padding(pad(d * 0.05, 0.0, 0.0, 0.0)))
@@ -53,7 +46,6 @@ fn station<'a>(app: &App, d: f32, edge: f32, line: Color) -> El<'a> {
 fn block<'a>(w: impl Into<Length>, h: impl Into<Length>, c: Color) -> El<'a> {
     container(space()).width(w).height(h).style(bg(c)).into()
 }
-/// A line across the page, with trains on it while music plays.
 fn run<'a>(app: &App, thick: f32, c: Color, seed: f32) -> El<'a> {
     let light = app.look.p.paper;
     let r = scene(Pic::Run, &[thick, 0.0, 1.0, seed], &[c, c, light]).live(app.hero_live());
@@ -62,7 +54,6 @@ fn run<'a>(app: &App, thick: f32, c: Color, seed: f32) -> El<'a> {
 fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(SIGNS_BOLD).size(36.0).color(app.look.p.ink).fill().into()
 }
-/// Where the map begins. In a narrow window there is none.
 fn clear(full: f32) -> f32 {
     if full >= MAPPED {
         full * 0.72
@@ -70,7 +61,6 @@ fn clear(full: f32) -> f32 {
         full
     }
 }
-/// It reaches from the top down to the middle of the train's line, `up` above the lower edge.
 fn map(app: &App, full: f32, up: f32, thick: f32) -> El<'_> {
     if full < MAPPED {
         return space().into();
@@ -78,7 +68,6 @@ fn map(app: &App, full: f32, up: f32, thick: f32) -> El<'_> {
     let (l, c) = (&app.look, lines(app));
     let k = (full / 1600.0).clamp(0.5, 1.5);
     let inks = [c[1], c[3], c[2], l.p.ink, l.p.paper];
-    // It keeps to the right edge: the drawing is 1600 wide.
     let net = scene(Pic::Net, &[0.0, k, thick * k.min(1.0)], &inks).live(app.hero_live());
     container(net).height(Fill).clip(true).padding(pad(0.0, 0.0, up, 0.0)).into()
 }
@@ -88,7 +77,6 @@ fn train(app: &App, thick: f32, first: f32, last: f32, runs: bool) -> Rail {
 fn high(thick: f32, tall: f32) -> f32 {
     (tall * 1.12 + thick * 1.65).ceil()
 }
-/// From the lower edge of the timeline up to the middle of its line.
 fn rise(thick: f32) -> f32 {
     NAMES + thick * 1.15
 }
@@ -115,7 +103,6 @@ pub fn nav(app: &App) -> El<'_> {
                 text_color: if st == looks::Status::Active { faint } else { ink },
                 ..looks::Style::default()
             });
-        // The station on the red line below the page that is open.
         let stop: El = if on {
             let line = iced::Border { color: ink, width: 4.5, radius: 10.0.into() };
             container(mark_of("nav", l.accent, line)).width(20).height(20).into()
@@ -175,7 +162,6 @@ pub fn bar(app: &App) -> El<'_> {
         let rail =
             Rail::Train { thick: 9.0, first: 74.0, last: 13.0, on: false, single: true, ground };
         let line = seek(app, rail, high(9.0, 28.0), [l.accent, mix(ground, ink, 0.34), ink]);
-        // The line lies low in its place, the train stands on it.
         let line = container(line).padding(pad(0.0, 0.0, 14.0, 0.0));
         r = r
             .push((w >= 1100.0).then(|| clock(app.pb.shown_position())))
@@ -187,8 +173,6 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, ground, 0.0, container(r).height(foot()))
 }
 
-/// The line from edge to edge: the song runs to the first big station, the next songs have the ones
-/// behind it.
 fn timeline(app: &App, full: f32, edge: f32, thick: f32, tall: f32) -> El<'_> {
     let l = &app.look;
     let h = high(thick, tall);
@@ -196,7 +180,6 @@ fn timeline(app: &App, full: f32, edge: f32, thick: f32, tall: f32) -> El<'_> {
     let y = h - thick * 1.15;
     let at: &[f32] = match full {
         w if w >= 1180.0 => &[0.6125, 0.7875, 0.96875],
-        // Where the lines of the map come down.
         w if w >= MAPPED => &[0.7875, 0.96875],
         w if w >= 720.0 => &[0.62, 0.9],
         _ => &[0.92],
@@ -223,7 +206,6 @@ fn timeline(app: &App, full: f32, edge: f32, thick: f32, tall: f32) -> El<'_> {
         }
         let Some((i, song)) = next.get(n) else { continue };
         let t = Track(song);
-        // Where there is no room to the right, the words go to the left.
         let right = n + 1 == at.len() || at[0] > 0.7;
         let last = if at[0] > 0.7 { full * 0.16 } else { (full * 0.09).max(130.0) };
         let w = match at.get(n + 1) {
@@ -249,14 +231,12 @@ fn timeline(app: &App, full: f32, edge: f32, thick: f32, tall: f32) -> El<'_> {
     all.width(Fill).height(h + NAMES).into()
 }
 
-/// The line on its own, `h` high.
 pub fn plain_line(app: &App, h: f32) -> El<'_> {
     let thick = (h * 0.2).min(12.0);
     let tall = (h - thick * 1.65) / 1.12;
     seek(app, train(app, thick, tall * 2.8, thick * 1.4, true), h, inks(app))
 }
 
-/// The names in a subtitle like "Adele, Sia and more", to write them on stations.
 fn stops(sub: &str) -> Vec<String> {
     let all = sub.replace(" and more", "").replace(" & ", ", ").replace(" and ", ", ");
     let all: Vec<String> =
@@ -268,7 +248,6 @@ fn stops(sub: &str) -> Vec<String> {
     }
 }
 
-/// One of the lines "made for you": its letter, its name, and the stations it calls at.
 fn service<'a>(app: &App, i: usize, m: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let c = lines(app)[i % 6];
@@ -298,7 +277,6 @@ fn service<'a>(app: &App, i: usize, m: &Value, w: f32) -> El<'a> {
             container(cell.spacing(6).align_x(Center)).width(Fill).height(Fill).into()
         });
         let line = column![space().height(48), run(app, 12.0, c, i as f32 + 1.0)];
-        // It ends at its last station, in the middle of the last cell.
         let part = (n * 2 - 1) as u16;
         let line = row![container(line).width(Length::FillPortion(part)), space().width(Fill)];
         let stations = stack![line, row(cells)].width(Fill).height(Fill);
@@ -312,12 +290,10 @@ fn service<'a>(app: &App, i: usize, m: &Value, w: f32) -> El<'a> {
     tap(app, m, column![hline(alpha(l.p.ink, 0.14)), r])
 }
 
-/// A departure board.
 fn departures<'a>(app: &'a App, name: &str, all: &[Value], way: &Option<Message>) -> El<'a> {
     let c = lines(app);
     let (ground, ink) = board(app);
     let name = label(name).font(SIGNS_BOLD).size(34.0).color(ink).fill();
-    // On the board the sign is lit.
     let inks = crate::widgets::slider::Inks { ink, paper: ground, ..slider_inks(&app.look) };
     let key = way.clone().map(|m| further_in(About::Things, inks, m));
     let mut col = column![row![name].push(key).spacing(20).align_y(Center)];
@@ -362,12 +338,10 @@ fn hero(app: &App, full: f32, edge: f32) -> El<'_> {
         words = words.push(p);
     }
     let pic = to_stage(playing_cover(app, spot::FRONT, &t.art, px, 0.0), Message::Poster);
-    // Straight in the row the limit would not count.
     let r = row![pic, container(words).width(Fill)].spacing(gap);
     let top = container(r).padding(pad(48.0, edge, 0.0, edge));
     let thick = if full < 900.0 { 14.0 } else { 18.0 };
     let all = column![top, space().height(28), timeline(app, full, edge, thick, thick * 2.7)];
-    // The lines come down from the top and end at the train's.
     stack![all].push_under(map(app, full, rise(thick), 16.0)).into()
 }
 
@@ -478,7 +452,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     column![hero(app, full, edge), space().height(64), all].into()
 }
 
-/// A row that is a station on a line going down. `(i, n)`: which of how many.
 fn stop_row<'a>(
     app: &App,
     (i, n): (usize, usize),
@@ -624,7 +597,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let size = (w * 0.062).clamp(34.0, 100.0);
     let thick = 18.0;
     let rail = |c: Color| block(thick, Fill, c);
-    // Behind the train the line is bright, ahead of it pale.
     let halves = |a: Color, b: Color| {
         iced::widget::center(column![rail(a), rail(b)].width(thick)).height(Fill)
     };
@@ -683,7 +655,6 @@ pub fn player(app: &App) -> El<'_> {
     let thick = if full < 900.0 { 16.0 } else { 22.0 };
     let line = timeline(app, full, edge, thick, thick * 2.6);
     let line_h = high(thick, thick * 2.6) + NAMES;
-    // A window that is higher than wide has the cover above the words.
     let tall = full < 760.0 && room > full * 1.1;
     let px =
         if tall { w.min(room - line_h - 330.0) } else { (w * 0.34).min(room - line_h - 130.0) };

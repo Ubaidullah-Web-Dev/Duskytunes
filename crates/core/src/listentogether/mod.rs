@@ -1,12 +1,3 @@
-//! Listen Together client. Owns the WebSocket connection to a self-hosted `duskytunes-sync` server
-//! (session protocol), the room state, and reconnection. It knows nothing about mpv or the orchestrator:
-//! playback for guests is driven through an mpsc channel of [`SyncCommand`]s that a bridge task
-//! (in `lib.rs`) applies to `AppState`. The host's playback is broadcast by `AppState` calling
-//! [`LtSession::broadcast_playback`].
-//!
-//! No back-reference to `AppState` (avoids an Arc cycle): everything the connection needs is the
-//! `AppHandle` (to emit UI events) and the sync channel.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,45 +10,22 @@ use listen_protocol::{
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::Message;
 
-/// Playback intents the connection hands to the bridge task to apply to the local player.
 #[derive(Debug, Clone)]
 pub enum SyncCommand {
-    /// Full state (after join / reconnect / request-sync): resolve current track, seek to live
-    /// position, set play/pause, mirror the queue.
     ApplyState(RoomState),
-    ChangeTrack {
-        track: Track,
-        position_ms: i64,
-        playing: bool,
-        queue: Vec<Track>,
-    },
-    Play {
-        position_ms: i64,
-        server_time_ms: i64,
-    },
-    Pause {
-        position_ms: i64,
-    },
-    Seek {
-        position_ms: i64,
-    },
-    /// Guest: mirror the host's upcoming queue (a guest added/the host removed a track).
-    SyncQueue {
-        queue: Vec<Track>,
-    },
-    /// Host: a guest's track to insert at the guest boundary (auto-approved suggestion,
-    /// `queued_by` already stamped with the guest's name).
-    GuestAdd {
-        track: Track,
-    },
-    /// We just became host of a freshly-created room — seed the room with our current now-playing.
+    ChangeTrack { track: Track, position_ms: i64, playing: bool, queue: Vec<Track> },
+    Play { position_ms: i64, server_time_ms: i64 },
+    Pause { position_ms: i64 },
+    Seek { position_ms: i64 },
+    SyncQueue { queue: Vec<Track> },
+    GuestAdd { track: Track },
     HostSeed,
-    /// We left / were kicked / became host — stop applying remote playback.
     Release,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Role {
+    #[default]
     None,
     Host,
     Guest,
@@ -84,8 +52,6 @@ impl Status {
 struct Inner {
     status_connected: bool,
     connecting: bool,
-    /// We've asked to create/join and are waiting for the room to materialize (host approval).
-    /// Drives the guest's "waiting" UI and blocks duplicate requests.
     requesting: bool,
     role: Role,
     server_url: String,
@@ -95,15 +61,9 @@ struct Inner {
     users: Vec<User>,
     current_track: Option<Track>,
     queue: Vec<Track>,
-    pending_joins: Vec<(String, String)>, // (user_id, username)
+    pending_joins: Vec<(String, String)>,
     suggestions: Vec<Suggestion>,
     outbound: Option<mpsc::UnboundedSender<ClientMessage>>,
-}
-
-impl Default for Role {
-    fn default() -> Self {
-        Role::None
-    }
 }
 
 impl Inner {
@@ -117,7 +77,6 @@ impl Inner {
         }
     }
 
-    /// Clear all room membership (leave / kicked / fatal). Keeps `server_url`.
     fn reset_room(&mut self) {
         self.role = Role::None;
         self.room_code = None;
@@ -146,12 +105,10 @@ pub struct LtSession {
     sink: Arc<dyn EventSink>,
     inner: Arc<Mutex<Inner>>,
     sync_tx: mpsc::UnboundedSender<SyncCommand>,
-    /// Bumped to cancel the running connection loop (leave / new connection).
     gen: AtomicU64,
 }
 
 impl LtSession {
-    /// Create the session. Returns the receiver the bridge task drains to drive guest playback.
     pub fn new(
         sink: Arc<dyn EventSink>,
         server_url: String,
@@ -169,14 +126,11 @@ impl LtSession {
         (s, sync_rx)
     }
 
-    // --- public API (called by commands + AppState) -----------------------------------------
-
     pub async fn set_server_url(&self, url: String) {
         self.inner.lock().await.server_url = url;
         self.emit_state().await;
     }
 
-    /// True when we're a guest in a room — the caller should block local playback control.
     pub async fn is_guest(&self) -> bool {
         self.inner.lock().await.role == Role::Guest
     }
@@ -185,14 +139,12 @@ impl LtSession {
         self.inner.lock().await.role == Role::Host
     }
 
-    /// Our own display name in the room (None outside one) — stamps the host's queue adds.
     pub async fn my_username(&self) -> Option<String> {
         let inner = self.inner.lock().await;
         let me = inner.my_id.as_deref()?;
         inner.users.iter().find(|u| u.user_id == me).map(|u| u.username.clone())
     }
 
-    /// Host: broadcast a playback action to the room. No-op unless we're the host and connected.
     pub async fn broadcast_playback(&self, p: Playback) {
         let inner = self.inner.lock().await;
         if inner.role != Role::Host {
@@ -203,7 +155,6 @@ impl LtSession {
         }
     }
 
-    /// Send any client message on the current connection (best-effort).
     async fn send(&self, msg: ClientMessage) {
         if let Some(tx) = &self.inner.lock().await.outbound {
             let _ = tx.send(msg);
@@ -222,7 +173,6 @@ impl LtSession {
         self.send(ClientMessage::ApproveJoin { user_id }).await;
     }
     pub async fn reject_join(&self, user_id: String) {
-        // Drop it from our local pending list immediately (optimistic).
         {
             let mut inner = self.inner.lock().await;
             inner.pending_joins.retain(|(id, _)| id != &user_id);
@@ -239,8 +189,6 @@ impl LtSession {
     pub async fn suggest(&self, track: Track) {
         self.send(ClientMessage::Suggest { track }).await;
     }
-    /// Host: approve a suggestion. Returns its track so the caller can add it to the real playback
-    /// queue (the host owns the queue; the server just notifies the suggester).
     pub async fn approve_suggestion(&self, id: String) -> Option<Track> {
         let track = {
             let mut inner = self.inner.lock().await;
@@ -263,31 +211,26 @@ impl LtSession {
         self.send(ClientMessage::RequestSync).await;
     }
 
-    /// Leave the room and tear down the connection.
     pub async fn leave(&self) {
         self.send(ClientMessage::LeaveRoom).await;
-        self.gen.fetch_add(1, Ordering::SeqCst); // cancel the connection loop
+        self.gen.fetch_add(1, Ordering::SeqCst);
         self.inner.lock().await.reset_room();
         let _ = self.sync_tx.send(SyncCommand::Release);
         self.emit_state().await;
     }
 
-    /// A snapshot of the client-side LT state for the UI.
     pub async fn snapshot(&self) -> serde_json::Value {
         let inner = self.inner.lock().await;
         Self::snapshot_of(&inner)
     }
 
-    // --- connection loop --------------------------------------------------------------------
-
     async fn start(self: &Arc<Self>, initial: ClientMessage) {
-        // Cancel any existing connection, reset, then spawn a fresh loop.
         self.gen.fetch_add(1, Ordering::SeqCst);
         {
             let mut inner = self.inner.lock().await;
             inner.reset_room();
             inner.connecting = true;
-            inner.requesting = true; // waiting for the room to materialize
+            inner.requesting = true;
         }
         self.emit_state().await;
         let gen = self.gen.load(Ordering::SeqCst);
@@ -330,7 +273,6 @@ impl LtSession {
                     let _ = otx.send(next_msg.clone());
                     self.emit_state().await;
 
-                    // Writer: drain outbound → socket.
                     let writer = tokio::spawn(async move {
                         while let Some(m) = orx.recv().await {
                             if sink.send(Message::Text(m.to_json())).await.is_err() {
@@ -338,7 +280,6 @@ impl LtSession {
                             }
                         }
                     });
-                    // App-level keepalive.
                     let ping = {
                         let tx = otx.clone();
                         tokio::spawn(async move {
@@ -367,13 +308,13 @@ impl LtSession {
                         if self.gen.load(Ordering::SeqCst) != gen {
                             break;
                         }
-                        let Some(next) = next else { break }; // stream ended
+                        let Some(next) = next else { break };
                         match next {
                             Ok(Message::Text(t)) => {
                                 match serde_json::from_str::<ServerMessage>(&t) {
                                     Ok(sm) => {
                                         if self.handle(sm).await {
-                                            break; // fatal (kicked / rejected) — stop reading
+                                            break;
                                         }
                                     }
                                     Err(e) => tracing::debug!(error = %e, "bad server message"),
@@ -395,8 +336,6 @@ impl LtSession {
             if self.gen.load(Ordering::SeqCst) != gen {
                 return;
             }
-            // Reconnect only if we were in a room (have a token). Fresh create/join that never
-            // landed just fails.
             let token = self.inner.lock().await.session_token.clone();
             let Some(t) = token else {
                 self.close_locally("Couldn't reach the Listen Together server.").await;
@@ -418,7 +357,6 @@ impl LtSession {
         }
     }
 
-    /// Handle one server message. Returns `true` if the connection should close (fatal).
     async fn handle(&self, sm: ServerMessage) -> bool {
         match sm {
             ServerMessage::Pong => return false,
@@ -432,7 +370,6 @@ impl LtSession {
                     inner.session_token = Some(session_token);
                     inner.absorb(&state);
                 }
-                // Seed the room with whatever we're currently playing.
                 let _ = self.sync_tx.send(SyncCommand::HostSeed);
             }
 
@@ -446,7 +383,7 @@ impl LtSession {
                     new
                 };
                 if is_new {
-                    self.emit_notice(&format!("{username} wants to join")).await;
+                    self.emit_notice(&format!("{username} wants to join"));
                 }
             }
 
@@ -463,7 +400,7 @@ impl LtSession {
             }
 
             ServerMessage::JoinRejected { reason } => {
-                self.emit_notice(&reason).await;
+                self.emit_notice(&reason);
                 self.close_locally("").await;
                 return true;
             }
@@ -517,14 +454,12 @@ impl LtSession {
                     became
                 };
                 if became_host {
-                    // We now control playback locally — stop applying remote sync.
                     let _ = self.sync_tx.send(SyncCommand::Release);
-                    self.emit_notice("You're the host now.").await;
+                    self.emit_notice("You're the host now.");
                 }
             }
 
             ServerMessage::SyncPlayback(p) => {
-                // Only guests apply; the host originated it (server excludes us anyway).
                 if self.inner.lock().await.role == Role::Guest {
                     self.apply_playback(p).await;
                 }
@@ -541,30 +476,27 @@ impl LtSession {
             }
 
             ServerMessage::SuggestionReceived { suggestion } => {
-                // Spotify-Jam-style: guest adds go straight into the queue — no host approval
-                // step. Stamp who added it, tell the server it's handled (notifies the guest),
-                // and hand the track to the bridge to insert at the guest boundary.
                 let mut track = suggestion.track;
                 track.queued_by = Some(suggestion.from_username.clone());
                 let title = track.title.clone();
                 self.send(ClientMessage::ApproveSuggestion { id: suggestion.id }).await;
                 let _ = self.sync_tx.send(SyncCommand::GuestAdd { track });
-                self.emit_notice(&format!("{} added {title}", suggestion.from_username)).await;
+                self.emit_notice(&format!("{} added {title}", suggestion.from_username));
             }
             ServerMessage::SuggestionApproved { .. } => {
-                self.emit_notice("Added to the session queue.").await;
+                self.emit_notice("Added to the session queue.");
             }
             ServerMessage::SuggestionRejected { reason, .. } => {
-                self.emit_notice(&reason).await;
+                self.emit_notice(&reason);
             }
 
             ServerMessage::Kicked { reason } => {
-                self.emit_notice(&reason).await;
+                self.emit_notice(&reason);
                 self.close_locally("").await;
                 return true;
             }
             ServerMessage::Error { code, message } => {
-                self.emit_notice(&message).await;
+                self.emit_notice(&message);
                 // Any error that arrives before we're actually in a room means create/join failed:
                 // close instead of leaving the UI spinning on "waiting for the host". Once in a
                 // room, only a dead session is fatal (`not_host` etc. are just refusals).
@@ -579,9 +511,7 @@ impl LtSession {
         false
     }
 
-    /// Translate a broadcast playback action into a bridge command (guest side).
     async fn apply_playback(&self, p: Playback) {
-        // Keep our mirror of current track/queue current so the UI reflects it.
         {
             let mut inner = self.inner.lock().await;
             match p.kind {
@@ -620,18 +550,15 @@ impl LtSession {
         }
     }
 
-    /// Tear down room membership locally (no server round-trip). `notice` optional.
     async fn close_locally(&self, notice: &str) {
         if !notice.is_empty() {
-            self.emit_notice(notice).await;
+            self.emit_notice(notice);
         }
         self.gen.fetch_add(1, Ordering::SeqCst);
         self.inner.lock().await.reset_room();
         let _ = self.sync_tx.send(SyncCommand::Release);
         self.emit_state().await;
     }
-
-    // --- UI events --------------------------------------------------------------------------
 
     fn snapshot_of(inner: &Inner) -> serde_json::Value {
         let role = match inner.role {
@@ -661,14 +588,13 @@ impl LtSession {
         self.sink.emit("lt-state", snap);
     }
 
-    async fn emit_notice(&self, msg: &str) {
+    fn emit_notice(&self, msg: &str) {
         self.sink.emit("lt-notice", serde_json::json!(msg));
     }
 }
 
-/// Exponential backoff, capped at 32s (session protocol Part B §1: the client's real ceiling).
 fn backoff_delay(attempt: u32) -> Duration {
-    let shift = attempt.clamp(1, 6) - 1; // 0..=5 → 1,2,4,8,16,32
+    let shift = attempt.clamp(1, 6) - 1;
     Duration::from_secs(1u64 << shift)
 }
 

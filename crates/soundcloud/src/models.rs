@@ -1,18 +1,7 @@
-//! Public models (the crate contract) and the tolerant wire structs they map from.
-//!
-//! SoundCloud's `api-v2` omits fields liberally and returns `{"id": …}` stubs for unhydrated
-//! playlist tracks, so every wire field carries `#[serde(default)]` and mapping fills the gaps.
-
 use serde::Deserialize;
 
 use crate::{nonempty, parse_tag_list, upscale_artwork};
 
-// ---------------------------------------------------------------------------
-// Public models (contract)
-// ---------------------------------------------------------------------------
-
-/// A single track. `artwork` is the 500×500 variant; `transcodings` are the raw stream options
-/// (`stream_url` resolves one to an m3u8 at play time, since those URLs expire).
 #[derive(Clone, Debug)]
 pub struct Track {
     pub id: u64,
@@ -32,8 +21,6 @@ pub struct Track {
     pub description: Option<String>,
 }
 
-/// A stream option from a track's `media.transcodings`. Selection prefers `protocol == "hls"` with
-/// an aac (`audio/mp4`) mime, then mp3 (`audio/mpeg`).
 #[derive(Clone, Debug)]
 pub struct Transcoding {
     pub url: String,
@@ -43,7 +30,6 @@ pub struct Transcoding {
     pub quality: Option<String>,
 }
 
-/// The lightweight user embedded in a track/playlist.
 #[derive(Clone, Debug, Default)]
 pub struct UserRef {
     pub id: u64,
@@ -52,7 +38,6 @@ pub struct UserRef {
     pub avatar: Option<String>,
 }
 
-/// A fully resolved user (artist) profile.
 #[derive(Clone, Debug, Default)]
 pub struct User {
     pub id: u64,
@@ -69,7 +54,6 @@ pub struct User {
     pub verified: bool,
 }
 
-/// A playlist or album (`is_album` distinguishes them; albums are just playlists on SoundCloud).
 #[derive(Clone, Debug)]
 pub struct Playlist {
     pub id: u64,
@@ -83,7 +67,6 @@ pub struct Playlist {
     pub duration_ms: u64,
 }
 
-/// A playlist with its tracks fully hydrated (in original order).
 #[derive(Clone, Debug)]
 pub struct PlaylistDetail {
     pub playlist: Playlist,
@@ -91,15 +74,12 @@ pub struct PlaylistDetail {
     pub description: Option<String>,
 }
 
-/// A page of results. `next` is the offset to pass back for the following page, if any.
 #[derive(Clone, Debug)]
 pub struct Page<T> {
     pub items: Vec<T>,
     pub next: Option<u32>,
 }
 
-/// Mixed search results (the `/search` endpoint), split by kind. Albums surface as `playlists`
-/// with `is_album == true`.
 #[derive(Clone, Debug, Default)]
 pub struct SearchResults {
     pub tracks: Vec<Track>,
@@ -107,8 +87,6 @@ pub struct SearchResults {
     pub playlists: Vec<Playlist>,
 }
 
-/// A "system playlist" from the Discover feed — an algorithmic set (e.g. `trending-by-genre:trap`)
-/// keyed by a permalink/urn rather than a numeric id.
 #[derive(Clone, Debug, Default)]
 pub struct SystemPlaylist {
     pub permalink: String,
@@ -120,14 +98,12 @@ pub struct SystemPlaylist {
     pub track_count: u64,
 }
 
-/// One tile in a Discover selection: either a normal (numeric-id) playlist or a system playlist.
 #[derive(Clone, Debug)]
 pub enum DiscoverItem {
     Playlist(Playlist),
     System(SystemPlaylist),
 }
 
-/// A Discover shelf (`/mixed-selections`): a titled row of playlists/system-playlists.
 #[derive(Clone, Debug)]
 pub struct Selection {
     pub slug: String,
@@ -135,11 +111,6 @@ pub struct Selection {
     pub items: Vec<DiscoverItem>,
 }
 
-// ---------------------------------------------------------------------------
-// Wire models (SoundCloud api-v2 JSON)
-// ---------------------------------------------------------------------------
-
-/// A `{collection, next_href}` envelope, used by search/listing endpoints.
 #[derive(Deserialize, Default)]
 pub(crate) struct WireCollection<T> {
     #[serde(default = "Vec::new")]
@@ -263,7 +234,6 @@ pub(crate) struct WireTrack {
 }
 
 impl WireTrack {
-    /// A bare `{"id": …}` stub (unhydrated playlist row) carries no user.
     pub(crate) fn is_hydrated(&self) -> bool {
         self.user.is_some()
     }
@@ -295,9 +265,6 @@ pub(crate) struct WirePlaylist {
     pub tracks: Vec<WireTrack>,
 }
 
-/// A system playlist as it arrives inside `/mixed-selections` items and from
-/// `/system-playlists/{urn}`. Its `id` is a urn string (not numeric), so we key off `urn`/
-/// `permalink`; `tracks` are `{id}` stubs hydrated by the client.
 #[derive(Deserialize, Clone, Default)]
 pub(crate) struct WireSystemPlaylist {
     #[serde(default)]
@@ -319,10 +286,6 @@ pub(crate) struct WireSystemPlaylist {
     #[serde(default)]
     pub tracks: Vec<WireTrack>,
 }
-
-// ---------------------------------------------------------------------------
-// Mapping (wire -> public)
-// ---------------------------------------------------------------------------
 
 pub(crate) fn map_user_ref(w: WireUserRef) -> UserRef {
     UserRef {

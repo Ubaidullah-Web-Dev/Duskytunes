@@ -1,5 +1,3 @@
-//! Notes when a picture was last on screen, so the cover cache knows what it can drop.
-
 use crate::art::Seen;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};

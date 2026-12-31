@@ -1,6 +1,3 @@
-//! The lyric cards of all other interfaces, each drawn in its own style. `card::paint` draws
-//! Lithic's.
-
 use super::card::{blend, slab, Spec};
 use crate::face::{self, Face};
 use crate::theme::{alpha, deep, hex, mix};
@@ -61,7 +58,6 @@ fn weight(w: Weight) -> u16 {
 
 pub type Rect = (f32, f32, f32, f32);
 
-/// Signed distances: negative means inside the shape.
 pub fn boxed((x, y, w, h): Rect, r: f32) -> impl Fn(f32, f32) -> f32 {
     move |px, py| {
         let qx = (px - x - w / 2.0).abs() - w / 2.0 + r;
@@ -78,7 +74,6 @@ pub fn cookie(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
         dx.hypot(dy) - r * (0.956 + 0.044 * (12.0 * dy.atan2(dx)).cos())
     }
 }
-/// The same place always gives the same number between 0 and 1.
 fn chance(x: i32, y: i32) -> f32 {
     let n = (x.wrapping_mul(374_761_393)).wrapping_add(y.wrapping_mul(668_265_263));
     let n = (n ^ ((n as u32) >> 13) as i32).wrapping_mul(1_274_126_177);
@@ -118,7 +113,6 @@ impl Print<'_> {
     pub fn cover(&mut self, s: &Spec, at: Rect, shape: impl Fn(f32, f32) -> f32, coarse: u32) {
         self.picture(s.cover.as_ref(), mix(s.paper, s.ink, 0.12), at, shape, coarse);
     }
-    /// `empty` stands there when there is no picture. With `coarse` it has pixels that large.
     pub fn picture(
         &mut self,
         pic: Option<&(u32, u32, Vec<u8>)>,
@@ -183,7 +177,6 @@ impl Print<'_> {
             wide = wide.max(r.line_w);
             rtl |= r.rtl;
         }
-        // Words from right to left begin at the right edge, so there has to be one.
         if rtl && w > 1.0e6 {
             b.set_size(self.fonts, Some(wide.ceil() + 1.0), None);
             b.shape_until_scroll(self.fonts, false);
@@ -203,7 +196,6 @@ impl Print<'_> {
         loop {
             let (b, wide) = self.set(s, font, size, line, w, side);
             if (b.tall <= h && wide <= w) || size < 20.0 {
-                // Go a little smaller if that avoids a single short word on its own line.
                 for k in [0.95, 0.9, 0.85, 0.8] {
                     if !lonely(&b) {
                         break;
@@ -364,7 +356,6 @@ fn material(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, top + (room.1 - b.tall) / 2.0, opc);
 }
 
-/// Coloured light and the clear sheet over it.
 pub fn lamps(p: &mut Print<'_>, s: &Spec) -> Rect {
     let (w, h) = (p.w, p.h);
     let c = s.chord;
@@ -455,7 +446,6 @@ fn magazine(p: &mut Print<'_>, s: &Spec) {
 
 const U: f32 = 6.0;
 
-/// The hills of a game under its sky. `ground` is how far down they stand.
 pub fn land(p: &mut Print<'_>, s: &Spec, ground: f32) {
     let w = p.w;
     let night = !s.light;
@@ -528,7 +518,6 @@ fn arcade(p: &mut Print<'_>, s: &Spec) {
     let brand = p.one("DUSKYTUNES", face::PRESS, 16.0, 400.0, Side::Right);
     p.put(&brand, box_x + box_w - 54.0 - 400.0, box_y + box_h - 48.0, alpha(ink, 0.5));
 }
-/// Rays and printed dots.
 pub fn rays(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let c = s.chord;
@@ -599,7 +588,6 @@ fn comic(p: &mut Print<'_>, s: &Spec) {
     p.shout(&b, w - 60.0 - 220.0, h - 88.0, white, black, 4.0);
 }
 
-/// Lines that run down the left side, one of them with stations. Returns where they end.
 pub fn lines(p: &mut Print<'_>, s: &Spec, stations: &[f32]) -> f32 {
     let h = p.h;
     for (i, x) in [44.0, 78.0, 112.0].into_iter().enumerate() {
@@ -626,7 +614,6 @@ fn metro(p: &mut Print<'_>, s: &Spec) {
     let most = if h > 1500.0 { 158.0 } else { 128.0 };
     let (b, _) = p.fit(&words(s), face::SIGNS_BOLD, room, most, 1.0, Side::Left);
     p.put(&b, x, from + (room.1 - b.tall) / 2.0, s.ink);
-    // The sign of the station.
     let d = 78.0;
     let (cx, cy) = (x + cover + 40.0 + d / 2.0, M + d / 2.0);
     p.fill((cx - d, cy - d, 2.0 * d, 2.0 * d), disc(cx, cy, d / 2.0), s.accent);
@@ -640,7 +627,6 @@ fn metro(p: &mut Print<'_>, s: &Spec) {
     p.put(&t, w - M - 210.0, foot + 8.0, s.ink);
 }
 
-/// A star with four points.
 pub fn star(cx: f32, cy: f32, r: f32) -> impl Fn(f32, f32) -> f32 {
     move |x, y| {
         let (a, b) = ((x - cx).abs(), (y - cy).abs());
@@ -656,7 +642,6 @@ pub fn hoop(cx: f32, cy: f32, r: f32, wide: f32) -> impl Fn(f32, f32) -> f32 {
 fn around(cx: f32, cy: f32, r: f32) -> Rect {
     (cx - r, cy - r, 2.0 * r, 2.0 * r)
 }
-/// The sky at night, or a pale one by day, with its stars.
 pub fn night(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let band = if s.light { Color::WHITE } else { s.chord[1] };
@@ -678,7 +663,6 @@ pub fn night(p: &mut Print<'_>, s: &Spec) {
         p.fill(around(x, y, r + 1.0), star(x, y, r), alpha(s.ink, 0.6));
     }
 }
-/// Rings and marks around something round of radius `r`. Returns how far they reach.
 pub fn dial(p: &mut Print<'_>, s: &Spec, (cx, cy, r): (f32, f32, f32), far: f32) -> f32 {
     let c = s.accent;
     let reach = r * far;
@@ -696,7 +680,6 @@ pub fn dial(p: &mut Print<'_>, s: &Spec, (cx, cy, r): (f32, f32, f32), far: f32)
         side.max((d - reach - 20.0 + long / 2.0).abs() - long / 2.0)
     };
     p.fill(around(cx, cy, reach + 24.0), marks, alpha(c, 0.75));
-    // The way of the song, a good third of it.
     let end = TAU * 0.38;
     let way = move |x: f32, y: f32| {
         let (dx, dy) = (x - cx, y - cy);
@@ -730,7 +713,6 @@ fn cosmos(p: &mut Print<'_>, s: &Spec) {
     p.cover(s, at, disc(cx, cy, r), 0);
     let foot = h - M - if tall { 60.0 } else { 0.0 };
     let from = cy + reach + if tall { 90.0 } else { 34.0 };
-    // The constellation of the words lies below them.
     let below = foot - 112.0;
     let sky = if tall { 150.0 } else { 78.0 };
     let room = (w - 2.0 * M, below - sky - from);
@@ -774,7 +756,6 @@ fn cosmos(p: &mut Print<'_>, s: &Spec) {
     p.put(&t, M, foot - 28.0, mix(s.ink, s.paper, 0.32));
 }
 
-/// A box with a square taken out of every corner.
 pub fn notched((x, y, w, h): Rect, cut: f32) -> impl Fn(f32, f32) -> f32 {
     move |px, py| {
         let qx = (px - x - w / 2.0).abs() - w / 2.0;
@@ -782,7 +763,6 @@ pub fn notched((x, y, w, h): Rect, cut: f32) -> impl Fn(f32, f32) -> f32 {
         qx.max(qy).max(qx.min(qy) + cut)
     }
 }
-/// The double frame of Deco. Its gold is lighter where the light falls.
 pub fn gilt(p: &mut Print<'_>, s: &Spec, at: Rect, cut: f32, thick: f32, gap: f32) {
     let (x, y, w, h) = at;
     let inner = (x + gap, y + gap, w - 2.0 * gap, h - 2.0 * gap);
@@ -806,7 +786,6 @@ pub fn gilt(p: &mut Print<'_>, s: &Spec, at: Rect, cut: f32, thick: f32, gap: f3
         }
     }
 }
-/// The ground of the house, with rays that rise from `foot`.
 pub fn stage(p: &mut Print<'_>, s: &Spec, foot: f32) {
     let ground = mix(s.paper, s.chord[1], if s.light { 0.16 } else { 0.34 });
     let (w, ray) = (p.w, alpha(s.accent, if s.light { 0.3 } else { 0.4 }));
@@ -847,7 +826,6 @@ fn deco(p: &mut Print<'_>, s: &Spec) {
         let at = (cx - r - 4.0, foot - r - 4.0, 2.0 * r + 8.0, r + 4.0);
         p.fill(at, move |x, y| ring(x, y).max(y - foot), alpha(s.accent, 0.8));
     }
-    // Paler where the words stand.
     let ground = mix(s.paper, s.chord[1], if s.light { 0.16 } else { 0.34 });
     p.all(|_, y| (mix(ground, s.paper, 0.6), ((y - foot) / (h - foot) * 1.6).clamp(0.0, 1.0)));
     gilt(p, s, (e, e, w - 2.0 * e, h - 2.0 * e), 34.0, 6.0, 15.0);
@@ -878,7 +856,6 @@ fn deco(p: &mut Print<'_>, s: &Spec) {
     p.put(&t, 116.0, under + if tall { 104.0 } else { 86.0 }, mix(s.ink, s.paper, 0.28));
 }
 
-/// Light on metal or on a dial that was brushed around `mid`.
 fn brushed((cx, cy): (f32, f32), dark: Color, bright: Color) -> impl Fn(f32, f32) -> Color {
     move |x, y| {
         let a = (y - cy).atan2(x - cx);
@@ -886,7 +863,6 @@ fn brushed((cx, cy): (f32, f32), dark: Color, bright: Color) -> impl Fn(f32, f32
         mix(dark, bright, k.clamp(0.0, 1.0))
     }
 }
-/// The hand of a watch from `(cx, cy)` to `long`, thickest in its last third.
 fn hand((cx, cy): (f32, f32), turn: f32, long: f32, wide: f32) -> impl Fn(f32, f32) -> f32 {
     let (sin, cos) = (turn * TAU).sin_cos();
     move |x, y| {
@@ -900,7 +876,6 @@ fn hand((cx, cy): (f32, f32), turn: f32, long: f32, wide: f32) -> impl Fn(f32, f
         (across.abs() - wide * half).max((-along - 0.16).max(along - 1.0) * long)
     }
 }
-/// `n` marks around the middle between two radii.
 fn marks((cx, cy): (f32, f32), n: f32, near: f32, far: f32, wide: f32) -> impl Fn(f32, f32) -> f32 {
     move |x, y| {
         let (dx, dy) = (x - cx, y - cy);
@@ -910,7 +885,6 @@ fn marks((cx, cy): (f32, f32), n: f32, near: f32, far: f32, wide: f32) -> impl F
         side.max((d - (near + far) / 2.0).abs() - (far - near) / 2.0)
     }
 }
-/// Fine waves around a middle, as they are cut into the back of a dial.
 pub fn waves(p: &mut Print<'_>, s: &Spec, (cx, cy): (f32, f32), k: f32) {
     let far = p.w.max(p.h) * 0.8;
     let light = if s.light { mix(s.paper, Color::WHITE, 0.6) } else { mix(s.paper, s.ink, 0.12) };
@@ -924,7 +898,6 @@ pub fn waves(p: &mut Print<'_>, s: &Spec, (cx, cy): (f32, f32), k: f32) {
         (ink, (0.5 - line).clamp(0.0, 1.0) * k * lit)
     });
 }
-/// A whole watch with the cover in its middle. `at`: how far its large hand has gone.
 fn watch(p: &mut Print<'_>, s: &Spec, (cx, cy): (f32, f32), r: f32, at: f32) {
     let mid = (cx, cy);
     let night = !s.light;
@@ -986,7 +959,6 @@ fn watch(p: &mut Print<'_>, s: &Spec, (cx, cy): (f32, f32), r: f32, at: f32) {
     p.fill(around(cx, cy, r * 0.04), disc(cx, cy, r * 0.034), steel[1]);
     p.fill(around(cx, cy, r * 0.04), disc(cx, cy, r * 0.014), blue);
 }
-/// The marks of a ring so large that only its sides fit on the page.
 pub fn scale(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let r = w.hypot(h) * 0.5 - 24.0;
@@ -1003,7 +975,6 @@ pub fn scale(p: &mut Print<'_>, s: &Spec) {
 fn chrono(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let tall = h > 1500.0;
-    // It is so large that the page only has room for a part of it.
     let r = if tall { w * 0.46 } else { (h * 0.42).min(w * 0.45) };
     let mid = (w / 2.0, if tall { r + 90.0 } else { r * 0.66 });
     waves(p, s, mid, 0.09);
@@ -1024,7 +995,6 @@ fn chrono(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 
-/// From 0 to 1, when the dot at this place comes.
 fn order(x: i32, y: i32) -> f32 {
     let (x, y) = ((x & 7) as u32, (y & 7) as u32);
     let a = x ^ y;
@@ -1036,7 +1006,6 @@ fn order(x: i32, y: i32) -> f32 {
         | ((y & 4) >> 2);
     (v as f32 + 0.5) / 64.0
 }
-/// Square dots of `c`, as many as `much` says there are at a place.
 pub fn dotted(
     p: &mut Print<'_>,
     (x, y, w, h): Rect,
@@ -1054,7 +1023,6 @@ pub fn dotted(
         }
     }
 }
-/// The cover in dots, thinner towards its lower edge from `fades` of its height on.
 pub fn halftone(
     p: &mut Print<'_>,
     s: &Spec,
@@ -1082,7 +1050,6 @@ pub fn halftone(
         v.sort_by(f32::total_cmp);
         v
     };
-    // From its darkest to its brightest part.
     let (lo, hi) = (sorted[sorted.len() / 50], sorted[sorted.len() * 49 / 50]);
     for v in &mut all {
         *v = ((*v - lo) / (hi - lo).max(0.1)).clamp(0.0, 1.0);
@@ -1098,7 +1065,6 @@ pub fn halftone(
     };
     dotted(p, at, cell, s.ink, much);
 }
-/// A poster: the cover in large dots runs out into the paper, and the words stand below it.
 fn dither(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let tall = h > 1500.0;
@@ -1120,7 +1086,6 @@ fn dither(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, top + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 
-/// The net of light on the ground of a pool, as in `scenes/pool.wgsl`.
 fn caustic(x: f32, y: f32, time: f32) -> f32 {
     let q = (x * 0.0125 - 236.0, y * 0.0125 - 243.0);
     let t = time * 0.42 + 21.0;
@@ -1133,7 +1098,6 @@ fn caustic(x: f32, y: f32, time: f32) -> f32 {
     let c = 1.17 - (c / 4.0f32).powf(1.4);
     c.powi(8).min(1.0)
 }
-/// Water down to `high`, and stone below it. `calm`: how much less light there is, at a place.
 pub fn water(p: &mut Print<'_>, s: &Spec, high: f32, calm: impl Fn(f32, f32) -> f32) {
     let g = face::basin(s.paper, s.ink, s.accent);
     let edge = 26.0;
@@ -1176,7 +1140,6 @@ pub fn water(p: &mut Print<'_>, s: &Spec, high: f32, calm: impl Fn(f32, f32) -> 
         (mix(mix(s.paper, to, tone.abs()), g.joint, f32::from(near < 1.5)), 1.0)
     });
 }
-/// A lane rope from edge to edge, with the balls in two colours up to `x`, and in two others after it.
 pub fn rope(p: &mut Print<'_>, s: &Spec, y: f32, to: f32) {
     let g = face::basin(s.paper, s.ink, s.accent);
     let one = 21.0;
@@ -1202,7 +1165,6 @@ pub fn rope(p: &mut Print<'_>, s: &Spec, y: f32, to: f32) {
         p.plate((at.0 + 4.0, at.1 + 2.5, at.2 - 9.0, 3.0), 1.5, alpha(Color::WHITE, 0.5));
     }
 }
-/// Somebody who swims to the right, with one arm ahead. `k`: how many pixels one unit has.
 fn swimmer(p: &mut Print<'_>, s: &Spec, (x, y): (f32, f32), k: f32) {
     let g = face::basin(s.paper, s.ink, s.accent);
     let limb = |u: f32, v: f32, a: (f32, f32), b: (f32, f32), ra: f32, rb: f32| {
@@ -1293,7 +1255,6 @@ fn swimmer(p: &mut Print<'_>, s: &Spec, (x, y): (f32, f32), k: f32) {
     };
     p.fill(all, shine, alpha(Color::WHITE, 0.55));
 }
-/// The cover on a raft, turned a little. `n`: how wide the raft is.
 fn afloat(p: &mut Print<'_>, s: &Spec, at: (f32, f32), n: f32, turn: f32) {
     let g = face::basin(s.paper, s.ink, s.accent);
     let rim = (n * 0.045).round();
@@ -1305,7 +1266,6 @@ fn afloat(p: &mut Print<'_>, s: &Spec, at: (f32, f32), n: f32, turn: f32) {
         p.cover(s, r, boxed(r, 0.0), 0);
     });
 }
-/// A pool from above: the cover floats, the line of the song is on the water, and somebody swims.
 fn pool(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let g = face::basin(s.paper, s.ink, s.accent);
@@ -1343,7 +1303,6 @@ fn pool(p: &mut Print<'_>, s: &Spec) {
     p.put(&by, M, y + title.tall, mix(s.ink, s.paper, 0.2));
 }
 
-/// The wall of an airport down to `high`, and asphalt with a white line below it.
 pub fn apron(p: &mut Print<'_>, s: &Spec, high: f32) {
     let g = face::airport(s.paper, s.ink, s.accent);
     let (wide, tall) = (440.0, 264.0);
@@ -1368,7 +1327,6 @@ pub fn apron(p: &mut Print<'_>, s: &Spec, high: f32) {
         (mix(shade(g.asphalt, grain * 0.06), Color::BLACK, joint), 1.0)
     });
 }
-/// Flaps in rows, with the words of each. `hot`: which rows are in the colour of the signs.
 #[derive(Clone, Copy)]
 struct Grid {
     at: (f32, f32),
@@ -1377,10 +1335,8 @@ struct Grid {
     gap: f32,
 }
 impl Grid {
-    /// As large as fits into this width.
     fn over(at: (f32, f32), w: f32, cells: (usize, usize)) -> Grid {
         let n = cells.0 as f32;
-        // The gaps are a twentieth of the height.
         let tall = w / (n * 0.63 + (n - 1.0) * 0.05);
         let gap = (tall * 0.05).round().max(1.5);
         Grid { at, cells, one: ((w - (n - 1.0) * gap) / n, tall.round()), gap }
@@ -1416,7 +1372,6 @@ fn flapped(p: &mut Print<'_>, s: &Spec, g: Grid, rows: &[(String, bool)]) {
         }
     }
 }
-/// One row of flaps with a word in the loud colour, and how high it is.
 pub fn on_flaps(p: &mut Print<'_>, s: &Spec, word: &str, at: (f32, f32), room: (f32, f32)) -> f32 {
     let grid = one_row(word, at, room);
     let tall = grid.tall();
@@ -1431,7 +1386,6 @@ fn one_row(word: &str, at: (f32, f32), (w, most): (f32, f32)) -> Grid {
     let k = most / Grid::over(at, w, cells).one.1;
     Grid::over(at, w * k.min(1.0), cells)
 }
-/// Words in rows of so many letters, whole words where that goes.
 fn in_rows(s: &str, n: usize, most: usize) -> Option<Vec<String>> {
     let mut rows = vec![String::new()];
     for w in s.to_uppercase().split_whitespace() {
@@ -1458,11 +1412,9 @@ fn cut_to(s: &str, n: usize) -> String {
     }
     s.chars().take(n.saturating_sub(1)).chain(['\u{2026}']).collect()
 }
-/// Letters that can stand alone on a flap.
 fn letters(s: &str) -> bool {
     s.chars().all(|c| u32::from(c) < 0x0590)
 }
-/// The board: its frame and its face.
 pub fn panel(p: &mut Print<'_>, s: &Spec, (x, y, w, h): Rect) {
     let g = face::airport(s.paper, s.ink, s.accent);
     for i in 0..9 {
@@ -1478,7 +1430,6 @@ pub fn panel(p: &mut Print<'_>, s: &Spec, (x, y, w, h): Rect) {
     p.plate((x + 5.0, y + 6.0, w - 10.0, h - 11.0), 18.0, g.frame);
     p.plate((x + 15.0, y + 15.0, w - 30.0, h - 30.0), 9.0, g.board);
 }
-/// The line of the song, painted on the ground, up to the plane at `to`.
 fn runway(p: &mut Print<'_>, s: &Spec, y: f32, to: f32, long: f32) {
     let g = face::airport(s.paper, s.ink, s.accent);
     let thick = long * 0.036;
@@ -1496,7 +1447,6 @@ fn runway(p: &mut Print<'_>, s: &Spec, y: f32, to: f32, long: f32) {
         let t = (((u - a.0) * ex + (v - a.1) * ey) / (ex * ex + ey * ey).max(0.01)).clamp(0.0, 1.0);
         (u - a.0 - ex * t).hypot(v - a.1 - ey * t) - ra - (rb - ra) * t
     };
-    // Outside of the wing that lies between these two edges.
     let swept = |u: f32, v: f32, root: (f32, f32), tip: (f32, f32), near: f32, far: f32| {
         let t = (v - near) / (far - near);
         let (back, front) = (root.0 + (tip.0 - root.0) * t, root.1 + (tip.1 - root.1) * t);
@@ -1583,7 +1533,6 @@ fn runway(p: &mut Print<'_>, s: &Spec, y: f32, to: f32, long: f32) {
         g.sign,
     );
 }
-/// The words stand on a split-flap board, and below it a plane taxis away.
 fn departures(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let g = face::airport(s.paper, s.ink, s.accent);
@@ -1591,7 +1540,6 @@ fn departures(p: &mut Print<'_>, s: &Spec) {
     let deep = if tall { 340.0 } else { 216.0 };
     let high = h - deep;
     apron(p, s, high);
-    // The sign over the hall.
     let bar = if tall { 150.0 } else { 104.0 };
     let (ground, ink) = if g.night { (g.frame, g.bright) } else { (g.sign, g.on_sign) };
     p.rect((0.0, 0.0, w, bar), ground);
@@ -1605,7 +1553,6 @@ fn departures(p: &mut Print<'_>, s: &Spec) {
     let inner = 44.0;
     let (x, y) = (at.0 + inner, at.1 + inner);
     let (iw, ih) = (at.2 - 2.0 * inner, at.3 - 2.0 * inner);
-    // The cover and the song.
     let n = if tall { 300.0 } else { (ih * 0.27).clamp(150.0, 250.0) };
     p.rect((x - 5.0, y - 5.0, n + 10.0, n + 10.0), g.gap);
     let r = (x, y, n, n);
@@ -1637,7 +1584,6 @@ fn departures(p: &mut Print<'_>, s: &Spec) {
     let y = y + n + if tall { 56.0 } else { 38.0 };
     let room = (iw, at.1 + at.3 - inner - y);
     let said = words(s);
-    // The fewest letters next to each other that still fit, so that they are as large as they can be.
     let grid = letters(&said).then(|| {
         (9..=34).find_map(|n| {
             let one = Grid::over((x, y), room.0, (n, 1));
@@ -1667,7 +1613,6 @@ fn departures(p: &mut Print<'_>, s: &Spec) {
     runway(p, s, mid, w * 0.62, if tall { 260.0 } else { 172.0 });
 }
 
-/// A mountain as large as the card. Returns its ridge.
 pub fn mountain(p: &mut Print<'_>, s: &Spec, high: f32, foot: f32, lost: f32) -> Slope {
     use crate::widgets::slope;
     let g = face::alp(s.paper, s.ink, s.accent);
@@ -1691,7 +1636,6 @@ pub fn mountain(p: &mut Print<'_>, s: &Spec, high: f32, foot: f32, lost: f32) ->
     });
     m
 }
-/// The way along the ridge up to `to`, who climbs there, and the flag on the top. `k`: how large.
 pub fn climbs(p: &mut Print<'_>, s: &Spec, m: Slope, to: f32, k: f32) {
     let g = face::alp(s.paper, s.ink, s.accent);
     let w = p.w;
@@ -1727,7 +1671,6 @@ pub fn climbs(p: &mut Print<'_>, s: &Spec, m: Slope, to: f32, k: f32) {
         }
         x += 1.0;
     }
-    // The flag.
     let (fx, fy) = ridge(top);
     limb(p, (fx, fy + 2.0), (fx, fy - 60.0 * k), 1.6 * k, 1.3 * k, g.cloth);
     p.fill(
@@ -1741,7 +1684,6 @@ pub fn climbs(p: &mut Print<'_>, s: &Spec, m: Slope, to: f32, k: f32) {
         },
         g.red,
     );
-    // Who climbs.
     let (ox, oy) = ridge(here);
     let lean = ((m.at(here - 8.0, w) - m.at(here + 8.0, w)) / 16.0).clamp(-0.7, 1.0);
     let v = move |x: f32, y: f32| (ox + x * k, oy + y * k);
@@ -1779,7 +1721,6 @@ pub fn climbs(p: &mut Print<'_>, s: &Spec, m: Slope, to: f32, k: f32) {
         g.warm,
     );
 }
-/// The words stand in the sky, and the song has climbed most of the way below them.
 fn summit(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let tall = h > 1500.0;
@@ -1799,7 +1740,6 @@ fn summit(p: &mut Print<'_>, s: &Spec) {
     p.put(&title, left, top + n - by.tall - title.tall - 10.0, s.ink);
     p.put(&by, left, top + n - by.tall - 2.0, s.ink);
     let under = top + n + if tall { 90.0 } else { 34.0 };
-    // The flag stays clear.
     let k = if tall { 2.0 } else { 1.5 };
     let end = high - 66.0 * k - 14.0;
     let most = if tall { 150.0 } else { 104.0 };
@@ -1808,7 +1748,6 @@ fn summit(p: &mut Print<'_>, s: &Spec) {
     climbs(p, s, m, 0.72, k);
 }
 
-/// Lacquer with a band of light, down to the felt and the keys of a piano. Returns where they begin.
 pub fn lacquered(p: &mut Print<'_>, s: &Spec, deep: f32) -> f32 {
     let g = face::grand(s.paper, s.ink, s.accent);
     let (w, h) = (p.w, p.h);
@@ -1826,7 +1765,6 @@ pub fn lacquered(p: &mut Print<'_>, s: &Spec, deep: f32) -> f32 {
         let grain = (chance(x as i32, y as i32) - 0.5) * 0.012;
         (mix(c, if grain > 0.0 { Color::WHITE } else { Color::BLACK }, grain.abs()), 1.0)
     });
-    // The line of the song, the felt, and the keys.
     let felt = 15.0;
     p.rect((0.0, high, w, felt), g.felt);
     p.rect((0.0, high, w, 3.0), mix(g.felt, Color::BLACK, 0.35));
@@ -1867,12 +1805,10 @@ pub fn lacquered(p: &mut Print<'_>, s: &Spec, deep: f32) -> f32 {
         let a = 0.3 * (1.0 - i as f32 / 18.0).powi(2);
         p.rect((0.0, top + i as f32, w, 1.0), alpha(Color::BLACK, a));
     }
-    // What was above the keys is covered again.
     p.rect((0.0, high, w, felt), g.felt);
     p.rect((0.0, high, w, 3.0), mix(g.felt, Color::BLACK, 0.35));
     high
 }
-/// Up to `to` the line is brass, and there its round knob is.
 fn brass_line(p: &mut Print<'_>, s: &Spec, y: f32, to: f32) {
     let g = face::grand(s.paper, s.ink, s.accent);
     p.rect((M, y - 2.0, p.w - 2.0 * M, 4.0), g.track);
@@ -1886,7 +1822,6 @@ fn brass_line(p: &mut Print<'_>, s: &Spec, y: f32, to: f32) {
         mix(g.brass, Color::WHITE, 0.6),
     );
 }
-/// The words stand above the keys of a piano, with the cover on the music stand.
 fn piano(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let g = face::grand(s.paper, s.ink, s.accent);
@@ -1896,7 +1831,6 @@ fn piano(p: &mut Print<'_>, s: &Spec) {
     brass_line(p, s, high - 30.0, M + (w - 2.0 * M) * 0.62);
     let n = if tall { 520.0 } else { (h * 0.32).min(400.0) };
     let top = if tall { 150.0 } else { M * 0.8 };
-    // Its mirror image fades below the ledge.
     let r = (M + 22.0, top, n, n);
     let thick = 16.0;
     p.cover(s, r, boxed(r, 3.0), 0);
@@ -1933,7 +1867,6 @@ fn piano(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, under + (foot - under - b.tall).max(0.0) / 2.0, s.ink);
 }
 
-/// A wall in the light of three lamps, with a board and a floor below it. Gives the height of the wall.
 pub fn museum(p: &mut Print<'_>, s: &Spec, deep: f32, lamps: [f32; 3]) -> f32 {
     let g = face::hall(s.paper, s.ink, s.accent);
     let (w, h) = (p.w, p.h);
@@ -1958,7 +1891,6 @@ pub fn museum(p: &mut Print<'_>, s: &Spec, deep: f32, lamps: [f32; 3]) -> f32 {
             let edge = if y < high + 2.0 || y > high + board - 3.0 { 0.18 } else { 0.0 };
             return (mix(g.board, Color::BLACK, edge), 1.0);
         }
-        // Boards that get larger on their way to us.
         let v = (y - high - board) / (deep - board).max(1.0);
         let z = 1.0 / (v * 0.9 + 0.3);
         let row = (z * 5.0).floor();
@@ -1970,7 +1902,6 @@ pub fn museum(p: &mut Print<'_>, s: &Spec, deep: f32, lamps: [f32; 3]) -> f32 {
     });
     high
 }
-/// The cover in its frame, with paper around it and a shadow on the wall.
 fn hung(p: &mut Print<'_>, s: &Spec, (x, y, n): (f32, f32, f32)) {
     let g = face::hall(s.paper, s.ink, s.accent);
     let (thick, mat) = (n * 0.026, n * 0.092);
@@ -1994,7 +1925,6 @@ fn hung(p: &mut Print<'_>, s: &Spec, (x, y, n): (f32, f32, f32)) {
     let at = (x + m, y + m, n - 2.0 * m, n - 2.0 * m);
     p.cover(s, at, boxed(at, 0.0), 0);
 }
-/// Somebody with a scarf who looks at the pictures. `y`: where the feet are.
 fn visitor(p: &mut Print<'_>, (x, y, tall): (f32, f32, f32), coat: Color, scarf: Color) {
     let k = 100.0 / tall;
     let reach = |px: f32, py: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
@@ -2023,7 +1953,6 @@ fn visitor(p: &mut Print<'_>, (x, y, tall): (f32, f32, f32), coat: Color, scarf:
     };
     p.fill(all, wool, scarf);
 }
-/// The cover on a wall, the line of the song on the wall below it, and somebody who walks past.
 fn gallery(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let tall = h > 1500.0;
@@ -2033,7 +1962,6 @@ fn gallery(p: &mut Print<'_>, s: &Spec) {
     let n = if tall { 560.0 } else { (h * 0.36).min(440.0) };
     let top = if tall { 150.0 } else { M * 0.8 };
     hung(p, s, (M, top, n));
-    // The little card beside it.
     let x = M + n + 40.0;
     let room = w - M - x;
     let dark = face::on(g.mat);
@@ -2062,12 +1990,10 @@ fn g_coat(s: &Spec) -> Color {
     if s.light {
         mix(s.ink, Color::BLACK, 0.1)
     } else {
-        // Lit by the lamps, as in the window.
         mix(s.paper, s.ink, 0.66)
     }
 }
 
-/// Metal in any shape, as in `scenes/mercury.wgsl`. `round`: how far from its edge it is bent.
 fn poured(
     p: &mut Print<'_>,
     (x, y, w, h): Rect,
@@ -2118,7 +2044,6 @@ fn melt(a: f32, b: f32, k: f32) -> f32 {
     let h = (k - (a - b).abs()).max(0.0) / k;
     a.min(b) - h * h * k * 0.25
 }
-/// A line of metal with its head at `at` (0 to 1), and drops behind it.
 pub fn stream(p: &mut Print<'_>, (x, y, w): (f32, f32, f32), at: f32, accent: Color) {
     let head = x + w * at;
     let shape = move |px: f32, py: f32| {
@@ -2134,7 +2059,6 @@ pub fn stream(p: &mut Print<'_>, (x, y, w): (f32, f32, f32), at: f32, accent: Co
     };
     poured(p, (x - 20.0, y - 22.0, w + 40.0, 44.0), 11.0, accent, shape);
 }
-/// The cover with metal running around it.
 fn ringed(p: &mut Print<'_>, s: &Spec, (cx, cy, c): (f32, f32, f32)) {
     p.cover(s, (cx - c, cy - c, 2.0 * c, 2.0 * c), disc(cx, cy, c), 0);
     let shape = move |px: f32, py: f32| {
@@ -2156,7 +2080,6 @@ fn ringed(p: &mut Print<'_>, s: &Spec, (cx, cy, c): (f32, f32, f32)) {
     let far = c * 1.75;
     poured(p, (cx - far, cy - far, 2.0 * far, 2.0 * far), c * 0.13, s.accent, shape);
 }
-/// A cover in liquid metal, and the words below it.
 fn mercury(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     let tall = h > 1500.0;
@@ -2179,7 +2102,6 @@ fn mercury(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, top + (room.1 - b.tall).max(0.0), s.ink);
 }
 
-/// Paper with squares, and the double edge of a drawing. Gives the room inside it.
 pub fn squared(p: &mut Print<'_>, s: &Spec) -> Rect {
     let (w, h) = (p.w, p.h);
     let line = alpha(s.ink, if s.light { 0.11 } else { 0.13 });
@@ -2195,7 +2117,6 @@ pub fn squared(p: &mut Print<'_>, s: &Spec) -> Rect {
     };
     edge(p, 40.0, 4.0, s.ink);
     edge(p, 54.0, 1.6, alpha(s.ink, 0.7));
-    // The marks in the middle of every side.
     for (x, y, a, b) in [
         (w / 2.0, 47.0, 1.5, 22.0),
         (w / 2.0, h - 47.0, 1.5, 22.0),
@@ -2206,7 +2127,6 @@ pub fn squared(p: &mut Print<'_>, s: &Spec) -> Rect {
     }
     (54.0, 54.0, w - 108.0, h - 108.0)
 }
-/// A measure from `x` to `x + long`, or down from `y`, with its word in the middle.
 fn measured(p: &mut Print<'_>, s: &Spec, (x, y, long): (f32, f32, f32), down: bool, word: &str) {
     let t = p.one(word, face::PLAN, 26.0, 300.0, Side::Left);
     let half = if down {
@@ -2233,7 +2153,6 @@ fn measured(p: &mut Print<'_>, s: &Spec, (x, y, long): (f32, f32, f32), down: bo
     let wide = p.set(word, face::PLAN, 26.0, 1.2, 1e4, Side::Left).1;
     p.put(&t, cx - wide / 2.0, cy - t.tall / 2.0, s.ink);
 }
-/// The cover with its frame and measures, and the record behind it, half pulled out.
 fn drawing(p: &mut Print<'_>, s: &Spec) {
     let (x, y, w, h) = squared(p, s);
     let tall = p.h > 1500.0;
@@ -2241,7 +2160,6 @@ fn drawing(p: &mut Print<'_>, s: &Spec) {
     let block = 132.0;
     let top = y + h - block;
     let most = if tall { 112.0 } else { 80.0 };
-    // A few words leave more room for the cover, but the record beside it has to fit too.
     let room = |px: f32| {
         let from = cy + px + 88.0;
         (from, (w - 92.0, top - 34.0 - from))
@@ -2260,7 +2178,6 @@ fn drawing(p: &mut Print<'_>, s: &Spec) {
         }
     }
     let at = (cx, cy, px, px);
-    // The record, drawn in rings.
     let (mx, my, r) = (cx + px, cy + px / 2.0, px * 0.475);
     let right = move |x: f32| cx + px + 3.0 - x;
     for (k, thick, a) in [
@@ -2291,7 +2208,6 @@ fn drawing(p: &mut Print<'_>, s: &Spec) {
     let all = (cx - 14.0, cy - 14.0, px + 28.0, px + 28.0);
     p.fill(all, move |x, y| line(x, y).abs() - 1.6, s.ink);
     measured(p, s, (cx, cy + px + 44.0, px), false, "12 in");
-    // What belongs to the song stands in the block at the lower edge.
     p.rect((x, top, w, 3.0), s.ink);
     let part = (w * 0.3).round();
     p.rect((x + w - part, top, 3.0, block), s.ink);
@@ -2310,7 +2226,6 @@ fn drawing(p: &mut Print<'_>, s: &Spec) {
     }
 }
 
-/// One of the four suits, as far from its edge as in the shader. `r`: half its height.
 fn suit(x: f32, y: f32, n: usize, r: f32) -> f32 {
     let (x, y) = (x.abs() / r, y / r);
     let lobes = |x: f32, y: f32| {
@@ -2340,14 +2255,12 @@ fn suit(x: f32, y: f32, n: usize, r: f32) -> f32 {
     let balls = (x.hypot(y + 0.5) - 0.46).min((x - 0.5).hypot(y - 0.18) - 0.46);
     balls.min(x.hypot(y) - 0.2).min(foot) * r
 }
-/// What a card is printed with: paper, its two colours, the back and the lines on it.
 fn deck(s: &Spec) -> [Color; 5] {
     let paper = if s.light { Color::WHITE } else { mix(s.ink, Color::WHITE, 0.32) };
     let black = mix(if s.light { s.ink } else { s.paper }, Color::BLACK, 0.5);
     let rich = super::faces::cards::rich;
     [paper, black, rich(s.accent, 5.2), rich(s.accent, 7.4), alpha(paper, 0.8)]
 }
-/// A large card on the cloth, with its rank and suit in two corners. Gives the room in its frame.
 pub fn card_on_cloth(p: &mut Print<'_>, s: &Spec, rank: &str, n: usize) -> Rect {
     let (w, h) = (p.w, p.h);
     let [paper, black, red, back, lines] = deck(s);
@@ -2358,7 +2271,6 @@ pub fn card_on_cloth(p: &mut Print<'_>, s: &Spec, rank: &str, n: usize) -> Rect 
     let m = 42.0;
     let at = (m, m, w - 2.0 * m, h - 2.0 * m);
     let round = 34.0;
-    // The back of the next one looks out behind it.
     let (sin, cos) = 0.035f32.sin_cos();
     let turned = move |x: f32, y: f32| {
         let (dx, dy) = (x - w / 2.0, y - h / 2.0);
@@ -2407,7 +2319,6 @@ pub fn card_on_cloth(p: &mut Print<'_>, s: &Spec, rank: &str, n: usize) -> Rect 
     p.put(&index, cx - 80.0, y, ink);
     let foot = y + index.tall + 34.0;
     p.fill(around(cx, foot, 40.0), |x, y| suit(x - cx, y - foot, n, 31.0), ink);
-    // The other end is the same, turned around.
     let (iw, ih) = (98, (foot + 46.0 - m) as u32);
     for y in 0..ih {
         for x in 0..iw {
@@ -2416,7 +2327,6 @@ pub fn card_on_cloth(p: &mut Print<'_>, s: &Spec, rank: &str, n: usize) -> Rect 
             p.img.put_pixel(tx, ty, from);
         }
     }
-    // The frame leaves room for both corners.
     let (fx, fy) = (m + 110.0, m + 52.0);
     let frame = (fx, fy, w - 2.0 * fx, h - 2.0 * fy);
     let line = boxed(frame, 6.0);
@@ -2430,7 +2340,6 @@ fn playing_card(p: &mut Print<'_>, s: &Spec) {
     let (x, y, w, h) = card_on_cloth(p, s, rank, n % 4);
     let [_, black, red, ..] = deck(s);
     let quiet = mix(black, Color::WHITE, 0.36);
-    // The picture is as wide as the frame, or as high as there is room.
     let px = if tall { w } else { (h * 0.44).min(w) }.round();
     let at = (x + (w - px) / 2.0, y, px, px);
     p.cover(s, at, boxed(at, 0.0), 0);
@@ -2451,8 +2360,6 @@ fn playing_card(p: &mut Print<'_>, s: &Spec) {
     let (b, _) = p.fit(&words(s), face::CARD, room, most, 1.12, Side::Middle);
     p.put(&b, x + 28.0, from + (room.1 - b.tall).max(0.0) / 2.0, ink);
 }
-/// A circuit in `at`: for every pixel how far it is from the middle of the road, and which part of
-/// the lap that is.
 struct Lap {
     at: Rect,
     wide: usize,
@@ -2500,15 +2407,12 @@ impl Lap {
         self.near.get(y as usize * self.wide + x as usize).copied().unwrap_or((f32::MAX, 0.0))
     }
 }
-/// How large the circuit is drawn, with `room` all around it.
 fn lap_unit(at: Rect, room: f32) -> f32 {
     use crate::widgets::circuit::BOX;
     ((at.2 - 2.0 * room) / BOX.width).min((at.3 - 2.0 * room) / BOX.height)
 }
-/// The circuit of a song, driven as far as `done`.
 fn circuit(p: &mut Print<'_>, s: &Spec, at: Rect, thick: f32, done: f32) {
     let half = thick / 2.0;
-    // The road is wider than its middle line.
     let room = thick * 0.75;
     let lap = Lap::of(&s.title, at, room, thick * 1.6);
     let road = if s.light { mix(s.ink, s.paper, 0.1) } else { mix(s.paper, s.ink, 0.24) };
@@ -2532,7 +2436,6 @@ fn circuit(p: &mut Print<'_>, s: &Spec, at: Rect, thick: f32, done: f32) {
         },
         s.accent,
     );
-    // Where every lap ends.
     let cell = thick / 5.0;
     let track = crate::widgets::circuit::Track::of(&s.title);
     let (q, turn) = track.at(0.0);
@@ -2563,7 +2466,6 @@ fn circuit(p: &mut Print<'_>, s: &Spec, at: Rect, thick: f32, done: f32) {
     };
     p.fill(near, dark, Color::from_rgb8(18, 18, 20));
 }
-/// Black and white squares in two rows.
 pub fn flags(p: &mut Print<'_>, (x, y, w, h): Rect, dark: Color, light: Color) {
     let cell = h / 2.0;
     let n = (w / cell).round().max(1.0);
@@ -2573,7 +2475,6 @@ pub fn flags(p: &mut Print<'_>, (x, y, w, h): Rect, dark: Color, light: Color) {
         p.rect((x + i as f32 * w / n, y + row * cell, w / n, cell), dark);
     }
 }
-/// The strip along the top of a programme.
 pub fn programme(p: &mut Print<'_>, s: &Spec) -> f32 {
     let dark = if s.light { mix(s.ink, Color::BLACK, 0.12) } else { mix(s.paper, s.ink, 0.1) };
     p.rect((0.0, 0.0, p.w, 86.0), dark);
@@ -2591,7 +2492,6 @@ fn prix(p: &mut Print<'_>, s: &Spec) {
     let tall = h > 1500.0;
     let quiet = mix(s.ink, s.paper, 0.4);
     let across = w - 2.0 * M;
-    // Below: the cover with the colour of the team, and who drives.
     let px = if tall { 190.0 } else { 146.0 };
     let foot = h - M + 14.0 - if tall { 70.0 } else { 0.0 };
     let at = (M, foot - px, px, px);
@@ -2603,7 +2503,6 @@ fn prix(p: &mut Print<'_>, s: &Spec) {
     let y = foot - px / 2.0 - (title.tall + by.tall) / 2.0 + 4.0;
     p.put(&title, x, y, s.ink);
     p.put(&by, x, y + title.tall, quiet);
-    // The circuit of the song.
     let high = if tall { 560.0 } else { h * 0.33 };
     let from = top + if tall { 80.0 } else { 34.0 };
     let wide = (high * 1.72).min(across);
@@ -2615,7 +2514,6 @@ fn prix(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, from + (room.1 - b.tall).max(0.0) / 2.0, s.ink);
 }
 
-/// White as on a screen, the dark of the hall, and the accent on it.
 pub fn hall(s: &Spec) -> (Color, Color, Color) {
     if s.light {
         let white = mix(s.paper, Color::WHITE, 0.4);
@@ -2624,8 +2522,6 @@ pub fn hall(s: &Spec) -> (Color, Color, Color) {
         (s.ink, mix(s.paper, Color::BLACK, 0.35), s.accent)
     }
 }
-/// The cover over everything with the dark coming up from below, between the edges of a film `rim`
-/// high. `k`: how dark it is at the top.
 pub fn picture_house(
     p: &mut Print<'_>,
     s: &Spec,
@@ -2678,7 +2574,6 @@ fn cinema(p: &mut Print<'_>, s: &Spec) {
     p.put(&b, M, under - 30.0 - b.tall, white);
 }
 
-/// The grey of the windows, the wall behind them and the bar on top.
 pub fn system(s: &Spec) -> (Color, Color, Color) {
     let grey = if s.light {
         mix(mix(s.paper, s.ink, 0.2), Color::WHITE, 0.1)
@@ -2689,7 +2584,6 @@ pub fn system(s: &Spec) -> (Color, Color, Color) {
     let wall = if s.light { wall } else { mix(wall, Color::BLACK, 0.4) };
     (grey, wall, crate::theme::deep(s.accent, 6.5))
 }
-/// Light above and dark below, or the other way round for something that is let in.
 pub fn bevelled(p: &mut Print<'_>, (x, y, w, h): Rect, ground: Color, out: bool, u: f32) {
     let (light, dark) = (mix(ground, Color::WHITE, 0.7), mix(ground, Color::BLACK, 0.7));
     let (one, two) = if out { (light, dark) } else { (dark, light) };
@@ -2697,7 +2591,6 @@ pub fn bevelled(p: &mut Print<'_>, (x, y, w, h): Rect, ground: Color, out: bool,
     p.rect((x, y, w - u, h - u), one);
     p.rect((x + u, y + u, w - 2.0 * u, h - 2.0 * u), ground);
 }
-/// The wall with its small squares, and the taskbar. Returns how high the wall is.
 pub fn wall(p: &mut Print<'_>, s: &Spec) -> f32 {
     let (grey, wall, _) = system(s);
     p.all(|_, _| (wall, 1.0));
@@ -2719,7 +2612,6 @@ pub fn wall(p: &mut Print<'_>, s: &Spec) -> f32 {
     p.put(&key, 78.0, y + 25.0, s.ink);
     y
 }
-/// A window with its name and keys. Returns the place inside.
 pub fn window(p: &mut Print<'_>, s: &Spec, at: Rect, name: &str) -> Rect {
     let (grey, _, bar) = system(s);
     let (x, y, w, h) = at;
@@ -2763,7 +2655,6 @@ fn desktop(p: &mut Print<'_>, s: &Spec) {
     let (grey, _, bar) = system(s);
     let low = if tall { 420.0 } else { 270.0 };
     let top = if tall { 130.0 } else { 54.0 };
-    // The words are in front, the player looks out below them.
     let player = (150.0, foot - low - 40.0, w - 204.0, low);
     let sheet = (54.0, top, w - 204.0, foot - top - low - 40.0 + 6.0);
     let inside = window(p, s, player, &format!("{}, {}", s.title, s.artists));
@@ -2772,7 +2663,6 @@ fn desktop(p: &mut Print<'_>, s: &Spec) {
     let at = (x + 14.0, y + 34.0, px, px);
     bevelled(p, (at.0 - 4.0, at.1 - 4.0, px + 8.0, px + 8.0), s.paper, false, 4.0);
     p.cover(s, at, boxed(at, 0.0), 0);
-    // The display of the player.
     let lamp = s.chord[4];
     let lamp = if crate::theme::luma(lamp) < 0.55 { mix(lamp, Color::WHITE, 0.4) } else { lamp };
     let show = (at.0 + px + 26.0, at.1 - 4.0, iw - px - 54.0, px + 8.0);
@@ -2806,19 +2696,16 @@ fn desktop(p: &mut Print<'_>, s: &Spec) {
     let (b, size) = p.fit(&words(s), face::SYSTEM_BOLD, room, most, 1.16, Side::Left);
     let from = y + 44.0 + (room.1 - b.tall).max(0.0) / 2.0;
     p.put(&b, x + 48.0, from, s.ink);
-    // The mark of the text field stands before the first word.
     p.rect((x + 32.0, from + size * 0.06, 6.0, size * 1.04), bar);
     let t = p.one("Shared from Duskytunes", face::SYSTEM, 28.0, iw - 20.0, Side::Left);
     p.put(&t, x + 8.0, y + ih - 44.0, mix(s.ink, grey, 0.12));
 }
 
-/// The same shaky line for the same seed, between -1 and 1.
 fn shaky(x: f32, seed: f32) -> f32 {
     (x + seed * 1.7).sin() * 0.55
         + (x * 2.3 + seed * 3.1).sin() * 0.3
         + (x * 5.1 + seed).sin() * 0.15
 }
-/// A line of a pen through these places, a little thinner where the hand is fast.
 fn pen(p: &mut Print<'_>, places: &[(f32, f32)], thick: f32, c: Color) {
     let of = |f: fn(f32, f32) -> f32, from: f32, x: bool| {
         places.iter().fold(from, |m, q| f(m, if x { q.0 } else { q.1 }))
@@ -2840,7 +2727,6 @@ fn pen(p: &mut Print<'_>, places: &[(f32, f32)], thick: f32, c: Color) {
     let t = thick;
     p.fill((x0 - t, y0 - t, x1 - x0 + 2.0 * t, y1 - y0 + 2.0 * t), line, c);
 }
-/// Two quick lines under a word.
 pub fn underline(p: &mut Print<'_>, x: f32, y: f32, w: f32, thick: f32, c: Color) {
     let at = |k: f32, seed: f32| y - k * w * 0.012 + shaky(k * 5.0, seed) * thick * 0.7;
     let mut all: Vec<(f32, f32)> =
@@ -2873,7 +2759,6 @@ fn pen_heart(p: &mut Print<'_>, (x, y): (f32, f32), r: f32, thick: f32, c: Color
         .collect();
     pen(p, &all, thick, c);
 }
-/// A stroke of a text marker with frayed ends.
 pub fn marker(p: &mut Print<'_>, (x, y, w, h): Rect, seed: f32, c: Color) {
     let shape = move |px: f32, py: f32| {
         let end = |s: f32| {
@@ -2888,7 +2773,6 @@ pub fn marker(p: &mut Print<'_>, (x, y, w, h): Rect, seed: f32, c: Color) {
     };
     p.fill((x - 8.0, y - 8.0, w + 16.0, h + 16.0), shape, c);
 }
-/// Squared paper.
 pub fn squares(p: &mut Print<'_>, s: &Spec) {
     let line = mix(s.ink, s.chord[1], 0.6);
     let a = if s.light { 0.16 } else { 0.13 };
@@ -2899,7 +2783,6 @@ pub fn squares(p: &mut Print<'_>, s: &Spec) {
     });
     p.all(|x, y| (s.ink, chance(x as i32 / 2, y as i32 / 2) * 0.022));
 }
-/// Photo paper, and what is written on it. It stays white at night.
 fn photo(s: &Spec) -> (Color, Color) {
     if s.light {
         (mix(s.paper, Color::WHITE, 0.75), s.ink)
@@ -2907,8 +2790,6 @@ fn photo(s: &Spec) -> (Color, Color) {
         (mix(s.ink, s.paper, 0.07), s.paper)
     }
 }
-/// Draws something flat and lays it on the page, turned and with a shadow. `size` is its own size,
-/// `(cx, cy)` where its middle goes.
 fn laid(
     p: &mut Print<'_>,
     size: (f32, f32),
@@ -2950,7 +2831,6 @@ fn laid(
         }
     }
 }
-/// A strip of tape with torn ends.
 pub fn tape(p: &mut Print<'_>, (cx, cy): (f32, f32), (w, h): (f32, f32), turn: f32, c: Color) {
     let (sin, cos) = turn.to_radians().sin_cos();
     let shape = move |x: f32, y: f32| {
@@ -2962,7 +2842,6 @@ pub fn tape(p: &mut Print<'_>, (cx, cy): (f32, f32), (w, h): (f32, f32), turn: f
     let far = (w + h) / 2.0;
     p.fill((cx - far, cy - far, 2.0 * far, 2.0 * far), shape, Color { a: 0.86, ..c });
 }
-/// A polaroid whose picture is `n` wide, its middle at `at`, with a word on it.
 pub fn polaroid(
     p: &mut Print<'_>,
     s: &Spec,
@@ -2998,7 +2877,6 @@ fn scrapbook(p: &mut Print<'_>, s: &Spec) {
     let up = n * 0.6 + rim;
     tape(p, (cx - up * 0.07, cy - up), (n * 0.36, n * 0.09), -7.0, s.chord[4]);
 
-    // Drawn beside the picture.
     let right = cx + n * 0.62;
     let (sx, sy) = ((right + w - M) / 2.0, cy - n * 0.12);
     let k = if tall { 0.9 } else { h / 1350.0 };
@@ -3013,7 +2891,6 @@ fn scrapbook(p: &mut Print<'_>, s: &Spec) {
     let room = (w - 2.0 * M - 20.0, below - from - 20.0);
     let (b, size) = p.fit(&words(s), face::PEN, room, most, line, Side::Left);
     let y = from + (room.1 - b.tall).max(0.0) / 2.0;
-    // The last line is the one that was marked.
     let rows: Vec<(f32, f32)> = b.buffer.layout_runs().map(|r| (r.line_top, r.line_w)).collect();
     if let Some((top, wide)) = rows.last().filter(|r| r.1 > 0.0) {
         let c = Color { a: if s.light { 0.85 } else { 0.36 }, ..s.chord[2] };
@@ -3029,7 +2906,6 @@ fn scrapbook(p: &mut Print<'_>, s: &Spec) {
     p.put(&by, M, foot - 40.0, mix(s.ink, s.paper, 0.2));
 }
 
-/// Washed mountains and the red sun.
 pub fn hills(p: &mut Print<'_>, s: &Spec) {
     let (w, h) = (p.w, p.h);
     p.all(|x, y| (s.ink, chance(x as i32 / 2, y as i32) * 0.028));
@@ -3097,8 +2973,6 @@ fn ink(p: &mut Print<'_>, s: &Spec) {
 mod tests {
     use super::*;
 
-    /// The interfaces' own fonts have Latin letters only. For all others an installed font steps in,
-    /// for bold ones too, and words from right to left do not end up outside.
     #[test]
     fn songs_in_every_script_can_be_read() {
         if let Ok(mut fonts) = font_system().write() {
@@ -3116,7 +2990,6 @@ mod tests {
         };
         for text in ["نسّم علينا", "हवाएं", "夜に駆ける", "שלום", "사랑", "Привет"]
         {
-            // Not every machine that runs this has a font for it.
             if ink(text, Font::DEFAULT) == 0 {
                 continue;
             }
@@ -3129,12 +3002,10 @@ mod tests {
     #[test]
     fn every_interface_has_a_card_of_its_own() {
         let c = |r, g, b| Color::from_rgb8(r, g, b);
-        // Set `CARD_OUT` to a folder to look at the pictures, and `CARD_ART` to use a real cover.
         let art = std::env::var("CARD_ART").ok().and_then(|p| image::open(p).ok());
         let art = art
             .map(|a| a.to_rgba8())
             .unwrap_or_else(|| RgbaImage::from_pixel(60, 40, image::Rgba([0, 255, 0, 255])));
-        // `CARD_ONLY` draws a single interface.
         let only = std::env::var("CARD_ONLY").ok();
         let asked = |f: &Face| only.as_ref().is_none_or(|o| format!("{f:?}").to_lowercase() == *o);
         let faces: Vec<Face> =
@@ -3161,7 +3032,7 @@ mod tests {
                 let spec = |lines: &[&str]| Spec {
                     size,
                     face: f,
-                    lines: lines.iter().map(|s| s.to_string()).collect(),
+                    lines: lines.iter().map(std::string::ToString::to_string).collect(),
                     title: "Do I Wanna Know?".into(),
                     artists: "Arctic Monkeys".into(),
                     cover: Some((art.width(), art.height(), art.as_raw().clone())),
@@ -3206,7 +3077,6 @@ mod tests {
                     sum: None,
                     tones: ["#ecdcff", "#270058", "#ffd8e6", "#3b0720"].map(crate::theme::hex),
                 };
-                // One page per size is enough, unless somebody wants to look at them all.
                 let all = std::env::var("CARD_OUT").is_ok();
                 let sized = (size.1 as usize / 400) % 3;
                 for page in (0..3).filter(|p| all || *p == sized) {
@@ -3228,7 +3098,6 @@ mod tests {
                 }
             }
         };
-        // Four at a time, or this would take minutes.
         let next = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|s| {
             for _ in 0..4 {

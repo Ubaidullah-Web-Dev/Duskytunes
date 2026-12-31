@@ -1,24 +1,3 @@
-//! Local artwork + lyrics enrichment for finished downloads.
-//!
-//! Runs once, after yt-dlp reports success and before publication, only when `embed_metadata` is
-//! on. Everything here is best-effort and bounded: a lookup that fails, times out, or finds no
-//! confident match is a warning on the job's history, never a download failure.
-//!
-//! Cover art is taken from the track's own provider thumbnail first (only over HTTPS from the
-//! catalogue CDNs the app already serves — never localhost, a private address, or an arbitrary
-//! host). When that is unavailable it falls back to the free iTunes Search API, and accepts a
-//! result only on an exact normalized title+artist match whose length is within five seconds of
-//! the file we actually downloaded — not merely the first search hit, which ranks remixes and
-//! live cuts next to the original.
-//!
-//! Lyrics reuse [`duskytunes_core::lyrics::get_lyrics`] and its cache/provider chain (LRCLIB and the
-//! rest) under one overall timeout. They are embedded in the audio tag, with their times when they
-//! have some. Files beside the song (cover, `.lrc` or `.txt`) are only written when the user wants
-//! them, or when the song could not take the tags.
-//!
-//! Tag mutation happens on an isolated temp copy inside the staging directory and only replaces
-//! the staged audio on success, so a failed embed can never corrupt the download. No re-encode.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -32,37 +11,25 @@ use serde::Deserialize;
 
 use crate::downloads::DownloadJob;
 
-/// What enrichment produced: sidecar files written beside the staged audio (cover art and/or
-/// lyrics) that publication should relocate next to the final track, plus best-effort warnings
-/// worth surfacing in the job's history.
 pub struct Enrichment {
     pub sidecars: Vec<PathBuf>,
     pub warnings: Vec<String>,
 }
 
-/// Provider image CDNs the app itself already serves thumbnails from. Matched as domain suffixes
-/// (leading dot), so `evil-scdn.co` and bare IPs/localhost never qualify.
 const TRUSTED_ART_SUFFIXES: [&str; 6] =
     [".ytimg.com", ".ggpht.com", ".googleusercontent.com", ".sndcdn.com", ".scdn.co", ".tidal.com"];
 
-/// Apple's artwork CDN. The iTunes Search API returns URLs here; we still verify the host before
-/// fetching rather than trusting whatever the response points at.
 const MZSTATIC_SUFFIX: &str = ".mzstatic.com";
 
-/// A search hit's length may sit at most this far from the file we downloaded. Same tolerance the
-/// core lyrics matcher uses, for the same reason: catalogues rank remixes beside originals.
 const MATCH_TOLERANCE_SECS: f64 = 5.0;
 
 const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
 const MAX_JSON_BYTES: usize = 1024 * 1024;
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(15);
 const API_TIMEOUT: Duration = Duration::from_secs(12);
-/// Whole-artwork budget (provider thumbnail then the iTunes fallback chain).
 const ARTWORK_TIMEOUT: Duration = Duration::from_secs(30);
-/// Whole-lookup budget for the lyrics provider chain.
 const LYRICS_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Validated cover art ready to embed and write as a sidecar.
 #[derive(Clone)]
 struct Artwork {
     bytes: Vec<u8>,
@@ -70,16 +37,9 @@ struct Artwork {
     ext: &'static str,
 }
 
-/// Enrich a freshly downloaded, staged audio file with cover art and lyrics.
-///
-/// `audio` is the staged `audio.<ext>` yt-dlp produced. Sidecars are written with
-/// `audio.with_extension(...)` in the same directory and returned for publication. The staged
-/// audio's title/artist are corrected to the catalogue values on `job` (yt-dlp tags them from the
-/// uploader/video title), and artwork + plain lyrics are embedded when found.
 pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrichment {
     let mut warnings = Vec::new();
 
-    // The real downloaded length, from the file itself — the trustworthy signal for matching.
     let duration = read_duration(audio).await;
 
     let artwork_fut = async {
@@ -98,8 +58,6 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
     warnings.extend(art_warn);
     warnings.extend(lyric_warn);
 
-    // With times both the tag and the sidecar are LRC, otherwise plain text. The tag has to carry
-    // the times, or a song without a sidecar would lose them offline.
     let mut lyric_tag: Option<String> = None;
     let mut lyric_sidecar: Option<(PathBuf, String)> = None;
     if let Some(found) = &lyrics {
@@ -116,8 +74,6 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
         }
     }
 
-    // File and tag work is blocking; do it off the async runtime and only report sidecars that
-    // were actually written.
     let audio_buf = audio.to_path_buf();
     let names =
         Names { title: job.title.clone(), artist: job.artists.clone(), album: job.album.clone() };
@@ -138,8 +94,6 @@ pub async fn enrich(state: &AppState, audio: &Path, job: &DownloadJob) -> Enrich
     }
 }
 
-/// The staged file's real length in seconds, or `None` when lofty can't read it (unknown, so
-/// matching falls back to title+artist alone).
 async fn read_duration(audio: &Path) -> Option<f64> {
     let path = audio.to_path_buf();
     tokio::task::spawn_blocking(move || {
@@ -153,8 +107,6 @@ async fn read_duration(audio: &Path) -> Option<f64> {
     .flatten()
 }
 
-/// Cover art, provider thumbnail first then the iTunes fallback. Returns the art plus an optional
-/// honest warning when nothing usable was found.
 async fn resolve_artwork(
     thumbnail: &str,
     title: &str,
@@ -177,8 +129,6 @@ async fn resolve_artwork(
     }
 }
 
-/// Lyrics via the core cache/provider chain under one overall timeout. Instrumental verdicts yield
-/// no files and no warning (that is the expected answer, not a failure).
 async fn resolve_lyrics(
     state: &AppState,
     job: &DownloadJob,
@@ -200,15 +150,11 @@ async fn resolve_lyrics(
     }
 }
 
-/// A trusted, HTTPS provider thumbnail URL to fetch, or `None` when the URL is missing, insecure,
-/// or points somewhere we won't fetch cover art from.
 fn trusted_thumbnail(raw: &str) -> Option<String> {
     let raw = raw.trim();
     (!raw.is_empty() && trusted_image_host(raw, &TRUSTED_ART_SUFFIXES)).then(|| raw.to_string())
 }
 
-/// Songs come with the thumbnail of the list they were in, often 60 to 120 pixels wide. These are
-/// the addresses of the same cover in its best sizes, ending with the one we were given.
 fn largest_first(url: &str) -> Vec<String> {
     let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
     let host = host.unwrap_or_default();
@@ -254,8 +200,6 @@ fn largest_first(url: &str) -> Vec<String> {
     all
 }
 
-/// HTTPS URL whose host ends with one of `suffixes`. Rejects non-HTTPS, IP literals, localhost,
-/// and suffix-spoofing hosts (`evil-scdn.co`) by requiring the dotted-suffix boundary.
 fn trusted_image_host(raw: &str, suffixes: &[&str]) -> bool {
     let Ok(url) = url::Url::parse(raw) else { return false };
     if url.scheme() != "https" {
@@ -270,8 +214,6 @@ fn trusted_image_host(raw: &str, suffixes: &[&str]) -> bool {
     }
 }
 
-/// iTunes Search fallback. Picks the first result on an exact normalized title+artist match within
-/// the duration window (when the length is known), then fetches and validates its cover.
 async fn itunes_artwork(
     title: &str,
     artists: &str,
@@ -322,10 +264,6 @@ async fn itunes_artwork(
     fetch_image(&art_url).await.map(Some)
 }
 
-/// The one search hit that confidently identifies our track: exact normalized title, exact
-/// normalized artist (whole credit or its primary artist), and — when we know our length — a
-/// length within tolerance. A candidate with no length loses when ours is known, rather than being
-/// accepted on title+artist alone.
 fn choose_itunes<'a>(
     results: &'a [ItunesResult],
     title: &str,
@@ -358,20 +296,14 @@ fn choose_itunes<'a>(
     })
 }
 
-/// Ask iTunes for a larger render of the standard 100px artwork URL. Untouched if the size token
-/// isn't there.
 fn upscale_itunes(url: &str) -> String {
     url.replace("100x100bb", "600x600bb")
 }
 
-/// Casefolded alphanumerics only — drops spacing and punctuation so "Song (Remix)" and "Song"
-/// stay distinct while "The Weeknd" matches regardless of stray punctuation.
 fn normalize(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// The first credited artist, before any secondary/feature separator. Used so a multi-artist
-/// credit still matches iTunes' primary `artistName`.
 fn primary_artist(artists: &str) -> String {
     let trimmed = artists.trim();
     let lower = trimmed.to_ascii_lowercase();
@@ -384,7 +316,6 @@ fn primary_artist(artists: &str) -> String {
     trimmed[..end].trim().to_string()
 }
 
-/// Download `url`, bounded by size and time, and confirm it is a JPEG or PNG by signature.
 async fn fetch_image(url: &str) -> Result<Artwork, String> {
     let bytes = fetch_bounded(url, MAX_IMAGE_BYTES, IMAGE_TIMEOUT).await?;
     let mime =
@@ -396,8 +327,6 @@ async fn fetch_image(url: &str) -> Result<Artwork, String> {
     Ok(Artwork { bytes, mime, ext })
 }
 
-/// A GET whose body is capped at `max` bytes (via `Content-Length` and while streaming) and whose
-/// total time is capped by `timeout`.
 async fn fetch_bounded(url: &str, max: usize, timeout: Duration) -> Result<Vec<u8>, String> {
     let mut resp = duskytunes_core::http::client()
         .get(url)
@@ -423,8 +352,6 @@ async fn fetch_bounded(url: &str, max: usize, timeout: Duration) -> Result<Vec<u
     Ok(buf)
 }
 
-/// JPEG/PNG detection by magic bytes. Deliberately narrow: only these two formats are embedded and
-/// written as sidecars.
 pub fn detect_image(bytes: &[u8]) -> Option<MimeType> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some(MimeType::Jpeg)
@@ -435,8 +362,6 @@ pub fn detect_image(bytes: &[u8]) -> Option<MimeType> {
     }
 }
 
-/// Synced lyrics rendered as LRC (`[mm:ss.xx]text`). Lines without a timestamp are skipped; `None`
-/// when the lyrics aren't synced, are timed by another recording, or nothing timed survived.
 fn to_lrc(lyrics: &Lyrics) -> Option<String> {
     if !lyrics.synced || lyrics.timing.is_some() {
         return None;
@@ -454,7 +379,6 @@ fn to_lrc(lyrics: &Lyrics) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// The lyrics as plain text, one line per cue, for the audio tag and the plain sidecar.
 fn plain_text(lyrics: &Lyrics) -> String {
     let mut out = String::new();
     for (index, line) in lyrics.lines.iter().enumerate() {
@@ -472,8 +396,6 @@ pub struct Names {
     pub album: Option<String>,
 }
 
-/// Embed the tags and, if wanted or if that failed, write the sidecars. Returns the sidecar paths that were actually written and
-/// any warnings; a failed step degrades to a warning without failing the download.
 fn write_media(
     audio: &Path,
     names: &Names,
@@ -508,8 +430,6 @@ fn write_media(
     (sidecars, warnings)
 }
 
-/// Embed title/artist (+ artwork/lyrics when present) on an isolated copy, replacing the staged
-/// audio only if the whole write succeeds. A failure leaves the original file untouched.
 fn embed_tags(
     audio: &Path,
     names: &Names,
@@ -533,8 +453,6 @@ fn embed_tags(
     }
 }
 
-/// Apply the tags in place on `path`. Reuses the file's existing tag, adds the format's primary
-/// tag when there is none, and writes without re-encoding.
 fn embed_into(
     path: &Path,
     names: &Names,
@@ -621,7 +539,6 @@ mod tests {
         );
         std::fs::create_dir(&dir.0).unwrap();
         let audio = dir.0.join("audio.wav");
-        // One PCM sample: a real, minimal RIFF/WAVE file rather than a mocked tag writer.
         let mut wav = b"RIFF".to_vec();
         wav.extend(38u32.to_le_bytes());
         wav.extend(b"WAVEfmt ");
@@ -657,9 +574,6 @@ mod tests {
         );
         std::fs::create_dir(&dir.0).unwrap();
         let audio = dir.0.join("audio.flac");
-        // A FLAC with the block layout `ffmpeg -bitexact` writes: STREAMINFO, an empty comment
-        // block, padding (trimmed from ffmpeg's 8 KiB) and one frame of 16 silent mono samples
-        // at 8 kHz.
         let flac = [
             0x66, 0x4c, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x00, 0xc0, 0x00, 0xc0, 0x00, 0x00,
             0x0c, 0x00, 0x00, 0x0c, 0x01, 0xf4, 0x00, 0xf0, 0x00, 0x00, 0x00, 0x10, 0x70, 0xbc,
@@ -670,7 +584,6 @@ mod tests {
             0x00, 0x0f, 0xce, 0x00, 0x00, 0x00, 0x0e, 0x85,
         ];
         std::fs::write(&audio, flac).unwrap();
-        // A 1x1 PNG, so the cover goes through the same picture path a real download takes.
         let png = vec![
             0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
             0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
@@ -718,7 +631,6 @@ mod tests {
             result("Blinding Lights (Remix)", "The Weeknd", Some(200_000), Some("remix")),
             result("Blinding Lights", "The Weeknd", Some(200_040), Some("real")),
         ];
-        // The remix is inside the duration window too; only the exact title separates it.
         let chosen = choose_itunes(&results, "Blinding Lights", "The Weeknd", Some(200.0)).unwrap();
         assert_eq!(chosen.artwork_url100.as_deref(), Some("real"));
     }
@@ -745,9 +657,7 @@ mod tests {
     #[test]
     fn itunes_pick_wants_duration_when_ours_is_known_but_falls_back_to_title_artist_when_not() {
         let results = vec![result("Song", "Artist", None, Some("z"))];
-        // We know our length, the candidate hides its own: refuse rather than guess.
         assert!(choose_itunes(&results, "Song", "Artist", Some(200.0)).is_none());
-        // Our length is unknown: an exact title+artist is all there is to go on.
         assert!(choose_itunes(&results, "Song", "Artist", None).is_some());
     }
 

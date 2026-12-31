@@ -1,8 +1,6 @@
 //! Explicit, package-managed updates shared by both desktop hosts. GitHub is the release
-//! authority; the renderer can select a version, never a URL, command or destination.
-//!
-//! Arch installs the release package with pacman. Void installs the same package, repacked
-//! locally into an .xbps.
+//! authority; the renderer can select a version, never a URL, command or destination. Arch
+//! installs the release package with pacman.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -35,8 +33,6 @@ pub struct UpdateInfo {
     pub notes: String,
     pub can_install: bool,
     pub unsupported_reason: Option<String>,
-    /// The latest release is already installed on disk (pacman upgraded the files under this
-    /// running daemon); only a restart is left to do.
     pub restart_pending: bool,
 }
 
@@ -62,9 +58,6 @@ struct Asset {
     size: u64,
 }
 
-// Canonical release versions only: MAJOR.MINOR or MAJOR.MINOR.PATCH, every part plain digits with
-// no leading zero, MAJOR from 1 (Duskytunes started at v1.0.0; v2.0.0 continues the same line).
-// No traversal, prerelease or build suffixes.
 fn version(raw: &str) -> Option<(u64, u64, u64)> {
     let mut parts = raw.split('.');
     let major = parts.next()?;
@@ -110,8 +103,6 @@ fn release_info(release: Option<Release>, current: &str, reason: Option<String>)
         return info;
     }
     info.latest_version = Some(latest.into());
-    // Numeric order across series (1.2.0 < 2.0.0); a build with no canonical version (a dev
-    // checkout) is always offered the release.
     info.available = version(current).is_none_or(|installed| next > installed);
     info.release_url = format!("{REPOSITORY}/releases/tag/v{latest}");
     info.notes = release.body.unwrap_or_default();
@@ -181,8 +172,6 @@ async fn installation() -> Result<Manager, String> {
     }
 }
 
-/// Whether the owner query names the duskytunes package. xbps answers
-/// `duskytunes-1.2.1_1: /usr/bin/duskytunesd (regular file)`.
 fn owns(manager: Manager, stdout: &[u8]) -> bool {
     match manager {
         Manager::Pacman => stdout == b"duskytunes\n",
@@ -193,8 +182,6 @@ fn owns(manager: Manager, stdout: &[u8]) -> bool {
     }
 }
 
-/// The running binary's path on disk. Once pacman replaces the file under a running daemon, the
-/// kernel reports `/usr/bin/duskytunesd (deleted)`; the package still owns the original path.
 fn on_disk(exe: PathBuf) -> PathBuf {
     match exe.to_str().and_then(|path| path.strip_suffix(" (deleted)")) {
         Some(path) => PathBuf::from(path),
@@ -202,8 +189,6 @@ fn on_disk(exe: PathBuf) -> PathBuf {
     }
 }
 
-/// The installed package's version, which runs ahead of this daemon once the package manager (a
-/// system upgrade, or an update installed from another window) has replaced the files under it.
 async fn installed_package_version(manager: Manager) -> Result<Option<String>, String> {
     let mut query = match manager {
         Manager::Pacman => Command::new("/usr/bin/pacman"),
@@ -227,7 +212,6 @@ async fn installed_package_version(manager: Manager) -> Result<Option<String>, S
     })
 }
 
-/// `duskytunes 1:1.1.9-1` → `1.1.9`.
 fn package_version(query: &str) -> Option<String> {
     query
         .trim()
@@ -235,7 +219,6 @@ fn package_version(query: &str) -> Option<String> {
         .and_then(|value| value.rsplit_once('-').map(|(version, _)| version.to_owned()))
 }
 
-/// `duskytunes-1.2.1_1` → `1.2.1`.
 fn xbps_version(pkgver: &str) -> Option<String> {
     let (version, revision) = pkgver.trim().strip_prefix("duskytunes-")?.rsplit_once('_')?;
     let revision_ok = !revision.is_empty() && revision.bytes().all(|byte| byte.is_ascii_digit());
@@ -336,7 +319,6 @@ pub async fn install_update(requested: String) -> Result<InstalledUpdate, String
             .unsupported_reason
             .unwrap_or_else(|| "Self update is not available for this installation.".into()));
     };
-    // A system upgrade may already have replaced the files while this older daemon kept running.
     if let Some(installed_version) = installed_package_version(manager).await? {
         if version(&installed_version) > version(&requested) {
             return Err(
@@ -347,7 +329,6 @@ pub async fn install_update(requested: String) -> Result<InstalledUpdate, String
             return Ok(InstalledUpdate { version: requested, restart_required: true });
         }
     }
-    // Private random staging, removed on every success/error. No user-controlled path reaches root.
     let staging = tempfile::Builder::new()
         .prefix("duskytunes-update-")
         .tempdir()
@@ -369,7 +350,6 @@ pub async fn install_update(requested: String) -> Result<InstalledUpdate, String
 }
 
 async fn install_pacman(path: &Path, requested: &str) -> Result<(), String> {
-    // Verify the package's internal identity, not just its download filename, before privilege.
     let metadata = Command::new("/usr/bin/pacman").arg("-Qp").arg(path).kill_on_drop(true).output();
     let output = tokio::time::timeout(Duration::from_secs(30), metadata)
         .await
@@ -383,7 +363,6 @@ async fn install_pacman(path: &Path, requested: &str) -> Result<(), String> {
     }
     // Explicit Update click + polkit approval authorizes just this package transaction. Retain
     // pacman's signature/dependency policy; never use --overwrite, --nodeps or bypass signatures.
-    // Do not kill pacman on a timeout: interrupting a committed transaction can damage the install.
     let output = Command::new("/usr/bin/pkexec")
         .arg("/usr/bin/pacman")
         .args(["-U", "--noconfirm"])
@@ -403,9 +382,6 @@ async fn install_pacman(path: &Path, requested: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Repack the verified Arch package as `duskytunes-<version>_1` in a private local repository and
-/// install it from there. xbps-create and xbps-rindex run unprivileged; only the final
-/// xbps-install goes through polkit.
 async fn install_xbps(package: &Path, staging: &Path, requested: &str) -> Result<(), String> {
     let root = staging.join("root");
     let repo = staging.join("repo");
@@ -481,7 +457,6 @@ async fn refuse_unrunnable(bin: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// ldd: `/usr/lib/libm.so.6: version `GLIBC_2.44' not found (required by ./duskytunesd)`.
 fn needs_newer_glibc(ldd: &[u8]) -> bool {
     String::from_utf8_lossy(ldd)
         .lines()
@@ -503,7 +478,6 @@ async fn run(command: &mut Command, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `packaging/void/depends` as an xbps-create `-D` list.
 fn void_depends() -> String {
     VOID_DEPENDS
         .lines()
@@ -514,9 +488,6 @@ fn void_depends() -> String {
         .join(" ")
 }
 
-/// Unpack the package's `usr/` tree into `root`, then check `.PKGINFO` names this exact release.
-/// The systemd units are left out: Void has no user systemd, and `duskytunes` starts the daemon
-/// itself when it can't use the socket unit.
 fn unpack(package: &Path, root: &Path, requested: &str) -> Result<(), String> {
     let bad = |e: std::io::Error| format!("Could not unpack the package: {e}");
     let file = std::fs::File::open(package).map_err(bad)?;
@@ -576,17 +547,14 @@ mod tests {
         assert!(release_info(Some(release("v1.1.0")), "1.0.9", None).available);
         assert!(!release_info(Some(release("v1.0.9")), "1.1.0", None).available);
         assert!(!release_info(Some(release("v1.1.0")), "1.1.0", None).available);
-        // v2 continues the v1 line: an upgrade from any 1.x, never a downgrade back to it.
         let v2 = release_info(Some(release("v2.0.0")), "1.2.0", None);
         assert!(v2.available);
         assert_eq!(v2.latest_version.as_deref(), Some("2.0.0"));
         assert!(!release_info(Some(release("v1.2.0")), "2.0.0", None).available);
         assert!(!release_info(Some(release("v2.0.0")), "2.0.0", None).available);
         assert!(release_info(Some(release("v2.0.1")), "2.0.0", None).available);
-        // Numeric, not lexical: 1.0.10 is newer than 1.0.9, 1.10.0 newer than 1.9.0.
         assert!(release_info(Some(release("v1.0.10")), "1.0.9", None).available);
         assert!(release_info(Some(release("v1.10.0")), "1.9.0", None).available);
-        // A build with no canonical version is always offered the release.
         assert!(release_info(Some(release("v2.0.0")), "dev", None).available);
         assert_eq!(version("1.0.10"), Some((1, 0, 10)));
         assert_eq!(version("2.0"), Some((2, 0, 0)));
@@ -623,7 +591,7 @@ mod tests {
             for _ in 0..3 {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut request = [0u8; 4096];
-                stream.read(&mut request).await.unwrap();
+                let _ = stream.read(&mut request).await.unwrap();
                 stream
                     .write_all(
                         b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npackage",

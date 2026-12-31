@@ -8,7 +8,6 @@ var<private> W: i32;
 var<private> H: f32;
 var<private> T: f32;
 var<private> N: f32;
-/// How many pixels one of the hundred units of the height is.
 var<private> U: f32;
 
 fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -35,7 +34,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         case 22: { c = departures(v, half); }
         case 24: { c = summit(at, size); }
         default: {
-            // Four rays for each pixel, or the edges would show steps.
             for (var i = 0; i < 4; i++) {
                 let o = vec2(f32(i & 1) - 0.5, f32(i >> 1u) - 0.5) * 0.5 / s.a.y;
                 c += space((at + o - size * 0.5) / U / 50.0) * 0.25;
@@ -48,7 +46,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 fn rgb(h: i32) -> vec3<f32> {
     return vec3(f32((h >> 16u) & 255), f32((h >> 8u) & 255), f32(h & 255)) / 255.0;
 }
-/// `col` where the shape is that is `d` away, in units.
 fn lay(c: vec3<f32>, col: vec3<f32>, d: f32, a: f32) -> vec3<f32> {
     return mix(c, col, edge(d * U) * a);
 }
@@ -76,16 +73,13 @@ fn mist(p: vec2<f32>, n: i32) -> f32 {
     }
     return all / (1.0 - a * 2.0 + 0.0001);
 }
-/// Slowly back and forth while it is touched.
 fn sways(k: f32) -> f32 {
     return H * sin(T * k);
 }
 
-// --- In space --------------------------------------------------------------------------------------
 
 struct Stuff {
     c: vec3<f32>,
-    /// How sharp its light is, how strong, and how much it mirrors the room.
     hard: f32,
     shine: f32,
     metal: f32,
@@ -99,7 +93,6 @@ fn rod(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, r: f32) -> f32 {
     let e = b - a;
     return length(p - a - e * clamp(dot(p - a, e) / dot(e, e), 0.0, 1.0)) - r;
 }
-/// Upright, with a rounded rim.
 fn drum(p: vec3<f32>, r: f32, h: f32, e: f32) -> f32 {
     let d = vec2(length(p.xz) - r + e, abs(p.y) - h + e);
     return min(max(d.x, d.y), 0.0) + length(max(d, vec2(0.0))) - e;
@@ -114,7 +107,6 @@ fn melt(a: f32, b: f32, k: f32) -> f32 {
     let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
     return mix(b, a, h) - k * h * (1.0 - h);
 }
-/// A way of straight pieces on the ground.
 fn track(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>) -> f32 {
     return min(min(reach(p, a, b), reach(p, b, c)), reach(p, c, d));
 }
@@ -130,7 +122,6 @@ fn lithic(p: vec3<f32>) -> vec2<f32> {
     d = min(d, hoop(q - vec3(0.0, 0.36, 0.0), 0.74, 0.10));
     d = min(d, hoop(q - vec3(0.0, 0.17, 0.0), 0.86, 0.12));
     d = min(d, rbox(q - vec3(0.0, 0.03, 0.0), vec3(1.05, 0.07, 1.05), 0.02));
-    // What broke off lies next to it.
     let f = q - vec3(1.42, 0.16, 0.55);
     d = min(d, max(rbox(vec3(spin(f.xy, 0.5), f.z), vec3(0.26, 0.17, 0.2), 0.03), dot(f, vec3(0.5, 0.7, 0.5)) - 0.13 + rough));
     return vec2(d, 1.0);
@@ -156,7 +147,6 @@ fn page_high(x: f32) -> f32 {
 fn magazine(p: vec3<f32>) -> vec2<f32> {
     let h = page_high(p.x);
     let d = max(max(abs(p.x) - 1.6, abs(p.z) - 1.1), abs(p.y - h * 0.5) - h * 0.5);
-    // The leaf that is being turned.
     let k = H * (0.5 + 0.5 * sin(T * 1.4 - 1.57));
     let w = spin(p.xy - vec2(0.0, 0.10), -k * 2.4);
     let leaf = max(max(abs(w.y - 0.22 * sin(clamp(w.x / 1.6, 0.0, 1.0) * 2.6)) - 0.008, abs(p.z) - 1.08), max(-w.x, w.x - 1.57));
@@ -187,7 +177,6 @@ fn metro(p: vec3<f32>) -> vec2<f32> {
     var o = drum(p - vec3(-0.62, 0.18, 0.54), 0.31, 0.17, 0.05);
     o = min(o, drum(p - vec3(1.35, 0.18, -0.43), 0.31, 0.17, 0.05));
     c = first(c, vec2(o, 4.0));
-    // The train.
     let x = fract(T * 0.16 + 0.80) * 5.2 - 2.6;
     let y = 0.62 - clamp(x + 0.7, 0.0, 1.05);
     return first(c, vec2(rbox(p - vec3(x, 0.36, y), vec3(0.30, 0.15, 0.17), 0.08), 5.0));
@@ -217,7 +206,6 @@ fn desktop(p: vec3<f32>) -> vec2<f32> {
 fn prix(p: vec3<f32>) -> vec2<f32> {
     let q = p - vec3(0.0, 1.0, 0.0);
     let r = length(q.xy);
-    // Worn round at the shoulders, and hollow in the middle.
     let e = vec2(abs(r - 0.76) - 0.24, abs(q.z) - 0.40) + 0.13;
     var c = vec2(length(max(e, vec2(0.0))) + min(max(e.x, e.y), 0.0) - 0.13, 1.0);
     let v = spin(q.xy, -T * 2.2);
@@ -250,7 +238,6 @@ fn gallery(p: vec3<f32>) -> vec2<f32> {
     let out_ = rbox(q, vec3(0.98, 0.72, 0.09), 0.02);
     c = first(c, vec2(max(out_, -rbox(q - vec3(0.0, 0.0, 0.1), vec3(0.89, 0.63, 0.12), 0.0)), 4.0));
     c = first(c, vec2(rbox(q, vec3(0.9, 0.64, 0.03), 0.0), 5.0));
-    // Somebody looks at it, and steps from foot to foot.
     let m = p - vec3(-0.95 + 0.10 * sways(0.9), 0.0, 0.05);
     var b = rod(m, vec3(0.0, 0.62, 0.0), vec3(0.0, 0.86, 0.0), 0.135);
     b = melt(b, rod(m, vec3(-0.06, 0.06, 0.0), vec3(-0.05, 0.6, 0.0), 0.062), 0.06);
@@ -262,7 +249,6 @@ fn gallery(p: vec3<f32>) -> vec2<f32> {
 const WHITE_KEY = 0.42;
 fn pressed(i: f32) -> f32 {
     let one = select(0.0, 1.0, abs(i + 2.0) < 0.5);
-    // While it is touched somebody plays.
     let k = floor(T * 3.2);
     let two = select(0.0, 1.0, abs(i - floor(hash(vec2(k, 3.0)) * 9.0 - 4.0)) < 0.5) * (1.0 - fract(T * 3.2));
     return mix(one, two, H);
@@ -283,7 +269,6 @@ fn piano(p: vec3<f32>) -> vec2<f32> {
     return first(c, vec2(rbox(p - vec3(0.0, 1.2, -1.75), vec3(9.0, 1.3, 0.25), 0.03), 4.0));
 }
 
-/// How far the next thing is, and what it is. 0 is the ground.
 fn map(p: vec3<f32>) -> vec2<f32> {
     var c = vec2(p.y, 0.0);
     switch W {
@@ -328,7 +313,6 @@ fn hollow(p: vec3<f32>, n: vec3<f32>) -> f32 {
     }
     return clamp(1.0 - 1.9 * all, 0.0, 1.0);
 }
-/// The room a shiny thing mirrors: a large soft lamp above, a narrow one on the right, a dark floor.
 fn room(r: vec3<f32>) -> f32 {
     var c = 0.10 + 0.42 * smoothstep(-0.25, 0.9, r.y);
     c += 1.25 * smoothstep(0.62, 0.80, dot(r, normalize(vec3(-0.45, 0.72, 0.55))));
@@ -423,14 +407,12 @@ fn stuff(m: i32, p: vec3<f32>, n: vec3<f32>) -> Stuff {
     }
     return o;
 }
-/// What is on the two pages.
 fn printed(p: vec3<f32>) -> vec3<f32> {
     let ink = rgb(0x111111);
     var c = rgb(0xf7f4ee);
     if (abs(p.x) > 1.57 || abs(p.z) > 1.07) { return c * 0.9; }
     if (p.x < 0.0) {
         let v = vec2(p.x + 0.82, p.z);
-        // Stems of large letters, two rules, and columns.
         let i = floor((v.x + 0.6) / 0.15);
         let x = v.x + 0.6 - (i + 0.5) * 0.15;
         let fat = select(0.012, 0.046, hash(vec2(i, 4.0)) > 0.45);
@@ -461,7 +443,6 @@ fn painting(v: vec2<f32>) -> vec3<f32> {
     c = mix(c, rgb(0x0f1d26), step(v.y, -0.28 + 0.07 * sin(v.x * 6.0)));
     return c * (0.93 + 0.12 * cloud(v * vec2(60.0, 24.0)));
 }
-/// What the old screen shows. It gives light itself.
 fn screen(v: vec2<f32>) -> vec3<f32> {
     var c = mix(rgb(0x1f7a78), rgb(0x175b5d), N);
     let bar = s.ink[2].rgb;
@@ -492,7 +473,6 @@ fn screen(v: vec2<f32>) -> vec3<f32> {
 fn space(uv: vec2<f32>) -> vec3<f32> {
     let paper = s.ink[0].rgb;
     let accent = s.ink[2].rgb;
-    // Where one stands, where one looks, and how close it is.
     var from_ = vec3(0.0, 1.9, 6.2);
     var to = vec3(0.0, 0.85, 0.0);
     var near = 3.6;
@@ -517,7 +497,6 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
     let r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
     let ray = normalize(f * near + r * uv.x - cross(r, f) * uv.y);
 
-    // The back wall runs into the ground without an edge.
     let glow = exp(-dot(uv * vec2(0.55, 0.8) + vec2(0.25, 0.25), uv * vec2(0.55, 0.8) + vec2(0.25, 0.25)));
     var ground = paper;
     if (W == 5) { ground = mix(rgb(0x2a1760), rgb(0x170d3a), smoothstep(-0.9, 0.9, uv.y)); }
@@ -528,7 +507,6 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
     if (W == 23) { ground = vec3(0.1); }
     var back = ground * mix(0.88, 1.10, glow) + N * 0.035 * glow;
     if (W == 0) {
-        // The red sun behind it.
         let d = length(uv - vec2(0.46, -0.22)) - 0.56;
         back = mix(back, accent * (1.0 - 0.18 * (uv.y + 0.7)), clamp(0.5 - d * U * 50.0 * s.a.y, 0.0, 1.0));
         back += accent * 0.20 * exp(-max(d, 0.0) * 3.2) * step(0.0, d);
@@ -560,7 +538,6 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
     let deep = hollow(p, n);
     let lit = shadow(p + n * 0.004, lamp, 9.0);
     if (m == 0) {
-        // Under a thing it is dark, and everywhere else it looks like the wall.
         var c = ground;
         if (W == 15) {
             c *= 0.90 + 0.22 * cloud(p.xz * 34.0);
@@ -574,7 +551,6 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
         c *= mix(1.0, mix(0.42, 0.55, N) + mix(0.58, 0.45, N) * lit, 1.0) * mix(0.72, 1.0, deep);
         let far_ = smoothstep(3.0, 7.0, length(p.xz));
         if (W == 19 || W == 1 || W == 12) {
-            // A smooth floor mirrors a little.
             c += vec3(0.02 * N);
         }
         return mix(c * mix(0.88, 1.10, glow) + N * 0.035 * glow, back, far_);
@@ -591,12 +567,10 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
     let rim = pow(1.0 - max(dot(n, -ray), 0.0), 4.0);
     var c = o.c * (0.98 * sun_ + (0.20 + 0.34 * sky) * deep + 0.10 * max(dot(n, normalize(vec3(0.8, 0.1, 0.2))), 0.0));
     if (W == 9) {
-        // Only one sun out here.
         let far_sun = normalize(vec3(-0.75, 0.42, 0.62));
         let k = max(dot(n, far_sun), 0.0);
         c = o.c * (1.15 * smoothstep(0.0, 0.9, k) + 0.05);
         if (m == 2) {
-            // The planet throws its shadow on the ring.
             let a = p - far_sun * dot(p, far_sun);
             let hid = smoothstep(0.80, 0.70, length(a)) * step(dot(p, far_sun), 0.0);
             c = o.c * mix(0.95, 0.12, hid);
@@ -604,7 +578,6 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
         return c + accent * 0.35 * rim * k;
     }
     if (W == 20) {
-        // A lamp of its own for the picture.
         let pool_ = exp(-dot((p.xy - vec2(0.35, 1.45)) * vec2(0.75, 0.62), (p.xy - vec2(0.35, 1.45)) * vec2(0.75, 0.62)) * 1.5);
         c = o.c * (mix(0.50, 0.22, N) * deep * (0.6 + 0.4 * sky) + mix(0.52, 0.85, N) * pool_ * deep + 0.22 * sun_);
     }
@@ -618,9 +591,7 @@ fn space(uv: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-// --- On a flat ground -------------------------------------------------------------------------------
 
-/// Clear panes over coloured light, which bend what is behind their edges.
 fn lights(v: vec2<f32>) -> vec3<f32> {
     let t = T * 0.6;
     var c = mix(rgb(0x2b1b52), rgb(0x3a2470), smoothstep(-50.0, 50.0, v.y));
@@ -638,7 +609,6 @@ fn pane(v: vec2<f32>, c: vec3<f32>, m: vec2<f32>, b: vec2<f32>, r: f32) -> vec3<
     let n = normalize(vec2(box(q + e.xy, b, r) - box(q - e.xy, b, r), box(q + e.yx, b, r) - box(q - e.yx, b, r)) + 1e-5);
     let rim = 1.0 - clamp(-d / 9.0, 0.0, 1.0);
     var g = lights(v - n * rim * rim * 26.0 - q * 0.12) * 1.06 + 0.09;
-    // Light runs along the upper left edge, and leaves on the lower right one.
     let to = dot(n, normalize(vec2(-0.6, -0.8)));
     g += vec3(0.75) * pow(rim, 5.0) * (max(to, 0.0) + 0.45 * max(-to, 0.0));
     g += vec3(0.10) * smoothstep(0.0, -1.0, (q.x + q.y * 1.3) / b.x) * smoothstep(-2.2, -0.6, (q.x + q.y * 1.3) / b.x);
@@ -658,7 +628,6 @@ fn glass(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return lay(c, vec3(1.0), length(w - vec2(far, 0.0)) - 4.4, 1.0);
 }
 
-/// A star that bursts out of the page, with dots and lines of speed.
 fn burst(v: vec2<f32>, r: f32, deep: f32, n: f32, seed: f32) -> f32 {
     let a = atan2(v.y, v.x) / 6.2831853 * n;
     let i = floor(a);
@@ -672,7 +641,6 @@ fn comic(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let a = atan2(m.y, m.x);
     let r = length(m);
     var c = mix(rgb(0x17aef5), rgb(0x63cbfb), step(0.5, fract(a / 6.2831853 * 15.0 + 0.04 * T * H)));
-    // Dots that grow towards the corner.
     let g = spin(v, 0.52) / 5.2;
     let size_ = 0.52 * smoothstep(20.0, 105.0, length(v - vec2(-half.x, half.y)) * -1.0 + 125.0);
     c = lay(c, rgb(0x0b74b8), (length(fract(g) - 0.5) - size_) * 5.2, 0.8);
@@ -685,14 +653,12 @@ fn comic(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     c = lay(c, s.ink[2].rgb, burst(s_, 31.4, 0.64, 12.0, 6.0), 1.0);
     let h = fract(spin(s_, 0.6) / 3.6) - 0.5;
     c = mix(c, rgb(0xffffff), 0.28 * edge((length(h) - 0.55 * smoothstep(8.0, -26.0, s_.x + s_.y)) * 3.6 * U) * edge(burst(s_, 31.4, 0.64, 12.0, 6.0) * U));
-    // Two notes in the middle.
     let q = s_ - vec2(-1.0, 1.0);
     var d = min(length((q - vec2(-7.0, 9.0)) * vec2(0.85, 1.05)) - 4.4, length((q - vec2(8.0, 6.0)) * vec2(0.85, 1.05)) - 4.4);
     d = min(d, min(box(q - vec2(-3.4, -1.0), vec2(1.3, 10.0), 0.2), box(q - vec2(11.6, -4.0), vec2(1.3, 10.0), 0.2)));
     d = min(d, four(q, vec2(-4.7, -12.0), vec2(12.9, -15.0), vec2(12.9, -9.0), vec2(-4.7, -6.0)));
     c = lay(c, ink, d - 2.0, 1.0);
     c = lay(c, vec3(1.0), d, 1.0);
-    // Somebody says so.
     let b = v - vec2(min(half.x - 24.0, 56.0), -29.0 + 1.5 * sways(4.0));
     var e = length(b * vec2(0.62, 1.0)) - 11.5;
     e = min(e, four(b, vec2(-12.0, 4.0), vec2(-3.0, 9.0), vec2(-19.0, 19.0), vec2(-19.0, 19.0)));
@@ -702,7 +668,6 @@ fn comic(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-/// Washed mountains behind each other, a red sun and its light on the water.
 fn washed(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let ink = s.ink[1].rgb;
     let paper = s.ink[0].rgb;
@@ -717,13 +682,11 @@ fn washed(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
         let up = 14.0 + 7.0 * f - (26.0 - 4.0 * f) * pow(mist(vec2(x * (0.026 + 0.004 * f), f * 9.0), 4), 1.5) * 1.35;
         let e = v.y - up;
         if (e > -1.0) {
-            // Wet at the ridge, and gone further down.
             let dark = (0.24 + 0.19 * f) * exp(-e * (0.055 - 0.006 * f)) * (0.76 + 0.5 * mist(vec2(x * 0.22, v.y * 0.10), 3));
             let line = 0.30 * exp(-abs(e) * 0.9) * (0.3 + 0.2 * f);
             c = mix(c, ink, clamp(dark + line, 0.0, 0.94) * edge(-e * U));
         }
     }
-    // Water: a few strokes, and the red in it.
     if (v.y > 34.0) {
         let y = (v.y - 34.0) / 4.0;
         let row_ = floor(y);
@@ -741,7 +704,6 @@ fn washed(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-/// Photos on a page, taped and written on.
 fn photo(v: vec2<f32>, c: vec3<f32>, m: vec2<f32>, a: f32, which: i32) -> vec3<f32> {
     let q = turn(v - m, a);
     let b = vec2(21.0, 25.0);
@@ -774,7 +736,6 @@ fn tape(v: vec2<f32>, c: vec3<f32>, m: vec2<f32>, a: f32, col: vec3<f32>) -> vec
 fn scrapbook(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let paper = s.ink[0].rgb;
     var c = paper * (0.96 + 0.07 * mist(v * 0.5, 3));
-    // Squared like a school book.
     let g = abs(fract(v / 9.0) - 0.5) * 9.0;
     c = mix(c, s.ink[1].rgb, 0.09 * edge((min(4.5 - g.x, 4.5 - g.y) - 0.22) * U));
     let k = 0.05 * sways(2.2);
@@ -782,7 +743,6 @@ fn scrapbook(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     c = photo(v, c, vec2(14.0, 3.0 - 2.0 * H), -0.09 - k, 0);
     c = tape(v, c, vec2(-30.0, -24.0), 0.25 + k, rgb(0xf6cf4a));
     c = tape(v, c, vec2(16.0, -23.0 - 2.0 * H), -0.20 - k, rgb(0xf08a7a));
-    // A star and an arrow, by hand.
     let w = v - vec2(52.0, -20.0);
     let a = atan2(w.y, w.x) + 0.3 * sways(3.0);
     let star = length(w) * cos((fract(a / 1.2566371 + 0.25) - 0.5) * 1.2566371 * 0.98 + 0.0) - 6.4 + 3.4 * abs(fract(a / 1.2566371 + 0.25) - 0.5) * 2.0;
@@ -794,7 +754,6 @@ fn scrapbook(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return lay(c, rgb(0x2747c8), min(reach(tip, vec2(0.0), vec2(0.5, 6.0)), reach(tip, vec2(0.0), vec2(6.0, 1.2))) - 0.75, 0.9);
 }
 
-/// Rays of gold with bevelled edges, and a cut emerald in the middle.
 fn gold(n: vec2<f32>, k: f32) -> vec3<f32> {
     let l = 0.5 + 0.5 * dot(n, normalize(vec2(-0.6, -0.8)));
     let warm = mix(rgb(0x6e4716), rgb(0xc8953c), smoothstep(0.0, 0.55, l));
@@ -814,20 +773,17 @@ fn deco(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let long = select(56.0, 70.0, (i32(i) & 1) == 0) + 2.5 * H * sin(T * 3.0 - abs(i) * 0.7);
     if (abs(a) < 1.75) {
         let d = max(max(abs(across) - wide, r - long), 27.0 - r);
-        // Each ray is a roof: light on one side, shade on the other.
         let to = vec2(cos(a), sin(a)) * sign(f);
         let glint = 1.0 + 0.9 * H * exp(-pow((r - fract(T * 0.45) * 95.0) / 7.0, 2.0));
         c = shade(c, max(d, 0.0), 3.0, 0.5);
         c = mix(c, gold(to, (0.62 + 0.38 * smoothstep(20.0, 66.0, r)) * glint), edge(d * U));
         c = lay(c, rgb(0x2b1a06), max(abs(across) - 0.18, d), 0.5);
     }
-    // Two arches around it.
     for (var k = 0; k < 2; k++) {
         let d = abs(r - 23.5 + 5.0 * f32(k)) - 1.1;
         c = mix(c, gold(m / max(r, 0.1) * sign(r - 23.5 + 5.0 * f32(k)), 1.0), edge(d * U));
     }
     c = lay(c, green * 0.55, r - 17.2, 1.0);
-    // The stone: eight sides, a table, and facets between.
     let q = v - vec2(0.0, 26.0 - 0.0);
     let o = abs(q);
     let e = max(max(o.x - 13.0, o.y - 16.5), (o.x + o.y - 23.5) * 0.7071);
@@ -842,7 +798,6 @@ fn deco(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     g = mix(g, mix(rgb(0x0a7a57), rgb(0x9bffd6), smoothstep(0.72, 1.0, inside)), step(0.999, deep));
     c = lay(c, rgb(0xf4d890), e - 1.6, 1.0);
     c = lay(c, g, e, 1.0);
-    // Steps at the foot.
     for (var k = 0; k < 3; k++) {
         let y = 41.0 + 3.4 * f32(k);
         c = lay(c, gold(vec2(0.0, -1.0), 0.9 - 0.18 * f32(k)), box(v - vec2(0.0, y), vec2(30.0 + 11.0 * f32(k), 0.8), 0.0), 1.0);
@@ -850,7 +805,6 @@ fn deco(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-/// A dark hall, the light of the projector, and people in front of a wide picture.
 fn cinema(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     var c = mix(rgb(0x14100f), rgb(0x060505), smoothstep(-50.0, 50.0, v.y));
     let q = v - vec2(0.0, -9.0);
@@ -868,7 +822,6 @@ fn cinema(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
         p = mix(p, mix(rgb(0xa8523f), rgb(0x1a1320), (f + 0.6) / 2.6), edge((up - q.y) * U));
     }
     p *= 1.0 - 0.30 * dot(q / b, q / b);
-    // Its light falls into the hall.
     c += rgb(0xff9a5c) * 0.23 * exp(-max(d, 0.0) / 13.0);
     c = mix(c, p, edge(d * U));
     let m = v - vec2(half.x + 6.0, -half.y - 22.0);
@@ -876,7 +829,6 @@ fn cinema(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let beam = smoothstep(0.42, 0.52, a) * smoothstep(1.12, 0.98, a);
     let dust = 0.55 + 0.9 * mist(v * 0.06 + vec2(T * 0.25, -T * 0.1), 3);
     c += rgb(0xffe9c4) * 0.17 * beam * dust * smoothstep(150.0, 20.0, length(m));
-    // Rows of seats, and heads in some of them.
     for (var i = 0; i < 2; i++) {
         let f = f32(i);
         let wide = 15.0 + 5.0 * f;
@@ -895,7 +847,6 @@ fn cinema(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-/// A fine watch: brushed dial, raised marks, blue hands with their shadows, polished case.
 fn chrono(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let paper = s.ink[0].rgb;
     var c = paper * (1.06 - 0.24 * length(v + vec2(30.0, 30.0)) / 110.0);
@@ -903,14 +854,11 @@ fn chrono(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let a = atan2(v.x, -v.y);
     let l = normalize(vec2(-0.6, -0.8));
     c = shade(c, max(length(v - vec2(4.0, 7.0)) - 41.0, 0.0), 20.0, 0.5);
-    // The strap goes on behind it.
     let strap = max(abs(v.x) - 21.0, 34.0 - abs(v.y));
     let hide = mix(rgb(0x3a2417), rgb(0x1a110c), N) * (0.85 + 0.25 * cloud(v * 0.9)) * (1.0 - 0.5 * pow(abs(v.x) / 21.0, 4.0));
     c = lay(c, hide, strap, 1.0);
     c = lay(c, rgb(0xd9c7a4), max(strap, abs(abs(v.x) - 18.0) - 0.28 + 9.0 * step(0.55, fract(v.y / 3.4))), 0.8);
-    // Crown.
     c = lay(c, vec3(0.35 + 0.5 * abs(sin(v.y * 2.6))), box(v - vec2(45.5, 0.0), vec2(3.4, 4.6), 1.0), 1.0);
-    // The case turns the light three times.
     let to = dot(v / max(r, 0.1), l);
     let bevel = select(to, -to, r < 40.0);
     let steel = 0.36 + 0.56 * smoothstep(-0.4, 1.0, bevel) + 0.20 * pow(abs(sin(a * 2.0 + 0.6)), 14.0);
@@ -931,7 +879,6 @@ fn chrono(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let mark = max(abs(w) - 1.15, abs(r - 29.2) - 4.6);
     c = shade(c, max(mark, 0.0), 1.6, 0.35 * step(r, 35.0));
     c = lay(c, mix(rgb(0x8c97a4), vec3(1.0), 0.5 + 0.5 * sign(w)), mark, 1.0);
-    // A small dial for the seconds.
     let z = v - vec2(0.0, 16.0);
     c = lay(c, dark * 0.86, length(z) - 8.6, 1.0);
     c = lay(c, ink, abs(length(z) - 8.6) - 0.22, 0.6);
@@ -953,14 +900,11 @@ fn chrono(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     }
     c = lay(c, vec3(0.8), r - 2.3, 1.0);
     c = lay(c, vec3(0.35), r - 0.9, 1.0);
-    // Glass over it.
     let shine = smoothstep(2.0, -2.0, abs(v.x + v.y * 0.8 + 21.0) - 7.0) + 0.6 * smoothstep(1.0, -1.0, abs(v.x + v.y * 0.8 + 6.0) - 2.2);
     return c + 0.075 * shine * step(r, 36.0);
 }
 
-/// A hand of cards on cloth. The heart on top is the song.
 fn card(v: vec2<f32>, c: vec3<f32>, m: vec2<f32>, a: f32, n: i32) -> vec3<f32> {
-    // They turn around a point far below, like in a hand.
     let q = turn(v - m, a) - vec2(0.0, -56.0);
     let b = vec2(19.5, 27.5);
     let d = box(q, b, 3.0);
@@ -981,7 +925,6 @@ fn card(v: vec2<f32>, c: vec3<f32>, m: vec2<f32>, a: f32, n: i32) -> vec3<f32> {
         let t = vec2(-abs(q.x), -abs(q.y)) * 1.0;
         let up = select(-1.0, 1.0, q.y < 0.0);
         if (q.x * up < 0.0) { g = mix(g, col, edge(suit((q - vec2(-14.2, -20.5) * up) * up, n, 3.2) * U)); }
-        // Light on the lacquer.
         g += 0.05 * smoothstep(3.0, -3.0, abs(q.x + q.y * 0.6 + 8.0) - 6.0);
     }
     g *= 1.0 - 0.14 * smoothstep(-0.9, 0.0, d);
@@ -999,7 +942,6 @@ fn cards(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-/// A record player as a drawing that can be turned.
 fn blueprint(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let paper = mix(rgb(0x2558b0), rgb(0x123a7c), N);
     let ink = rgb(0xeef4ff);
@@ -1014,7 +956,6 @@ fn blueprint(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let up = 0.854;
     let e = vec2(33.0, 25.0);
     let m = v / 1.12 - vec2(0.0, 1.0);
-    // The place on a level of the box that is seen here.
     let low = spin(vec2(m.x, (m.y - 6.0 * up) / k), a);
     let high = spin(vec2(m.x, (m.y + 6.0 * up) / k), a);
     let mid = spin(vec2(m.x, (m.y + 9.0 * up) / k), a);
@@ -1031,7 +972,6 @@ fn blueprint(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     for (var i = 0; i < 4; i++) {
         let j = (i + 1) % 4;
         line = min(line, reach(m, p[i + 4], p[j + 4]));
-        // What the box hides is dashed.
         let front = min(p[i].y, p[j].y);
         let d = min(reach(m, p[i], p[j]), reach(m, p[i], p[i + 4]));
         let hid = box(high, e, 0.0) < 0.0;
@@ -1049,14 +989,12 @@ fn blueprint(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     }
     c = mix(c, red, edge((abs(r - 6.0) / slant - thin) * U));
     c = mix(c, ink, edge((r - 1.1) / slant * U));
-    // The arm.
     let j = vec2(24.0, -15.0);
     let arm = min(reach(mid, j, vec2(21.0, 6.0)), reach(mid, vec2(21.0, 6.0), vec2(9.0, 12.0)));
     c = mix(c, ink, edge((arm * 0.72 - 0.7) * U));
     c = mix(c, ink, edge((abs(length(mid - j) - 4.0) * 0.72 - thin) * U));
     c = mix(c, ink, edge((line - thin) * U));
     c = mix(c, ink, 0.45 * edge((back - 0.25 + step(0.55, fract((m.x + m.y * 1.7) / 3.4))) * U));
-    // How long it is.
     let y = 41.5;
     let n = abs(spin(vec2(e.x, e.y), -a).x) + 0.0;
     let wide = max(abs(p[0].x), abs(p[1].x)) * 1.12;
@@ -1064,7 +1002,6 @@ fn blueprint(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let x = vec2(wide - abs(v.x), v.y - y);
     c = mix(c, red, edge((min(reach(x, vec2(0.0), vec2(4.0, -1.7)), reach(x, vec2(0.0), vec2(4.0, 1.7))) - 0.32) * U));
     c = mix(c, red, 0.7 * edge((reach(x, vec2(0.0, -7.0), vec2(0.0, 3.0)) - 0.2) * U));
-    // Where there is room: the same from the front and from above, as on a real sheet.
     if (half.x > 100.0) {
         let f = v - vec2(-half.x * 0.62, 2.0);
         var d = abs(box(f - vec2(0.0, 6.0), vec2(34.0, 7.0), 1.2));
@@ -1086,7 +1023,6 @@ fn blueprint(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
-/// A planet over dunes, in two colours and nothing between.
 fn dither(at: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
     let cell = max(round(1.7 * s.a.y), 1.0) / s.a.y;
     let i = floor(at / cell);
@@ -1095,7 +1031,6 @@ fn dither(at: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
     let k = vec2<i32>(i) & vec2(3);
     let step_ = (f32(c[k.y * 4 + k.x]) + 0.5) / 16.0;
     let half = size * 0.5 / U;
-    // The night above, lighter towards the horizon.
     var l = 0.10 + 0.34 * smoothstep(-52.0, 34.0, v.y);
     l = max(l, step(0.985, hash(i + 7.0)) * 0.9 * step(v.y, 6.0));
     let q = (v - vec2(6.0, -9.0)) / 27.0;
@@ -1128,7 +1063,6 @@ fn dither(at: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
     return mix(s.ink[1].rgb, s.ink[0].rgb, step(step_, select(1.04 - l * 0.42, 1.10 - l * 1.05, ground_)));
 }
 
-/// Water with the sun in it, a ring that floats there, and the edge of the pool.
 fn wavy(p: vec2<f32>, t: f32) -> f32 {
     var q = p;
     var all = 0.0;
@@ -1144,13 +1078,11 @@ fn pool(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let deep = mix(rgb(0x0d8fc4), rgb(0x05507d), N * 0.8);
     let lies = vec2(-6.0 + 3.0 * sways(0.9), -7.0 + 1.6 * sways(1.3));
     let q = v - lies;
-    // The tiles on the bottom bend with the water.
     let bent = v + 1.7 * vec2(sin(v.y * 0.16 + t), cos(v.x * 0.14 + t * 0.8));
     let g = abs(fract(bent / 13.0) - 0.5) * 13.0;
     var c = mix(deep, deep * 1.25 + 0.03, 0.5 + 0.5 * sin(v.y * 0.03 + 1.0));
     c = mix(c, c * 0.80, edge((6.5 - max(g.x, g.y) - 0.45) * U) * 0.8);
     c += vec3(0.55, 0.92, 1.0) * 0.52 * smoothstep(0.42, 1.5, wavy(v * 0.075, t)) * mix(1.0, 0.75, N);
-    // Its shadow lies on the bottom, further away.
     c *= 1.0 - 0.42 * smoothstep(5.0, -5.0, abs(length(q - vec2(11.0, 15.0)) - 20.5) - 8.0);
     let r = length(q);
     let d = abs(r - 20.5) - 9.5;
@@ -1166,7 +1098,6 @@ fn pool(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
         ring += vec3(0.10, 0.22, 0.26) * smoothstep(0.4, 1.0, abs(h)) * wavy(v * 0.075, t);
         c = mix(c, ring, edge(d * U));
     }
-    // The edge: a row of small tiles, a rounded stone, and the ground.
     let y = v.y - 33.0;
     let wall = mix(rgb(0x1a5f92), rgb(0x0a3553), N);
     c = mix(c, wall * (0.86 + 0.28 * hash(floor(vec2(v.x, y) / 4.0))) * (1.0 - 0.35 * edge((2.0 - max(abs(fract(v.x / 4.0) - 0.5), abs(fract(y / 4.0) - 0.5)) * 4.0 - 0.25) * U)), edge(-y * U));
@@ -1177,9 +1108,7 @@ fn pool(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     return mix(c, stone * 0.72, step(4.0, y) * edge((gap - 0.35) * U) * 0.8);
 }
 
-/// Letters of five by six dots.
 fn letter(n: i32, p: vec2<f32>) -> f32 {
-    //  A          B(space)   I          K          O          P          R          S          T          Y          5          8
     var all = array<i32, 12>(0x1d18fe31, 0, 0x1c42108e, 0x232e4a31, 0x1d18c62e, 0x3d1f4210, 0x3d1f4a51, 0x1f07043e, 0x3e421084, 0x22a21084, 0x3f0f043e, 0x1d17462e);
     let q = p * vec2(5.0, 6.0) - 0.5;
     let i = floor(q);
@@ -1194,13 +1123,11 @@ fn letter(n: i32, p: vec2<f32>) -> f32 {
     }
     return sum;
 }
-/// A board of falling letters under a yellow sign.
 fn departures(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let sign_ = mix(rgb(0xf7c21a), rgb(0xe0ab12), N);
     var c = mix(rgb(0x26282c), rgb(0x141518), smoothstep(-50.0, 50.0, v.y));
     c = lay(c, sign_, v.y + 27.0, 1.0);
     c = shade(c, max(v.y + 27.0, 0.0), 6.0, 0.6 * step(-27.0, v.y));
-    // A plane that leaves, and where to go.
     let q = v - vec2(-49.0 + 3.0 * sways(1.2), -38.0 - 1.5 * abs(sways(1.2)));
     let w = turn(q, -0.5);
     var d = box(w, vec2(8.4, 1.15), 1.1);
@@ -1221,7 +1148,6 @@ fn departures(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     c = lay(c, vec3(0.02), e - 0.9, 1.0);
     var n = 1;
     if (i.x >= 0.0 && i.x < 7.0) { n = text[i32(i.y * 7.0 + i.x)]; }
-    // While it is touched the letters fall, one after the other.
     let run = fract(T * 0.22) * 9.0 - i.x * 0.45 - i.y * 0.9;
     var falls = 0.0;
     if (H > 0.02 && T > 0.02 && run > 0.0 && run < 2.4 && i.x >= 0.0 && i.x < 7.0) {
@@ -1233,14 +1159,12 @@ fn departures(v: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
     let col = select(rgb(0xf7f5ee), sign_, i.x > 5.5);
     let t = letter(n, (p + vec2(5.6, 9.4)) / vec2(11.2, 18.8));
     flap = mix(flap, col * select(0.86, 1.0, p.y < 0.0), smoothstep(0.50 - 0.35 / U, 0.50 + 0.35 / U, t));
-    // The gap in the middle, with light on the lower edge.
     flap = mix(flap, vec3(0.03), edge((abs(p.y) - 0.45) * U));
     flap += 0.09 * edge((abs(p.y - 0.95) - 0.28) * U);
     flap = mix(flap, vec3(0.03), edge(box(vec2(abs(p.x) - b.x, p.y), vec2(1.1, 1.9), 0.3) * U));
     return mix(c, flap, edge(e * U));
 }
 
-// --- The mountain ----------------------------------------------------------------------------------
 
 fn ridge(x: f32) -> f32 {
     var p = array<vec2<f32>, 9>(vec2(-190.0, 46.0), vec2(-90.0, 37.0), vec2(-50.0, 30.0), vec2(-22.0, 18.0),
@@ -1280,7 +1204,6 @@ fn summit(at: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
         let p = vec2(v.x, d) + select(0.0, 90.0, far);
         let e = 0.8;
         let slope_ = (rocks(p + vec2(e, 0.0)) - rocks(p - vec2(e, 0.0))) * 1.5 + (rocks(p + vec2(0.0, e)) - rocks(p - vec2(0.0, e))) * 0.8;
-        // One side of the top looks at the sun.
         let side = select(0.10 * sign(20.0 + d * 0.35 - v.x) * exp(-d * 0.03), 0.0, far);
         let l = smoothstep(0.18, 0.86, 0.54 + slope_ + side);
         var m = mix(blue, white, l);
@@ -1288,7 +1211,6 @@ fn summit(at: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
         if (far) { m = mix(m, c, 0.55 + 0.35 * smoothstep(0.0, 30.0, d)); }
         c = mix(c, m, edge(-d * U));
     }
-    // The way, red as far as somebody has come.
     let here = -30.0 + 42.0 * H * (0.5 - 0.5 * cos(T * 0.35));
     let y = (ridge(v.x - 0.8) + ridge(v.x + 0.8)) * 0.5;
     let n = sqrt(1.0 + pow((ridge(v.x + 0.8) - ridge(v.x - 0.8)) / 1.6, 2.0));
@@ -1298,12 +1220,10 @@ fn summit(at: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
     c = lay(c, red, max(away - 0.85, v.x - here), 1.0);
     let dots = fract((v.x - y * 1.3) / 3.6) - 0.5;
     c = lay(c, dark, max(max(away - 0.62, abs(dots) * 3.6 / n * 1.0 - 0.62), max(here + 3.0 - v.x, v.x - 19.4)), 1.0);
-    // The flag.
     let f = v - vec2(20.0, ridge(20.0));
     c = lay(c, dark, box(f - vec2(0.0, -6.0), vec2(0.42, 6.5), 0.2), 1.0);
     let wave = 0.9 * sin(f.x * 0.75 - T * 5.0) * f.x / 9.0;
     c = lay(c, red * (1.0 + 0.16 * cos(f.x * 0.75 - T * 5.0)), max(abs(f.y + 9.6 + wave) - 2.9 + 0.08 * f.x, max(0.3 - f.x, f.x - 9.0)), 1.0);
-    // Somebody.
     let o = v - vec2(here, ridge(here) - 0.4);
     let leg = 1.3 * sin(T * 6.0) * H + 1.2 * (1.0 - H);
     c = lay(c, dark, min(reach(o, vec2(-leg, 0.0), vec2(0.0, -3.4)), reach(o, vec2(leg, 0.0), vec2(0.0, -3.4))) - 0.55, 1.0);

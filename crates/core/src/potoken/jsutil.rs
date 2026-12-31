@@ -1,12 +1,8 @@
-//! Pure byte-math ports of Metrolist's `JavaScriptUtil.kt` (PoToken flow). No network, no webview —
-//! fully unit-testable. Derived from the validated BotGuard prototype, which minted a real PoToken
-//! end-to-end against live YouTube, so these transforms are verified against reality.
+//! Ported from Metrolist's `JavaScriptUtil.kt`.
 
 use base64::Engine;
 use serde_json::Value;
 
-/// Decode YouTube's base64 variant (URL-safe or standard, padding optional).
-/// PoToken flow `base64ToByteString` (`-`→`+`, `_`→`/`, then pad).
 pub fn b64_decode_loose(s: &str) -> Result<Vec<u8>, String> {
     let std = s.replace('-', "+").replace('_', "/");
     let padded = match std.len() % 4 {
@@ -18,14 +14,10 @@ pub fn b64_decode_loose(s: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("b64 decode: {e}"))
 }
 
-/// Encode bytes to YouTube's URL-safe base64 without padding (`+`→`-`, `/`→`_`).
-/// PoToken flow `u8ToBase64` (the final PoToken form appended to the stream URL as `&pot=`).
 pub fn b64url_encode_no_pad(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Descramble the `/Create` challenge: base64-decode, add 97 to each byte (mod 256), JSON-parse.
-/// PoToken flow `parseChallengeData` step 1 (verified against a live challenge).
 pub fn descramble(scrambled: &str) -> Result<Value, String> {
     let bytes = b64_decode_loose(scrambled)?;
     let shifted: Vec<u8> = bytes.iter().map(|b| b.wrapping_add(97)).collect();
@@ -33,9 +25,6 @@ pub fn descramble(scrambled: &str) -> Result<Value, String> {
     serde_json::from_str(&s).map_err(|e| format!("descramble json: {e}"))
 }
 
-/// Reshape a descrambled `/Create` challenge array into the `challengeData` object the harness's
-/// `runBotGuard(data)` expects. PoToken flow `parseChallengeData`; field layout verified against live challenge data:
-/// `[msgId, wrappedScript, wrappedUrl, hash, program, globalName, _, expBlob]`.
 pub fn parse_challenge_data(scrambled: &str) -> Result<Value, String> {
     let arr = descramble(scrambled)?;
     let interpreter_js = arr
@@ -52,20 +41,16 @@ pub fn parse_challenge_data(scrambled: &str) -> Result<Value, String> {
     }))
 }
 
-/// Parse the `/GenerateIT` response into `(integrityToken bytes, ttlSeconds)`.
-/// PoToken flow `parseIntegrityTokenData`: `[0]` = integrity token (base64), `[1]` = ttl seconds.
 pub fn parse_integrity_token_data(response_body: &str) -> Result<(Vec<u8>, u64), String> {
     let raw: Value = serde_json::from_str(response_body)
         .map_err(|e| format!("genit json: {e} :: {response_body}"))?;
     let tok_b64 = raw.get(0).and_then(|v| v.as_str()).ok_or("genit[0] not string")?;
-    let ttl = raw.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
+    let ttl = raw.get(1).and_then(serde_json::Value::as_u64).unwrap_or(0);
     Ok((b64_decode_loose(tok_b64)?, ttl))
 }
 
-/// Render bytes as a JS numeric-array literal `[1,2,3]` for `new Uint8Array([...])`.
-/// PoToken flow `newUint8Array` / `stringToU8`.
 pub fn js_byte_array(bytes: &[u8]) -> String {
-    let parts: Vec<String> = bytes.iter().map(|b| b.to_string()).collect();
+    let parts: Vec<String> = bytes.iter().map(std::string::ToString::to_string).collect();
     format!("[{}]", parts.join(","))
 }
 
@@ -75,7 +60,6 @@ mod tests {
 
     #[test]
     fn descramble_round_trips() {
-        // Inverse of descramble: subtract 97, base64-encode → the scrambled form YouTube sends.
         let target = r#"["msg",["var x=1;"],null,"hash","PROGRAM","GLOBAL",null,"exp"]"#;
         let pre: Vec<u8> = target.bytes().map(|b| b.wrapping_sub(97)).collect();
         let scrambled = base64::engine::general_purpose::STANDARD.encode(&pre);
@@ -98,7 +82,6 @@ mod tests {
 
     #[test]
     fn integrity_token_parses() {
-        // "AAA" (3 base64 chars → padded) decodes to bytes; ttl comes through.
         let (tok, ttl) = parse_integrity_token_data(r#"["SGVsbG8", 43200, "extra"]"#).unwrap();
         assert_eq!(tok, b"Hello");
         assert_eq!(ttl, 43200);
@@ -106,9 +89,7 @@ mod tests {
 
     #[test]
     fn base64url_no_pad_is_url_safe() {
-        // 0xFF 0xFF 0xFE → standard "///+" → url-safe no-pad "___-"
         assert_eq!(b64url_encode_no_pad(&[0xFF, 0xFF, 0xFE]), "___-");
-        // Round-trips with the loose decoder.
         assert_eq!(b64_decode_loose("___-").unwrap(), vec![0xFF, 0xFF, 0xFE]);
     }
 
@@ -119,7 +100,7 @@ mod tests {
 
     #[test]
     fn loose_decode_handles_urlsafe_and_missing_pad() {
-        assert_eq!(b64_decode_loose("SGVsbG8").unwrap(), b"Hello"); // missing padding
-        assert_eq!(b64_decode_loose("___-").unwrap(), vec![0xFF, 0xFF, 0xFE]); // url-safe chars
+        assert_eq!(b64_decode_loose("SGVsbG8").unwrap(), b"Hello");
+        assert_eq!(b64_decode_loose("___-").unwrap(), vec![0xFF, 0xFF, 0xFE]);
     }
 }

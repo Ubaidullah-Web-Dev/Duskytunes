@@ -1,5 +1,3 @@
-//! App state: transport, player, db, and the queue/playback manager. UI state.
-
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -29,15 +27,8 @@ use crate::listentogether::{LtSession, SyncCommand};
 use crate::media::MediaHandle;
 use crate::orchestrator::{Orchestrator, PlaybackData, PlaybackPing, ResolveError};
 
-/// Stop the skip loop after this many consecutive resolve failures. YouTube
-/// IP bans make every track fail; advancing row by row would burn the whole
-/// queue and keep hammering the endpoint that flagged us.
 const RESOLVE_FAILURE_CAP: u32 = 5;
-/// Backoff after the Nth consecutive failure: 1s, 2s, 4s, 8s, capped at 8s.
-/// Enough to stop the 1.4s tight loop without making a single transient
-/// failure feel like a hang.
 fn resolve_backoff(failures: u32) -> std::time::Duration {
-    // First failure waits 1s; callers pass a count starting at 1.
     std::time::Duration::from_secs(1u64 << failures.saturating_sub(1).min(3))
 }
 
@@ -45,21 +36,14 @@ fn resolve_backoff(failures: u32) -> std::time::Duration {
 /// and builds the page from local play counts, so it must never collide with a real browseId
 /// (`VL…` / `MPRE…` / `RD…`).
 pub const ON_REPEAT_ID: &str = "DUSKYTUNES_ON_REPEAT";
-/// How far back On Repeat looks. A month is long enough to survive a quiet week and short enough
-/// that the list still turns over with what you're actually playing.
 pub const ON_REPEAT_WINDOW_SECS: i64 = 30 * 24 * 60 * 60;
-/// How many songs it holds.
 pub const ON_REPEAT_LIMIT: usize = 20;
-/// Recent/Rediscover are also local smart playlists: never pass these ids to YouTube.
 pub const RECENTLY_PLAYED_ID: &str = "DUSKYTUNES_RECENTLY_PLAYED";
 pub const REDISCOVER_ID: &str = "DUSKYTUNES_REDISCOVER";
 pub const RECENTLY_PLAYED_WINDOW_SECS: i64 = 7 * 24 * 60 * 60;
 pub const REDISCOVER_OLDER_THAN_SECS: i64 = 14 * 24 * 60 * 60;
 pub const SMART_PLAYLIST_LIMIT: usize = 40;
 pub const LOCAL_PLAYLIST_PREFIX: &str = "DUSKYTUNES_LOCAL_PLAYLIST:";
-/// The device's own Liked Songs: where the heart lands whenever YouTube's rating is not on the
-/// table (no Google account, a SoundCloud or local track). A plain local playlist with a fixed
-/// id, created on the first like, so it pages, plays and edits like any other.
 pub const LIKED_SONGS_ID: &str = "DUSKYTUNES_LOCAL_PLAYLIST:liked";
 pub const LIKED_SONGS_TITLE: &str = "Liked Songs";
 
@@ -67,20 +51,9 @@ pub const LIKED_SONGS_TITLE: &str = "Liked Songs";
 /// Deliberately NOT in [`UI_SETTINGS`]: like `session_cookie`, it is auth material the
 /// renderer must never see; only the daemon's sign-in/rotate paths write it.
 pub const SOUNDCLOUD_AUTH_KEY: &str = "soundcloud_auth";
-/// The TIDAL session blob. Outside `UI_SETTINGS` for the same reason as SoundCloud's: the renderer
-/// may neither read nor overwrite a bearer.
 pub const TIDAL_AUTH_KEY: &str = "tidal_auth";
-/// A TIDAL client pair the user supplies. Optional: the crate ships a working pair, and this one
-/// overrides it field by field, so someone with their own registered application can replace one
-/// half and keep the other.
 pub const TIDAL_CREDENTIALS_KEY: &str = "tidal_credentials";
 
-/// Settings the UI is allowed to read *and write*. Session/auth material (`session_cookie`,
-/// `selected_identity_json`, `data_sync_id`, `account_json`, `account_selection_pending`,
-/// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
-/// into the renderer: they'd otherwise ship the login credential out on every open, and the
-/// renderer can't overwrite them either. Lives here so `settings_snapshot`, the Tauri host and the
-/// daemon share one list.
 pub const UI_SETTINGS: [&str; 19] = [
     "crossfade",
     "official_audio",
@@ -103,24 +76,15 @@ pub const UI_SETTINGS: [&str; 19] = [
     "low_resource_mode",
 ];
 
-/// Where the personal store (Home Shortcuts, sidebar pins, play recency, Home arrangement) lives:
-/// one JSON blob under this settings key. It moved off the Svelte app's browser `localStorage`,
-/// which a native client can't read, so it belongs to the daemon like any other user state. Not in
-/// [`UI_SETTINGS`] on purpose: it is written through the dedicated `set_personal` method (which
-/// validates and emits `personal-changed`), never the generic `set_setting` allowlist.
 pub const PERSONAL_JSON_KEY: &str = "personal_json";
-/// A ceiling so a corrupt or hostile client can't wedge the store with an unbounded blob. Real
-/// stores are a few KiB; a MiB is orders of magnitude of headroom and still bounds the write.
 const MAX_PERSONAL_BYTES: usize = 1024 * 1024;
 
-/// The playlist of all downloaded songs.
 pub const SAVED_ID: &str = "DUSKYTUNES_SAVED";
 
 fn too_early(heard: f64, length: f64) -> bool {
     length > 30.0 && heard < length - 15.0
 }
 
-/// The `stream_client` of a song that plays from its downloaded file.
 const SAVED: &str = "saved";
 
 pub fn is_local_playlist_id(id: &str) -> bool {
@@ -140,109 +104,46 @@ pub struct AppState {
     pub login: Arc<dyn LoginFlow>,
     pub paths: Paths,
     pub orchestrator: Arc<Orchestrator>,
-    /// Listen Together session (session protocol). Drives host broadcasts + guest gating.
     pub lt: Arc<LtSession>,
-    /// OS media integration (MPRIS/SMTC/NowPlaying). `None` if it failed to init. fail-soft policy.
     media: Option<MediaHandle>,
-    /// Discord rich presence. Fed the same track/playback changes as `media`; gated on the
-    /// `discord_rpc` setting inside its own thread.
     discord: Option<DiscordHandle>,
-    /// Last.fm scrobbler. Same feed again; parks until a session key is set (titlebar button).
     pub lastfm: crate::lastfm::LastfmHandle,
-    /// The Spotify provider: sign-in, the client, and the catalogue selector.
     pub spotify: Arc<crate::spotify::SpotifyState>,
-    /// The downloaded songs.
     pub saved: Arc<crate::saved::Saved>,
-    /// Held while somebody finds out whether the internet is there.
     net_check: Mutex<()>,
-    /// The song that stopped because the internet went away, and when.
     cut_off: parking_lot::Mutex<Option<(String, std::time::Instant)>>,
     queue: Mutex<QueueState>,
-    /// Bumped on every explicit `play`/jump so superseded async resolves discard their result
-    /// (cancellation without JoinHandle bookkeeping). stream selection §6.
     generation: AtomicU64,
-    /// Bumped before every explicit rating write. A detached rating refresh samples this epoch and
-    /// discards an answer that predates a user's newer like/dislike action.
     pub rate_epoch: AtomicU64,
-    /// A one-shot resume position `(videoId, secs)` set by `restore_queue` and consumed by the
-    /// next `start_current` — applied only when that track is the one being started, so jumping to
-    /// a different track first doesn't inherit the old position (UI state).
     pending_seek: parking_lot::Mutex<Option<(String, f64)>>,
     ear: parking_lot::Mutex<Ear>,
-    /// Mirror of mpv's pause flag (set in `media_set_playing`). Position ticks must consult this
-    /// instead of assuming "playing" — mpv fires `time-pos` on seeks while paused too.
     is_playing: AtomicBool,
-    /// Latest mpv position (f64 bits) + wall-clock secs of the last DB write, for throttled
-    /// resume-position persistence.
     latest_position: AtomicU64,
     last_pos_persist: AtomicU64,
-    /// Wall-clock secs of the last position push to the OS media controls (throttled ~1s).
     last_media_push: AtomicU64,
-    /// Fingerprint of the item list the UI was last sent (see `queue_fingerprint`). When it is
-    /// unchanged, `emit_queue` sends the small `queue-index` event instead of megabytes of JSON:
-    /// a Tauri event inlines its payload into a JavaScript source string, so a 5,000-track queue
-    /// costs ~26 ms of parse in the webview every time it crosses.
     last_queue_fingerprint: AtomicU64,
-    /// Dirty key (`persist_fingerprint`) last written to `queue_json`. Same trick as
-    /// `last_queue_fingerprint`, for the persistence side: an advance rewrites 40 bytes rather
-    /// than the whole blob.
     last_persisted_fingerprint: AtomicU64,
-    /// Consecutive resolve failures across `start_current`'s skip loop and
-    /// `prime_lookahead`'s drop path. Any successful resolve resets it. When
-    /// the count reaches [`RESOLVE_FAILURE_CAP`] the queue stops instead of
-    /// burning every remaining track against a YouTube IP ban.
     resolve_failures: AtomicU32,
-    /// One-shot sleep-timer style stop: when set, the current track is allowed to finish but no
-    /// queued/autoplay successor is started. Kept atomic because the mpv event pump reads it.
     stop_after_current: AtomicBool,
-    /// Runtime mirror of Settings → Low resource mode. The renderer owns most of the policy; this
-    /// bit lets the native event pump and startup helpers lower their cadence too.
     low_resource_mode: AtomicBool,
-    /// The Sound dialog's live audio effects (spec section 7), mirrored to every client through
-    /// the `audio-fx` event and the subscribe snapshot. Applied to the player as one `af` chain;
-    /// kept here so a newly opened window can be told the current values.
     audio_fx: parking_lot::RwLock<AudioFx>,
-    /// The one live Spotify stream, if a `spotify:track:` id is playing: the task watching
-    /// librespot's events. A fresh `resolve` of a Spotify id
-    /// replaces it (dropping the previous handle and aborting its watcher); a non-Spotify track or
-    /// an explicit stop drops it. `None` whenever YouTube/local/radio audio is playing.
     spotify_stream: parking_lot::Mutex<Option<SpotifyStream>>,
-    /// The YouTube Music song that stands in for a Spotify one on a free account.
     stand_ins: parking_lot::Mutex<std::collections::HashMap<String, String>>,
-    /// Songs Spotify refused to stream even though the account is Premium. Forgotten on restart.
     refused: parking_lot::Mutex<SpotifyRefusals>,
-    /// The parts of the song playing that are not music, by its id.
     skips: parking_lot::Mutex<(String, Vec<(f64, f64)>)>,
-    /// How many seconds two songs overlap; 0 plays them end to end.
     crossfade: AtomicU32,
-    /// When the sleep timer pauses the music (Unix ms), and which setting of it is in force.
     sleep_until: AtomicU64,
     sleep_turn: AtomicU64,
-    /// The SoundCloud provider (guest api-v2 client), cache dir `<data>/soundcloud`. SoundCloud
-    /// tracks stream over plain HTTPS, so unlike `spotify_stream` there is no live handle to hold.
     pub soundcloud: Arc<duskytunes_soundcloud::SoundCloud>,
-    /// The TIDAL provider, cache dir `<data>/tidal`. Like SoundCloud it streams over plain HTTPS,
-    /// so there is no live handle to hold; unlike SoundCloud it has no guest catalogue, so every
-    /// call needs a session.
     pub tidal: Arc<duskytunes_tidal::Tidal>,
-    /// Play/like/genre for SoundCloud tracks seen by `resolve`, keyed by `sc:track:` id, so the
-    /// now-playing snapshot can render the meta line without another round-trip. Bounded in
-    /// `remember_sc_meta`.
     sc_meta: parking_lot::Mutex<std::collections::HashMap<String, ScTrackMeta>>,
-    /// Unix secs of the last on-demand visitorData (re)bootstrap attempt, so a failing session
-    /// retries on a cooldown instead of hammering sw.js_data on every skipped track.
     last_visitor_try: AtomicU64,
 }
 
-/// One live Spotify stream held on [`AppState`]: the task watching librespot's event stream,
-/// which owns the [`StreamHandle`]. Aborting the watcher tears it down.
 struct SpotifyStream {
     watcher: tokio::task::JoinHandle<()>,
 }
 
-/// Play/like/genre for one SoundCloud track, remembered by [`AppState::resolve`] so the
-/// now-playing snapshot can render the "plays · likes · genre" meta line. Counts are pre-formatted
-/// display strings ("1.2M"); absent fields stay `None`.
 #[derive(Clone, Default)]
 struct ScTrackMeta {
     plays: Option<String>,
@@ -250,7 +151,6 @@ struct ScTrackMeta {
     genre: Option<String>,
 }
 
-/// Repeat mode for the queue. Serialized lowercase for the UI + `queue_json`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RepeatMode {
@@ -260,8 +160,6 @@ pub enum RepeatMode {
     One,
 }
 
-/// Which queue a background playlist walk ([`AppState::fill_playlist`]) is filling: the one that's
-/// playing, or an "Add to queue" block (whose pages keep their order and carry the block's label).
 enum Fill {
     Playing,
     Queued { from: Option<String>, block_id: u64, next: bool },
@@ -288,11 +186,8 @@ impl NetworkRetryBudget {
     }
 }
 
-/// After this many failures in a row, stop asking Spotify. A single failure may just be that song.
 const SPOTIFY_REFUSALS: u32 = 2;
 
-/// Songs that Spotify refuses even with Premium. They play from YouTube Music instead, like for a
-/// free account.
 #[derive(Default)]
 struct SpotifyRefusals {
     songs: std::collections::HashSet<String>,
@@ -304,7 +199,6 @@ impl SpotifyRefusals {
         self.in_a_row >= SPOTIFY_REFUSALS || self.songs.contains(id)
     }
 
-    /// True the first time, so the listener is only told once.
     fn add(&mut self, id: &str) -> bool {
         self.in_a_row += 1;
         self.songs.insert(id.to_owned()) && self.songs.len() == 1
@@ -332,9 +226,6 @@ fn should_clear_retry_guard(
     position >= 3.0 && spotify_retry_pending_generation != Some(current_generation)
 }
 
-/// Canonical persisted account selection. `data_sync_id` drives request delegation; every display
-/// field beside it belongs to that same identity. `account_json` and the legacy `data_sync_id`
-/// setting are written only as atomic projections of this model.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct SelectedIdentity {
     #[serde(default)]
@@ -437,9 +328,6 @@ fn selected_identity_from_db(db: &Db) -> Option<SelectedIdentity> {
                 has_multiple_identities: account
                     .get("canSwitch")
                     .and_then(serde_json::Value::as_bool)
-                    // Pre-switcher account_json has no flag. Keep the action discoverable until
-                    // the startup identity refresh determines whether this legacy user has one
-                    // channel or several.
                     .unwrap_or(true),
             })
         })
@@ -449,7 +337,6 @@ fn auth_selection_pending(db: &Db) -> bool {
     db.get_setting("account_selection_pending").as_deref() == Some("true")
 }
 
-/// Startup compatibility: prefer the canonical model, then fall back to the pre-switcher setting.
 pub fn persisted_data_sync_id(db: &Db) -> Option<String> {
     selected_identity_from_db(db)
         .and_then(|identity| identity.data_sync_id)
@@ -479,67 +366,32 @@ fn identity_snapshot(identity: &AccountIdentity, selected: bool) -> serde_json::
 struct QueueState {
     items: Vec<SongItem>,
     current: usize,
-    /// Start of the previously-played run: `items[played_from..current]` is what has actually been
-    /// heard (or skipped past) in this queue, and what the panel's "Previously played" section
-    /// shows. Not simply `0..current`: starting a playlist at track 7 leaves six untouched tracks
-    /// sitting in front of the playing one.
     played_from: usize,
-    /// Pre-shuffle order snapshot. `Some(..)` ⇔ shuffle is ON; restored on shuffle-off.
     shuffle_orig: Option<Vec<SongItem>>,
     repeat: RepeatMode,
-    /// Radio playlist id for autoplay continuation: `RDAMPL<plId>` when the queue came from a
-    /// playlist/album, `None` otherwise (autoplay then seeds `RDAMVM<last video>`, so long
-    /// sessions drift with what's actually playing, like YTM's).
     radio_seed: Option<String>,
-    /// Human name of what seeded the queue (playlist/album title, "<song> Radio") — the queue
-    /// panel's "Next from: …" header. Pure display metadata.
     source_name: Option<String>,
-    /// This queue is a radio: YouTube generated every upcoming track, so "Add to queue" replaces
-    /// them rather than queueing behind an endless feed the user never asked to finish.
     radio: bool,
-    /// The queue index we've already appended to mpv for gapless lookahead (if any).
     lookahead_loaded: Option<usize>,
-    /// Which client served the currently-loaded track (for the WEB_REMIX-403 feedback). stream selection.
     current_client: Option<String>,
-    /// The client that served the primed lookahead track — promoted to `current_client` on a
-    /// gapless advance so the failure feedback still knows the client.
     lookahead_client: Option<String>,
-    /// Loudness gain (dB) for the primed lookahead. mpv's `af` is global, so this can't ride along
-    /// with the appended entry — it's applied when the gapless advance is observed.
     lookahead_gain: Option<Option<f64>>,
-    /// The primed track's stream while it waits to be faded in. mpv has not been given it: with
-    /// `None` here a primed track is already appended for a gapless change.
     lookahead_data: Option<PlaybackData>,
-    /// Watch-history tracking URL for the current track + the primed lookahead's (promoted on a
-    /// gapless advance, mirroring current/lookahead_client). write API §registerPlayback.
     playback_ping: Option<PlaybackPing>,
     lookahead_playback_ping: Option<PlaybackPing>,
-    /// Content Playback Nonce for the current play + whether we've already fired the history ping
-    /// for it (latched so the frequent position events fire it exactly once). write API.
     cpn: String,
     history_pinged: bool,
-    /// Latest mpv-reported track duration (secs), for the history-ping threshold.
     duration: f64,
-    /// Last videoId we re-resolved after a playback failure — guards the one-shot retry in
-    /// `on_track_failed` against a retry loop when the retried stream dies too.
     retried: Option<String>,
-    /// Keeps position samples from clearing the one-shot guard during Spotify's delayed retry.
     spotify_retry_pending_generation: Option<u64>,
-    /// What can be taken back, the latest last. It belongs to this queue and goes with it.
     edits: Vec<Edit>,
 }
 
 const MAX_EDITS: usize = 30;
 
-/// A change of the queue by hand. Songs are found again by the one that was before them, because
-/// by the time it is taken back the queue has usually moved on.
 enum Edit {
-    /// Taken out: the song, the one before it, and whether it had been played.
     Out(Vec<(SongItem, Option<String>, bool)>),
-    Moved {
-        id: String,
-        after: Option<String>,
-    },
+    Moved { id: String, after: Option<String> },
 }
 
 impl QueueState {
@@ -552,14 +404,12 @@ impl QueueState {
         }
         self.edits.push(edit);
     }
-    /// Where an upcoming song goes that came after `after`: next, if that one is gone or played.
     fn place_after(&self, after: Option<&str>) -> usize {
         let first = (self.current + 1).min(self.items.len());
         let mut rest = self.items.iter().skip(self.current);
         let at = after.and_then(|id| rest.position(|s| s.video_id == id));
         at.map_or(first, |i| self.current + i + 1)
     }
-    /// Takes back the last change. False if there is none or its song is gone.
     fn undo(&mut self) -> bool {
         match self.edits.pop() {
             None => false,
@@ -592,17 +442,12 @@ impl QueueState {
         }
     }
 
-    /// Move the play pointer within the same queue. Jumping forward counts everything passed over
-    /// as played; going back drags the start of the played run with it, so nothing ever shows as
-    /// previously played while it sits ahead of the playing track.
     fn seek_to(&mut self, index: usize) {
         self.current = index;
         self.played_from = self.played_from.min(index);
     }
 }
 
-// Persist the complete effect chain, including the enabled flag and all 20 bands.
-// This is a private daemon setting, not a UI preference controlled by a webview.
 const AUDIO_FX_SETTING_KEY: &str = "audio_fx";
 
 fn validate_audio_fx(fx: &AudioFx) -> Result<(), String> {
@@ -641,8 +486,6 @@ fn validate_audio_fx(fx: &AudioFx) -> Result<(), String> {
     Ok(())
 }
 
-// An invalid stored value must not prevent the daemon from starting or leave a
-// partially applied filter chain behind. The UI receives the validated mirror.
 fn read_saved_audio_fx(db: &Db) -> AudioFx {
     let Some(raw) = db.get_setting(AUDIO_FX_SETTING_KEY) else {
         return AudioFx::default();
@@ -678,7 +521,6 @@ impl AppState {
         lastfm: crate::lastfm::LastfmHandle,
     ) -> Self {
         let low_resource_mode = db.get_setting("low_resource_mode").as_deref() == Some("true");
-        // "High" used to mean the best there is; that is "Max" now.
         if db.get_setting("quality_has_max").is_none() {
             if db.get_setting("quality").as_deref() == Some("HIGH") {
                 db.set_setting("quality", "MAX");
@@ -694,11 +536,6 @@ impl AppState {
             Arc::new(crate::spotify::SpotifyState::new(paths.data_dir.join("spotify"), selected));
         let soundcloud =
             Arc::new(duskytunes_soundcloud::SoundCloud::new(paths.data_dir.join("soundcloud")));
-        // A captured SoundCloud sign-in survives restarts like the YouTube cookie does: the
-        // JSON blob lives under a settings key outside UI_SETTINGS, so the renderer can
-        // neither read nor overwrite it. Every token rotation writes the new pair back
-        // through this hook (SoundCloud's refresh token is single-use — losing a rotation
-        // dead-ends the session), and the restore is validated against /me by the host.
         if let Some(raw) = db.get_setting(SOUNDCLOUD_AUTH_KEY) {
             if let Ok(auth) = serde_json::from_str::<duskytunes_soundcloud::SoundcloudAuth>(&raw) {
                 soundcloud.set_auth(Some(auth));
@@ -709,14 +546,11 @@ impl AppState {
             match serde_json::to_string(&auth) {
                 Ok(json) => rotate_db.set_setting(SOUNDCLOUD_AUTH_KEY, &json),
                 Err(e) => {
-                    tracing::error!(error = %e, "soundcloud: cannot serialize rotated auth")
+                    tracing::error!(error = %e, "soundcloud: cannot serialize rotated auth");
                 }
             }
         }));
         let tidal = Arc::new(duskytunes_tidal::Tidal::new(paths.data_dir.join("tidal")));
-        // The crate ships a credential pair so signing in needs nothing but the button. A stored
-        // pair overrides it field by field, so someone supplying only their own device id keeps
-        // the shipped PKCE half rather than losing hi-res.
         if let Some(raw) = db.get_setting(TIDAL_CREDENTIALS_KEY) {
             if let Ok(creds) = serde_json::from_str::<TidalCredentials>(&raw) {
                 tidal.set_credentials(creds.into());
@@ -793,8 +627,6 @@ impl AppState {
         }
     }
 
-    /// Serialize `payload` and fan it out through the host's event sink. Replaces the old
-    /// per-window emit; a payload that will not serialize is logged, never panicked.
     pub fn emit<T: serde::Serialize>(&self, event: &'static str, payload: T) {
         match serde_json::to_value(payload) {
             Ok(v) => self.sink.emit(event, v),
@@ -805,17 +637,14 @@ impl AppState {
     pub fn online(&self) -> bool {
         !self.it.net().offline()
     }
-    /// Whether this song needs no internet.
     pub fn plays_offline(&self, id: &str) -> bool {
         crate::local::is_local_song(id) || self.saved.has(id)
     }
 
-    /// Finds out whether the internet is there, and tells everyone if that changed.
     pub async fn check_net(&self) -> bool {
         let _one = self.net_check.lock().await;
         let mut online = self.net_answers().await;
         if !online && self.online() {
-            // One lost packet is not the end.
             tokio::time::sleep(std::time::Duration::from_millis(800)).await;
             online = self.net_answers().await;
         }
@@ -823,12 +652,10 @@ impl AppState {
         if was_offline == online {
             tracing::info!(online, "the internet connection changed");
             self.emit("online", online);
-            // Whoever noticed it, `watch_net` has to look out for its return.
             self.it.net().trouble.notify_one();
         }
         online
     }
-    /// YouTube may be blocked where everything else works, so another service is asked too.
     async fn net_answers(&self) -> bool {
         let other = crate::http::client()
             .head("https://soundcloud.com/")
@@ -840,7 +667,6 @@ impl AppState {
             else => false,
         }
     }
-    /// Only after a short break. Hours later nobody expects music to start.
     async fn go_on_after_cut(self: &std::sync::Arc<Self>) {
         let Some((id, since)) = self.cut_off.lock().take() else { return };
         let here = self.current_item().await.is_some_and(|i| i.video_id == id);
@@ -855,7 +681,6 @@ impl AppState {
             }
         });
     }
-    /// Runs as long as the daemon. Asks nobody while everything works.
     pub async fn watch_net(self: std::sync::Arc<Self>) {
         loop {
             if self.online() {
@@ -879,9 +704,6 @@ impl AppState {
         }
     }
 
-    /// The TIDAL tier to ask for. Clamped by the provider to whatever the session is actually
-    /// entitled to, so a hi-res setting on a device-flow token yields LOSSLESS rather than a
-    /// thirty second preview.
     fn tidal_quality(&self) -> duskytunes_tidal::Quality {
         self.db
             .get_setting("tidal_quality")
@@ -890,8 +712,6 @@ impl AppState {
             .unwrap_or(duskytunes_tidal::Quality::Lossless)
     }
 
-    /// User-disabled stream clients — comma-separated setting. Also the force-fail lever for the
-    /// rustypipe-solo acceptance test; `DUSKYTUNES_DISABLED_CLIENTS` env overrides for quick testing.
     fn disabled_clients(&self) -> HashSet<String> {
         let raw = std::env::var("DUSKYTUNES_DISABLED_CLIENTS")
             .ok()
@@ -900,14 +720,6 @@ impl AppState {
         raw.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
     }
 
-    // --- auth (authentication flow) ------------------------------------------------------------------
-
-    /// Sign in with the Cookie header captured from the login webview (authentication flow Path A).
-    ///
-    /// `account_menu` validates the cookie and provides the active header. `accounts_list` then
-    /// discovers every server-selectable identity. A persisted matching identity wins over
-    /// Google's current default; a new multi-channel login pauses before finalization and asks the
-    /// UI to choose.
     pub(crate) async fn apply_cookie(&self, cookie: String) -> Result<SignInOutcome, String> {
         let cookie = cookie.trim().to_owned();
         if innertube::cookie_sapisid(&cookie).is_none() {
@@ -928,15 +740,11 @@ impl AppState {
         let client =
             self.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
         let active = match self.it.account_menu(client).await {
-            // A valid, authenticating cookie returns the account header (name). No name means the
-            // session didn't actually authenticate — reject it up front so we don't "succeed" into
-            // a silently-empty library.
             Ok(i) if i.name.is_some() => i,
             Ok(_) => {
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 return Err("That session didn't authenticate — sign in again.".into());
             }
-            // Auth didn't take (network) — roll back so we're not half-logged-in.
             Err(e) => {
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 return Err(format!("Sign-in failed: {e}"));
@@ -945,18 +753,14 @@ impl AppState {
 
         let active_visitor_data = active.visitor_data.clone();
 
-        // Discovery must go out with the login-bound visitorData account_menu just handed us, not
-        // the anonymous bootstrap id still sitting in the session: pairing that id with login
-        // cookies is what gets accounts_list rejected, and a rejected list reads below as "this
-        // Google account has one channel". Every success path persists this same value; hand the
-        // old one back until then so a rolled-back sign-in isn't left holding it.
+        // Discovery must go out with the login-bound visitorData account_menu just handed us, not the
+        // anonymous bootstrap id still sitting in the session: pairing that id with login cookies is
+        // what gets accounts_list rejected, and a rejected list reads below as "this Google account
+        // has one channel".
         let previous_visitor_data = self.it.visitor_data();
         if active_visitor_data.is_some() {
             self.it.set_visitor_data(active_visitor_data.clone());
         }
-        // Losing the list endpoint must not regress ordinary one-channel sign-in. It only removes
-        // the optional switcher for this login attempt; account_menu still supplies a valid active
-        // identity exactly as older releases used it.
         let identities = match self.it.account_identities(client).await {
             Ok(identities) => identities,
             Err(error) => {
@@ -995,13 +799,7 @@ impl AppState {
         }
 
         // A missing/unreadable list must not replace a previously selected channel with Google's
-        // current default. Revalidate the stored server-issued id directly; account_menu either
-        // confirms it and refreshes metadata, or the login fails closed.
-        //
-        // Only when the list is empty. A list that came back and does *not* contain the persisted
-        // id means these cookies belong to a different Google account, so the stored id is theirs
-        // to drop: forcing it here would delegate account A's channel onto account B's cookie and
-        // fail every sign-in until the user signs out first.
+        // current default.
         if identities.is_empty() {
             if let Some(data_sync_id) = persisted_id.as_deref() {
                 let identity = persisted_identity
@@ -1034,9 +832,6 @@ impl AppState {
         }
 
         if identities.len() == 1 {
-            // One channel stays seamless. Reuse the already-fetched active header instead of
-            // introducing another network request or a new delegated id into the historical
-            // single-account path.
             let selected = SelectedIdentity::from_account_info(active, false)
                 .ok_or("That session didn't return an account identity")?;
             self.persist_selected_identity(selected, active_visitor_data.as_deref()).inspect_err(
@@ -1066,8 +861,6 @@ impl AppState {
             return Ok(SignInOutcome::SelectionRequired);
         }
 
-        // No selectable token was exposed (the normal historical single-channel response). Keep
-        // the seamless path and persist the active header + response-context dataSyncId together.
         let selected = SelectedIdentity::from_account_info(active, false)
             .ok_or("That session didn't return an account identity")?;
         self.persist_selected_identity(selected, active_visitor_data.as_deref()).inspect_err(
@@ -1079,8 +872,6 @@ impl AppState {
         Ok(SignInOutcome::Complete)
     }
 
-    /// Fresh switcher rows for the account picker. Raw delegated ids never cross the Tauri
-    /// boundary; the UI receives a process-local opaque selector and display metadata only.
     pub async fn account_identities(&self) -> Result<Vec<serde_json::Value>, String> {
         if !self.it.is_logged_in() {
             return Err("Sign in before switching channels.".into());
@@ -1089,8 +880,6 @@ impl AppState {
             self.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
         let identities = self.it.account_identities(client).await.map_err(|e| e.to_string())?;
         let selected_id = self.it.data_sync_id();
-        // Nothing is selected yet during a forced first pick, so YouTube's own default marker
-        // would be a lie: the user hasn't chosen it, and picking it is still a required step.
         let pending = auth_selection_pending(&self.db);
         Ok(identities
             .iter()
@@ -1105,9 +894,6 @@ impl AppState {
             .collect())
     }
 
-    /// Switch without a Google re-login. The selector is resolved against a fresh server list and
-    /// account_menu must succeed under a one-off context for that exact identity before the shared
-    /// transport, persistence, or UI is updated.
     pub async fn switch_account(&self, selection_key: &str) -> Result<serde_json::Value, String> {
         if !self.it.is_logged_in() {
             return Err("Sign in before switching channels.".into());
@@ -1170,13 +956,11 @@ impl AppState {
             .map_err(|e| format!("Couldn't save the selected YouTube channel: {e}"))?;
         self.persist_visitor_data(visitor_data);
         self.forget_playlist_index();
-        self.it.set_data_sync_id(selected.data_sync_id.clone());
+        self.it.set_data_sync_id(selected.data_sync_id);
         self.emit("auth-changed", &account);
         Ok(account)
     }
 
-    /// The playlist membership index belongs to one account, so a sign-out or a channel switch
-    /// empties it. Its timestamp goes too, or the next sync would think it was still fresh.
     fn forget_playlist_index(&self) {
         self.db.clear_playlist_index();
         self.db.delete_setting("playlist_index_synced_at");
@@ -1211,8 +995,6 @@ impl AppState {
         self.emit("auth-changed", serde_json::json!({ "signedIn": false }));
     }
 
-    /// Current account for the UI. New installs derive it from the canonical selected identity;
-    /// legacy `account_json` remains a read fallback so existing databases migrate without a wipe.
     pub fn account_snapshot(&self) -> serde_json::Value {
         if auth_selection_pending(&self.db) && self.it.is_logged_in() {
             return serde_json::json!({
@@ -1234,10 +1016,6 @@ impl AppState {
         v
     }
 
-    /// The UI-visible settings as a JSON object: every [`UI_SETTINGS`] key present in the DB,
-    /// value as a string. This is what `get_settings` returns; the Tauri host layers its OS
-    /// autostart reconciliation on top, and the daemon serves it verbatim. Kept here so the two
-    /// hosts can never disagree about which settings the renderer may see.
     pub fn settings_snapshot(&self) -> serde_json::Value {
         let map: serde_json::Map<String, serde_json::Value> = self
             .db
@@ -1249,17 +1027,10 @@ impl AppState {
         serde_json::Value::Object(map)
     }
 
-    /// The stored personal blob (Home Shortcuts, pins, play recency, Home arrangement), or `{}`
-    /// when nothing has been saved yet. The daemon only stores it; its shape and reducers live in
-    /// the clients (`ui/src/lib/personal.ts`, `crates/duskytunes-ui/src/personal.rs`).
     pub fn personal(&self) -> serde_json::Value {
         read_personal(&self.db)
     }
 
-    /// Replace the personal blob. Rejects a non-object or a blob over [`MAX_PERSONAL_BYTES`] so a
-    /// corrupt client can't wedge the store, persists it under [`PERSONAL_JSON_KEY`], then emits
-    /// `personal-changed` with the blob so every other client (the mini window, a second shell)
-    /// follows the same store.
     pub fn set_personal(&self, blob: serde_json::Value) -> Result<(), String> {
         let json = validate_personal_blob(&blob)?;
         self.db.set_setting(PERSONAL_JSON_KEY, &json);
@@ -1272,25 +1043,16 @@ impl AppState {
         video_id: &str,
         is_upload: bool,
     ) -> Result<PlaybackData, ResolveError> {
-        // A local file is its own "stream": no network, no cache, no extraction (local.rs).
-        // The renderer sees local ids for legitimate library rows, but it is not authoritative:
-        // require the path to have come from our native scan before handing it to mpv.
         if let Some(path) = crate::local::song_path(video_id) {
             if !self.db.has_local_track(path) {
                 return Err(ResolveError::LocalMissing(path.to_owned()));
             }
-            return crate::local::playback_data(video_id, path).map_err(|_| {
-                // Gone since the last scan. Forget it here rather than at the next scan, and say
-                // so — the UI drops the row (and any Shortcuts tile) on the spot instead of
-                // leaving something that can only fail again.
+            return crate::local::playback_data(video_id, path).ok_or_else(|| {
                 let removed = crate::local::forget_missing(&self.db, path);
                 self.emit("local-changed", serde_json::json!({ "removed": removed }));
                 ResolveError::LocalMissing(path.to_owned())
             });
         }
-        // Live radio is already a direct stream URL. The station record is cached separately so
-        // a one-item radio queue can be restored after a restart without treating its synthetic id
-        // as a YouTube video id.
         if crate::radio::is_radio_id(video_id) {
             let station = self
                 .db
@@ -1301,17 +1063,15 @@ impl AppState {
             return Ok(crate::radio::playback_data(&station));
         }
         if let Some(path) = self.saved.path(video_id) {
-            if let Ok(data) = crate::local::playback_data(video_id, &path.to_string_lossy()) {
+            if let Some(data) = crate::local::playback_data(video_id, &path.to_string_lossy()) {
                 return Ok(PlaybackData { stream_client: SAVED.to_owned(), ..data });
             }
         } else if self.saved.has(video_id) {
-            // Deleted outside the app.
             self.saved.give_up_on(video_id);
         }
         // A Spotify track streams as raw PCM through a per-session FIFO, not a cacheable URL, so it
         // resolves ahead of the latency cache / HEAD / orchestrator path and never touches any of
-        // them. Opening the stream starts librespot decoding into the FIFO immediately; mpv is
-        // pointed at that FIFO with the rawaudio demuxer options.
+        // them.
         if let Some(tid) = crate::spotify::spotify_track_id(video_id) {
             let Some(client) = self.spotify.client().await else {
                 return Err(ResolveError::SignInRequired(
@@ -1319,7 +1079,6 @@ impl AppState {
                 ));
             };
             if !client.premium() || self.refused.lock().covers(video_id) {
-                // Spotify gives a free account no audio outside its own app, and some Premium ones.
                 let stand_in = self.stand_in(video_id).await?;
                 let data = Box::pin(self.resolve(&stand_in, false)).await?;
                 return Ok(PlaybackData { video_id: video_id.to_owned(), ..data });
@@ -1348,8 +1107,6 @@ impl AppState {
                 expires_in_seconds: 0,
                 loudness_db: None,
                 playback_ping: None,
-                // The queue item already carries title/artists/thumbnail/duration; skip the extra
-                // `client.track` round-trip so playback starts without waiting on it.
                 title: None,
                 artists: None,
                 duration: None,
@@ -1358,13 +1115,10 @@ impl AppState {
                 stream_client: "spotify".to_owned(),
             });
         }
-        // Playing a music video: use the song from the album instead, without intro, talking and
-        // sound effects.
         if !is_upload && self.wants_song_for(video_id).await {
             if let Ok(song) = self.stand_in(video_id).await {
                 if song != video_id {
                     match Box::pin(self.resolve(&song, false)).await {
-                        // The window still has to know it is a video.
                         Ok(data) => {
                             let video_id = video_id.to_owned();
                             return Ok(PlaybackData { video_id, is_video: None, ..data });
@@ -1374,12 +1128,11 @@ impl AppState {
                 }
             }
         }
-        // Latency cache first (UI state) — honor expiry, never a source of truth.
-        // 60s safety margin: a URL that expires mid-load/mid-buffer fails as Raw(-13).
+        // Latency cache first — honor expiry, never a source of truth. 60s safety margin: a URL that
+        // expires mid-load/mid-buffer fails as Raw(-13).
         let now = now_secs();
         if let Some(c) = self.db.get_stream(video_id, now + 60) {
             tracing::debug!(video_id, "stream url cache hit");
-            // Cached URL carries no fresh metadata; the UI already has it from the queue item.
             return Ok(PlaybackData {
                 video_id: video_id.to_owned(),
                 stream_url: c.url,
@@ -1403,10 +1156,6 @@ impl AppState {
                 stream_client: "cache".to_owned(),
             });
         }
-        // A SoundCloud track streams over plain HTTPS: an HLS m3u8 mpv reads directly, no FIFO and
-        // no YouTube-specific headers. Its signed URL expires in ~1h, so cap the latency cache at
-        // 30 min and re-resolve after. Resolving fetches the track (transcodings + counts) then
-        // picks an HLS transcoding; a cache hit above already returned without any of this.
         if let Some(id) = crate::spotify::sc_track_id(video_id) {
             let track = self.soundcloud.track(id).await.map_err(|e| match &e {
                 duskytunes_soundcloud::Error::Http(http)
@@ -1456,10 +1205,6 @@ impl AppState {
                 stream_client: "soundcloud".to_owned(),
             });
         }
-        // A TIDAL track streams over plain HTTPS too, but in one of two shapes: a progressive file
-        // mpv opens directly, or a DASH presentation that arrives inline and has to be written out
-        // first. Neither is cached: the urls are short-lived and signed per request, and a stale
-        // one fails mid-track rather than at resolve time.
         if let Some(id) = crate::spotify::tidal_track_id(video_id) {
             let want = self.tidal_quality();
             // A signed-out TIDAL is a sign-in prompt, not a dead row: flattening it into
@@ -1536,18 +1281,13 @@ impl AppState {
             self.orchestrator.resolve(video_id, is_upload, quality, &self.disabled_clients()).await
         };
         match ask().await {
-            // Every InnerTube client answered "confirm you're not a bot": the session's
-            // visitorData is missing or stale (YouTube only honours the anonymous fallback
-            // clients with one). Fetch a fresh identity — once per cooldown window — and retry
-            // this resolve exactly once. Without this the one-shot startup bootstrap leaving a
-            // user unable to play ANY track until a restart was unrepairable.
+            // Every InnerTube client answered "confirm you're not a bot": the session's visitorData is
+            // missing or stale (YouTube only honours the anonymous fallback clients with one).
             Err(ResolveError::BotGated(vid)) => {
                 if self.refresh_visitor_data().await.is_none() {
                     return Err(ResolveError::AllClientsFailed(vid));
                 }
                 ask().await.map_err(|e| match e {
-                    // The fresh token didn't help (or the IP itself is flagged): report the
-                    // same generic failure users saw before, never the internal variant.
                     ResolveError::BotGated(v) => ResolveError::AllClientsFailed(v),
                     other => other,
                 })
@@ -1556,8 +1296,6 @@ impl AppState {
         }
     }
 
-    /// The best stream there is of a YouTube song, or of the YouTube Music song that stands in for
-    /// a Spotify one, and the album it is on where that is known. For downloads.
     pub async fn stream_to_save(
         self: &std::sync::Arc<Self>,
         video_id: &str,
@@ -1593,8 +1331,6 @@ impl AppState {
         pick_stand_in(&title, &artists, length_ms, found.items).ok_or_else(none)
     }
 
-    /// The YouTube Music song to play for a Spotify one: the same title by the same artist, of the
-    /// same length where there is one.
     async fn stand_in(&self, id: &str) -> Result<String, ResolveError> {
         if let Some(known) = self.stand_ins.lock().get(id) {
             return Ok(known.clone());
@@ -1616,17 +1352,14 @@ impl AppState {
         Ok(song)
     }
 
-    /// A different account may be allowed to stream these.
     pub fn forget_spotify_refusals(&self) {
         *self.refused.lock() = Default::default();
     }
 
-    /// Whether `id` plays through librespot's FIFO rather than from a URL.
     fn pipes(&self, id: &str) -> bool {
         self.spotify.pipes(id) && !self.refused.lock().covers(id) && !self.saved.has(id)
     }
 
-    /// Whether to look for the song a music video belongs to.
     async fn wants_song_for(&self, id: &str) -> bool {
         self.db.get_setting("official_audio").as_deref() == Some("true")
             && self.queued_item(id).await.is_some_and(|i| i.is_video)
@@ -1636,7 +1369,6 @@ impl AppState {
         self.queue.lock().await.items.iter().find(|i| i.video_id == id).cloned()
     }
 
-    /// What is actually playing: codec, bitrate and sample rate, as reported by mpv.
     pub async fn stream_info(&self) -> serde_json::Value {
         let (id, client) = {
             let q = self.queue.lock().await;
@@ -1651,8 +1383,6 @@ impl AppState {
         })
     }
 
-    /// Skips a part of a music video that is not music. Returns true if it did. The list is loaded
-    /// when a song first starts.
     async fn skip_over(self: &std::sync::Arc<Self>, pos: f64) -> bool {
         let Some(item) = self.current_item().await else { return false };
         let id = item.video_id;
@@ -1682,7 +1412,6 @@ impl AppState {
             let Some(i) = skips.1.iter().position(|(a, z)| pos >= *a && pos < z - 0.3) else {
                 return false;
             };
-            // Only skip once. Someone who goes back wants to hear it.
             skips.1.remove(i).1
         };
         if self.lt.is_guest().await || self.lt.is_host().await {
@@ -1692,19 +1421,10 @@ impl AppState {
         self.user_seek(end).await.is_ok()
     }
 
-    /// The id a track is really streamed by.
     fn streamed_as(&self, id: &str) -> String {
         self.stand_ins.lock().get(id).cloned().unwrap_or_else(|| id.to_owned())
     }
 
-    /// The on-demand visitorData (re)bootstrap a bot-gated resolve triggers: fetch a fresh
-    /// anonymous identity from sw.js_data, install it in the shared session, and persist it so
-    /// the next launch starts with one. Returns `Some(vd)` when a *new* token is in place,
-    /// `None` when the fetch failed or the cooldown suppressed the attempt — callers then treat
-    /// the gate as a plain failure rather than hammering Google.
-    ///
-    /// Cooldown lives here rather than in the orchestrator's retry because a whole broken queue
-    /// skips track-per-track: every skip would otherwise pay one sw.js_data round trip.
     pub async fn refresh_visitor_data(self: &std::sync::Arc<Self>) -> Option<String> {
         const RETRY_COOLDOWN_SECS: u64 = 5 * 60;
         let now = now_secs().max(0) as u64;
@@ -1727,9 +1447,6 @@ impl AppState {
         }
     }
 
-    /// Speculatively resolve one stream into the normal latency cache without touching playback.
-    /// The UI calls this only after settled search intent / a short hover, so a subsequent Play can
-    /// skip the /player + PoToken + HEAD waterfall and go straight to mpv. Failures are silent.
     pub async fn prefetch_stream(self: &std::sync::Arc<Self>, video_id: String, is_upload: bool) {
         // A Spotify id would open a real librespot stream into the shared FIFO — never on spec.
         if crate::spotify::is_spotify_id(&video_id) {
@@ -1738,8 +1455,6 @@ impl AppState {
         let _ = self.resolve(&video_id, is_upload).await;
     }
 
-    /// Start one Internet Radio station as a native live stream. Listen Together deliberately
-    /// rejects it for v2.4 because remote peers cannot resolve this machine's cached station record.
     pub async fn play_radio_station(
         self: &std::sync::Arc<Self>,
         station: crate::radio::RadioStation,
@@ -1763,12 +1478,8 @@ impl AppState {
         Ok(())
     }
 
-    /// Start a fresh queue from one track (a search-result click), then hydrate the radio via
-    /// `next` and prime the gapless lookahead.
     pub async fn play_song(self: &std::sync::Arc<Self>, seed: SongItem) {
         if self.lt.is_guest().await {
-            // Guests follow the host; clicking a song adds it to the shared queue instead
-            // (Spotify-Jam-style). The host client auto-approves and stamps who added it.
             self.lt.suggest(song_to_track(&seed)).await;
             return;
         }
@@ -1777,21 +1488,17 @@ impl AppState {
 
         {
             let mut q = self.queue.lock().await;
-            // Unplayed manual adds survive a context switch (Spotify semantics): they follow the
-            // new track, ahead of its radio (hydration appends behind them).
             let mut carried = upcoming_queued(&q.items, q.current);
-            // A local file has no radio behind it (see below), so don't promise one in the header.
             q.source_name = (!crate::local::is_local_song(&seed.video_id))
                 .then(|| format!("{} Radio", seed.title));
             q.items = vec![seed];
             q.edits.clear();
             q.items.append(&mut carried);
             q.current = 0;
-            q.played_from = 0; // new queue, nothing played in it yet
+            q.played_from = 0;
             q.lookahead_loaded = None;
-            q.radio_seed = None; // single-song queue → autoplay re-seeds from the last track
+            q.radio_seed = None;
             q.radio = false;
-            // Shuffle is sticky across queues: keep it ON (re-snapshotted after radio hydration).
             q.shuffle_orig = q.shuffle_orig.is_some().then(|| q.items.clone());
         }
 
@@ -1799,40 +1506,27 @@ impl AppState {
             return;
         }
 
-        // A local file isn't a videoId YouTube has ever heard of: asking for its radio is a
-        // guaranteed-useless request, and offline (where local music earns its keep) it's a
-        // guaranteed-failing one.
         if crate::local::is_local_song(&video_id) || crate::radio::is_radio_id(&video_id) {
             self.prime_lookahead(gen).await;
             return;
         }
 
-        // Hydrate up-next radio (browse parser) — non-fatal if it fails. Seed the radio playlist
-        // directly (`RDAMVM<videoId>`): a bare next(videoId) returns only the seed song + an
+        // Hydrate up-next radio — non-fatal if it fails. Seed the radio playlist directly
+        // (`RDAMVM<videoId>`): a bare next(videoId) returns only the seed song + an
         // automixPreviewVideoRenderer, so the queue would never grow past one track.
+        let Some(client) = self.clients.get(innertube::METADATA_CLIENT) else { return };
         let radio_id = format!("RDAMVM{video_id}");
-        match self
-            .it
-            .next(
-                self.clients.get(innertube::METADATA_CLIENT).unwrap(),
-                Some(&video_id),
-                Some(&radio_id),
-            )
-            .await
-        {
+        match self.it.next(client, Some(&video_id), Some(&radio_id)).await {
             Ok(next) => {
                 let mut q = self.queue.lock().await;
                 if self.generation.load(Ordering::SeqCst) != gen {
-                    return; // superseded
+                    return;
                 }
                 for item in next.items {
                     if item.video_id != video_id {
                         q.items.push(item);
                     }
                 }
-                // Shuffle on → the radio hydration is part of the queue: snapshot it as the
-                // "original" order, then shuffle the upcoming tracks. (Runs before the lookahead
-                // is primed, so nothing stale is in mpv.)
                 if q.shuffle_orig.is_some() {
                     q.shuffle_orig = Some(q.items.clone());
                     let cur = q.current;
@@ -1847,19 +1541,6 @@ impl AppState {
         self.prime_lookahead(gen).await;
     }
 
-    /// Play a finite list of tracks (a playlist/album). `start` is the clicked track; `None`
-    /// means "just play the playlist" (the header Play button) — first track, or any track when
-    /// shuffle is on. Unlike `play_song` this seeds NO radio — the given items *are* the queue
-    /// (browse parser: playlist playback). `source_id` (the page's playlist/album playlist id) makes
-    /// autoplay continue with that context's radio when the queue runs out. `source_name` is the
-    /// page title for the queue panel's "Next from" header; `shuffle` (the page Shuffle buttons)
-    /// turns shuffle ON for this queue — the backend owns the randomization, so un-shuffle can
-    /// restore the true order and every re-shuffle is fresh.
-    ///
-    /// `continuation` is the playlist page's next-page token, if it has one: the queue is seeded
-    /// from the tracks the page had loaded and the rest is walked in the background
-    /// ([`Self::fill_playlist`]) so a long playlist starts playing now instead of after ~50
-    /// chained round trips.
     #[allow(clippy::too_many_arguments)]
     pub async fn play_tracks(
         self: &std::sync::Arc<Self>,
@@ -1877,13 +1558,10 @@ impl AppState {
             self.emit_guest_hint();
             return;
         }
-        // A mix has no "rest of the playlist" worth walking (see `is_mix`) — drop the token.
         let continuation = continuation.filter(|_| !is_mix(source_id.as_deref()));
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         {
             let mut q = self.queue.lock().await;
-            // Sticky across queues, or explicitly requested by a page Shuffle button.
-            // When playing an entire collection without specifying a track, default to sequential (turn off shuffle).
             let keep_shuffled = match shuffle {
                 Some(true) => true,
                 Some(false) => false,
@@ -1902,36 +1580,27 @@ impl AppState {
                 }
                 None => 0,
             };
-            // Unplayed manual adds survive a context switch (Spotify semantics) — spliced back in
-            // right after the new current track, ahead of the new context.
             let carried = upcoming_queued(&q.items, q.current);
             q.items = items;
             q.edits.clear();
             q.current = start;
             q.lookahead_loaded = None;
-            q.radio_seed = radio_seed_for(source_id);
+            q.radio_seed = source_id.as_deref().map(radio_seed_for);
             q.source_name = source_name;
-            q.radio = false; // a chosen playlist/album; `start_radio` sets it back on for its own
+            q.radio = false;
             if keep_shuffled {
-                // Snapshot the real playlist order (for un-shuffle), then play the clicked track
-                // first with everything else shuffled behind it. Carried adds are spliced in
-                // after — un-shuffle drops them, same as adds made while shuffled (snapshot
-                // semantics, see toggle_shuffle).
                 q.shuffle_orig = Some(q.items.clone());
                 let start = q.current;
                 q.current = shuffle_new_queue(&mut q.items, start);
             } else {
                 q.shuffle_orig = None;
             }
-            // Whatever the queue starts on is where the played run starts: the tracks in front of
-            // a playlist opened at track 7 were never heard.
             q.played_from = q.current;
             let at = q.current + 1;
             for (k, item) in carried.into_iter().enumerate() {
                 q.items.insert(at + k, item);
             }
         }
-        // start_current emits now-playing + queue + persists; prime the gapless lookahead after.
         if self.start_current(gen).await {
             self.prime_lookahead(gen).await;
         }
@@ -1941,15 +1610,6 @@ impl AppState {
         }
     }
 
-    /// Start a radio (browse parser): an endless YouTube-generated queue seeded on a song, artist,
-    /// album or playlist. `kind` is one of `song` / `artist` / `album` / `playlist` and `id` the
-    /// matching videoId or browseId; `name` is what the queue header calls it.
-    ///
-    /// A radio *is* a playlist id — the whole feature is a prefix convention plus one `/next`
-    /// call. Songs and playlists build theirs client-side (`RDAMVM…` / `RDAMPL…`); artists can't,
-    /// so theirs comes off the artist page (`radio_playlist_id`). Once started it continues
-    /// through the same autoplay path as any other queue ([`Self::extend_queue_radio`]), which is
-    /// why this only has to install a first page and a seed.
     pub async fn start_radio(
         self: &std::sync::Arc<Self>,
         kind: &str,
@@ -1980,23 +1640,18 @@ impl AppState {
             return Ok(());
         }
         let client = self.clients.get(innertube::METADATA_CLIENT).ok_or("no metadata client")?;
-        // Resolve the seed to (videoId?, radio playlist id). Album and artist need a page fetch:
-        // an album's radio keys off its audio playlist, not its `MPRE…` browseId, and an artist
-        // radio id is server-supplied.
         let (video_id, playlist_id) = match kind {
             "song" => (Some(id.to_owned()), format!("RDAMVM{id}")),
-            "playlist" => (None, radio_seed_for(Some(id.to_owned())).unwrap()),
+            "playlist" => (None, radio_seed_for(id)),
             "album" => {
                 let page = self.it.album(client, id).await.map_err(|e| e.to_string())?;
                 let pl = page.playlist_id.ok_or("This album has no radio.")?;
-                (None, radio_seed_for(Some(pl)).unwrap())
+                (None, radio_seed_for(&pl))
             }
             "artist" => {
                 let page = self.it.artist(client, id).await.map_err(|e| e.to_string())?;
                 match page.radio_playlist_id {
                     Some(pl) => (None, pl),
-                    // No radio button on the header: fall back to a radio on this artist's most
-                    // played track, which is roughly what that button seeds anyway.
                     None => {
                         let top = page.top_songs.first().ok_or("This artist has no radio.")?;
                         (Some(top.video_id.clone()), format!("RDAMVM{}", top.video_id))
@@ -2013,9 +1668,6 @@ impl AppState {
         Ok(())
     }
 
-    /// Put a fetched radio in the queue. `seed_video` is the YouTube song the radio was seeded on
-    /// (if any) and `playing_id` the id that counts as "that song is already playing" — the same
-    /// id for a YouTube seed, the original `spotify:track:…` (etc.) for a matched one.
     async fn install_radio(
         self: &std::sync::Arc<Self>,
         mut items: Vec<SongItem>,
@@ -2024,23 +1676,18 @@ impl AppState {
         seed_video: Option<String>,
         playing_id: &str,
     ) {
-        // Radio on the song that's already playing: splice instead of replacing, so the track
-        // keeps playing without a re-buffer (Metrolist's `startRadioSeamlessly`).
         let playing_seed = {
             let q = self.queue.lock().await;
             !playing_id.is_empty()
                 && q.items.get(q.current).is_some_and(|i| i.video_id == playing_id)
         };
         if playing_seed && !self.player.is_idle() {
-            // A matched seed's YouTube copy would play the same song twice in a row.
             if seed_video.as_deref() != Some(playing_id) {
                 items.retain(|i| Some(&i.video_id) != seed_video.as_ref());
             }
             self.splice_radio(items, seed, title).await;
             return;
         }
-        // The seed song comes back inside the first page (usually first, but the panel decides) —
-        // start there so a radio on song X actually opens on X.
         let start = seed_video
             .as_ref()
             .and_then(|v| items.iter().position(|i| &i.video_id == v))
@@ -2049,10 +1696,6 @@ impl AppState {
         self.queue.lock().await.radio = true;
     }
 
-    /// Radio for a track that doesn't live on YouTube (Spotify, SoundCloud, Tidal). Looks the
-    /// song up on YouTube Music with the songs filter — official audio tracks (ATV / "Topic"),
-    /// never uploads — then walks the best few matches until one has a radio, and finally falls
-    /// back to the matched artist's mix. Returns the radio, its seed, and the matched videoId.
     async fn foreign_song_radio(
         &self,
         id: &str,
@@ -2063,8 +1706,6 @@ impl AppState {
             .foreign_track_meta(id)
             .await
             .ok_or("Couldn't look this track up to find it on YouTube.")?;
-        // Spotify fills a missing name with a placeholder; matching on it finds songs literally
-        // called "Unknown". No title, no match; an unknown artist just doesn't count.
         let (title, artists) = (known_meta(&title), known_meta(&artists));
         if title.is_empty() {
             return Err(NO_RADIO.into());
@@ -2082,12 +1723,10 @@ impl AppState {
             match self.fetch_radio(Some(&c.video_id), &rd).await {
                 Ok((items, seed)) => return Ok((items, seed, Some(c.video_id.clone()))),
                 Err(e) => {
-                    tracing::debug!(video_id = %c.video_id, error = %e, "matched song has no radio")
+                    tracing::debug!(video_id = %c.video_id, error = %e, "matched song has no radio");
                 }
             }
         }
-        // Last rung: the artist's mix. Not the same song, but the same neighbourhood, which is
-        // what someone asking for a radio wants more than an error.
         for aid in candidates.iter().filter_map(|c| c.artist_id.as_deref()).take(MAX_CANDIDATES) {
             let Ok(page) = self.it.artist(client, aid).await else { continue };
             if let Some(pl) = page.radio_playlist_id {
@@ -2099,9 +1738,6 @@ impl AppState {
         Err(NO_RADIO.into())
     }
 
-    /// Title and artist line of a non-YouTube track: from the queue when it's there (no round
-    /// trip), else from Spotify itself. The Spotify lookup is bounded: a session that is still
-    /// (re)connecting would otherwise hold the `start_radio` call open indefinitely.
     async fn foreign_track_meta(&self, id: &str) -> Option<(String, String)> {
         const SPOTIFY_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
         {
@@ -2128,17 +1764,6 @@ impl AppState {
         }
     }
 
-    /// Fetch a radio's first page, escalating when YouTube hands back a dead one. Returns the
-    /// tracks plus the playlist id that actually produced them (autoplay's seed, which is not
-    /// necessarily the one asked for).
-    ///
-    /// A `RDAMVM…` radio for an obscure or region-locked track routinely answers with the seed
-    /// song and nothing else, and "start radio" then looks like it did nothing. So: ask the song
-    /// what mix it belongs to (`automixPreviewVideoRenderer`) and take that instead.
-    ///
-    /// Note: two rungs, not Metrolist's three — the third scrapes the Related tab, which needs
-    /// a whole endpoint + an ATV-only filter to salvage the cases these two already miss. Add it
-    /// if songs turn up that reach here and still come back empty.
     async fn fetch_radio(
         &self,
         video_id: Option<&str>,
@@ -2169,10 +1794,6 @@ impl AppState {
         Err(NO_RADIO.into())
     }
 
-    /// Install a radio behind the track that's already playing: history and the current song stay,
-    /// everything after them becomes the radio. Manual "add to queue" items are carried rather
-    /// than destroyed (same rule as a context switch in `play_tracks`) — Metrolist silently drops
-    /// them, which on a desktop app is just losing the user's work.
     async fn splice_radio(
         self: &std::sync::Arc<Self>,
         items: Vec<SongItem>,
@@ -2182,7 +1803,6 @@ impl AppState {
         {
             let mut q = self.queue.lock().await;
             splice_radio_into(&mut q, items, seed, title);
-            // Whatever mpv had primed as the gapless next belongs to the old queue.
             if q.lookahead_loaded.take().is_some() {
                 let _ = self.player.clear_playlist();
             }
@@ -2193,46 +1813,26 @@ impl AppState {
         self.lt_broadcast_queue().await;
     }
 
-    /// Walk the rest of a playlist in the background and append it to the playing queue, page by
-    /// page. The alternative (what the UI used to do) is loading every page *before* starting
-    /// playback: continuation tokens are chained, so that's ~50 sequential round trips on a
-    /// 5000-track playlist, all of them before the first note.
-    ///
-    /// Shuffle stays a real shuffle. Each arriving page is mixed through the *unplayed* tail
-    /// ([`append_page`]), so the only track not drawn from the full playlist is the one already
-    /// playing — and the walk is long finished before it ends.
-    ///
-    /// Guarded by `gen`: if the user starts something else mid-walk, the pages are dropped rather
-    /// than appended to a queue they don't belong to. [`Fill`] says which queue the pages join.
     async fn fill_playlist(self: &std::sync::Arc<Self>, gen: u64, mut token: String, fill: Fill) {
-        // Note: ~5k tracks at 100/page. A bound so a playlist that keeps handing out tokens
-        // can't walk forever; raise it if a real playlist ever hits the cap.
         const MAX_PAGES: usize = 50;
         let Some(client) = self.clients.get(innertube::METADATA_CLIENT) else { return };
         let mut pages = 0;
-        // The first page goes out at once so the panel visibly starts filling; after that the
-        // walk emits at most once a second. Every page is a *full* payload (the rows changed),
-        // and a 50-page walk of a 5,000-track playlist sends ~67 MB of JSON through
-        // `webview.eval` if each one is announced. The final state is emitted after the loop.
         let mut last_emit: Option<std::time::Instant> = None;
         for _ in 0..MAX_PAGES {
             let page = match self.it.playlist_continuation(client, &token).await {
                 Ok(page) => page,
-                // A page that fails ends the walk — better a short queue than a stalled one.
                 Err(e) => {
                     tracing::warn!(error = %e, "playlist fill stopped early");
                     break;
                 }
             };
             if self.generation.load(Ordering::SeqCst) != gen {
-                return; // another queue owns the state now — don't touch it, don't persist
+                return;
             }
             if page.items.is_empty() {
-                break; // an empty page is the end, token or not
+                break;
             }
             let mut items = page.items;
-            // The rest of an added playlist belongs to the same block: same markers, same heading,
-            // and its order left alone (shuffle is about the playlist that's playing).
             if let Fill::Queued { from, block_id, next } = &fill {
                 for item in &mut items {
                     item.queued = *next;
@@ -2244,10 +1844,8 @@ impl AppState {
             {
                 let mut q = self.queue.lock().await;
                 append_page(&mut q, items, matches!(fill, Fill::Playing));
-                // An append can retarget a primed repeat-all wrap (index 0 → the new tail); drop
-                // the lookahead when it stops pointing at what plays next, same check as
-                // `insert_queued_song`. `append_page` leaves a still-valid slot alone, so the
-                // common case re-primes to a no-op instead of re-resolving on every page.
+                // An append can retarget a primed repeat-all wrap (index 0 → the new tail); drop the lookahead
+                // when it stops pointing at what plays next, same check as `insert_queued_song`.
                 let expected = next_index(q.items.len(), q.current, q.repeat);
                 if q.lookahead_loaded.is_some() && q.lookahead_loaded != expected {
                     q.lookahead_loaded = None;
@@ -2265,22 +1863,17 @@ impl AppState {
                 None => break,
             }
         }
-        // Persist/broadcast once at the end, not per page: the queue JSON grows with every page and
-        // nothing else reads it mid-walk.
         if pages > 0 {
             tracing::info!(pages, "playlist fill appended pages");
-            self.emit_queue().await; // whatever the throttle above held back
+            self.emit_queue().await;
             self.persist_queue().await;
             self.lt_broadcast_queue().await;
         }
     }
 
-    /// Play/pause toggle that also starts a *restored* (or exhausted) queue: if mpv has nothing
-    /// loaded but the queue is non-empty, load the current track (applying any resume position);
-    /// otherwise just toggle mpv. Keeps the UI's single play/pause button working after a restart.
     pub async fn resume_or_toggle(self: &std::sync::Arc<Self>) {
         if self.lt.is_guest().await {
-            return; // guest playback is host-driven
+            return;
         }
         if !self.player.has_loaded_media() {
             let (idx, has_items) = {
@@ -2295,9 +1888,6 @@ impl AppState {
         let _ = self.player.toggle();
     }
 
-    /// Deterministic MPRIS Play: resume if media is loaded, or start the restored/current queue
-    /// entry when mpv is idle. Unlike Toggle, receiving Play while already playing is a no-op.
-    /// This path uses the event-driven loaded-media mirror rather than synchronously querying mpv.
     pub async fn resume(self: &std::sync::Arc<Self>) {
         if self.lt.is_guest().await {
             return;
@@ -2315,10 +1905,9 @@ impl AppState {
         let _ = self.player.play();
     }
 
-    /// Jump to a specific queue index.
     pub async fn play_index(self: &std::sync::Arc<Self>, index: usize) {
         if self.lt.is_guest().await {
-            self.emit_guest_hint(); // guest playback is host-driven
+            self.emit_guest_hint();
             return;
         }
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -2328,7 +1917,7 @@ impl AppState {
                 return;
             }
             q.seek_to(index);
-            q.retried = None; // an explicit user retry gets a fresh one-shot stream retry
+            q.retried = None;
             q.spotify_retry_pending_generation = None;
             q.lookahead_loaded = None;
         }
@@ -2337,14 +1926,9 @@ impl AppState {
         }
     }
 
-    /// Advance the queue after a track ended (EOF) or died (load error). Don't assume mpv
-    /// gaplessly transitioned — ask it: if a lookahead was primed mpv is already playing the
-    /// next entry (just sync pointer + UI); if mpv went idle (lookahead absent/failed, or the
-    /// track errored on a single-entry playlist) load the next track explicitly, otherwise
-    /// playback silently stalls while the UI shows a phantom "now playing".
     pub async fn on_track_ended(self: &std::sync::Arc<Self>) {
         if self.lt.is_guest().await {
-            return; // the host drives track changes for guests; don't auto-advance locally
+            return;
         }
         // "Stop after current" is deliberately checked before queue mutation/autoplay. Enabling it
         // also clears mpv's primed lookahead, so EOF cannot race into the next URL before this event
@@ -2359,31 +1943,25 @@ impl AppState {
         }
         let (has_next, primed) = {
             let mut q = self.queue.lock().await;
-            // A track still waiting to be faded in was never given to mpv.
             let waiting = q.lookahead_data.take().is_some();
             match next_index(q.items.len(), q.current, q.repeat) {
                 Some(next) => {
                     let primed = q.lookahead_loaded == Some(next) && !waiting;
-                    q.seek_to(next); // repeat-all wraps to 0, which starts the played run over
+                    q.seek_to(next);
                     (true, primed)
                 }
                 None => (false, false),
             }
         };
         if !has_next {
-            // Try autoplay before declaring the queue dead (the early trigger usually already
-            // extended it; this is the fallback when that didn't land in time). Off the pump:
-            // spawn, and let the task either continue playback or do the pause bookkeeping —
-            // pausing here and un-pausing a second later would flicker every consumer (UI,
-            // MPRIS, Discord).
             let me = self.clone();
             tokio::spawn(async move {
                 let gen = me.generation.fetch_add(1, Ordering::SeqCst) + 1;
                 if me.extend_queue_radio(gen).await > 0 {
                     {
                         let mut q = me.queue.lock().await;
-                        q.current += 1; // the first appended track
-                        q.lookahead_loaded = None; // start_current's loadfile replaces mpv's playlist
+                        q.current += 1;
+                        q.lookahead_loaded = None;
                     }
                     if me.start_current(gen).await {
                         me.prime_lookahead(gen).await;
@@ -2400,18 +1978,9 @@ impl AppState {
             return;
         }
         if !primed || self.player.is_idle() {
-            // No gapless handoff happened. `is_idle` alone is not enough: right at EOF mpv can
-            // still report not-idle before it settles, and with nothing primed that would send us
-            // into the gapless branch below — a phantom "now playing" over a silent player. If we
-            // never primed this index, mpv cannot have advanced into it; load explicitly. Bump the
-            // generation so any in-flight lookahead resolve discards itself (double-enqueue).
+            // No gapless handoff happened.
             let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
             tracing::info!("no primed lookahead at track end — loading next explicitly");
-            // start_current's loadfile *replaces* mpv's playlist, so whatever was recorded here is
-            // gone either way — clear it like every other load path (play_index, on_track_failed,
-            // play_tracks) does. Left stale, the re-prime below can no-op as "already primed"
-            // against an entry mpv no longer holds, and the next track end finds nothing to
-            // advance into.
             self.queue.lock().await.lookahead_loaded = None;
             // Off the pump, like the gapless branch below: a failing resolve now backs off for
             // seconds, and position, pause and the next track-end would queue up behind it.
@@ -2423,11 +1992,9 @@ impl AppState {
             });
             return;
         }
-        // mpv already advanced into the primed lookahead. Sync pointer + UI, prime the next.
         self.advanced("gapless").await;
     }
 
-    /// The prepared track is playing now, so update the queue and everything else.
     async fn advanced(self: &std::sync::Arc<Self>, how: &str) {
         let gen = self.generation.load(Ordering::SeqCst);
         {
@@ -2439,11 +2006,8 @@ impl AppState {
                     tracing::warn!(error = %e, "applying lookahead loudness gain failed");
                 }
             }
-            // The primed entry is what's playing now — nothing is primed beyond it. (Also what
-            // lets a single-item repeat-all queue re-prime itself instead of "already primed".)
             q.lookahead_loaded = None;
             q.current_client = q.lookahead_client.take();
-            // New track is now playing → fresh history state (mirrors start_current).
             q.playback_ping = q.lookahead_playback_ping.take();
             q.cpn = innertube::generate_cpn();
             q.history_pinged = false;
@@ -2454,28 +2018,17 @@ impl AppState {
             self.refresh_rating(&item.video_id, gen);
         }
         self.emit_queue().await;
-        self.persist_queue().await; // index advanced without an explicit load → persist it
-                                    // Listen Together host: announce the gapless advance to the room.
+        self.persist_queue().await;
         self.lt_broadcast_current_track(0, true).await;
         tracing::info!(how, "advanced to next track");
-        // Prime off the pump, not on it. `prime_lookahead` resolves the next stream over the
-        // network, and this fn is awaited by the mpv event pump — blocking here stops mpv's events
-        // being drained for the length of a round-trip, which delays the new track's `duration`
-        // (its progress bar) and, worse, the *next* track-end. The generation guard inside already
-        // makes a superseded resolve discard itself, so it's safe to detach.
+        // Prime off the pump, not on it.
         let me = self.clone();
         tokio::spawn(async move {
             me.prime_lookahead(gen).await;
-            me.extend_queue_radio(gen).await; // autoplay early trigger (no-op unless tail is near)
+            me.extend_queue_radio(gen).await;
         });
     }
 
-    /// A track died at the player layer (dead/403 URL). If WEB_REMIX served it, record the failure
-    /// so the next resolve for this id bypasses WEB_REMIX (stream selection §2). Then retry the SAME
-    /// track once — the re-resolve now runs the direct-URL fallback clients, which is what makes
-    /// PoToken-enforced/niche videos playable — before giving up and advancing the queue.
-    /// Returns true when the track was retried (so the caller can skip the error toast).
-    /// A connection that breaks looks like the end of the song to mpv.
     pub async fn ended_early(&self) -> bool {
         let q = self.queue.lock().await;
         let streamed =
@@ -2488,7 +2041,6 @@ impl AppState {
             let q = self.queue.lock().await;
             let vid = q.items.get(q.current).map(|i| i.video_id.clone());
             let retried = vid.is_some() && vid == q.retried;
-            // The length is only known once the song itself has loaded.
             (vid, q.current_client.clone(), retried, q.duration > 0.0)
         };
         if let (Some(vid), Some(c)) = (video_id, client) {
@@ -2509,11 +2061,7 @@ impl AppState {
                 tracing::warn!(video_id = %vid, "WEB_REMIX stream failed after one retry — marking failed");
                 elsewhere = self.orchestrator.mark_web_remix_failed(&streamed).await;
             }
-            // Retry the same item once for URL failures, regardless of which client served it. A
-            // fallback URL can fail for the same network reason as WEB_REMIX or a cached URL. With
-            // WEB_REMIX just now marked, the resolve goes to another client: worth one more.
             if !already_retried || elsewhere {
-                // The connection broke in the middle of the song: go on from there.
                 let heard = self.current_position();
                 if started && heard > 3.0 {
                     *self.pending_seek.lock() = Some((vid.clone(), heard));
@@ -2521,11 +2069,10 @@ impl AppState {
                 {
                     let mut q = self.queue.lock().await;
                     q.retried = Some(vid.clone());
-                    q.lookahead_loaded = None; // start_current's loadfile replaces mpv's playlist
+                    q.lookahead_loaded = None;
                 }
                 tracing::info!(video_id = %vid, "retrying failed track via fallback clients");
                 let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-                // Off the pump, as in `on_track_ended`.
                 let me = self.clone();
                 tokio::spawn(async move {
                     if me.start_current(gen).await {
@@ -2539,16 +2086,11 @@ impl AppState {
         false
     }
 
-    /// Resolve + load the current track into mpv (replace). Returns false if resolve failed or the
-    /// request was superseded.
     async fn start_current(self: &std::sync::Arc<Self>, gen: u64) -> bool {
-        // Resolve the current track, auto-skipping any that no client can play (dead / region-locked
-        // videos — stream selection "no client could resolve") instead of stalling the queue on them.
-        // Bounded: each failure advances current by one, so the loop terminates at the queue tail.
         let mut network_retries = NetworkRetryBudget::default();
         let (mut item, data) = loop {
             if self.generation.load(Ordering::SeqCst) != gen {
-                return false; // user moved on
+                return false;
             }
             let Some(item) = self.current_item().await else { return false };
             *self.cut_off.lock() = None;
@@ -2562,10 +2104,7 @@ impl AppState {
                 return false;
             }
             let resolved = self.resolve(&item.video_id, item.is_upload).await;
-            // A resolve takes seconds; a skip during it bumps the generation. Re-check before
-            // acting on the result: an abandoned failure would otherwise move `current` under the
-            // track that's already playing and leave a stale error banner (nothing clears it, the
-            // new track's now-playing fired before the banner appeared).
+            // A resolve takes seconds; a skip during it bumps the generation.
             if self.generation.load(Ordering::SeqCst) != gen {
                 return false;
             }
@@ -2574,10 +2113,6 @@ impl AppState {
                     self.resolve_failures.store(0, Ordering::Relaxed);
                     break (item, d);
                 }
-                // A deleted local file is gone for good, so it leaves the queue outright rather
-                // than being skipped over — a row that can only ever fail again is noise. Every
-                // other failure is transient in principle (network, region, a cipher self-heal),
-                // so those keep their place.
                 Err(ResolveError::LocalMissing(_)) => {
                     network_retries.reset();
                     let exhausted = {
@@ -2587,9 +2122,6 @@ impl AppState {
                             q.items.remove(cur);
                         }
                         q.lookahead_loaded = None;
-                        // `current` now points at what followed it. When it was the tail, step
-                        // back onto the last surviving track: an index past the end leaves the
-                        // transport pointing at nothing, and Play does nothing at all.
                         let exhausted = q.current >= q.items.len();
                         if exhausted {
                             let last = q.items.len().saturating_sub(1);
@@ -2606,10 +2138,9 @@ impl AppState {
                     }
                 }
                 Err(e) => {
-                    // A provider stream that needs the user signed in is not "unavailable":
-                    // skipping past it row-by-row turns a whole Spotify queue into a storm of
-                    // "Skipped (unavailable)" toasts and hides the one action that fixes it.
-                    // Stop the queue on the spot and say what is actually wrong.
+                    // A provider stream that needs the user signed in is not "unavailable": skipping past it row-
+                    // by-row turns a whole Spotify queue into a storm of "Skipped (unavailable)" toasts and hides
+                    // the one action that fixes it.
                     if let ResolveError::SignInRequired(message) = &e {
                         tracing::warn!(video_id = item.video_id, message, "playback needs sign-in");
                         self.emit_error(&item.video_id, message);
@@ -2647,7 +2178,7 @@ impl AppState {
                             }
                             e => e.to_string(),
                         };
-                        self.emit_error(&item.video_id, &message); // nothing left to skip to
+                        self.emit_error(&item.video_id, &message);
                         return false;
                     }
                     // A YouTube IP ban makes every row fail. Back off and cap
@@ -2664,11 +2195,9 @@ impl AppState {
                     drop(q);
                     tokio::time::sleep(resolve_backoff(failures)).await;
                     if self.generation.load(Ordering::SeqCst) != gen {
-                        return false; // user moved on during the backoff
+                        return false;
                     }
                     let mut q = self.queue.lock().await;
-                    // A queue edit during the backoff does not bump the generation: re-check
-                    // under the lock, or a removed tail row sends `current` past the end.
                     if q.items.get(q.current).map(|i| i.video_id != item.video_id).unwrap_or(true) {
                         continue;
                     }
@@ -2687,11 +2216,8 @@ impl AppState {
             }
         };
         if self.generation.load(Ordering::SeqCst) != gen {
-            return false; // user moved on
+            return false;
         }
-        // Start where the user left off or dragged to, but only for the song that was meant.
-        // It is kept until the song gets there, so a load that fails and is tried again still
-        // starts at the right place.
         let seek = {
             let mut p = self.pending_seek.lock();
             *p = p.take().filter(|(vid, _)| *vid == item.video_id);
@@ -2710,9 +2236,6 @@ impl AppState {
             return false;
         }
         let _ = self.player.play();
-        // Items played from cards/radio can arrive without a duration; the player response knows
-        // the exact length of the cut we stream. Backfill before emitting — lyrics matching keys
-        // on it (a wrong-cut LRCLIB match plays lyrics seconds off the audio).
         backfill_metadata(
             &mut item,
             data.duration.as_deref(),
@@ -2723,15 +2246,12 @@ impl AppState {
         {
             let mut q = self.queue.lock().await;
             q.current_client = Some(data.stream_client.clone());
-            // Fresh play → fresh history state (write API §registerPlayback).
             q.playback_ping = data.playback_ping.clone();
             q.cpn = innertube::generate_cpn();
             q.history_pinged = false;
             q.duration = 0.0;
             let cur = q.current;
             if let Some(qi) = q.items.get_mut(cur) {
-                // Same repair on the queue's own copy: it's what the queue panel renders, what
-                // `persist_queue` saves, and what `record_play` writes into On Repeat.
                 if qi.video_id == item.video_id {
                     backfill_metadata(
                         qi,
@@ -2744,37 +2264,24 @@ impl AppState {
             }
         }
         if self.pipes(&item.video_id) {
-            // mpv can't measure a FIFO's length, so seed the duration from the queue item and push
-            // it exactly like `on_duration` would (mpv's own `duration` events are ignored while a
-            // Spotify track plays).
             self.seed_spotify_duration(&item).await;
         } else {
-            // Any non-Spotify track means the previous Spotify stream (if any) is finished: drop
-            // its handle and stop its watcher. `resolve` already replaced it for a Spotify track.
             self.drop_spotify_stream();
         }
         self.emit_now_playing(&item, &data.stream_client);
-        // Search/autoplay/restored rows often carry no live likeStatus. Refresh the playing track
-        // asynchronously without delaying audio start.
         self.refresh_rating(&item.video_id, gen);
         // We just told mpv to play, but its `pause` flag was already `false`, so no property event
-        // will announce it (see `Player::is_playing`). Say so ourselves — otherwise MPRIS and
-        // Discord never learn the track started. After `emit_now_playing`, so the new track is the
-        // current one before anything renders it as playing.
+        // will announce it (see `Player::is_playing`). Say so ourselves — otherwise MPRIS and Discord
+        // never learn the track started.
         self.media_set_playing(true);
         self.emit_queue().await;
         self.persist_queue().await;
-        // Listen Together host: announce the new track (fresh play → position 0, playing).
         self.lt_broadcast_current_track(0, true).await;
-        // Autoplay early trigger: extend the queue while the tail still plays, so the gapless
-        // lookahead can prime into the continuation. The near-tail guard inside makes this a
-        // no-op for almost every track start. Detached — never on the caller's path.
         let me = self.clone();
         tokio::spawn(async move { me.extend_queue_radio(gen).await });
         true
     }
 
-    /// Moves on to the next song of the queue that is on this computer, if there is one.
     async fn skip_to_offline_song(&self) -> bool {
         {
             let mut q = self.queue.lock().await;
@@ -2788,25 +2295,17 @@ impl AppState {
         true
     }
 
-    /// Resolve the next queue item and append it to mpv for a gapless transition.
-    ///
-    /// An upcoming track no client can resolve is skipped *here*, while the current track is
-    /// still playing — deferring it to the track boundary pauses playback while the whole client
-    /// waterfall fails again on the event pump (and used to wedge until a manual skip).
-    /// Note: at most 3 removals per prime so a network outage can't eat the whole queue.
     async fn prime_lookahead(self: &std::sync::Arc<Self>, gen: u64) {
         for _ in 0..3 {
             let next_idx = {
                 let q = self.queue.lock().await;
-                // Repeat-one primes nothing: mpv loops the file itself (next_index → None).
                 let Some(next) = next_index(q.items.len(), q.current, q.repeat) else { return };
                 if q.lookahead_loaded == Some(next) {
-                    return; // already primed
+                    return;
                 }
-                // A Spotify track streams through one per-client FIFO: resolving a Spotify *next*
-                // would start a second librespot decode into it (corrupting the current track), and
-                // a FIFO can't be gaplessly appended to a URL either. When either side of the
-                // boundary is Spotify, don't prime — `on_track_ended` loads across it explicitly.
+                // A Spotify track streams through one per-client FIFO: resolving a Spotify *next* would start
+                // a second librespot decode into it (corrupting the current track), and a FIFO can't be
+                // gaplessly appended to a URL either.
                 let boundary_spotify = [q.current, next]
                     .iter()
                     .any(|&i| q.items.get(i).is_some_and(|it| self.pipes(&it.video_id)));
@@ -2822,7 +2321,6 @@ impl AppState {
                     None => return,
                 }
             };
-            // What can be played then is found out when it is needed.
             if !self.online() && !self.plays_offline(&next_video) {
                 return;
             }
@@ -2866,7 +2364,6 @@ impl AppState {
                     if !same {
                         return;
                     }
-                    // Box::pin: remove_from_queue can itself re-prime (async recursion).
                     Box::pin(self.take_from_queue(next_idx, false)).await;
                     self.emit_skip(&next_title);
                 }
@@ -2874,7 +2371,6 @@ impl AppState {
         }
     }
 
-    /// Second half of [`Self::prime_lookahead`]: hand the resolved stream to mpv and record it.
     async fn enqueue_lookahead(
         self: &std::sync::Arc<Self>,
         gen: u64,
@@ -2885,7 +2381,6 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return;
         }
-        // In a Listen Together room everyone has to change songs at the same moment.
         let in_room = self.lt.is_host().await || self.lt.is_guest().await;
         let mut q = self.queue.lock().await;
         // The queue can change under a resolve (a guest add inserts at current+1) — enqueueing
@@ -2894,13 +2389,7 @@ impl AppState {
             tracing::debug!(index = next_idx, "queue changed during lookahead resolve — dropped");
             return;
         }
-        // Another prime already claimed this slot while we resolved. Two run concurrently at the
-        // autoplay trigger point — `start_current` spawns `extend_queue_radio` (which primes after
-        // extending) and its caller primes right after, both on the same generation, so the
-        // pre-resolve "already primed" check in `prime_lookahead` can't see the other one. Appending
-        // again leaves a *duplicate* entry in mpv's playlist, and since the queue advances one index
-        // per end-file, that offsets mpv from `current` for the rest of the session: the dup replays
-        // while the UI shows the track after it.
+        // Another prime already claimed this slot while we resolved.
         if q.lookahead_loaded == Some(next_idx) {
             tracing::debug!(
                 index = next_idx,
@@ -2912,7 +2401,6 @@ impl AppState {
         // current track already set. Just append the URL.
         let title =
             q.items.get(next_idx).map(|i| media_title(&i.title, &i.artists)).unwrap_or_default();
-        // An album played in order keeps its own transitions.
         let album = |i: usize| q.items.get(i).and_then(|i| i.album_id.clone());
         let in_order = next_idx == q.current + 1 && q.shuffle_orig.is_none();
         let one_album =
@@ -2929,8 +2417,6 @@ impl AppState {
         q.lookahead_client = Some(data.stream_client.clone());
         q.lookahead_gain = Some(loudness_gain(data.loudness_db));
         q.lookahead_playback_ping = data.playback_ping.clone();
-        // Same backfill as start_current: a gapless advance emits this item straight from the
-        // queue, so the repair has to land before it becomes the current track.
         if let Some(qi) = q.items.get_mut(next_idx) {
             backfill_metadata(
                 qi,
@@ -2948,18 +2434,12 @@ impl AppState {
         q.items.get(q.current).cloned()
     }
 
-    // --- events (UI state contract) ----------------------------------------------------
-
-    /// Everything the `now-playing` event carries. Shared with [`Self::playback_snapshot`] so a
-    /// window that asks for the current track can't be told a different shape than one that
-    /// listened for it.
     fn now_playing_json(&self, item: &SongItem, stream_client: &str) -> serde_json::Value {
         let mut now = serde_json::json!({
             "videoId": item.video_id,
             "title": item.title,
             "artists": item.artists,
             "artistId": item.artist_id,
-            // Per-artist links, so a collab in the player bar navigates like it does in a row.
             "artistRuns": item.artist_runs,
             "thumbnail": item.thumbnail,
             "duration": item.duration,
@@ -2970,8 +2450,6 @@ impl AppState {
                 item.rating
             },
         });
-        // SoundCloud tracks carry a "plays · likes · genre" meta line the player bar and Now
-        // Playing card render; splice in whatever `resolve` remembered for this id.
         if crate::spotify::is_sc_id(&item.video_id) {
             if let Some(meta) = self.sc_meta.lock().get(&item.video_id).cloned() {
                 let obj = now.as_object_mut().expect("json object");
@@ -2989,9 +2467,6 @@ impl AppState {
         now
     }
 
-    /// Remember a SoundCloud track's play/like/genre counts (pre-formatted) so the now-playing
-    /// snapshot can render its meta line. Bounded: cleared past a few hundred entries so a long
-    /// session can't grow it without limit.
     fn remember_sc_meta(&self, video_id: &str, track: &duskytunes_soundcloud::Track) {
         let mut map = self.sc_meta.lock();
         if map.len() > 512 {
@@ -3007,9 +2482,6 @@ impl AppState {
         );
     }
 
-    /// What a window that opened mid-playback missed. Events are fire-and-forget, so the mini
-    /// player (a second webview, created long after the track started) and the main window on a
-    /// cold start both have to ask once instead of guessing.
     pub async fn playback_snapshot(&self) -> serde_json::Value {
         let (duration, item) = {
             let q = self.queue.lock().await;
@@ -3072,13 +2544,11 @@ impl AppState {
         });
     }
 
-    /// The queue's copy of a track (the heart rates what is playing or queued).
     pub async fn queue_item(&self, video_id: &str) -> Option<SongItem> {
         let q = self.queue.lock().await;
         q.items.iter().find(|i| i.video_id == video_id).cloned()
     }
 
-    /// Whether the device's Liked Songs holds a track.
     pub fn liked_locally(&self, video_id: &str) -> bool {
         self.db
             .local_playlist_track_json(LIKED_SONGS_ID)
@@ -3087,8 +2557,6 @@ impl AppState {
             .any(|s| s.video_id == video_id)
     }
 
-    /// Like or unlike into the device's Liked Songs and reflect it on every queue row, so the
-    /// heart, the now-playing snapshot and the library agree without a network round trip.
     pub async fn rate_locally(&self, video_id: &str, like: bool) -> Result<(), String> {
         if like {
             let item = self
@@ -3124,11 +2592,7 @@ impl AppState {
     fn emit_now_playing(&self, item: &SongItem, stream_client: &str) {
         self.emit("now-playing", self.now_playing_json(item, stream_client));
         self.emit("playback-state", "playing");
-        // Push the same metadata to the OS media widget (fail-soft policy) and Discord.
         if let Some(m) = &self.media {
-            // MPRIS/SMTC want a URL; a local track's artwork is a path, so hand it a file:// one.
-            // Scheme, not leading slash: a Windows cover path is `C:\...`, and SMTC drops the whole
-            // metadata update (cover included) when the thumbnail URI won't parse.
             let cover = item.thumbnail.as_ref().map(|t| {
                 if t.contains("://") {
                     t.clone()
@@ -3148,16 +2612,9 @@ impl AppState {
         if !crate::radio::is_radio_id(&item.video_id) {
             self.lastfm.set_track(item);
         }
-        // New track ⇒ let the next position tick through immediately instead of waiting out the
-        // ~1s throttle, so a restored seek position (and the play-state self-heal) lands at once.
         self.last_media_push.store(0, Ordering::Relaxed);
     }
 
-    /// Push play/pause state + the current position to the OS media controls (fail-soft policy) and
-    /// Discord. The single choke point for play/pause, so both stay in step with mpv. Discord gets
-    /// the flag only — its position flows exclusively through the ticks, so a stale
-    /// `current_position()` here (the last tick can predate a track change) can't poison its
-    /// timeline.
     pub fn media_set_playing(&self, playing: bool) {
         self.is_playing.store(playing, Ordering::Relaxed);
         if let Some(m) = &self.media {
@@ -3168,8 +2625,6 @@ impl AppState {
         }
     }
 
-    /// Toggle Discord presence at runtime (the `discord_rpc` setting). Turning it off clears the
-    /// presence and closes the socket; turning it on re-pushes the current track.
     pub fn set_discord_enabled(&self, on: bool) {
         if let Some(d) = &self.discord {
             d.set_enabled(on);
@@ -3200,47 +2655,29 @@ impl AppState {
         self.low_resource_mode.load(Ordering::Acquire)
     }
 
-    /// Explicit Quit teardown. Close-to-tray deliberately does NOT use this: a paused loaded track
-    /// must remain resumable from MPRIS/QS while the window is hibernated.
     pub async fn shutdown_for_quit(&self) {
         self.flush_position();
         let _ = self.player.stop();
-        // Tear down any live Spotify stream + its watcher; nothing resumes librespot after Quit.
         self.drop_spotify_stream();
         self.is_playing.store(false, Ordering::Release);
 
-        // The user-facing media island is the first thing Quit must remove. MediaHandle::shutdown
-        // returns only after the platform controls object has been dropped, so DBus/SMTC cannot
-        // outlive an explicit quit while slower best-effort integrations finish their cleanup.
         if let Some(m) = &self.media {
             m.shutdown();
         }
         if let Some(d) = &self.discord {
             d.shutdown();
         }
-        // Leaving a Listen Together room is courtesy, not permission to exit. A wedged session
-        // mutex/socket must never turn Quit into a multi-second hang.
         let _ = tokio::time::timeout(std::time::Duration::from_millis(500), self.lt.leave()).await;
     }
 
-    /// Latest mpv position (secs) — for OS scrubber updates + relative media-key seeks.
     pub fn current_position(&self) -> f64 {
         f64::from_bits(self.latest_position.load(Ordering::Relaxed))
     }
 
-    /// Cheap authoritative play-state mirror for background lifecycle decisions.
     pub fn is_playing(&self) -> bool {
         self.is_playing.load(Ordering::Relaxed)
     }
 
-    /// Whether mpv still owns a loaded track that can be resumed without rebuilding playback.
-    /// A paused track is therefore a live background session even though `is_playing()` is false.
-    pub fn has_resumable_session(&self) -> bool {
-        self.player.has_loaded_media()
-    }
-
-    /// Advance/rewind the queue (OS "next"/"previous" keys + the UI's skip buttons). `play_index`
-    /// itself no-ops for guests.
     pub async fn next_in_queue(self: &std::sync::Arc<Self>) {
         let i = {
             let q = self.queue.lock().await;
@@ -3251,10 +2688,6 @@ impl AppState {
         };
         match i {
             Some(i) => self.play_index(i).await,
-            // Repeat off at the tail. Autoplay tops the queue up asynchronously (on track start /
-            // track end), so the continuation may simply not have landed yet — fetch it now rather
-            // than leaving Skip a dead button. Still a no-op when autoplay is off, when the user is
-            // a guest, or when the radio returns nothing: there genuinely is no next track then.
             None => {
                 let gen = self.generation.load(Ordering::SeqCst);
                 if self.extend_queue_radio(gen).await > 0 {
@@ -3270,14 +2703,6 @@ impl AppState {
         self.play_index(i).await;
     }
 
-    /// Tell the UI the queue changed.
-    ///
-    /// A Tauri event is delivered by inlining its JSON into a JavaScript source string and
-    /// `eval`ing it in every listening webview, so the payload is *parsed as source*: 2.6 MB and
-    /// ~26 ms for a 5,000-track queue, twice over with the mini player open. The play pointer
-    /// moving is by far the most common reason this is called and it does not need the rows at
-    /// all, so when the track list is unchanged this sends a few hundred bytes instead. The UI
-    /// keeps the array it already holds (`player.svelte.ts`, `onQueueIndex`).
     async fn emit_queue(&self) {
         let q = self.queue.lock().await;
         let fingerprint = queue_fingerprint(&q.items);
@@ -3290,8 +2715,6 @@ impl AppState {
                 "shuffle": q.shuffle_orig.is_some(),
                 "repeat": q.repeat,
                 "sourceName": &q.source_name,
-                // The playing row, so `start_current`'s duration/artists backfill still reaches
-                // the panel without shipping the other 4,999 rows to carry it.
                 "current": q.items.get(q.current),
             })
         } else {
@@ -3312,7 +2735,6 @@ impl AppState {
         self.emit("playback-error", serde_json::json!({ "videoId": video_id, "message": message }));
     }
 
-    /// Guest tried a host-only playback action — explain instead of silently ignoring.
     fn emit_guest_hint(&self) {
         self.emit(
             "playback-notice",
@@ -3320,14 +2742,11 @@ impl AppState {
         );
     }
 
-    /// A transient toast. Same channel as [`Self::emit_skip`], for messages that phrase themselves.
     fn emit_notice(&self, message: &str) {
         tracing::info!(message, "playback notice");
         self.emit("playback-notice", serde_json::json!({ "message": message }));
     }
 
-    /// A track was auto-skipped because no client could resolve it — a transient toast, not the
-    /// persistent error banner: the queue keeps playing, so this shouldn't read as a failure.
     fn emit_skip(&self, title: &str) {
         tracing::warn!(title, "skipping unplayable track");
         self.emit(
@@ -3348,20 +2767,13 @@ impl AppState {
         })
     }
 
-    /// Record the newest mpv position with no allocation, lock or I/O. The player can emit
-    /// time-pos much faster than the UI needs; the event pump calls this for every raw sample and
-    /// runs [`Self::on_position`] only at its throttled cadence. Pause/seek flushes therefore still
-    /// use the exact latest sample without making every mpv tick hit SQLite/Discord/queue locks.
+    /// Record the newest mpv position with no allocation, lock or I/O.
     pub fn note_position_sample(&self, pos: f64) {
         if pos.is_finite() {
             self.latest_position.store(pos.to_bits(), Ordering::Relaxed);
         }
     }
 
-    /// A position tick from mpv. Once the current track passes the play threshold (write API
-    /// §registerPlayback) this counts the play locally (the On Repeat playlist) and fires the
-    /// watch-history ping, latched to happen exactly once per play. The ping is additionally
-    /// gated on the `enable_history` setting + being logged in. Best-effort (errors logged).
     pub async fn on_position(self: &std::sync::Arc<Self>, pos: f64) {
         {
             let mut p = self.pending_seek.lock();
@@ -3386,7 +2798,6 @@ impl AppState {
             if q.history_pinged {
                 None
             } else {
-                // Threshold: halfway, capped at 30s (default 30s until mpv reports duration).
                 let threshold = if q.duration > 1.0 { (q.duration / 2.0).min(30.0) } else { 30.0 };
                 if pos >= threshold {
                     q.history_pinged = true;
@@ -3399,15 +2810,6 @@ impl AppState {
         let Some((ping, cpn, played)) = crossed else { return };
         let played_id = played.as_ref().map(|i| i.video_id.clone());
 
-        // Local play count, on the same threshold. Deliberately not gated on `enable_history` or
-        // sign-in: that setting is about registering plays with YouTube, while this never leaves
-        // the machine and has to work signed out.
-        // Note: resuming a restored track from past the threshold counts it a second time (the
-        // watch-history ping has always done the same). One extra count per launch, for one song,
-        // against a month of plays. If it ever skews the list, pass the `pending_seek` offset into
-        // the latch and skip the record when the play didn't start near zero.
-        // Local files don't count: On Repeat is the only thing built from this table, and it's a
-        // YouTube Music playlist — a row pointing at a path on this disk doesn't belong in it.
         if let Some(item) = played.filter(|i| {
             !crate::local::is_local_song(&i.video_id)
                 && !crate::radio::is_radio_id(&i.video_id)
@@ -3424,7 +2826,6 @@ impl AppState {
         }
         let saved = played_id.as_deref().filter(|id| self.saved.has(id) && self.online());
         let ping = match (ping, saved) {
-            // Nobody asked YouTube for this song, but it still belongs in the history.
             (None, Some(id)) => self.orchestrator.history_ping(id).await,
             (ping, _) => ping,
         };
@@ -3447,7 +2848,6 @@ impl AppState {
         });
     }
 
-    /// Starts the next song over this one when it is close to the end. Returns true if it did.
     async fn fade_over(self: &std::sync::Arc<Self>, pos: f64) -> bool {
         let secs = self.crossfade.load(Ordering::Relaxed) as f64;
         if secs <= 0.0 || self.stop_after_current.load(Ordering::SeqCst) {
@@ -3458,8 +2858,6 @@ impl AppState {
             let speed = self.audio_fx().speed.max(0.25);
             let left = (q.duration - pos) / speed;
             let next = next_index(q.items.len(), q.current, q.repeat);
-            // Very short songs have no room for a crossfade, and at the very end mpv reports it
-            // itself.
             if q.lookahead_data.is_none()
                 || next.is_none()
                 || q.lookahead_loaded != next
@@ -3471,8 +2869,6 @@ impl AppState {
             let (Some(data), Some(next)) = (q.lookahead_data.take(), next) else { return false };
             let title =
                 q.items.get(next).map(|i| media_title(&i.title, &i.artists)).unwrap_or_default();
-            // Nothing is prepared from here on. If this fails, the next song loads normally when
-            // this one ends.
             q.lookahead_loaded = None;
             if let Err(e) = self.player.crossfade(
                 &data.stream_url,
@@ -3485,14 +2881,13 @@ impl AppState {
                 tracing::warn!(error = %e, "crossfade failed");
                 return false;
             }
-            q.lookahead_gain = None; // the new deck has it already
+            q.lookahead_gain = None;
             q.seek_to(next);
         }
         self.advanced("crossfade").await;
         true
     }
 
-    /// Seconds two songs overlap (0 turns it off), from the `crossfade` setting.
     pub async fn set_crossfade(self: &std::sync::Arc<Self>, value: &str) {
         let secs = crossfade_secs(Some(value));
         let was = self.crossfade.swap(secs, Ordering::Relaxed);
@@ -3502,7 +2897,6 @@ impl AppState {
         if secs == 0 {
             self.player.drop_spare();
         }
-        // Prime the next track the other way.
         {
             let mut q = self.queue.lock().await;
             q.lookahead_loaded = None;
@@ -3513,7 +2907,6 @@ impl AppState {
         tokio::spawn(async move { me.prime_lookahead(gen).await });
     }
 
-    /// Pause the music `minutes` from now, fading it out first. `None` calls the timer off.
     pub fn set_sleep_timer(self: &std::sync::Arc<Self>, minutes: Option<u64>) {
         const FADE_MS: u64 = 20_000;
         let turn = self.sleep_turn.fetch_add(1, Ordering::SeqCst) + 1;
@@ -3529,7 +2922,6 @@ impl AppState {
         tokio::spawn(async move {
             let mine = || me.sleep_turn.load(Ordering::SeqCst) == turn;
             let nap = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
-            // Uses the real clock, which keeps running while the computer sleeps.
             while mine() && now() + FADE_MS < until {
                 nap((until - FADE_MS - now().min(until - FADE_MS)).clamp(100, 30_000)).await;
             }
@@ -3557,7 +2949,6 @@ impl AppState {
         }
     }
 
-    /// Latest mpv-reported track duration (secs), feeding the history-ping threshold + OS scrubber.
     pub async fn on_duration(&self, secs: f64) {
         if !(secs.is_finite() && secs > 0.0) {
             return;
@@ -3581,8 +2972,6 @@ impl AppState {
         self.lastfm.set_duration(secs);
     }
 
-    /// Seed a Spotify track's duration from its queue item (`m:ss`) and push it to the OS controls,
-    /// Discord and Last.fm exactly as [`Self::on_duration`] would — mpv can't measure the FIFO.
     async fn seed_spotify_duration(&self, item: &SongItem) {
         let secs = parse_duration_ms(item.duration.as_deref()) as f64 / 1000.0;
         if secs <= 0.0 {
@@ -3598,8 +2987,6 @@ impl AppState {
         self.lastfm.set_duration(secs);
     }
 
-    /// Drop the live Spotify stream, if any, aborting its event watcher. A no-op when nothing is
-    /// streaming.
     fn drop_spotify_stream(&self) {
         if let Some(prev) = self.spotify_stream.lock().take() {
             prev.watcher.abort();
@@ -3608,11 +2995,7 @@ impl AppState {
 
     /// Watch one Spotify stream's librespot events on its own task. mpv drives ordinary playback
     /// (position/pause/seek within its cache, and end-of-track via the FIFO closing → mpv EOF →
-    /// `on_track_ended`). Polling the handle is what closes the FIFO once librespot has decoded
-    /// the whole track, so this task must run for the stream's lifetime; beyond that it only
-    /// catches what mpv can't see: a track that never becomes available (the FIFO simply never
-    /// fills). Owns the [`StreamHandle`]; aborted by [`Self::drop_spotify_stream`] / a replacing
-    /// `resolve`.
+    /// `on_track_ended`).
     async fn watch_spotify_stream(
         self: std::sync::Arc<Self>,
         video_id: String,
@@ -3630,13 +3013,6 @@ impl AppState {
         }
     }
 
-    /// A Spotify track reported Unavailable. Unless Spotify refused its key outright, let librespot
-    /// reconnect and ask once more; after that the song plays from YouTube Music. Guarded so a stale
-    /// watcher (the user already moved on) does nothing.
-    ///
-    /// Returns a boxed future on purpose: `resolve` spawns the watcher that reaches back into
-    /// `start_current` → `resolve`. An explicit `dyn Future + Send` return type gives that mutual
-    /// recursion a concrete type and stops the `Send`-inference cycle.
     fn replace_unavailable_spotify<'a>(
         self: &'a Arc<Self>,
         video_id: &'a str,
@@ -3647,7 +3023,7 @@ impl AppState {
             let again = {
                 let mut q = self.queue.lock().await;
                 if q.items.get(q.current).map(|i| i.video_id != video_id).unwrap_or(true) {
-                    return; // superseded — a newer track is current
+                    return;
                 }
                 let again = !denied && q.retried.as_deref() != Some(video_id);
                 if again {
@@ -3715,8 +3091,6 @@ impl AppState {
                 if started {
                     me.prime_lookahead(gen).await;
                 } else if me.generation.load(Ordering::SeqCst) == gen {
-                    // Nothing else can play. Close the pipe that will never fill and act as if the
-                    // queue had ended. `start_current` already told the user why.
                     let _ = me.player.stop();
                     me.drop_spotify_stream();
                     me.emit("playback-state", "paused");
@@ -3727,23 +3101,14 @@ impl AppState {
         })
     }
 
-    /// Watch-history ping enabled? Default on; only an explicit `"false"` disables it.
     fn history_enabled(&self) -> bool {
         self.db.get_setting("enable_history").map(|v| v != "false").unwrap_or(true)
     }
 
-    /// Autoplay enabled? Default on; only an explicit `"false"` disables it (mirrors
-    /// `history_enabled`).
     fn autoplay_enabled(&self) -> bool {
         self.db.get_setting("autoplay").map(|v| v != "false").unwrap_or(true)
     }
 
-    /// Extend the queue with radio continuation when it's nearly out (autoplay). Returns how many
-    /// tracks were appended. Guards: setting on, repeat Off, not a guest, tail near (last two
-    /// tracks), generation unchanged across the network call. Continuation matches where the queue
-    /// came from: playlist/album radio (`radio_seed`) or song radio seeded from the last track.
-    /// Dedupes against the entire current queue; caps at `AUTOPLAY_BATCH` per hop. When the radio
-    /// returns nothing new, playback later stops exactly as pre-autoplay (no retry loop).
     async fn extend_queue_radio(self: &std::sync::Arc<Self>, gen: u64) -> usize {
         const AUTOPLAY_BATCH: usize = 20;
         if !self.autoplay_enabled() || self.lt.is_guest().await {
@@ -3756,19 +3121,16 @@ impl AppState {
         let (source, existing) = {
             let q = self.queue.lock().await;
             if q.repeat != RepeatMode::Off {
-                return 0; // the queue never exhausts under repeat
+                return 0;
             }
             if q.items.len().saturating_sub(q.current) > 2 {
-                return 0; // tail not near yet
+                return 0;
             }
             let Some(last) = q.items.last() else { return 0 };
             let existing: HashSet<String> = q.items.iter().map(|i| i.video_id.clone()).collect();
-            // A SoundCloud tail continues via the track's own related feed, not YouTube radio.
             if let Some(id) = crate::spotify::sc_track_id(&last.video_id) {
                 (AutoplaySource::Soundcloud { id }, existing)
             } else {
-                // Nothing to continue from when the queue ends on a local file, a live-radio
-                // stream, or a Spotify track: none is a YouTube videoId a radio can seed from.
                 if q.radio_seed.is_none()
                     && (crate::local::is_local_song(&last.video_id)
                         || crate::radio::is_radio_id(&last.video_id)
@@ -3786,9 +3148,6 @@ impl AppState {
                 )
             }
         };
-        // Snapshot → network → re-lock, same discipline as `prime_lookahead`; the generation
-        // check below is what makes it safe. A track added *during* the fetch could theoretically
-        // duplicate — accepted (a radio repeats occasionally too).
         let fresh: Vec<SongItem> = match &source {
             AutoplaySource::Radio { last_video, seed } => {
                 let Some(client) = self.clients.get(innertube::METADATA_CLIENT) else { return 0 };
@@ -3809,7 +3168,7 @@ impl AppState {
             },
         };
         if self.generation.load(Ordering::SeqCst) != gen {
-            return 0; // user moved on while we fetched
+            return 0;
         }
         let added = {
             let mut q = self.queue.lock().await;
@@ -3820,22 +3179,11 @@ impl AppState {
             self.emit_queue().await;
             self.persist_queue().await;
             self.lt_broadcast_queue().await;
-            // Appending at the tail never touches a primed lookahead slot; this covers the
-            // "current was last, nothing was primed" case.
             self.prime_lookahead(gen).await;
         }
         added
     }
 
-    /// Persist the queue so a restart can restore it losslessly (UI state §state). Called
-    /// whenever the queue changes or advances.
-    ///
-    /// The blob is 526 bytes per track (measured), so a 5,000-track queue is a ~2.6 MB
-    /// synchronous write, and the advance path calls this on every single track. On an advance
-    /// the rows are identical and only the pointer moved, so that case writes ~40 bytes to
-    /// `queue_index` instead. `queue_index` is written every time, blob or not, and carries the
-    /// fingerprint of the rows it was true for, so `restore_queue` can tell a fresher pointer from
-    /// one left over from a different item list.
     async fn persist_queue(&self) {
         let (index_json, blob) = {
             let q = self.queue.lock().await;
@@ -3844,10 +3192,9 @@ impl AppState {
                 "current": q.current,
                 "playedFrom": q.played_from,
                 "repeat": q.repeat,
-                // Which item list these numbers were true for. `queue_json` and `queue_index` are
-                // two separate writes, so a kill between them, or two `persist_queue` calls
-                // landing out of order, can pair a pointer with rows it was never valid for.
-                // `restore_queue` checks this before trusting any of it.
+                // Which item list these numbers were true for. `queue_json` and `queue_index` are two separate
+                // writes, so a kill between them, or two `persist_queue` calls landing out of order, can pair
+                // a pointer with rows it was never valid for.
                 "fp": fingerprint.to_string(),
             })
             .to_string();
@@ -3875,9 +3222,6 @@ impl AppState {
         self.db.set_setting("queue_index", &index_json);
     }
 
-    /// Restore the last session's queue on startup — paused, not autoplaying (UI state). The
-    /// saved position is applied when the user first hits play (see `start_current`). Emits
-    /// `queue-changed` + `now-playing` so the UI shows the restored track.
     pub async fn restore_queue(self: &std::sync::Arc<Self>) {
         let Some(json) = self.db.get_setting("queue_json") else { return };
         let Ok(saved) = serde_json::from_str::<serde_json::Value>(&json) else { return };
@@ -3888,14 +3232,13 @@ impl AppState {
         if items.is_empty() {
             return;
         }
-        let mut current = (saved.get("current").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+        let mut current = (saved.get("current").and_then(serde_json::Value::as_u64).unwrap_or(0)
+            as usize)
             .min(items.len() - 1);
-        // Absent in blobs written before "Previously played" existed: those restore with an empty
-        // played run rather than claiming the whole prefix was heard.
         let mut played_from =
-            (saved.get("playedFrom").and_then(|v| v.as_u64()).unwrap_or(current as u64) as usize)
+            (saved.get("playedFrom").and_then(serde_json::Value::as_u64).unwrap_or(current as u64)
+                as usize)
                 .min(current);
-        // Shuffle/repeat ride the same blob; read tolerantly — old blobs lack them.
         let mut repeat: RepeatMode = saved
             .get("repeat")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -3906,17 +3249,7 @@ impl AppState {
             saved.get("radioSeed").and_then(|v| v.as_str()).map(str::to_owned);
         let source_name: Option<String> =
             saved.get("sourceName").and_then(|v| v.as_str()).map(str::to_owned);
-        let radio = saved.get("radio").and_then(|v| v.as_bool()).unwrap_or(false);
-        // `queue_index` is rewritten on every persist while `queue_json` is only rewritten when
-        // the rows change, so on an advance it is the fresher of the two. But the two are separate
-        // writes: a kill between them, or two `persist_queue` calls landing out of order (a
-        // background playlist fill racing a track advance), can leave a `queue_index` on disk that
-        // was computed against a different item list than the one in `queue_json` now. Trusting it
-        // blindly would pair a pointer with rows it was never valid for and `.min(items.len() - 1)`
-        // would turn that into a plausible-looking wrong track instead of anything visible. The
-        // `fp` stamp is what the index was true for; only apply it when it still matches what we
-        // just parsed. A mismatch (or a database written before the stamp existed) falls back to
-        // the blob's own current/playedFrom/repeat, which is exactly today's behaviour.
+        let radio = saved.get("radio").and_then(serde_json::Value::as_bool).unwrap_or(false);
         let items_fp = queue_fingerprint(&items).to_string();
         if let Some(idx) = self
             .db
@@ -3924,10 +3257,10 @@ impl AppState {
             .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
             .filter(|idx| idx.get("fp").and_then(|v| v.as_str()) == Some(items_fp.as_str()))
         {
-            if let Some(c) = idx.get("current").and_then(|v| v.as_u64()) {
+            if let Some(c) = idx.get("current").and_then(serde_json::Value::as_u64) {
                 current = (c as usize).min(items.len() - 1);
             }
-            if let Some(p) = idx.get("playedFrom").and_then(|v| v.as_u64()) {
+            if let Some(p) = idx.get("playedFrom").and_then(serde_json::Value::as_u64) {
                 played_from = (p as usize).min(current);
             }
             if let Some(r) = idx.get("repeat").and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -3955,10 +3288,7 @@ impl AppState {
             let _ = self.player.set_loop_file(true);
         }
         if let Some(item) = self.current_item().await {
-            // Restored, not playing — announce the track but leave playback paused. Declare the
-            // paused state *first*: mpv reports `pause: false` while idle at boot, so a track
-            // announced before this would briefly look like it was playing (and put a presence card
-            // up for a song nobody started).
+            // Restored, not playing — announce the track but leave playback paused.
             self.media_set_playing(false);
             self.emit_now_playing(&item, "restored");
             self.refresh_rating(&item.video_id, self.generation.load(Ordering::SeqCst));
@@ -3967,8 +3297,6 @@ impl AppState {
         self.emit_queue().await;
     }
 
-    /// Throttled position persistence for resume-on-restart. Records the latest position always
-    /// (for a precise flush on pause) and writes it to the DB at most every 5s.
     fn record_position(&self, pos: f64) {
         self.latest_position.store(pos.to_bits(), Ordering::Relaxed);
         let now = now_secs() as u64;
@@ -3976,10 +3304,6 @@ impl AppState {
             self.last_pos_persist.store(now, Ordering::Relaxed);
             self.db.set_setting("queue_position", &pos.to_string());
         }
-        // Update the OS scrubber (~1s), throttled separately from the DB write. Discord rides the
-        // same tick — not to redraw its bar (it runs its own clock off the timestamps we pushed)
-        // but so it can notice a seek and re-push. A tick is NOT proof of playback (mpv also fires
-        // `time-pos` on seeks while paused), so ask mpv for the play state rather than assuming it.
         if now.saturating_sub(self.last_media_push.load(Ordering::Relaxed)) >= 1 {
             self.last_media_push.store(now, Ordering::Relaxed);
             // Never ask mpv anything here — this runs on the event pump, and `mpv_get_property` is
@@ -3996,7 +3320,6 @@ impl AppState {
         }
     }
 
-    /// Counts the seconds that are really heard, for the recap.
     async fn hear(&self, pos: f64) {
         let speed = self.audio_fx().speed;
         let q = self.queue.lock().await;
@@ -4007,7 +3330,6 @@ impl AppState {
         if let Heard::Play(secs) = heard {
             let wanted = !crate::radio::is_radio_id(&song.video_id)
                 && self.db.get_setting("keep_listens").as_deref() != Some("false");
-            // Without a row it asks again on every tick, so a song that is not kept gets none.
             let row = wanted.then(|| self.db.add_listen(song, now_secs(), secs)).flatten();
             ear.saved_as(row.unwrap_or(-1), secs);
         }
@@ -4019,7 +3341,6 @@ impl AppState {
         }
     }
 
-    /// Flush the latest known position to the DB immediately (e.g. on pause).
     pub fn flush_position(&self) {
         let left = self.ear.lock().rest();
         self.note_heard(left);
@@ -4027,21 +3348,10 @@ impl AppState {
         self.db.set_setting("queue_position", &pos.to_string());
     }
 
-    /// Force-clear everything playback remembers about how to get a stream: the SQLite URL +
-    /// lyrics cache, mpv's on-disk audio bytes, the stored PoToken, and the per-video WEB_REMIX
-    /// blacklist. A stale cached stream URL or a stale/missing `visitorData` both surface as mpv
-    /// 403s ("its stream link was refused") that no retry can fix on their own — this is
-    /// the manual lever for it.
-    ///
-    /// `rotate_identity` additionally drops the anonymous YouTube playback identity and
-    /// re-bootstraps a fresh one (the settings button; quality changes pass false). Returns
-    /// whether a fresh visitorData was installed — false when not rotating or when the fetch
-    /// failed (offline). A failed fetch still leaves the token deleted, so the next launch or
-    /// bot-gated resolve re-bootstraps it anyway.
+    /// Force-clear everything playback remembers about how to get a stream: the SQLite URL + lyrics
+    /// cache, mpv's on-disk audio bytes, the stored PoToken, and the per-video WEB_REMIX blacklist.
     pub async fn clear_caches(&self, rotate_identity: bool) -> bool {
         self.db.clear_stream_cache();
-        // The stored PoToken is a cache too, and "clear caches" is where someone goes when
-        // playback has started behaving oddly. Dropping it costs one BotGuard bootstrap.
         self.db.delete_setting("potoken_session");
         if let Ok(entries) = std::fs::read_dir(&self.paths.cache_dir) {
             for e in entries.flatten() {
@@ -4049,14 +3359,9 @@ impl AppState {
             }
         }
         self.orchestrator.clear_web_remix_failures().await;
-        // The blacklist is an in-memory hint derived from cached URLs; with the cache wiped,
-        // WEB_REMIX gets another chance.
         if !rotate_identity {
             return false;
         }
-        // Drop the persisted anonymous identity before fetching, so a fetch failure still leaves
-        // the daemon in the "re-bootstrap" state instead of holding the stale token it just
-        // complained about. Clearing the cooldown lets the on-demand bot-gate heal fire again.
         self.db.delete_setting("visitor_data");
         self.it.set_visitor_data(None);
         self.last_visitor_try.store(0, Ordering::Relaxed);
@@ -4074,22 +3379,18 @@ impl AppState {
         }
     }
 
-    // --- Listen Together (session protocol) --------------------------------------------------------
-
-    /// Apply one sync command from the connection (the bridge task drives this). Guest playback +
-    /// host seeding. See `crate::listentogether`.
     pub async fn apply_sync(self: &std::sync::Arc<Self>, cmd: SyncCommand) {
         match cmd {
             SyncCommand::HostSeed => self.lt_host_seed().await,
-            SyncCommand::Release => {} // role already flipped; nothing to undo
+            SyncCommand::Release => {}
             SyncCommand::ApplyState(state) => self.lt_apply_state(state).await,
             SyncCommand::ChangeTrack { track, position_ms, playing, queue } => {
-                self.lt_apply_change_track(track, position_ms, playing, queue).await
+                self.lt_apply_change_track(track, position_ms, playing, queue).await;
             }
             SyncCommand::Play { position_ms, server_time_ms } => {
-                self.lt_apply_play(position_ms, server_time_ms).await
+                self.lt_apply_play(position_ms, server_time_ms);
             }
-            SyncCommand::Pause { position_ms } => self.lt_apply_pause(position_ms).await,
+            SyncCommand::Pause { position_ms } => self.lt_apply_pause(position_ms),
             SyncCommand::Seek { position_ms } => {
                 let _ = self.player.seek(position_ms as f64 / 1000.0);
             }
@@ -4098,8 +3399,6 @@ impl AppState {
         }
     }
 
-    /// Guest: apply a full room-state snapshot (join / reconnect / re-sync). If the current track is
-    /// already loaded, just correct the position + play state (no reload blip); otherwise load it.
     async fn lt_apply_state(self: &std::sync::Arc<Self>, state: listen_protocol::RoomState) {
         let Some(track) = state.current_track else { return };
         let already_loaded = {
@@ -4121,8 +3420,6 @@ impl AppState {
                 }
                 let _ = self.player.pause();
             }
-            // A re-sync/reconnect snapshot also carries the queue — mirror it so guest adds that
-            // happened while we were away aren't missing until the next track change.
             self.lt_mirror_queue(state.queue).await;
         } else {
             self.lt_apply_change_track(track, state.position_ms, state.is_playing, state.queue)
@@ -4130,7 +3427,6 @@ impl AppState {
         }
     }
 
-    /// Guest: load a host-chosen track, seek to its live position, set play/pause, mirror the queue.
     async fn lt_apply_change_track(
         self: &std::sync::Arc<Self>,
         track: Track,
@@ -4138,11 +3434,7 @@ impl AppState {
         playing: bool,
         upcoming: Vec<Track>,
     ) {
-        // Timestamp entry: resolving + loading the stream takes ~1–2s, during which the host keeps
-        // playing. We add that elapsed wall-time to the seek target so the guest lands on the host's
-        // *live* position, not the stale one captured at join. session protocol §6.5.
         let t0 = std::time::Instant::now();
-        // Bump the generation so any in-flight local resolve discards itself.
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         {
             let mut q = self.queue.lock().await;
@@ -4151,11 +3443,11 @@ impl AppState {
             q.items = items;
             q.edits.clear();
             q.current = 0;
-            q.played_from = 0; // the host's queue starts at the track it sent; no local history
+            q.played_from = 0;
             q.lookahead_loaded = None;
-            q.shuffle_orig = None; // host rebuilt the queue — local shuffle snapshot is stale
-            q.radio_seed = None; // guests never autoplay — the host drives
-            q.source_name = None; // the host's context isn't known — header falls back
+            q.shuffle_orig = None;
+            q.radio_seed = None;
+            q.source_name = None;
         }
         let data = match self.resolve(&track.id, false).await {
             Ok(d) => d,
@@ -4165,7 +3457,7 @@ impl AppState {
             }
         };
         if self.generation.load(Ordering::SeqCst) != gen {
-            return; // superseded by a newer sync
+            return;
         }
         let target_ms =
             if playing { position_ms + t0.elapsed().as_millis() as i64 } else { position_ms };
@@ -4194,7 +3486,7 @@ impl AppState {
         self.emit_queue().await;
         // The elapsed-compensation above still can't see mpv's own decode/buffer startup. Fire one
         // delayed re-sync so the guest snaps to the host's live position once audio is actually
-        // flowing. Re-sync is seek-only for the loaded track, so there's no reload blip.
+        // flowing.
         if playing {
             let lt = self.lt.clone();
             tokio::spawn(async move {
@@ -4204,8 +3496,7 @@ impl AppState {
         }
     }
 
-    /// Guest: apply a play, offsetting the target position by transit latency (session protocol §6.5).
-    async fn lt_apply_play(&self, position_ms: i64, server_time_ms: i64) {
+    fn lt_apply_play(&self, position_ms: i64, server_time_ms: i64) {
         let target = if server_time_ms > 0 {
             position_ms + (now_ms() - server_time_ms).max(0)
         } else {
@@ -4218,8 +3509,7 @@ impl AppState {
         let _ = self.player.play();
     }
 
-    /// Guest: apply a pause, correcting position if it drifted past tolerance.
-    async fn lt_apply_pause(&self, position_ms: i64) {
+    fn lt_apply_pause(&self, position_ms: i64) {
         let cur_ms = (self.current_position() * 1000.0) as i64;
         if (cur_ms - position_ms).abs() > 2000 {
             let _ = self.player.seek(position_ms as f64 / 1000.0);
@@ -4227,7 +3517,6 @@ impl AppState {
         let _ = self.player.pause();
     }
 
-    /// Host: broadcast the current track + upcoming queue as a ChangeTrack. No-op unless host.
     async fn lt_broadcast_current_track(&self, position_ms: i64, playing: bool) {
         if !self.lt.is_host().await {
             return;
@@ -4248,7 +3537,6 @@ impl AppState {
         self.lt.broadcast_playback(p).await;
     }
 
-    /// Host: seed a freshly-created room with whatever we're currently playing.
     async fn lt_host_seed(&self) {
         let position_ms = (self.current_position() * 1000.0) as i64;
         // `is_idle` only says whether a file is loaded — it's still false while paused, so seeding
@@ -4257,8 +3545,6 @@ impl AppState {
         self.lt_broadcast_current_track(position_ms, playing).await;
     }
 
-    /// Host: broadcast play/pause with the live position (called from the event pump). No-op unless
-    /// host.
     pub async fn lt_on_play_state(&self, playing: bool) {
         if !self.lt.is_host().await {
             return;
@@ -4274,20 +3560,15 @@ impl AppState {
         self.lt.broadcast_playback(p).await;
     }
 
-    /// User seek from the UI. Blocked for guests; broadcast for host.
     pub async fn user_seek(&self, position: f64) -> Result<(), String> {
         if self.lt.is_guest().await {
-            return Ok(()); // guests can't scrub — the host controls the timeline
+            return Ok(());
         }
         let position = position.max(0.0);
-        // A Spotify track seeks like any other: librespot decodes the whole track into the FIFO
-        // within seconds and mpv keeps it in its seekable cache.
         let sought = self.player.seek(position).map_err(|e| e.to_string());
         if let Err(e) = sought {
             let item = self.current_item().await.filter(|_| self.player.is_idle());
             let Some(item) = item else { return Err(e) };
-            // Nothing is loaded yet (slow connection, or a session just restored): start here
-            // once the song is.
             *self.pending_seek.lock() = Some((item.video_id, position));
             self.note_position_sample(position);
             return Ok(());
@@ -4300,11 +3581,6 @@ impl AppState {
         Ok(())
     }
 
-    /// Toggle shuffle on the current queue. ON: snapshot the order, then Fisher–Yates only the
-    /// *upcoming* items. OFF: restore the snapshot, keeping the playing track, minus anything the
-    /// shuffle already played (see [`unshuffled`]). Guests: host-only hint.
-    /// Note: OFF restores from the snapshot — tracks added while shuffled are dropped from the
-    /// restored order (still playing/played fine; snapshot semantics).
     pub async fn toggle_shuffle(self: &std::sync::Arc<Self>) {
         if self.lt.is_guest().await {
             self.emit_guest_hint();
@@ -4318,23 +3594,17 @@ impl AppState {
             if let Some(orig) = q.shuffle_orig.take() {
                 let playing = q.items[q.current].video_id.clone();
                 let fallback = q.current;
-                // The shuffled prefix (through the playing track) is what's already been played —
-                // the restored order must not offer any of it again.
                 let heard: HashSet<String> =
                     q.items[..=q.current].iter().map(|i| i.video_id.clone()).collect();
                 let (items, idx) = unshuffled(orig, &heard, &playing, fallback);
                 q.items = items;
                 q.current = idx;
-                // The restored prefix is the playlist's own order, not the order things were heard
-                // in, so the played run no longer describes anything real. Start it over.
                 q.played_from = idx;
             } else {
                 q.shuffle_orig = Some(q.items.clone());
                 let current = q.current;
                 shuffle_upcoming(&mut q.items, current);
             }
-            // The primed lookahead almost certainly points at the wrong song now — drop it
-            // unconditionally (cheap; re-primed below).
             if q.lookahead_loaded.take().is_some() {
                 let _ = self.player.clear_playlist();
             }
@@ -4343,20 +3613,10 @@ impl AppState {
         self.persist_queue().await;
         let gen = self.generation.load(Ordering::SeqCst);
         self.prime_lookahead(gen).await;
-        // Un-shuffling can leave nothing upcoming — a full shuffled pass through an album drops
-        // every heard track from the restored order. Autoplay's own triggers only fire on track
-        // start / track end, so without this the queue panel shows no continuation (and the gapless
-        // lookahead has nothing to prime) until the current song runs out. No-op unless the tail is
-        // actually near.
         self.extend_queue_radio(gen).await;
         self.lt_broadcast_queue().await;
     }
 
-    /// Set the repeat mode. Repeat-one is enforced by mpv's `loop-file` (seamless, no end-file
-    /// event); all/off live in the queue-advance logic (`next_index`). Guests: host-only hint.
-    /// Arm/disarm a one-shot stop at EOF. mpv may already hold a gapless lookahead; clearing its
-    /// playlist removes that successor while leaving the current entry playing. Re-arming later
-    /// primes again, so this never permanently disables gapless playback.
     pub async fn set_stop_after_current(self: &std::sync::Arc<Self>, enabled: bool) {
         self.stop_after_current.store(enabled, Ordering::SeqCst);
         if enabled {
@@ -4394,8 +3654,6 @@ impl AppState {
             self.emit_guest_hint();
             return;
         }
-        // Repeat-one and a one-shot EOF stop cannot both complete. A deliberate repeat-one click
-        // wins and disarms the stop; repeat-all/off preserve it but do not re-prime while armed.
         if mode == RepeatMode::One && self.stop_after_current.swap(false, Ordering::SeqCst) {
             self.emit("stop-after-current", false);
         }
@@ -4404,18 +3662,13 @@ impl AppState {
             q.repeat = mode;
         }
         let _ = self.player.set_loop_file(mode == RepeatMode::One);
-        self.emit_queue().await; // carries the new repeat state to the UI
+        self.emit_queue().await;
         self.persist_queue().await;
-        // Repeat-all newly on while playing the last track needs priming — unless an armed
-        // stop-after-current intentionally removed that successor.
         if !self.stop_after_current.load(Ordering::SeqCst) {
             self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         }
     }
 
-    /// "Play next" from a ⋯ menu: the tracks land at the "up next" boundary — right after the
-    /// current song, behind any earlier manual adds (FIFO) — never buried at the end. `from` is
-    /// the album/playlist they came from, for the queue panel's block heading.
     pub async fn play_next(
         self: &std::sync::Arc<Self>,
         items: Vec<SongItem>,
@@ -4424,9 +3677,6 @@ impl AppState {
         self.enqueue(items, true, from, None).await;
     }
 
-    /// "Add to queue": the tracks go at the back of the manual block, ahead of the playing context
-    /// and anything the app generated (see [`enqueue_at`]). `continuation` is the next-page token —
-    /// the rest of a long playlist is walked in the background instead of adding only page one.
     pub async fn add_to_queue(
         self: &std::sync::Arc<Self>,
         items: Vec<SongItem>,
@@ -4436,9 +3686,6 @@ impl AppState {
         self.enqueue(items, false, from, continuation).await;
     }
 
-    /// Shared body of "Play next" / "Add to queue". In a session, guests route through the host
-    /// (suggest → auto-approve) and the host tags the add with their own name so the room sees who
-    /// added it.
     async fn enqueue(
         self: &std::sync::Arc<Self>,
         items: Vec<SongItem>,
@@ -4450,7 +3697,6 @@ impl AppState {
             return;
         }
         if self.lt.is_guest().await {
-            // A guest owns no queue: every track goes to the host as its own suggestion, in order.
             for item in items {
                 self.lt.suggest(song_to_track(&item)).await;
             }
@@ -4477,26 +3723,16 @@ impl AppState {
             let me = self.clone();
             if let Some(block_id) = block_id {
                 tokio::spawn(async move {
-                    me.fill_playlist(gen, token, Fill::Queued { from, block_id, next }).await
+                    me.fill_playlist(gen, token, Fill::Queued { from, block_id, next }).await;
                 });
             }
         }
     }
 
-    /// Host: add a session track to the real queue at the session boundary. Thin wrapper over
-    /// `insert_queued` (the `Track` wire shape drops the nav ids solo adds keep).
     pub async fn lt_enqueue_track(self: &std::sync::Arc<Self>, track: Track) {
         self.insert_queued(vec![track_to_song(&track)], true, None).await;
     }
 
-    /// Splice a block of manually-queued tracks into the queue, then emit/persist/re-prime and (as
-    /// host) broadcast. Shared by "Play next", "Add to queue" and approved guest suggestions.
-    ///
-    /// Both land in the same place — the "Next in queue" block right behind the playing track,
-    /// ahead of the context and of anything the app generated. `next` ("Play next") marks them
-    /// `queued` and puts them at the front of that block; "Add to queue" marks them `queued_end`
-    /// and puts them at its back, so a play-next always plays before an add-to-queue. `from` names
-    /// the album/playlist they came from, for the block's heading.
     async fn insert_queued(
         self: &std::sync::Arc<Self>,
         mut items: Vec<SongItem>,
@@ -4518,17 +3754,10 @@ impl AppState {
             let mut q = self.queue.lock().await;
             let was_empty = q.items.is_empty();
             let before = q.items.get(q.current + 1).map(|i| i.video_id.clone());
-            // "Prevent duplicates" is a *move*, not a reject: every existing copy goes, then the
-            // tracks are spliced in at the target. `at` is computed after, so a copy removed from
-            // before the playing track doesn't push the insert one slot too far.
             let ids: HashSet<&str> = items.iter().map(|i| i.video_id.as_str()).collect();
-            let qm = &mut *q; // the guard hands out one borrow; a struct ref splits per field
+            let qm = &mut *q;
             let mut removed = dedupe
                 && drop_duplicates(&mut qm.items, &mut qm.current, &mut qm.played_from, &ids);
-            // Setting or not: a copy already waiting in the manual block is *moved*, never doubled.
-            // "Play next" on a row you can see in the queue means move it up, and a second identical
-            // row is no answer to that. Context/playlist rows are left alone — queueing one of those
-            // is a deliberate copy.
             let cur = qm.current;
             let n = qm.items.len();
             let mut i = 0;
@@ -4541,7 +3770,6 @@ impl AppState {
             removed |= qm.items.len() != n;
             if removed {
                 if let Some(orig) = qm.shuffle_orig.as_mut() {
-                    // Off the snapshot too, or turning shuffle off rebuilds the queue with them.
                     let kept: HashSet<String> =
                         qm.items.iter().map(|i| i.video_id.clone()).collect();
                     orig.retain(|i| kept.contains(&i.video_id));
@@ -4552,9 +3780,6 @@ impl AppState {
             // takes them in their real order: that's what un-shuffle restores.
             if let Some(orig) = q.shuffle_orig.as_mut() {
                 orig.extend(items.iter().cloned());
-                // Shuffle is on, so a block added from an album/playlist joins it right away
-                // rather than waiting for the next toggle (same rule as `shuffle_upcoming`: the
-                // block keeps its place, its own tracks get randomized).
                 if from.is_some() {
                     use rand::seq::SliceRandom;
                     items.shuffle(&mut rand::thread_rng());
@@ -4566,8 +3791,6 @@ impl AppState {
             // song now sits in the primed slot — otherwise the gapless advance plays the wrong one.
             let expected = next_index(q.items.len(), q.current, q.repeat);
             let after = q.items.get(q.current + 1).map(|i| i.video_id.clone());
-            // `removed`: the removals renumbered the queue, so the recorded index no longer means
-            // what it did. Cheaper to drop it and let the re-prime below sort it out.
             if q.lookahead_loaded.is_some()
                 && (removed || q.lookahead_loaded != expected || before != after)
             {
@@ -4576,25 +3799,18 @@ impl AppState {
             }
             was_empty
         };
-        // Nothing was playing and nothing was queued: an add is the whole queue, so start it —
-        // otherwise the tracks sit there paused and the click looks like it did nothing.
         if was_empty {
-            self.play_index(0).await; // emits + persists + primes on its way
+            self.play_index(0).await;
             self.lt_broadcast_queue().await;
             return block_id;
         }
         self.emit_queue().await;
         self.persist_queue().await;
-        // Re-prime: replaces a dropped stale lookahead, and covers the insert-after-last case
-        // (no lookahead existed because nothing was next). No-op when still primed correctly.
         self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         self.lt_broadcast_queue().await;
         block_id
     }
 
-    /// Remove an upcoming track from the queue (host's ✕ on guest adds; also plain local queue
-    /// editing outside a session). The currently playing index can't be removed; guests can't
-    /// remove anything (add-only).
     pub async fn remove_from_queue(self: &std::sync::Arc<Self>, index: usize) -> bool {
         self.take_from_queue(index, true).await
     }
@@ -4616,21 +3832,16 @@ impl AppState {
             }
             if index < q.current {
                 q.current -= 1;
-                // Removing from in front of the played run shifts it; removing from inside it just
-                // makes it one shorter, which the decremented `current` already does.
                 if index < q.played_from {
                     q.played_from -= 1;
                 }
             }
             match q.lookahead_loaded {
-                // mpv holds the removed song as the gapless next — drop it. (Compared against the
-                // recorded index, not `current + 1`, so a primed repeat-all wrap target is caught.)
                 Some(i) if i == index => {
                     q.lookahead_loaded = None;
                     let _ = self.player.clear_playlist();
                     true
                 }
-                // The primed entry is the same song at a shifted index.
                 Some(i) if i > index => {
                     q.lookahead_loaded = Some(i - 1);
                     false
@@ -4647,13 +3858,6 @@ impl AppState {
         true
     }
 
-    /// Drag-to-reorder in the queue panel: take the track at `from` and drop it at `to`. Only
-    /// upcoming tracks move, and only among themselves — the playing track and the history stay
-    /// where they are (both indices are clamped past `current`). Guests own no queue.
-    ///
-    /// Note: a pure move, markers untouched. A playlist track dragged into the manual block is
-    /// still a playlist track, so the panel re-splits its headings around where it landed, which is
-    /// the truth. Adopt-the-block-you-land-in only if that reads wrong in practice.
     pub async fn move_in_queue(self: &std::sync::Arc<Self>, from: usize, to: usize) -> bool {
         if self.lt.is_guest().await {
             return false;
@@ -4672,8 +3876,6 @@ impl AppState {
             let item = q.items.remove(from);
             q.edited(Edit::Moved { id: item.video_id.clone(), after });
             q.items.insert(to, item);
-            // Only what plays *next* can invalidate the primed gapless slot; a move deeper in the
-            // queue leaves it alone rather than paying for a re-resolve on every drag.
             let expected = next_index(q.items.len(), q.current, q.repeat);
             let stale = q.lookahead_loaded.is_some()
                 && (q.lookahead_loaded != expected
@@ -4693,9 +3895,6 @@ impl AppState {
         true
     }
 
-    /// Remove every upcoming track the user queued by hand — both blocks, "Play next" and
-    /// "Add to queue" (the panel's Clear queue). Played/playing items and the playlist context
-    /// stay. Guests: add-only, no clearing.
     pub async fn clear_queued(self: &std::sync::Arc<Self>) -> bool {
         if self.lt.is_guest().await {
             return false;
@@ -4715,11 +3914,9 @@ impl AppState {
             }
             q.items = kept;
             if out.is_empty() {
-                return false; // nothing was queued — don't touch the lookahead
+                return false;
             }
             q.edited(Edit::Out(out));
-            // Indices shifted — a primed lookahead may point at the wrong slot. Drop it
-            // unconditionally (cheap; re-primed below), same as toggle_shuffle.
             if q.lookahead_loaded.take().is_some() {
                 let _ = self.player.clear_playlist();
             }
@@ -4731,7 +3928,6 @@ impl AppState {
         true
     }
 
-    /// Takes back the last song removed, moved or cleared from the queue.
     pub async fn undo_queue(self: &std::sync::Arc<Self>) -> bool {
         if self.lt.is_guest().await {
             return false;
@@ -4752,8 +3948,6 @@ impl AppState {
         true
     }
 
-    /// Host: broadcast the upcoming queue (everything after current) to the room. No-op for
-    /// non-hosts (`broadcast_playback` gates on role).
     async fn lt_broadcast_queue(&self) {
         if !self.lt.is_host().await {
             return;
@@ -4767,8 +3961,6 @@ impl AppState {
         self.lt.broadcast_playback(p).await;
     }
 
-    /// Guest: mirror the host's upcoming queue into the local one (everything after current), so
-    /// the up-next panel reflects adds/removes the moment they happen.
     async fn lt_mirror_queue(&self, upcoming: Vec<Track>) {
         {
             let mut q = self.queue.lock().await;
@@ -4780,7 +3972,6 @@ impl AppState {
     }
 }
 
-/// Current wall-clock in ms (for guest latency compensation).
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -4823,15 +4014,10 @@ fn track_to_song(t: &Track) -> SongItem {
         autoplay: false,
         is_video: false,
         is_upload: false,
-        // The Listen Together wire shape carries no badge, so a mirrored guest queue shows none.
         explicit: false,
     }
 }
 
-/// Where an "Add to queue" lands: at the back of the manual block, so it plays after everything
-/// already queued by hand and before the playing context, its radio, and autoplay's filler. The
-/// tail of a playlist is not where "add to queue" belongs — a radio has no end at all, so a track
-/// queued behind one is never heard, and a 50-track playlist buries it just as effectively.
 fn enqueue_at(q: &QueueState) -> usize {
     let mut at = (q.current + 1).min(q.items.len());
     while q.items.get(at).map(|i| i.queued || i.queued_end).unwrap_or(false) {
@@ -4840,9 +4026,6 @@ fn enqueue_at(q: &QueueState) -> usize {
     at
 }
 
-/// Drop every copy of `ids` already in the queue, so a manual add moves the track instead of
-/// duplicating it (the "prevent duplicates" setting). The playing track is never dropped, and
-/// `current` follows its own track down. Returns whether anything went.
 fn drop_duplicates(
     items: &mut Vec<SongItem>,
     current: &mut usize,
@@ -4855,8 +4038,6 @@ fn drop_duplicates(
             items.remove(i);
             if i < *current {
                 *current -= 1;
-                // A copy taken from in front of the played run shifts the run; one taken from
-                // inside it just makes it shorter, which the moved `current` already does.
                 if i < *played_from {
                     *played_from -= 1;
                 }
@@ -4867,9 +4048,6 @@ fn drop_duplicates(
     removed
 }
 
-/// Where a "Play next" track goes: right after the current song, behind any earlier "Play next"
-/// adds (`queued`, FIFO — includes solo adds, guest suggestions, and host adds), ahead of anything
-/// added with "Add to queue" (`queued_end`) and of the upcoming playlist.
 fn guest_insert_index(items: &[SongItem], current: usize) -> usize {
     let mut at = (current + 1).min(items.len());
     while items.get(at).map(|i| i.queued).unwrap_or(false) {
@@ -4878,19 +4056,12 @@ fn guest_insert_index(items: &[SongItem], current: usize) -> usize {
     at
 }
 
-/// The autoplay radio seed for a queue source: playlist/album pages pass their playlist id
-/// (`VL…` browseId or bare `OLAK5uy_…`/`PL…`) → `RDAMPL<id>` playlist radio. `None` (single
-/// song / artist top-songs) → no pinned seed; autoplay seeds `RDAMVM<last video>` at extension
-/// time instead.
-/// A track id minted for another service (Spotify / SoundCloud / Tidal): no YouTube radio behind
-/// it until it's matched to a YouTube Music song.
 fn is_foreign_track_id(id: &str) -> bool {
     crate::spotify::spotify_track_id(id).is_some()
         || crate::spotify::sc_track_id(id).is_some()
         || crate::spotify::tidal_track_id(id).is_some()
 }
 
-/// `s` trimmed, or empty when it's a provider placeholder ("Unknown") rather than real metadata.
 fn known_meta(s: &str) -> String {
     let s = s.trim();
     if s.eq_ignore_ascii_case("unknown") || s.eq_ignore_ascii_case("unknown artist") {
@@ -4900,7 +4071,6 @@ fn known_meta(s: &str) -> String {
     }
 }
 
-/// The first name on an artist line ("A, B & C" → "A") — the extras only add search noise.
 fn primary_artist(artists: &str) -> &str {
     artists
         .split([',', '&', '•'])
@@ -4910,8 +4080,6 @@ fn primary_artist(artists: &str) -> &str {
         .unwrap_or(artists)
 }
 
-/// Lowercased alphanumeric words, with "(feat. …)", "[Remastered]" and " - Live" style tails
-/// dropped, so "Song (Remastered 2011)" and "Song" compare equal.
 fn norm_title(s: &str) -> String {
     let base = s.split(['(', '[']).next().unwrap_or(s);
     let base = base.split(" - ").next().unwrap_or(base);
@@ -4931,7 +4099,6 @@ fn loosely_eq(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a == b || a.contains(b) || b.contains(a))
 }
 
-/// The hit that is `title` by `artists` itself, `length_ms` long if one is (0 when not known).
 fn pick_stand_in(
     title: &str,
     artists: &str,
@@ -4951,14 +4118,10 @@ fn pick_stand_in(
     good.iter().filter(theirs).find(long).or_else(|| good.iter().find(theirs)).cloned()
 }
 
-/// The `crossfade` setting as seconds.
 fn crossfade_secs(value: Option<&str>) -> u32 {
     value.and_then(|v| v.parse().ok()).unwrap_or(0).min(12)
 }
 
-/// Order YouTube Music song hits by how well they match `title` / `artists`: title *and* artist
-/// first, then title only, then artist only; hits matching neither are dropped (a radio on the
-/// wrong song is worse than none). Ties keep YouTube's own order.
 fn rank_song_matches(title: &str, artists: &str, items: Vec<SongItem>) -> Vec<SongItem> {
     let want_title = norm_title(title);
     let want_artist = norm(primary_artist(artists));
@@ -4976,24 +4139,17 @@ fn rank_song_matches(title: &str, artists: &str, items: Vec<SongItem>) -> Vec<So
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
-fn radio_seed_for(source_id: Option<String>) -> Option<String> {
-    source_id.map(|id| {
-        let id = id.strip_prefix("VL").unwrap_or(&id);
-        // A mix id already *is* a radio playlist; wrapping it in another `RDAMPL` asks for a
-        // playlist YouTube has never heard of. This is the seed that continues a mix past the page
-        // the UI had loaded, since `fill_playlist` deliberately doesn't walk one.
-        if id.starts_with("RD") {
-            id.to_owned()
-        } else {
-            format!("RDAMPL{id}")
-        }
-    })
+fn radio_seed_for(source_id: &str) -> String {
+    let id = source_id.strip_prefix("VL").unwrap_or(source_id);
+    // A mix id already *is* a radio playlist; wrapping it in another `RDAMPL` asks for a playlist
+    // YouTube has never heard of.
+    if id.starts_with("RD") {
+        id.to_owned()
+    } else {
+        format!("RDAMPL{id}")
+    }
 }
 
-/// Replace everything after the playing track with a radio, keeping the history, the current song
-/// and any unplayed manual adds. Deduped against what survives, so the seed can't come round again
-/// two tracks later. The tracks aren't marked `autoplay`: this queue is what the user asked for,
-/// not filler appended behind one.
 fn splice_radio_into(
     q: &mut QueueState,
     items: Vec<SongItem>,
@@ -5012,8 +4168,6 @@ fn splice_radio_into(
     q.radio_seed = Some(seed);
     q.source_name = title;
     q.radio = true;
-    // Shuffle is sticky across queues: re-snapshot the new order as the "original", then shuffle
-    // what's upcoming (same handling as a radio hydration in `play_song`).
     if q.shuffle_orig.is_some() {
         q.shuffle_orig = Some(q.items.clone());
         let cur = q.current;
@@ -5021,9 +4175,6 @@ fn splice_radio_into(
     }
 }
 
-/// Append radio-continuation tracks to the queue: dedupe against `existing` (the whole current
-/// queue + everything appended this hop), cap at `cap`, and mark each as `autoplay` so the UI can
-/// show where the chosen queue ends and autoplay begins. Returns how many were appended.
 fn merge_radio(
     items: &mut Vec<SongItem>,
     fresh: Vec<SongItem>,
@@ -5036,7 +4187,7 @@ fn merge_radio(
             break;
         }
         if !existing.insert(item.video_id.clone()) {
-            continue; // already in the queue (or appended this hop)
+            continue;
         }
         item.autoplay = true;
         items.push(item);
@@ -5045,8 +4196,6 @@ fn merge_radio(
     added
 }
 
-/// The queue index that plays after `current`, honoring repeat-all wrap. `None` at the tail
-/// when repeat is off (exhausted) or one (mpv loops the file itself — the queue never advances).
 fn next_index(len: usize, current: usize, repeat: RepeatMode) -> Option<usize> {
     if len == 0 {
         return None;
@@ -5061,14 +4210,6 @@ fn next_index(len: usize, current: usize, repeat: RepeatMode) -> Option<usize> {
     }
 }
 
-/// Un-shuffle: restore the snapshot, re-locate the playing track in it, then drop from what's
-/// still *upcoming* anything the shuffle already played (`heard`). Restoring verbatim re-queues
-/// those: shuffle through a whole album and the tracks that happen to sit after the last shuffled
-/// one in album order come back as "up next" the moment shuffle goes off, even though they just
-/// played. Heard tracks *behind* the playing one stay — they're the hidden history, and removing
-/// them would only move the playing track's index for no visible gain.
-/// Note: dupes match by videoId — the same song twice in one queue keeps only its first copy
-/// past the playing track; harmless (identical items).
 fn unshuffled(
     orig: Vec<SongItem>,
     heard: &HashSet<String>,
@@ -5086,9 +4227,6 @@ fn unshuffled(
         i += 1;
         keep
     });
-    // "Play next" adds go back to the boundary rather than wherever the snapshot happens to hold
-    // them (they're appended to it as they're made): they're queue state, not playlist order, and
-    // un-shuffling must not demote them behind the whole playlist. Order among them is kept.
     let tail = items.split_off((idx + 1).min(items.len()));
     let (queued, rest): (Vec<_>, Vec<_>) =
         tail.into_iter().partition(|it| it.queued || it.queued_end);
@@ -5097,27 +4235,16 @@ fn unshuffled(
     (items, idx)
 }
 
-/// The unplayed manual adds (after `current`, either marker) — carried into a new queue on a
-/// context switch so what the user lined up survives them playing something else.
 fn upcoming_queued(items: &[SongItem], current: usize) -> Vec<SongItem> {
     items.iter().skip(current + 1).filter(|i| i.queued || i.queued_end).cloned().collect()
 }
 
-/// Fisher–Yates over the *upcoming* items only — the playing track and the already-played prefix
-/// stay put, and the leading run of manually-queued tracks keeps its spot: "Next in queue" plays
-/// next regardless of shuffle (Spotify semantics). Autoplay tracks stay *behind* the remaining
-/// queue tracks (each section shuffled within itself) — shuffle never promotes radio filler ahead
-/// of the playlist.
 fn shuffle_upcoming(items: &mut [SongItem], current: usize) {
     use rand::seq::SliceRandom;
     let mut start = current + 1;
     while items.get(start).map(|i| i.queued || i.queued_end).unwrap_or(false) {
         start += 1;
     }
-    // Inside that pinned block: a whole album/playlist put there is a set of tracks like any other,
-    // so shuffle each such run in place (un-shuffle restores the real order from the snapshot).
-    // Songs queued one at a time carry no `queued_from` and keep their FIFO order — "play this
-    // next, then that" is an order the user stated, not one to randomize.
     let mut i = current + 1;
     while i < start {
         let Some(from) = items[i].queued_from.clone() else {
@@ -5133,21 +4260,10 @@ fn shuffle_upcoming(items: &mut [SongItem], current: usize) {
     }
     if start < items.len() {
         items[start..].shuffle(&mut rand::thread_rng());
-        items[start..].sort_by_key(|i| i.autoplay); // stable: both sections stay shuffled
+        items[start..].sort_by_key(|i| i.autoplay);
     }
 }
 
-/// Append a background-walked playlist page ([`AppState::fill_playlist`]) to a queue that's
-/// already playing. The page goes onto `shuffle_orig` in its true order too, so un-shuffle still
-/// restores the *whole* playlist and not just the part that had loaded when playback started.
-///
-/// With shuffle on and `playing`, the unplayed tail is re-shuffled so the new page is mixed through
-/// it instead of sitting at the end. The pivot is the primed gapless slot when there is one: that
-/// track is already loaded into mpv, so moving it would desync what mpv plays next from what the
-/// queue says is next. It was drawn from the same random tail anyway. A page walked in for
-/// "Add to queue" passes `playing: false` — those tracks join the manual block their first page is
-/// in (not the tail of the queue) and keep their own order, since shuffle is about the playlist
-/// that's playing, not about what the user lined up behind it.
 fn append_page(q: &mut QueueState, page: Vec<SongItem>, playing: bool) {
     if let Some(orig) = q.shuffle_orig.as_mut() {
         orig.extend(page.iter().cloned());
@@ -5168,8 +4284,6 @@ fn append_page(q: &mut QueueState, page: Vec<SongItem>, playing: bool) {
     }
 }
 
-/// Insert a walked collection page after that collection's queued block, which may sit at the
-/// tail after the active album/playlist. Fall back to the normal add position if it was consumed.
 fn queued_block_end(q: &QueueState, block_id: u64) -> Option<usize> {
     q.items
         .iter()
@@ -5179,19 +4293,13 @@ fn queued_block_end(q: &QueueState, block_id: u64) -> Option<usize> {
             (item.queued || item.queued_end) && item.queue_block_id == Some(block_id)
         })
         .map(|(index, _)| index + 1)
-        .last()
+        .next_back()
 }
 
-/// A mix (`RD…`, reached as the `VLRD…` browseId) is a generated, effectively endless feed rather
-/// than a playlist with an end, and `extend_queue_radio` already tops the queue up from its tail.
-/// Walking its continuations would fetch page after page for no gain.
 fn is_mix(source_id: Option<&str>) -> bool {
     source_id.is_some_and(|id| id.strip_prefix("VL").unwrap_or(id).starts_with("RD"))
 }
 
-/// Shuffle a *fresh* queue around the clicked track (shuffle was already on when it started,
-/// Spotify semantics): the clicked track plays first, everything else follows in random order.
-/// Returns the new current index (always 0). The swap is fine — everything past 0 is shuffled.
 fn shuffle_new_queue(items: &mut [SongItem], start: usize) -> usize {
     if !items.is_empty() {
         items.swap(0, start.min(items.len() - 1));
@@ -5200,7 +4308,6 @@ fn shuffle_new_queue(items: &mut [SongItem], start: usize) -> usize {
     0
 }
 
-/// Parse a `"m:ss"` / `"h:mm:ss"` duration string to ms (0 if absent/unparseable).
 fn parse_duration_ms(s: Option<&str>) -> i64 {
     let Some(s) = s else { return 0 };
     let parts: Vec<i64> = s.split(':').filter_map(|p| p.trim().parse().ok()).collect();
@@ -5223,17 +4330,6 @@ fn format_duration(ms: i64) -> String {
 
 /// Fill a missing item duration from the player response's `lengthSeconds` (e.g. "167") — the
 /// exact length of the cut we stream. Never overwrites an existing duration.
-/// Repair a queue item from the `/player` response, which is the one thing every entry path (search,
-/// album, card, radio, a restored queue, a row replayed out of On Repeat) goes through.
-///
-/// `length_seconds` fills a duration items from cards/radio arrive without. `author` is
-/// `videoDetails.author` from the MAIN client, i.e. YouTube's own artist for the track: it repairs
-/// an artist string that is missing (album rows ship the artist column empty) or that is a whole
-/// display subtitle rather than a name ("Miley Cyrus • Plastic Hearts • 2020"). A "•" never appears
-/// in a real artist line, collabs use "&" and ",". Both shapes reach the player bar, the OS widget
-/// and Last.fm, and a wrong artist there is worse than a missing one: it scrobbles as another
-/// artist entirely. Rows persisted before this existed are healed the next time they play, because
-/// the caller writes the repaired item back into the queue.
 fn backfill_metadata(
     item: &mut SongItem,
     length_seconds: Option<&str>,
@@ -5246,15 +4342,14 @@ fn backfill_metadata(
             item.duration = Some(format_duration(secs * 1000));
         }
     }
-    if item.thumbnail.as_ref().map_or(true, |t| t.trim().is_empty()) {
+    if item.thumbnail.as_ref().is_none_or(|t| t.trim().is_empty()) {
         if let Some(thumb) = thumbnail.map(str::trim).filter(|s| !s.is_empty()) {
             item.thumbnail = Some(thumb.to_owned());
         }
     }
     // YouTube's own media-type verdict outranks whatever the row was parsed with: a card played
     // from a shelf never carried the flag, an album row keeps it after being swapped to its audio
-    // id, and a mirrored or restored row has no flag at all. Overwrite, don't OR: a stale `true`
-    // on an audio track would put the still album-art "video" on screen (video playback).
+    // id, and a mirrored or restored row has no flag at all.
     if let Some(is_video) = is_video {
         item.is_video = is_video;
     }
@@ -5268,17 +4363,11 @@ fn backfill_metadata(
     }
 }
 
-/// The level to come up at: what the user left the slider on last run. Written by the UI on
-/// commit rather than by `set_volume`, which a drag calls every frame (and every settings write
-/// is an fsync). mpv would start at 100 otherwise.
 pub fn saved_volume(db: &Db) -> i64 {
     let v = db.get_setting("volume").and_then(|s| s.parse().ok());
     v.filter(|v| (0..=100).contains(v)).unwrap_or(100)
 }
 
-/// Read the personal blob out of the DB, degrading anything that is missing, unparseable, or not a
-/// JSON object to `{}`. The clients hydrate tolerantly on top of this, so a corrupt store costs the
-/// user their shortcuts, never a crash.
 fn read_personal(db: &Db) -> serde_json::Value {
     db.get_setting(PERSONAL_JSON_KEY)
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
@@ -5286,8 +4375,6 @@ fn read_personal(db: &Db) -> serde_json::Value {
         .unwrap_or_else(|| serde_json::json!({}))
 }
 
-/// Validate a personal blob and return its serialized form. Rejects a non-object (the store is one
-/// keyed record, never a bare array/scalar) and anything over [`MAX_PERSONAL_BYTES`].
 fn validate_personal_blob(blob: &serde_json::Value) -> Result<String, String> {
     if !blob.is_object() {
         return Err("personal store must be a JSON object".into());
@@ -5302,26 +4389,11 @@ fn validate_personal_blob(blob: &serde_json::Value) -> Result<String, String> {
     Ok(json)
 }
 
-/// Per-track loudness gain (dB) from YouTube's `loudnessDb`. Attenuate
-/// only toward reference loudness: loud masters get pulled down, quieter tracks aren't boosted,
-/// so there's no clipping and no limiter to add.
-///
-/// `loudnessDb` is measured against **-14 LUFS** (YouTube's own response proves it:
-/// `perceptualLoudnessDb == loudnessDb - 14`, i.e. the track's absolute LUFS). Applying it raw
-/// normalizes to -14 like the *video* site, but YouTube **Music** only pulls down what exceeds
-/// **-7 LUFS**, so raw made us ~6 dB quieter than YTM web on a typical modern master and left
-/// most tracks attenuated that YTM never touches at all. Normalize to the same -7 target.
-///
-/// `None` means "no filter", and that's most tracks now: below the target there is nothing to
-/// attenuate, so mpv gets its `af` cleared rather than a `volume=0dB` no-op in the chain.
-// Note: attenuate-only, clamped to -24 dB. If quiet tracks feel too soft, allow positive gain
-// plus an `alimiter` af to catch the resulting peaks.
 fn loudness_gain(loudness_db: Option<f64>) -> Option<f64> {
     let gain = TARGET_LUFS - (loudness_db? - 14.0);
     (gain < -0.05).then(|| gain.max(-24.0))
 }
 
-/// "Artist – Title" for mpv's per-file media title (what PipeWire and mpv's own metadata show).
 fn media_title(title: &str, artists: &str) -> String {
     match (title.trim(), artists.trim()) {
         ("", "") => "Duskytunes".to_owned(),
@@ -5333,7 +4405,6 @@ fn media_title(title: &str, artists: &str) -> String {
 
 /// The per-file mpv options for a Spotify track. librespot writes raw S16LE / 44100 Hz / stereo
 /// PCM into a FIFO that mpv can't probe, so the rawaudio demuxer must be told the exact format.
-/// Must stay byte-for-byte in step with the format librespot's `pipe` backend emits.
 fn spotify_mpv_options() -> Vec<String> {
     vec![
         "demuxer=rawaudio".to_owned(),
@@ -5343,18 +4414,10 @@ fn spotify_mpv_options() -> Vec<String> {
     ]
 }
 
-/// Loudness target, matching YouTube Music's own player rather than the video site's -14.
 const TARGET_LUFS: f64 = -7.0;
 
 /// Fingerprint of a queue's track list: what `emit_queue` compares to decide whether the UI
-/// already has these rows. Hashes length, `video_id`, and every field the panel renders
-/// differently per row (`set_video_id`, `queued`, `queued_end`, `queued_from`, `queued_by`,
-/// `autoplay`): two rows identical in all of those are interchangeable in the panel, so staying
-/// quiet about a swap between them is correct. Deliberately excludes `duration`, `artists`,
-/// `title`, `thumbnail` and `rating`: those are exactly the fields `backfill_metadata` repairs on
-/// the playing row, and that repair rides along on the `queue-index` event's `current` field on
-/// purpose. Hashing them would send the whole queue on every track start and undo the point of
-/// that split.
+/// already has these rows.
 fn queue_fingerprint(items: &[SongItem]) -> u64 {
     let mut hasher = DefaultHasher::new();
     items.len().hash(&mut hasher);
@@ -5370,11 +4433,6 @@ fn queue_fingerprint(items: &[SongItem]) -> u64 {
     hasher.finish()
 }
 
-/// Dirty key for `queue_json`, which stores more than the rows. `queue_index` carries
-/// current/playedFrom/repeat, so anything else the blob holds has to force a blob rewrite by
-/// itself. `shuffle_upcoming` only touches rows after `current`, so toggling shuffle while the
-/// last track plays leaves `items` byte-identical and the row fingerprint alone would skip the
-/// write, losing the shuffle state across a restart.
 fn persist_fingerprint(q: &QueueState) -> u64 {
     let mut hasher = DefaultHasher::new();
     queue_fingerprint(&q.items).hash(&mut hasher);
@@ -5385,8 +4443,6 @@ fn persist_fingerprint(q: &QueueState) -> u64 {
     hasher.finish()
 }
 
-/// Thin metadata/browse/player API the host commands forward into. Each body is the logic that
-/// used to live inline in a `#[tauri::command]`, moved here so the host stays a pure adapter.
 impl AppState {
     fn metadata_client(&self) -> Result<&innertube::YouTubeClient, String> {
         self.clients.get(innertube::METADATA_CLIENT).ok_or_else(|| "metadata client missing".into())
@@ -5413,7 +4469,6 @@ impl AppState {
         self.it.search_all(client, query).await.map_err(|e| e.to_string())
     }
 
-    /// How YouTube Music would finish what is being typed.
     pub async fn search_suggestions(&self, input: &str) -> Result<Vec<String>, String> {
         let client = self.metadata_client()?;
         self.it.search_suggestions(client, input).await.map_err(|e| e.to_string())
@@ -5460,8 +4515,6 @@ impl AppState {
         self.it.home_continuation(client, token).await.map_err(|e| e.to_string())
     }
 
-    /// Signed out there is no YouTube library grid, and the Library page merges local saves in, so
-    /// "nothing of yours on YouTube" is an empty answer rather than an error.
     pub async fn library_albums(&self) -> Result<Vec<innertube::BrowseItem>, String> {
         if !self.it.is_logged_in() {
             return Ok(Vec::new());
@@ -5486,7 +4539,6 @@ impl AppState {
         self.it.playlist_continuation(client, token).await.map_err(|e| e.to_string())
     }
 
-    /// A YouTube album page, or a local album/artist page built from SQLite so it opens offline.
     pub async fn album(&self, id: &str) -> Result<innertube::AlbumPage, String> {
         if let Some(key) = id.strip_prefix(crate::local::ALBUM_PREFIX) {
             return Ok(crate::local::album_page(&self.db, key));
@@ -5517,26 +4569,18 @@ impl AppState {
             return Err("Volume must be between 0 and 100.".into());
         }
         self.player.set_volume(volume).map_err(|e| e.to_string())?;
-        // There is one volume and there can be two windows (the mini player). Without this the one
-        // that didn't move the slider keeps showing the old level and lies about what you're hearing.
         self.emit("volume", volume);
         Ok(())
     }
 
     pub fn set_playback_params(&self, speed: f64, semitones: i32) -> Result<(), String> {
-        // The tempo/pitch steppers are the two oldest fields of the fx set; a change to either
-        // keeps whatever reverb/bass/width the Sound dialog left in place.
         self.set_audio_fx(AudioFx { speed, semitones, ..self.audio_fx() })
     }
 
-    /// The current audio-fx values, for a snapshot or the Sound dialog opening cold.
     pub fn audio_fx(&self) -> AudioFx {
         *self.audio_fx.read()
     }
 
-    /// Apply the Sound dialog's effects. Ranges are validated here (the daemon is the one place
-    /// that must not trust a client), applied to the player as one `af` chain, then — only after a
-    /// successful apply — stored and echoed to every client as `audio-fx` so all windows agree.
     pub fn set_audio_fx(&self, fx: AudioFx) -> Result<(), String> {
         validate_audio_fx(&fx)?;
         self.player.set_fx(&fx).map_err(|e| e.to_string())?;
@@ -5569,8 +4613,6 @@ mod tests {
         assert_eq!(resolve_backoff(2), Duration::from_secs(2));
         assert_eq!(resolve_backoff(3), Duration::from_secs(4));
         assert_eq!(resolve_backoff(4), Duration::from_secs(8));
-        // A long ban cannot grow the sleep into minutes — the cap stops the
-        // queue at RESOLVE_FAILURE_CAP anyway.
         assert_eq!(resolve_backoff(RESOLVE_FAILURE_CAP + 10), Duration::from_secs(8));
     }
 
@@ -5597,9 +4639,7 @@ mod tests {
     #[test]
     fn personal_round_trips_and_rejects_bad_blobs() {
         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
-        // Nothing saved yet reads as an empty object, not null or an error.
         assert_eq!(read_personal(&db), serde_json::json!({}));
-        // A real store round-trips through SQLite byte for byte.
         let blob = serde_json::json!({
             "picks": [{ "id": "VL123", "kind": "playlist", "title": "Mix", "lastUsedAt": 42 }],
             "pins": ["VL123"],
@@ -5608,14 +4648,12 @@ mod tests {
         });
         db.set_setting(PERSONAL_JSON_KEY, &validate_personal_blob(&blob).unwrap());
         assert_eq!(read_personal(&db), blob);
-        // A non-object is refused: the store is one keyed record, never a bare array or scalar.
         assert!(validate_personal_blob(&serde_json::json!([1, 2, 3])).is_err());
         assert!(validate_personal_blob(&serde_json::json!("nope")).is_err());
         assert!(validate_personal_blob(&serde_json::json!(7)).is_err());
         // Over a MiB is refused so a corrupt client can't wedge the store.
         let huge = serde_json::json!({ "x": "y".repeat(1024 * 1024) });
         assert!(validate_personal_blob(&huge).is_err());
-        // A stored value that somehow isn't an object degrades to {} rather than propagating.
         db.set_setting(PERSONAL_JSON_KEY, "[1,2,3]");
         assert_eq!(read_personal(&db), serde_json::json!({}));
         db.set_setting(PERSONAL_JSON_KEY, "not json at all");
@@ -5626,33 +4664,22 @@ mod tests {
     fn queue_fingerprint_tracks_the_rows_not_their_metadata() {
         let row = |id: &str| innertube::SongItem { video_id: id.into(), ..Default::default() };
         let a = vec![row("a"), row("b"), row("c")];
-        // Same rows in the same order: the UI already has them.
         assert_eq!(queue_fingerprint(&a), queue_fingerprint(&[row("a"), row("b"), row("c")]));
-        // A reorder, an append and a removal all have to be visible.
         assert_ne!(queue_fingerprint(&a), queue_fingerprint(&[row("a"), row("c"), row("b")]));
         assert_ne!(queue_fingerprint(&a), queue_fingerprint(&[row("a"), row("b")]));
         assert_ne!(
             queue_fingerprint(&a),
             queue_fingerprint(&[row("a"), row("b"), row("c"), row("d")])
         );
-        // A metadata repair on an existing row does not: it rides on the index event instead.
         let mut patched = a.clone();
         patched[0].duration = Some("3:11".into());
         assert_eq!(queue_fingerprint(&a), queue_fingerprint(&patched));
-        // `restore_queue` compares these as strings off disk, not as numbers, so the string form
-        // has to discriminate as well as the hash does: a stamp that matched everything would
-        // silently re-open the wrong-track gap the stamp exists to close.
         assert_ne!(
             queue_fingerprint(&a).to_string(),
             queue_fingerprint(&[row("a"), row("b")]).to_string()
         );
     }
 
-    // `move_in_queue` can drag one occurrence of a repeated videoId past the other (a track queued
-    // twice from two different playlists, say). The panel tells the two rows apart by the fields
-    // that differ between them, not by videoId alone, so the fingerprint has to as well: otherwise
-    // the swap is invisible, `emit_queue` stays on the small `queue-index` event, and the drag
-    // looks like it did nothing.
     #[test]
     fn queue_fingerprint_distinguishes_same_video_id_rows_by_queue_metadata() {
         let row = |queued_from: Option<&str>| innertube::SongItem {
@@ -5664,9 +4691,6 @@ mod tests {
         let b = vec![row(None), row(Some("Chill Mix"))];
         assert_ne!(queue_fingerprint(&a), queue_fingerprint(&b));
 
-        // Same story for `set_video_id`, the other field that tells apart two occurrences of the
-        // same videoId (one came from a playlist page, so it carries a playlistSetVideoId; a
-        // second copy queued manually doesn't).
         let row2 = |set_video_id: Option<&str>| innertube::SongItem {
             video_id: "x".into(),
             set_video_id: set_video_id.map(Into::into),
@@ -5677,10 +4701,6 @@ mod tests {
         assert_ne!(queue_fingerprint(&c), queue_fingerprint(&d));
     }
 
-    // `shuffle_upcoming` only reorders rows after `current`, so toggling shuffle while the last
-    // track is playing leaves `items` byte-identical: the rows-only `queue_fingerprint` can't see
-    // it, and `persist_queue`'s dirty check has to cover the rest of what `queue_json` stores or
-    // the toggle is lost across a restart.
     #[test]
     fn persist_fingerprint_changes_when_shuffle_toggles_with_identical_items() {
         let mut q = QueueState {
@@ -5697,14 +4717,11 @@ mod tests {
     fn durations_round_trip_past_an_hour() {
         assert_eq!(format_duration(191_000), "3:11");
         assert_eq!(format_duration(5_468_000), "1:31:08");
-        // The parser is the inverse for both shapes (queue rows persist the string).
         assert_eq!(parse_duration_ms(Some("1:31:08")), 5_468_000);
         assert_eq!(parse_duration_ms(Some("3:11")), 191_000);
     }
     use std::collections::HashSet;
 
-    // `by.is_some()` (a named guest/host add) and a nameless solo add are both manual adds:
-    // the `queued` marker is what forms the FIFO block, not the name.
     fn song(id: &str, by: Option<&str>) -> innertube::SongItem {
         innertube::SongItem {
             video_id: id.into(),
@@ -5733,9 +4750,6 @@ mod tests {
         }
     }
 
-    /// The repair every entry path goes through. Covers the two shapes that reached Last.fm as an
-    /// artist name: nothing at all (album rows), and a whole display subtitle (song cards, and rows
-    /// replayed out of On Repeat that were recorded back when the card parser leaked one).
     #[test]
     fn player_response_repairs_a_missing_or_bogus_artist() {
         let with = |artists: &str, runs: Vec<&str>| innertube::SongItem {
@@ -5750,13 +4764,10 @@ mod tests {
             ..song("v", None)
         };
 
-        // No artist (an album track) → YouTube's own author.
         let mut it = with("", vec![]);
         backfill_metadata(&mut it, None, Some("Delara"), None, None);
         assert_eq!(it.artists, "Delara");
 
-        // A display subtitle that was parsed as the artist → replaced, and the links that pointed
-        // at the old text go with it (the UI renders runs instead of `artists` when they exist).
         for bogus in [
             "Miley Cyrus • Plastic Hearts • 2020",
             "late night slow • 29M views",
@@ -5768,13 +4779,11 @@ mod tests {
             assert!(it.artist_runs.is_empty(), "{bogus}: stale links must not survive the swap");
         }
 
-        // A real artist line is never second-guessed, links included. Collabs use "&" and ",".
         let mut it = with("Nicki Minaj, Ice Spice & Aqua", vec!["Nicki Minaj", " & ", "Aqua"]);
         backfill_metadata(&mut it, None, Some("Nicki Minaj"), None, None);
         assert_eq!(it.artists, "Nicki Minaj, Ice Spice & Aqua");
         assert_eq!(it.artist_runs.len(), 3);
 
-        // Nothing to repair with (rustypipe served the stream, or /player had no author) → as-is.
         for author in [None, Some(""), Some("   ")] {
             let mut it = with("", vec![]);
             backfill_metadata(&mut it, None, author, None, None);
@@ -5787,11 +4796,9 @@ mod tests {
         let mut it = song("v", None);
         backfill_metadata(&mut it, Some("191"), None, None, None);
         assert_eq!(it.duration.as_deref(), Some("3:11"));
-        // A duration the row already carried wins: it's the length of the cut YouTube listed.
         let mut it = innertube::SongItem { duration: Some("3:02".into()), ..song("v", None) };
         backfill_metadata(&mut it, Some("191"), None, None, None);
         assert_eq!(it.duration.as_deref(), Some("3:02"));
-        // Junk from the player response can't blank an existing one.
         let mut it = song("v", None);
         backfill_metadata(&mut it, Some("not-a-number"), None, None, None);
         assert_eq!(it.duration, None);
@@ -5802,31 +4809,24 @@ mod tests {
         let mut it = song("v", None);
         backfill_metadata(&mut it, None, None, Some("https://img.test/art.jpg"), None);
         assert_eq!(it.thumbnail.as_deref(), Some("https://img.test/art.jpg"));
-        // A thumbnail the row already carried wins.
         let mut it = innertube::SongItem {
             thumbnail: Some("https://existing.test/art.jpg".into()),
             ..song("v", None)
         };
         backfill_metadata(&mut it, None, None, Some("https://img.test/art.jpg"), None);
         assert_eq!(it.thumbnail.as_deref(), Some("https://existing.test/art.jpg"));
-        // Empty string / whitespace can't blank an existing one or create a bogus thumbnail.
         let mut it = song("v", None);
         backfill_metadata(&mut it, None, None, Some("   "), None);
         assert_eq!(it.thumbnail, None);
     }
 
-    /// The audio-only fetch filter reads this flag, and the rows that reach it are only as
-    /// good as the parse that built them: a card played from a shelf carries no flag at all, and an
-    /// album row keeps a `true` after being swapped to its audio id. `/player` settles both ways.
     #[test]
     fn player_response_settles_whether_the_track_is_a_video() {
         let mut it = song("v", None);
         backfill_metadata(&mut it, None, None, None, Some(true));
         assert!(it.is_video);
-        // A stale `true` is cleared when YouTube identifies the resolved item as generated audio.
         backfill_metadata(&mut it, None, None, None, Some(false));
         assert!(!it.is_video);
-        // Nothing said (rustypipe, or a cached URL) → whatever the row already claimed stands.
         it.is_video = true;
         backfill_metadata(&mut it, None, None, None, None);
         assert!(it.is_video);
@@ -5835,31 +4835,23 @@ mod tests {
     #[test]
     fn guest_adds_stack_fifo_after_current() {
         let solo = |id: &str| innertube::SongItem { queued: true, ..song(id, None) };
-        // Host playlist [A*, B, C] (playing A): manual add goes right after current, not the end.
         let items = vec![song("a", None), song("b", None), song("c", None)];
         assert_eq!(guest_insert_index(&items, 0), 1);
-        // A guest track already up next → the new one queues behind it (FIFO), before B.
         let items = vec![song("a", None), song("g1", Some("kim")), song("b", None)];
         assert_eq!(guest_insert_index(&items, 0), 2);
-        // Solo adds (no name, `queued`) form the same FIFO block: the next add lands behind them.
         let items = vec![song("a", None), solo("s1"), song("b", None)];
         assert_eq!(guest_insert_index(&items, 0), 2);
-        // Current is the last item → append.
         let items = vec![song("a", None)];
         assert_eq!(guest_insert_index(&items, 0), 1);
-        // Empty queue (nothing playing yet) → index 0… clamped, no panic.
         assert_eq!(guest_insert_index(&[], 0), 0);
     }
 
-    // "Start radio" on the song that's already playing: the track keeps playing, the tail is
-    // replaced, and the manual adds the user made are not collateral damage (Metrolist drops them).
     #[test]
     fn radio_replaces_the_tail_but_keeps_history_and_manual_adds() {
         let ids = |items: &[innertube::SongItem]| {
             items.iter().map(|i| i.video_id.clone()).collect::<Vec<_>>()
         };
         let mut q = QueueState {
-            // played, playing, a manual add, then two tracks of the old context
             items: vec![
                 song("done", None),
                 song("now", None),
@@ -5870,9 +4862,6 @@ mod tests {
             current: 1,
             ..QueueState::default()
         };
-        // The radio's first page leads with the seed song — it must not be queued a second time.
-        // Nor may it re-offer what's still in the queue (history, or the user's own adds). A track
-        // from the replaced tail (`old1`) is fair game: it isn't in the queue any more.
         let page = vec![
             song("now", None),
             song("r1", None),
@@ -5883,10 +4872,9 @@ mod tests {
         splice_radio_into(&mut q, page, "RDAMVMnow".into(), Some("Now Radio".into()));
 
         assert_eq!(ids(&q.items), ["done", "now", "mine", "r1", "old1"]);
-        assert_eq!(q.current, 1); // nothing moved under the playing track
+        assert_eq!(q.current, 1);
         assert_eq!(q.radio_seed.as_deref(), Some("RDAMVMnow"));
         assert_eq!(q.source_name.as_deref(), Some("Now Radio"));
-        // Radio tracks are the queue, not autoplay filler — no "Autoplay" divider under them.
         assert!(q.items.iter().all(|i| !i.autoplay));
     }
 
@@ -5902,30 +4890,26 @@ mod tests {
         let page: Vec<_> = (0..50).map(|i| song(&format!("r{i}"), None)).collect();
         splice_radio_into(&mut q, page, "RDAMVMnow".into(), None);
 
-        assert_eq!(q.items[0].video_id, "now"); // the playing track never moves
-                                                // Un-shuffle has the whole radio to restore, not just what was there before it started.
+        assert_eq!(q.items[0].video_id, "now");
         let orig = q.shuffle_orig.as_ref().unwrap();
         assert_eq!(orig.len(), 51);
         let mut a: Vec<_> = orig.iter().map(|i| i.video_id.clone()).collect();
         let mut b: Vec<_> = q.items.iter().map(|i| i.video_id.clone()).collect();
         a.sort();
         b.sort();
-        assert_eq!(a, b); // nothing lost, nothing duplicated
+        assert_eq!(a, b);
     }
 
     #[test]
     fn next_index_wraps_only_on_repeat_all() {
         assert_eq!(next_index(3, 2, RepeatMode::Off), None);
         assert_eq!(next_index(3, 2, RepeatMode::All), Some(0));
-        assert_eq!(next_index(3, 2, RepeatMode::One), None); // mpv loops the file itself
+        assert_eq!(next_index(3, 2, RepeatMode::One), None);
         assert_eq!(next_index(3, 0, RepeatMode::Off), Some(1));
         assert_eq!(next_index(0, 0, RepeatMode::All), None);
-        assert_eq!(next_index(1, 0, RepeatMode::All), Some(0)); // single-item wrap
+        assert_eq!(next_index(1, 0, RepeatMode::All), Some(0));
     }
 
-    // The background playlist walk: a page that lands mid-playback has to reach the *unplayed*
-    // tail (otherwise "shuffle" only ever shuffles page 1), without moving the track already
-    // handed to mpv for the gapless advance.
     #[test]
     fn appended_page_mixes_into_the_tail_but_leaves_the_primed_slot() {
         let ids = |items: &[innertube::SongItem]| {
@@ -5940,28 +4924,24 @@ mod tests {
                 shuffle_orig: Some(items.clone()),
                 items,
                 current: 0,
-                lookahead_loaded: Some(1), // "b" is already loaded into mpv
+                lookahead_loaded: Some(1),
                 ..QueueState::default()
             };
             append_page(&mut q, page(), true);
 
             assert_eq!(q.items.len(), 103);
-            assert_eq!(q.items[0].video_id, "a"); // playing
-            assert_eq!(q.items[1].video_id, "b"); // primed gapless slot, pinned
-                                                  // Un-shuffle restores the whole playlist, including pages that arrived after playback
-                                                  // started.
+            assert_eq!(q.items[0].video_id, "a");
+            assert_eq!(q.items[1].video_id, "b");
             assert_eq!(ids(q.shuffle_orig.as_ref().unwrap()).len(), 103);
             assert_eq!(ids(q.shuffle_orig.as_ref().unwrap())[..3], ["a", "b", "c"]);
             let mut sorted = ids(&q.items);
             sorted.sort();
             let mut expected = ids(q.shuffle_orig.as_ref().unwrap());
             expected.sort();
-            assert_eq!(sorted, expected); // nothing lost, nothing duplicated
+            assert_eq!(sorted, expected);
 
             tail_positions.push(q.items.iter().position(|i| i.video_id == "c").unwrap());
         }
-        // Without the re-shuffle the page would sit behind "c" and it would land at index 2 every
-        // time. (Staying at 2 in all 20 runs by chance is (1/101)^20.)
         assert!(tail_positions.iter().any(|&p| p != 2), "page was appended, not mixed in");
     }
 
@@ -5978,9 +4958,6 @@ mod tests {
         assert!(q.shuffle_orig.is_none());
     }
 
-    // The rest of an added playlist joins the block its first page went into — not the tail of the
-    // queue, which is a different place entirely now that "Add to queue" inserts up front. Order
-    // kept even under shuffle: the user queued that album, shuffle belongs to what's playing.
     #[test]
     fn appended_page_joins_the_add_to_queue_block_it_belongs_to() {
         let added = |id: &str| innertube::SongItem { queued_end: true, ..song(id, None) };
@@ -5994,7 +4971,6 @@ mod tests {
         append_page(&mut q, vec![added("x2"), added("x3")], false);
         let ids: Vec<_> = q.items.iter().map(|i| i.video_id.as_str()).collect();
         assert_eq!(ids, ["a", "x1", "x2", "x3", "b"]);
-        // Still on the snapshot, so un-shuffle keeps them.
         assert_eq!(q.shuffle_orig.as_ref().unwrap().len(), 5);
     }
 
@@ -6020,7 +4996,6 @@ mod tests {
             assert!(budget.take());
         }
         assert!(!budget.take());
-        // `start_current` resets immediately after moving its queue pointer.
         budget.reset();
         assert!(budget.take());
     }
@@ -6040,8 +5015,6 @@ mod tests {
         assert!(!should_clear_retry_guard(2.9, None, 8));
     }
 
-    // The played run ("Previously played") is `played_from..current`, and only moving the pointer
-    // backwards may extend it: forward jumps mean those tracks really were passed over.
     #[test]
     fn the_played_run_follows_the_pointer_backwards_only() {
         let mut q = QueueState {
@@ -6050,30 +5023,27 @@ mod tests {
             played_from: 1,
             ..QueueState::default()
         };
-        q.seek_to(3); // jumped over "c", so it counts: heard or not, it's behind the playing track
+        q.seek_to(3);
         assert_eq!((q.played_from, q.current), (1, 3));
-        q.seek_to(0); // back to the top: nothing is behind it any more
+        q.seek_to(0);
         assert_eq!((q.played_from, q.current), (0, 0));
     }
 
-    // The one that silently breaks: a duplicate sitting *before* the playing track. Removing it
-    // renumbers the queue, so `current` has to follow its own song or the insert lands one slot off.
     #[test]
     fn dropping_a_duplicate_before_the_current_track_moves_the_current_index() {
         let mut items =
             vec![song("dup", None), song("a", None), song("b", None), song("dup", None)];
-        let mut current = 1; // playing "a"
-        let mut played_from = 0; // "dup" was heard, then "a" started
+        let mut current = 1;
+        let mut played_from = 0;
         let ids = HashSet::from(["dup"]);
         assert!(drop_duplicates(&mut items, &mut current, &mut played_from, &ids));
 
         let left: Vec<_> = items.iter().map(|i| i.video_id.as_str()).collect();
         assert_eq!(left, ["a", "b"]);
-        assert_eq!(current, 0); // still playing "a"
-        assert_eq!(played_from, 0); // its one played track went with it; the run is empty, not stale
-        assert_eq!(guest_insert_index(&items, current), 1); // the add lands right after it
+        assert_eq!(current, 0);
+        assert_eq!(played_from, 0);
+        assert_eq!(guest_insert_index(&items, current), 1);
 
-        // The playing track is exempt: "play next" on the current song is a repeat gesture.
         let mut items = vec![song("a", None), song("b", None)];
         let mut current = 0;
         let mut played_from = 0;
@@ -6086,14 +5056,11 @@ mod tests {
         assert_eq!(items.len(), 2);
     }
 
-    // "Add to queue" lands at the back of the manual block, ahead of the context — the bug in #26
-    // was it landing at the very end, where a radio or a long playlist buries it forever.
     #[test]
     fn only_an_end_long_before_the_end_is_a_broken_stream() {
         use super::too_early;
         assert!(too_early(40.0, 200.0));
         assert!(!too_early(197.0, 200.0) && !too_early(12.0, 20.0));
-        // Live radio has no length.
         assert!(!too_early(500.0, 0.0));
     }
 
@@ -6116,19 +5083,16 @@ mod tests {
         assert!(q.undo());
         assert_eq!(ids(&q), "abcde");
 
-        // The queue has moved past its place, so it plays next.
         let mut q = of("abde", 2);
         q.edited(Edit::Out(vec![(song("c", None), some("b"), false)]));
         assert!(q.undo());
         assert_eq!((ids(&q).as_str(), q.current), ("abdce", 2));
 
-        // A song already heard goes back among those, and the playing one stays the playing one.
         let mut q = QueueState { played_from: 1, ..of("bcd", 1) };
         q.edited(Edit::Out(vec![(song("a", None), None, true)]));
         assert!(q.undo());
         assert_eq!((ids(&q).as_str(), q.current, q.played_from), ("abcd", 2, 2));
 
-        // Several at once keep their order.
         let mut q = of("ad", 0);
         let out = vec![(song("b", None), some("a"), false), (song("c", None), some("b"), false)];
         q.edited(Edit::Out(out));
@@ -6149,7 +5113,6 @@ mod tests {
         let queued = |id: &str| innertube::SongItem { queued: true, ..song(id, None) };
         let added = |id: &str| innertube::SongItem { queued_end: true, ..song(id, None) };
 
-        // Plain playlist queue → straight behind the playing track.
         let q = QueueState {
             items: vec![song("a", None), song("b", None), song("c", None)],
             current: 0,
@@ -6157,7 +5120,6 @@ mod tests {
         };
         assert_eq!(enqueue_at(&q), 1);
 
-        // Behind a waiting "Play next" block and behind earlier adds, never inside either.
         let q = QueueState {
             items: vec![song("a", None), queued("mine"), added("x1"), song("b", None)],
             current: 0,
@@ -6165,7 +5127,6 @@ mod tests {
         };
         assert_eq!(enqueue_at(&q), 3);
 
-        // A radio is no different: the add is heard next instead of after an endless feed.
         let q = QueueState {
             items: vec![song("r1", None), song("r2", None), song("r3", None)],
             current: 0,
@@ -6174,14 +5135,13 @@ mod tests {
         };
         assert_eq!(enqueue_at(&q), 1);
 
-        // Nothing after the playing track: appended, not out of bounds.
         let q = QueueState { items: vec![song("a", None)], current: 0, ..QueueState::default() };
         assert_eq!(enqueue_at(&q), 1);
     }
 
     #[test]
     fn mixes_are_not_walked() {
-        assert!(is_mix(Some("VLRDCLAK5uy_abc"))); // a mix as the playlist page sees it
+        assert!(is_mix(Some("VLRDCLAK5uy_abc")));
         assert!(is_mix(Some("RDAMVMxyz")));
         assert!(!is_mix(Some("VLPL123")));
         assert!(!is_mix(Some("VLOLAK5uy_abc")));
@@ -6195,25 +5155,18 @@ mod tests {
         let ids = |items: &[innertube::SongItem]| {
             items.iter().map(|i| i.video_id.clone()).collect::<Vec<_>>()
         };
-        // Shuffle played "c" first → nothing upcoming has been heard, plain restore.
         let (items, idx) = unshuffled(orig.clone(), &heard(&["c"]), "c", 9);
         assert_eq!(ids(&items), ["a", "b", "c", "d"]);
         assert_eq!(idx, 2);
-        // A full shuffled pass ending on "c": "d" already played, so it must not come back as
-        // up-next; "a"/"b" stay behind the playing track as hidden history.
         let (items, idx) = unshuffled(orig.clone(), &heard(&["a", "b", "c", "d"]), "c", 9);
         assert_eq!(ids(&items), ["a", "b", "c"]);
         assert_eq!(idx, 2);
-        // Partial pass: only the heard ones are dropped from upcoming, order otherwise intact.
         let (items, idx) = unshuffled(orig.clone(), &heard(&["a", "c"]), "a", 9);
         assert_eq!(ids(&items), ["a", "b", "d"]);
         assert_eq!(idx, 0);
-        // Playing id absent from the snapshot → fallback index, clamped to len-1.
         let (_, idx) = unshuffled(orig, &HashSet::new(), "zz", 9);
         assert_eq!(idx, 3);
 
-        // "Play next" adds are appended to the snapshot as they're made, so a plain restore would
-        // drop them behind the whole playlist. They belong right after the playing track.
         let with_adds = vec![
             song("a", None),
             song("b", None),
@@ -6228,7 +5181,6 @@ mod tests {
 
     #[test]
     fn play_collection_defaults_to_sequential_unless_explicitly_shuffled() {
-        // Explicit shuffle: false disables shuffle even if a queue was previously shuffled
         let resolve =
             |shuffle: Option<bool>, start: Option<usize>, was_shuffled: bool| match shuffle {
                 Some(true) => true,
@@ -6241,14 +5193,11 @@ mod tests {
                     }
                 }
             };
-        // Clicking Play on a collection (start=None, shuffle=Some(false) or None) -> sequential
         assert!(!resolve(Some(false), None, true));
         assert!(!resolve(None, None, true));
         assert!(!resolve(Some(false), None, false));
-        // Clicking Shuffle on a collection -> shuffled
         assert!(resolve(Some(true), None, false));
         assert!(resolve(Some(true), None, true));
-        // Clicking track #3 without specifying shuffle -> preserves active shuffle
         assert!(resolve(None, Some(2), true));
         assert!(!resolve(None, Some(2), false));
     }
@@ -6258,14 +5207,12 @@ mod tests {
         let ids: Vec<String> = (0..10).map(|i| format!("t{i}")).collect();
         let mut items: Vec<_> = ids.iter().map(|id| song(id, None)).collect();
         shuffle_upcoming(&mut items, 2);
-        // The playing track and the already-played prefix stay put…
         for (i, id) in ids.iter().take(3).enumerate() {
             assert_eq!(&items[i].video_id, id);
         }
-        // …and the whole queue is a permutation (nothing lost, nothing duplicated).
         let mut got: Vec<_> = items.iter().map(|i| i.video_id.clone()).collect();
         got.sort();
-        let mut want = ids.clone();
+        let mut want = ids;
         want.sort();
         assert_eq!(got, want);
     }
@@ -6276,13 +5223,12 @@ mod tests {
         let mut items: Vec<_> = ids.iter().map(|id| song(id, None)).collect();
         let cur = shuffle_new_queue(&mut items, 7);
         assert_eq!(cur, 0);
-        assert_eq!(items[0].video_id, "t7"); // the clicked track plays first…
+        assert_eq!(items[0].video_id, "t7");
         let mut got: Vec<_> = items.iter().map(|i| i.video_id.clone()).collect();
         got.sort();
-        let mut want = ids.clone();
+        let mut want = ids;
         want.sort();
-        assert_eq!(got, want); // …and the rest is a permutation of everything else
-                               // Degenerate cases: empty and single-item queues don't panic.
+        assert_eq!(got, want);
         let mut empty: Vec<innertube::SongItem> = vec![];
         assert_eq!(shuffle_new_queue(&mut empty, 3), 0);
         let mut one = vec![song("only", None)];
@@ -6293,13 +5239,10 @@ mod tests {
     #[test]
     fn manual_adds_survive_context_switch() {
         let solo = |id: &str| innertube::SongItem { queued: true, ..song(id, None) };
-        // Playing B (index 1); Q1/Q2 are unplayed manual adds, Q0 already played — only the
-        // unplayed ones carry into a new queue.
         let items = vec![solo("q0"), song("b", None), solo("q1"), song("c", None), solo("q2")];
         let carried = upcoming_queued(&items, 1);
         let ids: Vec<_> = carried.iter().map(|i| i.video_id.as_str()).collect();
         assert_eq!(ids, ["q1", "q2"]);
-        // Nothing queued upcoming → nothing carried.
         assert!(upcoming_queued(&[song("a", None)], 0).is_empty());
     }
 
@@ -6309,16 +5252,11 @@ mod tests {
         let mut items = vec![song("now", None), solo("q1"), solo("q2")];
         items.extend((0..8).map(|i| song(&format!("t{i}"), None)));
         shuffle_upcoming(&mut items, 0);
-        // The manual "Next in queue" block still plays next, in order.
         assert_eq!(items[1].video_id, "q1");
         assert_eq!(items[2].video_id, "q2");
-        // Everything is still a permutation (nothing lost).
         assert_eq!(items.len(), 11);
     }
 
-    // A whole album queued with "Play next" is a set of tracks the user shuffles like any other:
-    // the block keeps its place at the front, its own tracks get randomized. Songs queued one at a
-    // time keep the order they were queued in.
     #[test]
     fn shuffle_randomizes_a_play_next_album_but_not_loose_adds() {
         let solo = |id: &str| innertube::SongItem { queued: true, ..song(id, None) };
@@ -6333,14 +5271,12 @@ mod tests {
             items.extend((0..12).map(|i| from(&format!("a{i}"), "Album")));
             items.extend((0..4).map(|i| song(&format!("t{i}"), None)));
             shuffle_upcoming(&mut items, 0);
-            // The loose adds stay where they were, in order, ahead of the album block.
             assert_eq!(items[1].video_id, "q1");
             assert_eq!(items[2].video_id, "q2");
-            // The album block stays a block — it just plays in a different order inside it.
             let block: Vec<_> = items[3..15].iter().map(|i| i.video_id.clone()).collect();
             assert!(block.iter().all(|id| id.starts_with('a')), "the block kept its place");
             moved |= block != (0..12).map(|i| format!("a{i}")).collect::<Vec<_>>();
-            let mut sorted = block.clone();
+            let mut sorted = block;
             sorted.sort();
             sorted.dedup();
             assert_eq!(sorted.len(), 12, "nothing lost or duplicated");
@@ -6351,12 +5287,10 @@ mod tests {
     #[test]
     fn shuffle_keeps_autoplay_after_queue_tracks() {
         let auto = |id: &str| innertube::SongItem { autoplay: true, ..song(id, None) };
-        // Playing index 0; upcoming = 4 playlist tracks + 4 autoplay tracks.
         let mut items = vec![song("now", None)];
         items.extend((0..4).map(|i| song(&format!("p{i}"), None)));
         items.extend((0..4).map(|i| auto(&format!("a{i}"))));
         shuffle_upcoming(&mut items, 0);
-        // Every playlist track still comes before every autoplay track.
         let flags: Vec<bool> = items[1..].iter().map(|i| i.autoplay).collect();
         assert_eq!(flags, [false, false, false, false, true, true, true, true]);
         assert_eq!(items.len(), 9);
@@ -6364,14 +5298,9 @@ mod tests {
 
     #[test]
     fn radio_seed_from_source() {
-        // Playlist browseIds are VL-prefixed — stripped before building the radio id.
-        // A mix is already a radio playlist — it seeds autoplay as itself, not wrapped again.
-        assert_eq!(radio_seed_for(Some("VLRDCLAK5uy_x".into())).as_deref(), Some("RDCLAK5uy_x"));
-        assert_eq!(radio_seed_for(Some("VLPL123".into())).as_deref(), Some("RDAMPLPL123"));
-        // Album audio playlist ids come bare.
-        assert_eq!(radio_seed_for(Some("OLAK5uy_x".into())).as_deref(), Some("RDAMPLOLAK5uy_x"));
-        // No source (single song / artist top-songs) → no pinned seed.
-        assert_eq!(radio_seed_for(None), None);
+        assert_eq!(radio_seed_for("VLRDCLAK5uy_x"), "RDCLAK5uy_x");
+        assert_eq!(radio_seed_for("VLPL123"), "RDAMPLPL123");
+        assert_eq!(radio_seed_for("OLAK5uy_x"), "RDAMPLOLAK5uy_x");
     }
 
     #[test]
@@ -6379,7 +5308,6 @@ mod tests {
         let mut items = vec![song("a", None), song("b", None)];
         let existing: std::collections::HashSet<String> =
             items.iter().map(|i| i.video_id.clone()).collect();
-        // "a" is already queued, "c" appears twice in the radio result — one copy survives.
         let fresh = vec![
             song("a", None),
             song("c", None),
@@ -6388,28 +5316,21 @@ mod tests {
             song("e", None),
         ];
         let added = merge_radio(&mut items, fresh, existing.clone(), 2);
-        assert_eq!(added, 2); // cap honored: c + d, e cut off
+        assert_eq!(added, 2);
         let ids: Vec<_> = items.iter().map(|i| i.video_id.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c", "d"]);
-        // Appended tracks are marked autoplay (the UI's divider/badge key); originals aren't.
         assert!(items[2].autoplay && items[3].autoplay);
         assert!(!items[0].autoplay && !items[1].autoplay);
-        // Nothing new in the radio result → 0, queue untouched (playback then stops as before).
         assert_eq!(merge_radio(&mut items.clone(), vec![song("a", None)], existing, 20), 0);
     }
 
     #[test]
     fn loudness_gain_attenuates_only_above_the_target() {
-        // "As It Was" measures loudnessDb 7.77 ⇒ -6.23 LUFS, 0.77 dB over the -7 target.
         assert_eq!(loudness_gain(Some(7.77)).map(|g| (g * 100.0).round()), Some(-77.0));
-        // Exactly on target, and everything below -7 LUFS, gets no filter at all — YTM doesn't
-        // touch these either. (Real values: "Levitating" 6.85, "Shape of You" 6.35, "bad guy" 0.11.)
         for l in [7.0, 6.85, 6.35, 0.11, -5.0] {
             assert_eq!(loudness_gain(Some(l)), None, "loudnessDb {l} should not attenuate");
         }
-        // Extreme loudness clamps at −24 dB.
         assert_eq!(loudness_gain(Some(40.0)), Some(-24.0));
-        // No metadata → no filter.
         assert_eq!(loudness_gain(None), None);
     }
 
@@ -6419,13 +5340,11 @@ mod tests {
     fn songs_spotify_refuses_play_from_elsewhere() {
         let mut refused = super::SpotifyRefusals::default();
         assert!(!refused.covers("spotify:track:a"));
-        // One refused song can be just that song, so only that one plays from elsewhere.
         assert!(refused.add("spotify:track:a"), "the first is told to the listener");
         assert!(refused.covers("spotify:track:a") && !refused.covers("spotify:track:b"));
         refused.streamed();
         assert!(!refused.add("spotify:track:b"), "the rest are not");
         assert!(!refused.covers("spotify:track:c"), "a song that streamed breaks the row");
-        // Two in a row means it is the account, so stop asking Spotify.
         refused.add("spotify:track:c");
         assert!(refused.covers("spotify:track:d"));
     }
@@ -6443,25 +5362,11 @@ mod tests {
         );
     }
 
-    // Real Spotify playback needs a Premium session and the librespot pipe backend, which can't run
-    // in CI (no credentials, no audio device). This documents the manual acceptance path; run it
-    // by hand on the rig against a signed-in Premium account. See `crates/spotify/README.md`.
     #[test]
     #[ignore = "needs a real Spotify Premium session + audio device; run manually on the rig"]
-    fn spotify_premium_playback_manual() {
-        // 1. Sign in to a Premium account (daemon `spotify_sign_in`), select the Spotify provider.
-        // 2. Play a `spotify:track:` item: `resolve` opens a librespot stream, mpv reads the FIFO
-        //    with `spotify_mpv_options()`, audio plays; duration is seeded from the queue item.
-        // 3. Seek: a plain mpv seek within its cache of the whole decoded track.
-        // 4. Pause/resume: mpv only — FIFO backpressure stalls librespot, the pipe stays open.
-        // 5. Let it end: the stream watcher closes the FIFO at librespot's EndOfTrack, mpv plays
-        //    out its cache and EOFs, `on_track_ended` advances the queue.
-        // 6. Play while signed out: `resolve` returns `SignInRequired` and the UI toasts it.
-    }
+    fn spotify_premium_playback_manual() {}
 }
 
-/// The client credentials as the renderer stores them, kept separate from the crate's own type so
-/// the settings blob can gain a field without touching the provider.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct TidalCredentials {
     #[serde(default)]
@@ -6477,9 +5382,6 @@ pub struct TidalCredentials {
 }
 
 impl From<TidalCredentials> for duskytunes_tidal::Credentials {
-    /// A stored blob overrides the shipped pair field by field, never wholesale: a host that set
-    /// one value, or a stale row left by an earlier build, must not blank the rest and leave the
-    /// provider unable to sign in.
     fn from(c: TidalCredentials) -> Self {
         fn pick(set: Option<String>, shipped: Option<String>) -> Option<String> {
             match set {
@@ -6557,7 +5459,6 @@ mod foreign_radio_tests {
         assert_eq!(super::known_meta("Unknown"), "");
         assert_eq!(super::known_meta(" Unknown Artist "), "");
         assert_eq!(super::known_meta("Tainy, Bad Bunny"), "Tainy, Bad Bunny");
-        // An unknown artist line must not pair up with YouTube's "Unknown Artist" uploads.
         let ranked = super::rank_song_matches(
             "MOJABI GHOST",
             &super::known_meta("Unknown"),
@@ -6586,7 +5487,6 @@ mod foreign_radio_tests {
         };
         let pick = |title, by, ms| super::pick_stand_in(title, by, ms, hits()).map(|i| i.video_id);
         assert_eq!(pick("Song (feat. Friend)", "Band, Friend", 200_000).as_deref(), Some("right"));
-        // Without a length, take the first result that matches the song.
         assert_eq!(pick("Song", "Band", 0).as_deref(), Some("live"));
         assert_eq!(pick("Unheard", "Band", 200_000), None);
         assert_eq!(pick("Song", "Nobody", 200_000), None, "never somebody else's");

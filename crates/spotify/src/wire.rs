@@ -52,7 +52,7 @@ fn playlist_cover(attributes: &ListAttributes) -> Option<String> {
     attributes
         .picture_size
         .first()
-        .map(|size| size.url())
+        .map(librespot_protocol::playlist4_external::PictureSize::url)
         .filter(|url| fetchable(url))
         .map(str::to_owned)
         .or_else(|| image_url(attributes.picture()))
@@ -112,7 +112,7 @@ pub fn playlists_from(rootlist: &RootList) -> Vec<models::Playlist> {
                 .filter(|name| !name.is_empty())
                 .unwrap_or(UNKNOWN);
             let owner = meta
-                .map(|meta| meta.owner_username())
+                .map(librespot_protocol::playlist4_external::MetaItem::owner_username)
                 .filter(|owner| !owner.is_empty())
                 .unwrap_or(UNKNOWN);
 
@@ -120,13 +120,19 @@ pub fn playlists_from(rootlist: &RootList) -> Vec<models::Playlist> {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 owner: owner.to_owned(),
-                owner_id: meta.map(|meta| meta.owner_username()).unwrap_or_default().to_owned(),
+                owner_id: meta
+                    .map(librespot_protocol::playlist4_external::MetaItem::owner_username)
+                    .unwrap_or_default()
+                    .to_owned(),
                 owned: false,
                 collaborative: meta.is_some_and(|meta| meta.attributes.collaborative()),
                 blend: meta.is_some_and(|meta| blend(&meta.attributes)),
                 public: item.attributes.public(),
                 cover: meta.and_then(|meta| playlist_cover(&meta.attributes)),
-                track_count: meta.map(|meta| meta.length()).unwrap_or_default().max(0) as u32,
+                track_count: meta
+                    .map(librespot_protocol::playlist4_external::MetaItem::length)
+                    .unwrap_or_default()
+                    .max(0) as u32,
                 modified_at: None,
             })
         })

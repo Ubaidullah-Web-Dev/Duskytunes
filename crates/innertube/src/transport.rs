@@ -1,5 +1,3 @@
-//! HTTP transport. write API. Pure — no Tauri/webview/mpv.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -38,25 +36,20 @@ pub enum Error {
     Other(String),
 }
 
-/// Session state, set once at startup / login. write API §mutable session state.
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     pub locale: Locale,
     pub visitor_data: Option<String>,
     pub data_sync_id: Option<String>,
-    /// Full cookie string. When present, authenticated requests are available.
     pub cookie: Option<String>,
 }
 
 impl Session {
-    /// Pull the `SAPISID` value out of the cookie string, if present.
     fn sapisid(&self) -> Option<String> {
         self.cookie.as_deref().and_then(cookie_sapisid).map(str::to_owned)
     }
 }
 
-/// Extract the `SAPISID` (or its modern `__Secure-3PAPISID` alias) value from a Cookie header
-/// string. Public so the login flow (authentication flow) can validate a pasted cookie before setting it.
 pub fn cookie_sapisid(cookie: &str) -> Option<&str> {
     cookie.split(';').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
@@ -64,12 +57,8 @@ pub fn cookie_sapisid(cookie: &str) -> Option<&str> {
     })
 }
 
-/// The transport client. One shared `reqwest::Client`; proxy must be set before the
-/// first request or reqwest snapshots it as none (desktop policy, the App.kt gotcha).
-///
-/// `session` is behind a shared lock: the app clones `InnerTube` into the orchestrator, and a
-/// runtime login (authentication flow) must be visible through every clone. Reads/writes are quick and
-/// never held across an `.await`, so a std `RwLock` is right (no async lock needed).
+/// The transport client. One shared `reqwest::Client`; proxy must be set before the first
+/// request or reqwest snapshots it as none.
 #[derive(Clone)]
 pub struct InnerTube {
     http: reqwest::Client,
@@ -77,11 +66,9 @@ pub struct InnerTube {
     net: Arc<Net>,
 }
 
-/// What is known about the internet connection.
 #[derive(Default)]
 pub struct Net {
     offline: AtomicBool,
-    /// Woken when a request did not get through.
     pub trouble: tokio::sync::Notify,
 }
 
@@ -89,7 +76,6 @@ impl Net {
     pub fn offline(&self) -> bool {
         self.offline.load(Ordering::Relaxed)
     }
-    /// Returns what it was before.
     pub fn set_offline(&self, offline: bool) -> bool {
         self.offline.swap(offline, Ordering::Relaxed)
     }
@@ -99,7 +85,6 @@ impl InnerTube {
     pub fn new(session: Session, proxy: Option<&str>) -> Result<Self, Error> {
         let mut builder = reqwest::Client::builder()
             .no_brotli()
-            // On a weak connection, trying again works better than waiting long.
             .connect_timeout(Duration::from_secs(12))
             .timeout(Duration::from_secs(60))
             .pool_idle_timeout(Duration::from_secs(90))
@@ -118,25 +103,19 @@ impl InnerTube {
         &self.net
     }
 
-    /// Whether YouTube Music answers at all, whatever it says.
     pub async fn reachable(&self) -> bool {
         let ask = self.http.get(format!("{ORIGIN}/generate_204")).timeout(Duration::from_secs(6));
         ask.send().await.is_ok()
     }
 
-    // --- session accessors (authentication flow) -----------------------------------------------------
-
-    /// True when a login cookie is set.
     pub fn is_logged_in(&self) -> bool {
         self.session.read().cookie.is_some()
     }
 
-    /// The current visitorData (read fresh per resolve — a login may have refreshed it).
     pub fn visitor_data(&self) -> Option<String> {
         self.session.read().visitor_data.clone()
     }
 
-    /// The current cookie header, if logged in (for the stream-validation HEAD request).
     pub fn cookie(&self) -> Option<String> {
         self.session.read().cookie.clone()
     }
@@ -157,8 +136,6 @@ impl InnerTube {
         self.session.write().visitor_data = vd;
     }
 
-    /// Build the request `context` for a client from the current session. Crate-internal — the
-    /// endpoints facade calls it. Reads and drops the lock synchronously (no `.await` inside).
     pub(crate) fn context_for(&self, client: &YouTubeClient) -> crate::models::context::Context {
         let s = self.session.read();
         // `onBehalfOfUser` makes Google *require* a credential: with no cookie it turns a request
@@ -167,8 +144,6 @@ impl InnerTube {
         client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
     }
 
-    /// For requests that must leave no trace in the account: neither who is signed in, nor the
-    /// visitor id that came with the account.
     pub(crate) fn context_unknown(
         &self,
         client: &YouTubeClient,
@@ -176,9 +151,6 @@ impl InnerTube {
         client.to_context(&self.session.read().locale, None, None)
     }
 
-    /// Build a one-off authenticated context for identity validation without changing the shared
-    /// session seen by concurrent browse/playback requests. The caller commits the id only after
-    /// the validation response succeeds.
     pub(crate) fn context_for_identity(
         &self,
         client: &YouTubeClient,
@@ -189,8 +161,6 @@ impl InnerTube {
         client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
     }
 
-    /// POST a JSON body to an InnerTube endpoint with this client's headers, retrying
-    /// transient network errors (4 attempts, 500ms × 2 backoff). write API §retry.
     pub async fn post<B: Serialize>(
         &self,
         path: &str,
@@ -198,7 +168,6 @@ impl InnerTube {
         body: &B,
         set_login: bool,
     ) -> Result<serde_json::Value, Error> {
-        // `path` may already carry query params (e.g. browse continuations); chain accordingly.
         let sep = if path.contains('?') { '&' } else { '?' };
         let url = format!("{BASE_URL}{path}{sep}prettyPrint=false");
         let headers = self.headers(client, set_login);
@@ -209,11 +178,9 @@ impl InnerTube {
         loop {
             attempt += 1;
             let ask = self.http.post(&url).headers(headers.clone()).body(body.clone()).send();
-            // On a bad connection the answer itself can break off, too.
             let res = async { ask.await?.error_for_status()?.bytes().await }.await;
             match res {
                 Ok(answer) => return Ok(serde_json::from_slice(&answer)?),
-                // Only what may go through the next time.
                 Err(e) if attempt < 4 && broke(&e) => {
                     self.net.trouble.notify_one();
                     if self.net.offline() {
@@ -237,13 +204,6 @@ impl InnerTube {
         }
     }
 
-    /// POST raw bytes to a path on the same origin that is *not* under `/youtubei`, with this
-    /// client's headers plus `extra`, and hand back the response headers along with the body.
-    ///
-    /// Google's resumable uploader ("Scotty") lives on its own path and answers the first step in
-    /// a header, so neither `post`'s URL shape nor its JSON-only return works here. The
-    /// `content-type: application/json` the client headers carry stays put even when the body is
-    /// an image: the uploader ignores it, and that is the shape known to work.
     pub(crate) async fn post_upload(
         &self,
         path: &str,
@@ -257,9 +217,9 @@ impl InnerTube {
                 headers.insert(HeaderName::from_static(name), v);
             }
         }
-        // Explicitly, from the body we are about to send: reqwest omits `content-length` entirely
-        // when the body is empty, and the uploader answers the empty "start" call with a bare
-        // 411 Length Required. Sending it ourselves costs nothing on the calls that carry bytes.
+        // Explicitly, from the body we are about to send: reqwest omits `content-length` entirely when
+        // the body is empty, and the uploader answers the empty "start" call with a bare 411 Length
+        // Required.
         if let Ok(v) = HeaderValue::from_str(&body.len().to_string()) {
             headers.insert(reqwest::header::CONTENT_LENGTH, v);
         }
@@ -275,8 +235,8 @@ impl InnerTube {
         Ok((headers, resp.bytes().await?.to_vec()))
     }
 
-    /// Per-request headers. write API §ytClient. Note `X-YouTube-Client-Name` carries the
-    /// numeric client **id**, not the name string — intentional and required.
+    /// Per-request headers. Note `X-YouTube-Client-Name` carries the numeric client **id**, not the
+    /// name string — intentional and required.
     fn headers(&self, client: &YouTubeClient, set_login: bool) -> HeaderMap {
         let mut h = HeaderMap::new();
         let set = |h: &mut HeaderMap, k: &'static str, v: &str| {
@@ -299,7 +259,6 @@ impl InnerTube {
             set(&mut h, "x-goog-visitor-id", vd);
         }
 
-        // SAPISIDHASH cookie auth is used only when logged in and supported by the client.
         if set_login && client.login_supported {
             if let Some(cookie) = &s.cookie {
                 set(&mut h, "cookie", cookie);
@@ -313,16 +272,11 @@ impl InnerTube {
         h
     }
 
-    /// Bootstrap `visitorData` anonymously by scraping `sw.js_data`. PoToken flow §A.
     pub async fn fetch_visitor_data(&self) -> Result<String, Error> {
         let text = self.http.get(SW_JS_DATA_URL).send().await?.error_for_status()?.text().await?;
         parse_visitor_data(&text)
     }
 
-    /// Register a play in watch history: GET the response's
-    /// `playbackTracking.videostatsPlaybackUrl.baseUrl` with `c`/`cpn`/`ver` (+ `list`/`referrer`
-    /// in a playlist) and the authed client headers. write API §registerPlayback. Best-effort —
-    /// the caller logs-and-ignores errors.
     pub async fn register_playback(
         &self,
         client: &YouTubeClient,
@@ -342,13 +296,10 @@ impl InnerTube {
     }
 }
 
-/// The request or its answer got lost on the way.
 fn broke(e: &reqwest::Error) -> bool {
     e.is_timeout() || e.is_connect() || e.is_request() || e.is_body() || e.is_decode()
 }
 
-/// Build the playback-tracking GET URL. write API §registerPlayback. Pure — unit-tested. The
-/// `base_url` already carries YouTube's own query params, so we chain onto it.
 fn build_playback_url(
     base_url: &str,
     client_name: &str,
@@ -368,10 +319,8 @@ fn build_playback_url(
     url
 }
 
-/// CPN alphabet — 64 URL-safe chars, exactly 6 bits each. write API.
 const CPN_CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-/// A fresh 16-char Content Playback Nonce for one playback. write API §registerPlayback.
 // Note: time+counter-seeded xorshift, not crypto-rand — a CPN only needs to be unique per
 // playback, not unpredictable; keeps the `rand` crate out of the tree.
 pub fn generate_cpn() -> String {
@@ -382,7 +331,7 @@ pub fn generate_cpn() -> String {
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
     let bump = COUNTER.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    let mut state = (nanos ^ bump).wrapping_add(0x1234_567);
+    let mut state = (nanos ^ bump).wrapping_add(0x0123_4567);
     if state == 0 {
         state = 0xDEAD_BEEF;
     }
@@ -396,7 +345,6 @@ pub fn generate_cpn() -> String {
     out
 }
 
-/// `Authorization: SAPISIDHASH <epoch>_<sha1(epoch SAPISID origin)>`. write API.
 pub fn sapisid_hash(sapisid: &str, origin: &str) -> String {
     let epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -411,10 +359,7 @@ fn sha1_hex(input: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
-/// The `sw.js_data` body starts with a 4–5 char junk prefix (`)]}'`); strip it, parse JSON,
-/// and find the element matching `^Cg[ts]` in `[0][2]`. PoToken flow §A.
 fn parse_visitor_data(body: &str) -> Result<String, Error> {
-    // Drop everything up to and including the first newline or the `)]}'` guard.
     let json_start = body.find('[').ok_or(Error::VisitorDataNotFound)?;
     let value: serde_json::Value = serde_json::from_str(&body[json_start..])?;
     let arr = value
@@ -435,7 +380,6 @@ mod tests {
 
     #[test]
     fn sha1_known_vector() {
-        // SHA1("abc") = a9993e364706816aba3e25717850c26c9cd0d89d
         assert_eq!(sha1_hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
     }
 
@@ -468,12 +412,11 @@ mod tests {
         let rest = &h["SAPISIDHASH ".len()..];
         let (epoch, hash) = rest.split_once('_').unwrap();
         assert!(epoch.parse::<u64>().is_ok());
-        assert_eq!(hash.len(), 40); // sha1 hex
+        assert_eq!(hash.len(), 40);
     }
 
     #[test]
     fn parse_visitor_data_from_blob() {
-        // Shape of sw.js_data: outer array; [0][2] holds the visitorData among other strings.
         let blob = r#")]}'
 [["wrs","x",["junk","CgtABCDEFG1234567%3D%3D","more"]],null]"#;
         assert_eq!(parse_visitor_data(blob).unwrap(), "CgtABCDEFG1234567%3D%3D");
@@ -481,7 +424,6 @@ mod tests {
 
     #[test]
     fn playback_url_appends_params() {
-        // Base URL already has query params → chained with `&`; playlist adds list+referrer.
         let u = build_playback_url(
             "https://s.youtube.com/api/stats/playback?cl=1&docid=abc",
             "WEB_REMIX",
@@ -490,7 +432,6 @@ mod tests {
         );
         assert!(u.contains("?cl=1&docid=abc&c=WEB_REMIX&cpn=CPN1234567890AB&ver=2"));
         assert!(u.contains("&list=RDAMVMxyz&referrer=RDAMVMxyz"));
-        // No existing query → first param uses `?`, no playlist params.
         let u2 = build_playback_url("https://s.youtube.com/x", "IOS", "abc", None);
         assert_eq!(u2, "https://s.youtube.com/x?c=IOS&cpn=abc&ver=2");
     }
@@ -500,7 +441,6 @@ mod tests {
         let cpn = generate_cpn();
         assert_eq!(cpn.len(), 16);
         assert!(cpn.bytes().all(|b| CPN_CHARS.contains(&b)));
-        // Two calls in quick succession must differ (counter salt).
         assert_ne!(generate_cpn(), generate_cpn());
     }
 

@@ -1,15 +1,3 @@
-//! Duskytunes "Listen Together" sync server. A self-hosted WebSocket hub that relays small playback
-//! control messages between a host and guests — audio never touches it; every client streams
-//! direct from YouTube (session protocol). Host-authoritative, server-extrapolated position.
-//!
-//! Plain WebSocket relay. It binds to `127.0.0.1:8080` by default; set `DUSKYTUNES_SYNC_BIND`
-//! (for example `0.0.0.0:8080`) when intentionally exposing it to a LAN or reverse proxy.
-//! TLS is terminated by the reverse proxy, so the server itself stays transport-only.
-//!
-//! The relay is intentionally small/self-hosted, but all attacker-controlled retained state and
-//! WebSocket frames are bounded. If it ever needs to scale beyond personal/community use, shard
-//! room state and add process-level connection/rate limits at the reverse proxy.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,7 +11,6 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::{protocol::WebSocketConfig, Message};
 
-/// How long a dropped participant's slot (and session token) survives for reconnection.
 const RECONNECT_GRACE: Duration = Duration::from_secs(120);
 const MAX_USERS_PER_ROOM: usize = 50;
 const MAX_ROOMS: usize = 256;
@@ -35,7 +22,6 @@ const OUTBOUND_QUEUE_CAPACITY: usize = 128;
 const MAX_TRACK_ID_BYTES: usize = 256;
 const MAX_TRACK_TEXT_BYTES: usize = 512;
 const MAX_THUMBNAIL_BYTES: usize = 2_048;
-/// Room code alphabet — no `I`/`O` to avoid confusion (session protocol §2.2).
 const CODE_ALPHABET: &[u8] = b"1234567890QWERTYUPASDFGHJKLZXCVBNM";
 
 #[derive(Clone)]
@@ -55,7 +41,6 @@ struct Peer {
     disconnected_at: Option<Instant>,
 }
 
-/// A joiner awaiting host approval (not yet a room member).
 struct Pending {
     username: String,
     tx: Tx,
@@ -101,8 +86,6 @@ impl Room {
         }
     }
 
-    /// Send to every connected peer except `except` (dropped receivers are ignored — the cleanup
-    /// path removes them).
     fn broadcast(&self, msg: &ServerMessage, except: Option<&str>) {
         for (id, p) in &self.peers {
             if p.connected && Some(id.as_str()) != except {
@@ -121,7 +104,6 @@ impl Room {
         self.host_id == uid
     }
 
-    /// Pick any connected non-host peer to promote (for host handoff). None if nobody's around.
     fn any_connected_other(&self, besides: &str) -> Option<String> {
         self.peers
             .iter()
@@ -129,7 +111,6 @@ impl Room {
             .map(|(id, _)| id.clone())
     }
 
-    /// Is there a host who can actually answer a join request right now?
     fn host_is_reachable(&self) -> bool {
         self.peers.get(&self.host_id).map(|p| p.connected).unwrap_or(false)
     }
@@ -199,8 +180,6 @@ fn bounded_playback(playback: &listen_protocol::Playback) -> bool {
 }
 
 impl Server {
-    /// Handle one decoded message. `uid`/`room_code` track this connection's identity and are
-    /// updated in place as it creates/joins/reconnects.
     async fn dispatch(
         &self,
         cm: ClientMessage,
@@ -315,8 +294,6 @@ impl Server {
                         disconnected_at: None,
                     },
                 );
-                // Normalize to the live position so the joiner seeks to where the host *is now*,
-                // not where the host last reported (else they'd restart mid-song). session protocol §6.2.
                 let now = now_ms();
                 let mut state = room.wire_state(&code);
                 state.position_ms = state.live_position_ms(now);
@@ -327,8 +304,6 @@ impl Server {
                     is_host: false,
                     is_connected: true,
                 };
-                // The joiner gets the full state (their client resolves current_track + seeks to the
-                // live position); everyone else just sees a new participant.
                 let _ = p.tx.send(ServerMessage::JoinApproved {
                     user_id: joiner.clone(),
                     session_token: token,
@@ -370,7 +345,7 @@ impl Server {
                         room.is_playing = true;
                         room.position_ms = p.position_ms;
                         room.last_update_ms = now;
-                        p.server_time_ms = now; // clients offset their start by this
+                        p.server_time_ms = now;
                     }
                     PlaybackKind::Pause => {
                         room.is_playing = false;
@@ -399,7 +374,6 @@ impl Server {
                         room.volume = p.volume;
                     }
                 }
-                // Host already applied it locally; broadcast to guests only (no echo).
                 room.broadcast(&ServerMessage::SyncPlayback(p), Some(&me));
             }
 
@@ -408,9 +382,8 @@ impl Server {
                 let rooms = self.rooms.lock().await;
                 let Some(room) = rooms.get(&code) else { return };
                 if !room.peers.contains_key(&me) {
-                    return; // a joiner still awaiting approval doesn't get the room's state
+                    return;
                 }
-                // Normalize to the live position so the requester seeks to the right spot.
                 let now = now_ms();
                 let mut state = room.wire_state(&code);
                 state.position_ms = state.live_position_ms(now);
@@ -427,7 +400,7 @@ impl Server {
                 let mut rooms = self.rooms.lock().await;
                 let Some(room) = rooms.get_mut(&code) else { return };
                 if room.is_host(&me) {
-                    return; // host adds tracks directly
+                    return;
                 }
                 if room.suggestions.len() >= MAX_SUGGESTIONS_PER_ROOM {
                     let _ = tx.send(err(
@@ -455,9 +428,6 @@ impl Server {
                 if !room.is_host(&me) {
                     return;
                 }
-                // The host client does the actual queueing (it owns the playback queue) and will
-                // broadcast a SyncQueue; here we just drop the pending suggestion and notify the
-                // suggester.
                 if let Some(s) = room.suggestions.remove(&id) {
                     room.send_to(&s.from_user_id, ServerMessage::SuggestionApproved { id });
                 }
@@ -509,7 +479,6 @@ impl Server {
 
             ClientMessage::Reconnect { session_token } => {
                 let mut rooms = self.rooms.lock().await;
-                // Find the room + user owning this token.
                 let found = rooms.iter_mut().find_map(|(code, room)| {
                     room.peers
                         .iter()
@@ -520,9 +489,9 @@ impl Server {
                     let _ = tx.send(err("session_expired", "Your session has expired."));
                     return;
                 };
-                let room = rooms.get_mut(&code).unwrap();
+                let Some(room) = rooms.get_mut(&code) else { return };
                 {
-                    let peer = room.peers.get_mut(&user_id).unwrap();
+                    let Some(peer) = room.peers.get_mut(&user_id) else { return };
                     peer.tx = tx.clone();
                     peer.connected = true;
                     peer.disconnected_at = None;
@@ -548,15 +517,12 @@ impl Server {
             ClientMessage::LeaveRoom => {
                 if let (Some(me), Some(code)) = (uid.take(), room_code.take()) {
                     let mut rooms = self.rooms.lock().await;
-                    self.remove_member(&mut rooms, &code, &me, /*graceful=*/ true);
+                    self.remove_member(&mut rooms, &code, &me, true);
                 }
             }
         }
     }
 
-    /// Remove a member entirely (explicit leave, or reconnect grace expired). Handles host handoff
-    /// and empty-room bookkeeping. `graceful` distinguishes an explicit leave (broadcast UserLeft)
-    /// from a grace-expiry sweep (already announced as disconnected).
     fn remove_member(
         &self,
         rooms: &mut HashMap<String, Room>,
@@ -569,7 +535,6 @@ impl Server {
         if room.peers.remove(me).is_some() && graceful {
             room.broadcast(&ServerMessage::UserLeft { user_id: me.to_string() }, None);
         }
-        // Host left → hand off to any connected peer.
         if room.host_id == me {
             if let Some(next) = room.any_connected_other(me) {
                 room.host_id = next.clone();
@@ -589,13 +554,10 @@ impl Server {
         }
     }
 
-    /// A socket dropped without leaving. Keep the slot for reconnection, but hand off host now so
-    /// nobody is stuck (fixes Metrolist's up-to-15-min dead zone, session protocol §4.7).
     async fn handle_disconnect(&self, uid: Option<String>, room_code: Option<String>) {
         let (Some(me), Some(code)) = (uid, room_code) else { return };
         let mut rooms = self.rooms.lock().await;
         let Some(room) = rooms.get_mut(&code) else { return };
-        // A still-pending joiner just disappears.
         if room.pending.remove(&me).is_some() {
             return;
         }
@@ -611,13 +573,11 @@ impl Server {
         }
     }
 
-    /// Sweep expired reconnection slots and empty rooms.
     async fn cleanup(&self) {
         let mut rooms = self.rooms.lock().await;
         let now = Instant::now();
         let codes: Vec<String> = rooms.keys().cloned().collect();
         for code in codes {
-            // Collect peers past the grace window, then remove them via the shared path.
             let expired: Vec<String> = {
                 let room = &rooms[&code];
                 room.peers
@@ -630,14 +590,12 @@ impl Server {
                     .collect()
             };
             for id in expired {
-                // Drops the room too once the last slot expires (see `remove_member`).
-                self.remove_member(&mut rooms, &code, &id, /*graceful=*/ false);
+                self.remove_member(&mut rooms, &code, &id, false);
             }
         }
     }
 }
 
-/// Trim + cap a user-supplied string (username), stripping control chars.
 fn sanitize(s: &str) -> String {
     let cleaned: String = s.trim().chars().filter(|c| !c.is_control()).take(50).collect();
     if cleaned.is_empty() {
@@ -648,8 +606,6 @@ fn sanitize(s: &str) -> String {
 }
 
 async fn handle_conn(stream: TcpStream, server: Arc<Server>) {
-    // tungstenite 0.24 exposes these as public config fields. Builder-style setters and the
-    // configurable read buffer arrived later, so mutate the supported limits directly.
     let mut config = WebSocketConfig::default();
     config.write_buffer_size = 16 * 1024;
     config.max_write_buffer_size = MAX_WS_MESSAGE_BYTES + 32 * 1024;
@@ -686,7 +642,7 @@ async fn handle_conn(stream: TcpStream, server: Arc<Server>) {
                 Err(e) => tracing::debug!(error = %e, "bad client message"),
             },
             Ok(Message::Close(_)) | Err(_) => break,
-            _ => {} // ping/pong/binary ignored (tungstenite auto-pongs)
+            _ => {}
         }
     }
 
@@ -712,7 +668,6 @@ async fn main() {
 
     let server = Arc::new(Server::default());
 
-    // Background cleanup sweep.
     {
         let server = server.clone();
         tokio::spawn(async move {
@@ -784,7 +739,6 @@ mod tests {
         let (htx, _hrx) = dummy_tx();
         let (gtx, _grx) = dummy_tx();
 
-        // Host creates a room.
         let (mut huid, mut hcode) = (None, None);
         server
             .dispatch(
@@ -797,7 +751,6 @@ mod tests {
         let code = hcode.clone().unwrap();
         let host_id = huid.clone().unwrap();
 
-        // Guest joins + host approves.
         let (mut guid, mut gcode) = (None, None);
         server
             .dispatch(
@@ -817,14 +770,11 @@ mod tests {
             )
             .await;
 
-        // Host drops → host role must move to the connected guest (no dead zone).
         server.handle_disconnect(Some(host_id.clone()), Some(code.clone())).await;
         let rooms = server.rooms.lock().await;
         assert_eq!(rooms[&code].host_id, guest_id, "host should hand off to the connected guest");
     }
 
-    /// Full happy path over a real TCP/WebSocket socket: create → join → approve → host broadcast
-    /// reaches the guest. Exercises the accept loop, framing, and JSON serde end to end.
     #[tokio::test]
     async fn end_to_end_over_socket() {
         use futures_util::{SinkExt, StreamExt};
@@ -873,7 +823,6 @@ mod tests {
         send(&mut host, ClientMessage::ApproveJoin { user_id: guest_id }).await;
         assert!(matches!(recv(&mut guest).await, ServerMessage::JoinApproved { .. }));
 
-        // Host broadcasts a track change → the guest must receive it as SyncPlayback.
         let mut p = Playback::new(PlaybackKind::ChangeTrack);
         p.track = Some(Track {
             id: "vid".into(),
@@ -923,9 +872,7 @@ mod tests {
                 &mut hcode,
             )
             .await;
-        // drain the JoinApproved
         while grx.try_recv().is_ok() {}
-        // Guest tries to control playback → must get a not_host error, not a broadcast.
         server
             .dispatch(
                 ClientMessage::Playback(Playback::at(PlaybackKind::Pause, 0)),
@@ -938,8 +885,6 @@ mod tests {
         assert!(matches!(msg, ServerMessage::Error { code, .. } if code == "not_host"));
     }
 
-    /// The host makes a room, copies the code and leaves: the room must be gone, and anyone
-    /// joining with that code must be told so rather than parked on "waiting for the host".
     #[tokio::test]
     async fn room_closes_when_the_last_member_leaves() {
         let server = Server::default();
@@ -971,8 +916,6 @@ mod tests {
         assert!(matches!(msg, ServerMessage::Error { code, .. } if code == "room_not_found"));
     }
 
-    /// Same symptom, other route: the host's socket dropped and their slot is still in its
-    /// reconnect grace window, so the room exists but nobody can approve a join.
     #[tokio::test]
     async fn join_is_refused_while_the_host_is_offline() {
         let server = Server::default();
@@ -1003,7 +946,6 @@ mod tests {
         assert!(matches!(msg, ServerMessage::Error { code, .. } if code == "host_unavailable"));
     }
 
-    /// A joiner still knocking when the host closes the room gets turned away, not stranded.
     #[tokio::test]
     async fn pending_joiner_is_told_when_the_host_closes_the_room() {
         let server = Server::default();

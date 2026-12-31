@@ -1,7 +1,3 @@
-//! The circuits of Grand Prix. Every song has its own: one of the shapes below, mirrored and bent by
-//! the song's name, so the same song is always driven on the same track. The car is where the song
-//! is. A click on the road goes there, and the car can be pulled along.
-
 use super::fade::{still, Fade, QUICK};
 use super::glide::Glide;
 use super::scene::{scene, waits, Kind, Scene};
@@ -19,17 +15,12 @@ use iced::{
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-/// How wide the road is. All circuits lie in a box of 100 by 58, with a little room around it.
 pub const ROAD: f32 = 5.0;
 pub const BOX: Size = Size::new(100.0, 58.0);
-/// Room for the kerbs and for the car where the road touches the edge.
 const ROOM: f32 = 6.0;
-/// Every part between two points is walked in this many steps. The shader does the same.
 const STEPS: usize = 8;
-/// How round the corners are: 0 runs through all points, 1 cuts every corner.
 const SOFT: f32 = 0.55;
 
-/// They start on the straight at the bottom.
 #[rustfmt::skip]
 const SHAPES: [&[(i8, i8)]; 10] = [
     &[(60, 57), (20, 58), (3, 47), (14, 35), (34, 39), (40, 28), (28, 20), (34, 5), (50, 3), (59, 14), (55, 25), (66, 33), (77, 25), (80, 8), (96, 6), (100, 22), (90, 33), (98, 47), (86, 57)],
@@ -44,16 +35,13 @@ const SHAPES: [&[(i8, i8)]; 10] = [
     &[(40, 58), (84, 58), (98, 50), (90, 39), (74, 36), (72, 24), (86, 18), (98, 8), (82, 2), (60, 3), (54, 16), (52, 32), (40, 39), (30, 28), (34, 14), (24, 3), (8, 6), (4, 20), (14, 32), (15, 42), (3, 46), (4, 57), (18, 59)],
 ];
 
-/// One circuit, with the way around it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
     points: Vec<Point>,
-    /// The road in small steps, and how far each is from the start.
     way: Vec<(Point, f32)>,
     all: f32,
 }
 
-/// The four parts of the curve from `p[i]` to the next point.
 fn curve(p: &[Point], i: usize) -> [Vector; 4] {
     let n = p.len();
     let at = |j: usize| p[(i + n + j - 1) % n] - Point::ORIGIN;
@@ -114,13 +102,11 @@ impl Track {
         way.push((first, all));
         Track { points, way, all }
     }
-    /// The place after this part of the lap, and which way it goes there.
     pub fn at(&self, part: f32) -> (Point, f32) {
         let far = part.rem_euclid(1.0) * self.all;
         let i = self.way.partition_point(|w| w.1 <= far).clamp(1, self.way.len() - 1);
         let ((a, from), (b, to)) = (self.way[i - 1], self.way[i]);
         let k = ((far - from) / (to - from).max(1e-4)).clamp(0.0, 1.0);
-        // Turned from step to step, or the car would jerk in every corner.
         let n = self.way.len() - 1;
         let way = |i: usize| {
             let v = self.way[(i + 1) % n].0 - self.way[(i + n - 1) % n].0;
@@ -130,7 +116,6 @@ impl Track {
         let off = (q - p + TAU * 1.5).rem_euclid(TAU) - TAU * 0.5;
         (a + (b - a) * k, p + off * k)
     }
-    /// The nearest place on the road: which part of the lap, and how far away it is.
     pub fn near(&self, p: Point) -> (f32, f32) {
         let mut best = (0.0, f32::MAX);
         for w in self.way.windows(2) {
@@ -145,7 +130,6 @@ impl Track {
         }
         best
     }
-    /// Its points for the shader, two numbers in one.
     fn packed(&self) -> [f32; 32] {
         let whole = |v: f32| ((v + 4.0) / 108.0 * 4095.0).round().clamp(0.0, 4095.0);
         let mut all = [0.0; 32];
@@ -154,7 +138,6 @@ impl Track {
         }
         all
     }
-    /// How far the start of every part is from the start of the lap, then the length of all.
     fn lengths(&self) -> [f32; 32] {
         let mut all = [0.0; 32];
         for (slot, w) in all.iter_mut().zip(self.way.iter().step_by(STEPS)) {
@@ -164,7 +147,6 @@ impl Track {
     }
 }
 
-/// How a circuit lies in a room: how large one unit is, and where its corner lies.
 #[derive(Debug, Clone, Copy)]
 struct Laid {
     unit: f32,
@@ -178,7 +160,6 @@ fn laid(room: Size, spare: f32) -> Laid {
     Laid { unit, from }
 }
 
-/// Only the line of a circuit, as small as in a list. `at`: how much of it is lit.
 pub fn outline(track: &Track, size: Size, thick: f32, at: f32, inks: [Color; 2]) -> Scene {
     let l = laid(size, 2.0 + thick * 60.0 / size.width.max(1.0));
     let p = [track.points.len() as f32, at, thick, -1.0, l.unit, l.from.x, l.from.y, 1.0];
@@ -191,7 +172,6 @@ pub fn outline(track: &Track, size: Size, thick: f32, at: f32, inks: [Color; 2])
 #[derive(Debug, Clone, Copy)]
 pub struct Inks {
     pub road: Color,
-    /// What the song has driven.
     pub driven: Color,
     pub line: Color,
     pub kerb: Color,
@@ -200,7 +180,6 @@ pub struct Inks {
     pub trim: Color,
     pub dark: Color,
     pub helmet: Color,
-    /// The plate with the time, and what is written on it.
     pub plate: [Color; 2],
 }
 
@@ -208,7 +187,6 @@ pub struct Circuit {
     pub track: Track,
     pub width: Length,
     pub height: Length,
-    /// 0 if there is no song. The car waits on the line then.
     pub max: f64,
     pub value: f64,
     pub run: f64,
@@ -223,7 +201,6 @@ struct State {
     held: bool,
     over: bool,
     near: Fade,
-    /// Where the pointer is on the lap.
     at: f32,
 }
 
@@ -237,7 +214,6 @@ impl Circuit {
         let (part, far) = self.track.near(Point::ORIGIN + v);
         (part, far * l.unit)
     }
-    /// How near the pointer has to be.
     fn reach(&self, b: Rectangle) -> f32 {
         (self.laid(b).unit * ROAD).max(16.0)
     }
@@ -294,7 +270,6 @@ impl Widget<Message, Theme, Renderer> for Circuit {
                 if let Some(p) = cursor.land().position() {
                     let was = (s.glide.at / self.max.max(0.001)) as f32;
                     let to = match self.part(b, p).0 {
-                        // The car stays on its road and does not jump over the line.
                         to if to - was > 0.5 => 0.0,
                         to if was - to > 0.5 => 1.0,
                         to => to,
@@ -349,8 +324,6 @@ impl Widget<Message, Theme, Renderer> for Circuit {
         let at = if known { (s.glide.at / self.max).clamp(0.0, 1.0) as f32 } else { 0.0 };
         let wide = l.unit * ROAD;
         let (more, far) = (self.track.packed(), self.track.lengths());
-        // The large picture is only worked out again for every new piece of road. What the car has
-        // driven since then is in its own small picture.
         const PIECES: f32 = 240.0;
         let from = (at * PIECES).floor() / PIECES;
         let near = if s.near.at > 0.3 && !s.held { s.at } else { -1.0 };
@@ -362,7 +335,6 @@ impl Widget<Message, Theme, Renderer> for Circuit {
             (b.position() + l.from + (p - Point::ORIGIN) * l.unit, way)
         };
         let (car, way) = place(at);
-        // The road that was driven since, and the car on it.
         let half = (wide * 1.7 + self.track.all * l.unit / PIECES).ceil() + 2.0;
         let area = Rectangle::new(car - Vector::new(half, half), Size::new(half, half) * 2.0);
         let off = b.position() + l.from - area.position();
@@ -436,7 +408,6 @@ impl<'a> From<Circuit> for Element<'a, Message> {
 mod tests {
     use super::*;
 
-    /// Many songs, so that every shape comes with many bends.
     fn many() -> impl Iterator<Item = Track> {
         (0..600).map(|i| Track::of(&format!("song {i}")))
     }
@@ -450,7 +421,6 @@ mod tests {
     #[test]
     fn no_road_touches_itself_or_leaves_its_room() {
         for (i, t) in many().enumerate() {
-            // The last length is that of the whole lap.
             assert!(t.points.len() < 32 && t.lengths()[t.points.len()] == t.all);
             for (n, (p, from)) in t.way.iter().enumerate() {
                 let room = ROOM - ROAD * 0.5;

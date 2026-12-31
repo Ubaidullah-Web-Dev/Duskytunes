@@ -1,6 +1,3 @@
-//! Smooth playback position. The player only reports it a few times a second, so this keeps moving
-//! in between and corrects itself without jumping.
-
 use super::fade::still;
 use std::time::{Duration, Instant};
 
@@ -9,7 +6,6 @@ pub struct Glide {
     pub at: f64,
     pub alive: f32,
     pub turn: f32,
-    /// The usual time between two frames.
     pace: f64,
     told: f64,
     since: Option<Instant>,
@@ -21,7 +17,6 @@ fn left(dt: f64, k: f64) -> f64 {
 }
 
 impl Glide {
-    /// `told` is the last reported position, `run` how much passes per second, `span` the total.
     pub fn step(&mut self, told: f64, run: f64, span: f64, held: bool, now: Instant) {
         let first = self.last.is_none();
         let dt = self.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f64());
@@ -37,17 +32,14 @@ impl Glide {
         if told != self.told || self.since.is_none() || run == 0.0 {
             (self.told, self.since) = (told, Some(now));
         }
-        // A report can be late. If it is very late the player is probably loading.
         let age = self.since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f64());
         let goal = (told + run * age.min(0.6)).min(span);
         let up = if run > 0.0 && !held { 1.0 } else { 0.0 };
-        // After the window was idle, go straight to the right place.
         if first || held || still() || dt > 1.0 {
             self.at = goal;
             self.alive = if first || dt > 1.0 || still() { up } else { self.alive };
         } else {
             let to = goal - self.at - run * dt;
-            // Small errors are corrected slowly, big jumps are animated.
             let k = if to.abs() > span * 0.004 { 9.0 } else { 2.5 };
             self.at += run * dt + to * (1.0 - left(dt, k));
         }
@@ -60,8 +52,6 @@ impl Glide {
             self.turn = (self.turn + dt.min(0.1) as f32 * 2.3 * self.alive) % std::f32::consts::TAU;
         }
     }
-    /// When the next frame is due, `None` for as soon as the screen can. Screens faster than the eye
-    /// can follow get every second one.
     pub fn next(&self) -> Option<Duration> {
         (0.001..0.0095).contains(&self.pace).then(|| Duration::from_secs_f64(self.pace * 1.5))
     }

@@ -1,6 +1,3 @@
-//! How words and letters of the moving lyrics come, what they do while they are sung, and how they
-//! go. Which interface has which of them is in `style.rs`.
-
 use super::space::{v3, Turn, V3};
 use super::{chance, lands, soft, springs, ROOM};
 use crate::face::{self, Face};
@@ -8,36 +5,25 @@ use iced::Vector;
 use iced_wgpu::slicing::{Cut, FAR};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-/// How something is shown right now. Lengths are letter sizes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
     pub by: Vector,
-    /// Away from us.
     pub deep: f32,
-    /// Clockwise, the upper edge away from us, and the right side away from us.
     pub turn: f32,
     pub tip: f32,
     pub swing: f32,
     pub grow: f32,
-    /// How much wider and taller it is.
     pub wide: f32,
     pub tall: f32,
     pub see: f32,
-    /// How much is out of focus.
     pub ghost: f32,
-    /// The part that shows: left, top, right, bottom.
     pub part: [f32; 4],
-    /// The part stays where it is while the word moves behind it.
     pub still: bool,
-    /// Smeared by more than it moves, and away from the middle.
     pub blur: Vector,
     pub burst: f32,
-    /// How bright the light around it is, and how much of the letters is light themselves.
     pub halo: f32,
     pub flash: f32,
-    /// A gleam on it: where it is (-1 to 1), and how strong.
     pub gleam: (f32, f32),
-    /// How far its colours are apart.
     pub parts: f32,
 }
 
@@ -95,20 +81,14 @@ impl Pose {
     }
 }
 
-/// How a word comes or goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Trick {
-    /// What only this interface does (`comes` and `goes`).
     Own,
-    /// Two halves along a slanted cut.
     Slash,
-    /// The same with a torn edge.
     Tear,
     Letters(Hand),
     Blinds,
-    /// Falls apart in squares.
     Grain,
-    /// Printed dots.
     Dots,
     Iris,
     Flip,
@@ -116,7 +96,6 @@ pub enum Trick {
     Ripple,
     Strips,
     Stretch,
-    /// Towards the camera and past it.
     Through,
     Shatter,
     Burn,
@@ -129,25 +108,17 @@ pub enum Trick {
     Melt,
     Flag,
     Dust,
-    /// Out of nothing but light.
     Flare,
-    /// Over and over through the air.
     Tumble,
-    /// Like a sign that hangs on its upper edge.
     Hinge,
     Door,
-    /// So fast that only a streak is seen.
     Smear,
-    /// From far away in the depth.
     Zoom,
-    /// Light bursts out of it in all directions.
     Rays,
     Focus,
-    /// A gleam runs over it, and behind the gleam it is there.
     Scan,
 }
 
-/// What every letter does by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Hand {
     Rise,
@@ -155,87 +126,59 @@ pub enum Hand {
     Pop,
     Spin,
     Type,
-    /// From all over the place.
     Gather,
-    /// Turned over like the leaves of a departure board.
     Board,
     Rush,
     Soft,
-    /// Open like a row of doors.
     Unfold,
-    /// Stand up one after the other.
     Topple,
-    /// Out of the depth.
     Fly,
-    /// From behind the camera.
     Land,
-    /// Around the word and into their place.
     Orbit,
     Spiral,
-    /// Long while they fall, flat when they land.
     Stretchy,
-    /// Every second one from above, the others from below.
     Zip,
-    /// Far apart at first.
     Spread,
     Focus,
-    /// Each one lights up.
     Spark,
 }
 
-/// What happens to the strong word while it is sung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Beat {
     None,
-    /// Cut through, and it closes again.
     Cut,
-    /// Again above and below.
     Echoes,
     Ring,
     Line,
-    /// Its letters jump one after the other.
     Wave,
     Throb,
-    /// The light around it flares up.
     Flash,
     Gleam,
-    /// Its colours come apart for a moment.
     Parts,
-    /// A round glass wanders over it.
     Lens,
-    /// Jumps at the camera and back.
     Jump,
     Rays,
     Ripples,
     Shake,
-    /// Its letters come forward one after the other.
     Swell,
-    /// Turns once around itself.
     Whirl,
 }
 
-/// A word as the tricks see it. Everything is measured in letter sizes, from its middle.
 #[derive(Debug, Clone, Copy)]
 pub struct Word<'a> {
     pub wide: f32,
-    /// Where its letters begin and end, from its left side.
     pub edges: &'a [f32],
-    /// How far the letters lean.
     pub slant: f32,
     pub n: usize,
     pub rtl: bool,
-    /// The same for all words of a line.
     pub seed: usize,
-    /// The cut: its angle, and how far below the middle it goes.
     pub cut: (f32, f32),
 }
 
-/// A part of a word on its way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Piece {
     pub pose: Pose,
     pub cut: Option<Cut>,
-    /// What it turns and grows around.
     pub pivot: V3,
 }
 
@@ -243,7 +186,6 @@ pub fn whole(pose: Pose) -> Piece {
     Piece { pose, cut: None, pivot: V3::default() }
 }
 
-/// How long before it is sung a word has to set off (ms). It is there then, but still settles.
 pub fn lead(t: Trick, own: f64) -> f64 {
     match t {
         Trick::Own => own,
@@ -252,28 +194,23 @@ pub fn lead(t: Trick, own: f64) -> f64 {
         _ => 480.0,
     }
 }
-/// How much longer than that it takes until nothing moves any more.
 pub const SETTLES: f64 = 1.5;
 
-/// The two sides of the cut.
 fn halves(w: &Word) -> [Cut; 2] {
     let (angle, at) = (w.cut.0 + FRAC_PI_2, w.cut.1);
     [Cut::Band { angle, from: -FAR, to: at }, Cut::Band { angle, from: at, to: FAR }]
 }
 
-/// `each`: which letter, how many, and where its middle is.
 fn letters(w: &Word, mut each: impl FnMut(usize, usize, f32) -> Piece) -> Vec<Piece> {
     let n = w.edges.len().saturating_sub(1);
     if n < 2 {
         return vec![each(0, 1, 0.0)];
     }
     let mid = w.wide / 2.0;
-    // Their feet stand where they were measured, and that is below the middle.
     let at = |x: f32| (x - mid) * w.slant.cos() + 0.3 * w.slant.sin();
     (0..n)
         .map(|k| {
             let (a, b) = (w.edges[k], w.edges[k + 1]);
-            // They reach a little into each other, or a line would show where they were cut.
             let from = if k == 0 { -FAR } else { at(a) - 0.012 };
             let to = if k + 1 == n { FAR } else { at(b) + 0.012 };
             let cut = Some(Cut::Band { angle: w.slant, from, to });
@@ -284,18 +221,15 @@ fn letters(w: &Word, mut each: impl FnMut(usize, usize, f32) -> Piece) -> Vec<Pi
         .collect()
 }
 
-/// `x`: from 0 to 1. Coming in a word is at rest at 1, going away it is gone there.
 pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
     let x = x.clamp(0.0, 1.0);
     if if out { x <= 0.0 } else { x >= 1.0 } {
         return vec![whole(REST)];
     }
     let away = if out { x * x } else { 1.0 - lands(x) };
-    // How much of it is there, for what goes over the word bit by bit.
     let there = if out { 1.0 - soft(x) } else { soft(x / 0.86) };
     let see = if out { 1.0 - soft((x - 0.35) / 0.65) } else { soft(x / 0.3) };
     let seen = Pose { see, ..REST };
-    // From its middle to its sides, with the room around it.
     let half = w.wide / 2.0 + ROOM;
     let side = if (w.n + w.seed).is_multiple_of(2) { 1.0 } else { -1.0 };
     let one = |pose: Pose, cut: Cut| vec![Piece { cut: Some(cut), ..whole(pose) }];
@@ -307,7 +241,6 @@ pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
         Trick::Slash => {
             let (sin, cos) = w.cut.0.sin_cos();
             let [up, low] = halves(w);
-            // Its halves come apart at once, and slide along the cut.
             let gap = if out { 0.05 * soft(x * 6.0) } else { 0.0 };
             let far = if out { 1.1 } else { 1.7 } * away;
             let part = |k: f32, cut: Cut| {
@@ -344,7 +277,6 @@ pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
                 _ => (chance(w.n * 41 + k * 7) + 1.0) / 2.0,
             };
             letters(w, |k, n, at| {
-                // What is typed is typed from its beginning, and so do dominoes.
                 let first = (if w.rtl { n - 1 - k } else { k }) as f32 / n as f32;
                 let first = match hand {
                     Hand::Type | Hand::Topple | Hand::Unfold => first,
@@ -393,7 +325,6 @@ pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
         Trick::Weave => one(seen, Cut::Weave { pitch: 0.09, amount: 2.2 * away, seed }),
         Trick::Stretch => {
             let (wide, tall) = if out {
-                // As a tube television went dark.
                 (1.0 + 0.7 * away, (1.0 - x).powi(2).max(0.02))
             } else {
                 (1.0 + 1.8 * away, 1.0 - 0.6 * away)
@@ -469,7 +400,6 @@ pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
             vec![whole(pose)]
         }
         Trick::Hinge => {
-            // It swings a few times before it hangs still.
             let tip = if out { 1.5 * away } else { -1.45 * swings(x) };
             vec![Piece { pivot: v3(0.0, -0.52, 0.0), ..whole(Pose { tip, ..seen }) }]
         }
@@ -509,13 +439,10 @@ pub fn pieces(trick: Trick, x: f32, out: bool, w: &Word) -> Vec<Piece> {
     }
 }
 
-/// Swings out: from 1 to 0, and a little to the other side and back.
 fn swings(x: f32) -> f32 {
     (-4.2 * x).exp() * (x * 9.5).cos() * (1.0 - x)
 }
 
-/// `first`: when it is its turn, from 0 to 1. `(n, k, at)`: a number of its own, which letter it is,
-/// and where it stands in the word.
 fn by_itself(
     hand: Hand,
     (x, first): (f32, f32),
@@ -531,7 +458,6 @@ fn by_itself(
     let pose = match hand {
         Hand::Rise => {
             let y = if out { -1.2 } else { 1.2 } * away;
-            // Where nothing hides it any more it must not be seen.
             Pose { by: by(0.0, y), still: true, see: f32::from(away < 0.999), ..REST }
         }
         Hand::Drop if out => {
@@ -556,7 +482,6 @@ fn by_itself(
             ..seen
         },
         Hand::Board => {
-            // Over its lower edge, with a small knock at the end.
             let knock =
                 if out { 0.0 } else { 0.16 * (v * PI * 3.0).sin() * (1.0 - v) * soft(v * 3.0) };
             let see = f32::from(away < 0.985);
@@ -583,7 +508,6 @@ fn by_itself(
             ..seen
         },
         Hand::Orbit => {
-            // Around the middle of the word, once.
             let a = TAU * 0.9 * away;
             let r = at + (1.4 + 0.3 * at.abs()) * away * if at < 0.0 { -1.0 } else { 1.0 };
             let y = 0.5 * chance(n) * away;
@@ -633,15 +557,12 @@ fn by_itself(
     whole(pose)
 }
 
-/// How long the strong word goes on after it was sung (ms).
 pub const BEAT: f32 = 950.0;
 
-/// The strong word, `ms` after it was sung. The ones that are drawn behind it come first.
 pub fn beaten(beat: Beat, ms: f32, w: &Word) -> Vec<Piece> {
     if !(0.0..BEAT).contains(&ms) {
         return vec![whole(REST)];
     }
-    // Strikes at once and dies away. At the end there is nothing left of it.
     let end = 1.0 - soft((ms - BEAT + 260.0) / 250.0);
     let hit = |over: f32| soft(ms / 45.0) * (-(ms / over)).exp() * end;
     let one = |pose: Pose| vec![whole(pose)];
@@ -659,7 +580,6 @@ pub fn beaten(beat: Beat, ms: f32, w: &Word) -> Vec<Piece> {
             vec![part(by * -1.0, up), part(by, low)]
         }
         Beat::Echoes => {
-            // Out into the depth, one behind the other.
             let far = lands(ms / 620.0);
             let a = soft(ms / 90.0) * (1.0 - soft((ms - 300.0) / 620.0));
             let copy = |i: f32| {
@@ -720,7 +640,6 @@ pub fn beaten(beat: Beat, ms: f32, w: &Word) -> Vec<Piece> {
         Beat::Whirl => {
             let k = soft(ms / 760.0);
             let turn = (1.0 - (1.0 - k).powi(2)) * PI;
-            // Past its edge the back would be seen, which is the same word the wrong way round.
             let swing = if turn > FRAC_PI_2 { turn - PI } else { turn };
             one(Pose { swing, deep: -0.6 * turn.sin(), ..REST })
         }
@@ -749,7 +668,6 @@ pub mod tests {
         all.retain(|t| t.1 != Trick::Own);
         all
     }
-    /// How much of a piece shows at most.
     fn shows(p: &Piece) -> f32 {
         let cut = match p.cut {
             Some(
@@ -792,7 +710,6 @@ pub mod tests {
         }
     }
 
-    /// What is read has to be what is heard.
     #[test]
     fn with_every_trick_a_word_is_there_when_it_is_sung() {
         for (f, t, out) in all() {
@@ -810,13 +727,11 @@ pub mod tests {
         }
     }
 
-    /// Nothing may jump, or it looks like a mistake.
     #[test]
     fn every_trick_moves_without_jumps() {
         use Hand::Type;
         for (f, t, out) in all() {
             face::put_on(f);
-            // These two are meant to go in steps.
             if matches!(t, Trick::Letters(Type) | Trick::Pixels) {
                 continue;
             }
@@ -829,7 +744,6 @@ pub mod tests {
                     {
                         let (a, b) = (a.pose, b.pose);
                         let far = (a.by.x - b.by.x).hypot(a.by.y - b.by.y);
-                        // What goes into the depth looks smaller, and so does its way.
                         let far = far.max((a.deep - b.deep).abs() * 0.4);
                         assert!(far < 0.3, "{f:?} {t:?} out {out} at {i}: {far}");
                         let turn = (a.turn - b.turn).abs().max((a.tip - b.tip).abs());
@@ -839,7 +753,6 @@ pub mod tests {
                 was = now;
             }
             if !out {
-                // Just before the end it already looks as it does at the end.
                 for p in pieces(t, 0.985, out, &w) {
                     let p = p.pose;
                     let far = p.by.x.abs() + p.by.y.abs() + p.deep.abs() * 0.5;

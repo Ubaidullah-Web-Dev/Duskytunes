@@ -1,5 +1,3 @@
-//! A camera that never stands quite still: the picture inside grows slowly and wanders a little.
-
 use super::fade::still;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
@@ -13,7 +11,6 @@ pub struct Roam<'a, M> {
     pic: Element<'a, M>,
     live: bool,
 }
-/// `live`: whether the camera moves right now. It stops where it is.
 pub fn roam<'a, M: 'a>(live: bool, pic: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(Roam { pic: pic.into(), live })
 }
@@ -60,7 +57,6 @@ impl<M> Widget<M, Theme, Renderer> for Roam<'_, M> {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             let s = tree.state.downcast_mut::<State>();
             if self.live && !still() {
-                // What lives in front of it asks for the frames, this only follows.
                 let gone = s.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
                 s.at += gone.min(0.2);
                 s.last = Some(*now);
@@ -96,7 +92,6 @@ impl<M> Widget<M, Theme, Renderer> for Roam<'_, M> {
             * Transformation::translate(-c.x, -c.y);
         r.with_layer(clip, |r| {
             r.with_transformation(to, |r| {
-                // The same edge, seen from inside.
                 let seen = clip * to.inverse();
                 pic.draw(&tree.children[0], r, theme, style, layout, cursor, &seen);
             });

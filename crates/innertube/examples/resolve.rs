@@ -1,7 +1,3 @@
-//! Debug tool: print the stream URL the fallback chain resolves for a videoId.
-//!   cargo run -p innertube --example resolve -- <videoId> [--rustypipe]
-//! Prints the URL on stdout (pipe into `cargo run -p player --example play`).
-
 use innertube::{find_format, AudioQuality, Clients, InnerTube, Session, STREAM_FALLBACK_ORDER};
 
 #[tokio::main]

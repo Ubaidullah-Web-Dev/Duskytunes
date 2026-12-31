@@ -1,11 +1,8 @@
-//! The seams between the core and whoever hosts it.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
 
-/// Server-push channel: the host fans an event out to every listening UI.
 pub trait EventSink: Send + Sync + 'static {
     fn emit(&self, event: &'static str, payload: Value);
 }
@@ -24,7 +21,6 @@ pub enum JsError {
     Build(String),
 }
 
-/// A JavaScript environment able to run YouTube's player.js and BotGuard harnesses.
 #[async_trait::async_trait]
 pub trait JsBridge: Send + Sync + 'static {
     async fn create(
@@ -34,12 +30,9 @@ pub trait JsBridge: Send + Sync + 'static {
         init_script: &str,
     ) -> Result<Box<dyn JsSession>, JsError>;
 
-    /// Destroy any environment left behind under `label` by a cancelled `create` and wait until the
-    /// label is free again. Same semantics as the host's `destroy_and_wait`.
     async fn reclaim(&self, label: &str);
 }
 
-/// One live environment. Mirrors `src-tauri/src/webview.rs` `Bridge` one to one.
 #[async_trait::async_trait]
 pub trait JsSession: Send + Sync {
     fn eval(&self, js: &str) -> Result<(), JsError>;
@@ -47,15 +40,12 @@ pub trait JsSession: Send + Sync {
     async fn call_async(&self, expr: &str, timeout: Duration) -> Result<Value, JsError>;
     fn exists(&self) -> bool;
     fn destroy(&self);
-    /// A second handle to the same environment (the PoToken minter keeps one per session).
     fn clone_session(&self) -> Box<dyn JsSession>;
 }
 
 #[derive(Debug, Clone)]
 pub struct LoginResult {
-    /// `name=value` pairs for the `.youtube.com` domain, as the cookie jar hands them out.
     pub cookies: Vec<(String, String)>,
-    /// Google account index the user picked (`authuser`).
     pub authuser: u32,
 }
 
@@ -67,13 +57,11 @@ pub enum LoginError {
     Failed(String),
 }
 
-/// The interactive Google sign-in, owned by the host because it needs a visible browser.
 #[async_trait::async_trait]
 pub trait LoginFlow: Send + Sync + 'static {
     async fn sign_in(&self) -> Result<LoginResult, LoginError>;
 }
 
-/// Where the core keeps its files. The host resolves them (Tauri's `app_data_dir`, or XDG).
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub data_dir: PathBuf,
@@ -94,7 +82,6 @@ pub mod test_support {
     use super::*;
     use parking_lot::Mutex;
 
-    /// An `EventSink` that records what was emitted, for unit tests of the core.
     #[derive(Default)]
     pub struct RecordingSink {
         pub events: Mutex<Vec<(&'static str, Value)>>,

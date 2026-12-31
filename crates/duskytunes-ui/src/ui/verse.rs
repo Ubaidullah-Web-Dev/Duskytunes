@@ -1,7 +1,3 @@
-//! The lyrics view. One widget lays out the lines, keeps time and scrolls itself. It only asks for
-//! new frames while something moves. Lines are laid out once at their full size and drawn smaller
-//! while they wait.
-
 use super::kit::Look;
 use crate::app::Message;
 use crate::face::{self, Face};
@@ -20,11 +16,8 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// After scrolling by hand, wait this long before following again.
 const HOLD: Duration = Duration::from_secs(5);
-/// A silence longer than this (ms) gets its own line.
 const REST: f64 = 4500.0;
-/// A guess for how long a syllable takes (ms), for songs that only time whole lines.
 const BEAT: f64 = 265.0;
 const BOUNCE: f64 = 620.0;
 fn waiting() -> f32 {
@@ -75,12 +68,9 @@ impl Line {
 pub struct Song {
     pub lines: Vec<Line>,
     pub synced: bool,
-    /// No timing at all: spread the lines over the song by how long they take to sing.
     pub guess: bool,
 }
 
-/// Estimates how long a word is sung, in syllables. Short words are quicker, a comma adds a pause,
-/// and the last word is held.
 fn weight(word: &str, last: bool) -> f64 {
     let bare: String =
         word.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
@@ -93,13 +83,11 @@ fn weight(word: &str, last: bool) -> f64 {
             n += u32::from(v && !was);
             was = v;
         }
-        // A final "e" is mostly silent: "time", "gone".
         if n > 1 && bare.ends_with('e') && !bare.ends_with("le") && !bare.ends_with("ee") {
             n -= 1;
         }
         n.max(1) as f64
     } else if bare.chars().any(|c| c as u32 >= 0x2e80) {
-        // In Chinese, Japanese and Korean, one letter is about one syllable.
         bare.chars().count().max(1) as f64
     } else {
         (bare.chars().count() as f64 / 2.4).max(1.0)
@@ -120,7 +108,6 @@ fn weight(word: &str, last: bool) -> f64 {
     beats
 }
 
-/// The words of `text`, sung one after the other between `at` and `end`. Long ones take longer.
 fn spread(text: &str, at: f64, end: f64, gap: bool) -> Vec<Word> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let n = words.len();
@@ -151,7 +138,6 @@ impl Song {
         let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64);
         let get = |v: &Value, k: &str| -> String {
             let s = v.get(k).and_then(Value::as_str).unwrap_or_default().trim();
-            // Some sources use a special apostrophe that no font has.
             s.replace(['\u{2032}', '\u{00b4}'], "'")
         };
         let rows = data.get("lines").and_then(Value::as_array).map(Vec::as_slice);
@@ -165,7 +151,6 @@ impl Song {
             let until = next.unwrap_or_else(|| num(row, "end_time_ms").unwrap_or(f64::MAX));
             let mut line = get(row, "text");
             if line.chars().all(|c| "\u{2669}\u{266a}\u{266b}\u{266c} ".contains(c)) {
-                // Some sources write a music note where nobody sings.
                 line.clear();
             }
             let rtl = from_right(&line);
@@ -177,7 +162,6 @@ impl Song {
                         let s = w.get("text").and_then(Value::as_str).unwrap_or_default();
                         s.replace(['\u{2032}', '\u{00b4}'], "'")
                     };
-                    // Some sources split words into syllables and mark where the spaces go.
                     let spaced = ws.iter().any(|w| raw(w).ends_with(' '));
                     ws.iter()
                         .flat_map(|w| {
@@ -185,7 +169,6 @@ impl Song {
                             let from = num(w, "start_ms").unwrap_or(at);
                             let to = num(w, "end_ms").unwrap_or(from).max(from + 1.0);
                             let gap = !spaced || t.ends_with(' ');
-                            // Some only say when each half of a line starts.
                             spread(&t, from, to, gap)
                         })
                         .collect()
@@ -195,7 +178,6 @@ impl Song {
             };
             words.retain(|w| !w.text.is_empty());
             if let (Some(at), None) = (at, timed) {
-                // No timing for single words, so estimate it.
                 let end = num(row, "end_time_ms").filter(|e| *e > at).unwrap_or(until).min(until);
                 let one = std::mem::take(&mut words);
                 words = spread(&line, at, end, true);
@@ -232,13 +214,10 @@ impl Song {
         Song { lines, synced, guess: false }
     }
 
-    /// The same for lyrics without times. The whole line lights up, because guessing single words
-    /// would be wrong too often.
     pub fn guessed(data: &Value, of: f64) -> Option<Song> {
         let mut data = data.clone();
         let rows = data.get_mut("lines")?.as_array_mut()?;
         let words = |r: &Value| r.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-        // Songs usually have an intro and an outro, and pauses between lines.
         let beats: Vec<f64> = rows
             .iter()
             .map(|r| match words(r).split_whitespace().collect::<Vec<_>>() {
@@ -273,7 +252,6 @@ impl Song {
         let l = &self.lines[self.singing(ms)?];
         Some(l.text()).filter(|s| !s.is_empty() && ms < l.until)
     }
-    /// How many letters its longer lines have. The longest ones may wrap.
     fn letters(&self) -> f32 {
         let wide = |c: char| if c as u32 >= 0x2e80 { 2 } else { 1 };
         let of = |l: &Line| -> usize {
@@ -284,8 +262,6 @@ impl Song {
         all.get(all.len() * 3 / 4).map_or(30.0, |n| *n as f32)
     }
 
-    /// For each of `n` equal parts of the song: does somebody sing there? Empty if the lyrics have
-    /// no times.
     pub fn sung_parts(&self, of: f64, n: usize) -> Vec<bool> {
         if !self.synced || self.guess || of <= 0.0 {
             return Vec::new();
@@ -310,8 +286,6 @@ impl Song {
     pub fn singing(&self, ms: f64) -> Option<usize> {
         self.lines.iter().rposition(|l| l.at.is_some_and(|t| t <= ms))
     }
-    /// The line to show as the current one. It moves into place a moment before it is sung, or it
-    /// would always look late, but not while the line before is still going.
     pub(super) fn facing(&self, ms: f64) -> Option<usize> {
         const EARLY: f64 = 260.0;
         let now = self.singing(ms);
@@ -336,7 +310,6 @@ pub enum Sing {
 }
 
 impl Sing {
-    /// The least size in a view of this width.
     fn least(self, w: f32) -> f32 {
         match self {
             Sing::Mini if face::now() == Face::Scrapbook => 30.0,
@@ -359,12 +332,9 @@ impl Sing {
         }
         .round()
     }
-    /// How wide a line may get.
     fn room(self, w: f32) -> f32 {
         (w - 2.0 * self.side()).max(60.0)
     }
-    /// The words grow with the view until the long lines of the song fill the width, or until only
-    /// a few lines would be left. `letters`: how long those lines are.
     fn size(self, view: Size, letters: f32) -> f32 {
         let least = self.least(view.width);
         let em = theme::letter(self.font());
@@ -388,23 +358,19 @@ impl Sing {
     }
     fn side(self) -> f32 {
         if face::now() == Face::Metro {
-            // Room for the line with its stations.
             return if self.large() { 70.0 } else { 42.0 };
         }
         if face::now() == Face::Cosmos {
-            // Room for the constellation.
             return if self.large() { 92.0 } else { 54.0 };
         }
         if self.large() {
             28.0
         } else if self == Sing::Panel && matches!(face::now(), Face::Material | Face::Glass) {
-            // Room for the pill around the line.
             30.0
         } else {
             18.0
         }
     }
-    /// The blackletter font needs space to be readable, so narrow views use the text font.
     fn font(self) -> Font {
         if self.large() || face::now() != Face::Lithic {
             theme::display()
@@ -417,7 +383,6 @@ impl Sing {
 pub struct Verse {
     pub(super) song: Arc<Song>,
     pos: f64,
-    /// Playback speed.
     pub(super) pace: f64,
     at: Instant,
     pub(super) live: bool,
@@ -427,11 +392,9 @@ pub struct Verse {
     accent: Color,
     on: Color,
     ground: Color,
-    /// Of the letters. The layout sets it.
     size: f32,
 }
 
-/// What is drawn now is seen a good frame later (ms).
 const SHOWN: f64 = 20.0;
 
 impl Verse {
@@ -516,7 +479,6 @@ struct Row {
     under: Vec<(Para, f32, f32)>,
     y: f32,
     size: Size,
-    /// How much larger it is while it is sung.
     swell: f32,
     scroll: Spring,
     lit: Spring,
@@ -538,7 +500,6 @@ struct State {
     height: f32,
     last: Option<Instant>,
     born: Option<Instant>,
-    /// Ignore small jumps backwards, or the highlight would flicker.
     ms: f64,
     active: Option<usize>,
     slab: (Spring, Spring, Spring),
@@ -573,7 +534,6 @@ fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
         };
     let (mut pieces, mut x, mut top, mut wide) = (Vec::new(), 0.0f32, 0.0f32, 0.0f32);
     let mut tall = pitch;
-    // A word can come in syllables that must stay together.
     let mut head = 0;
     for (word, w) in line.words.iter().enumerate() {
         let para = Para::new(spec(&w.text, size, font, room));
@@ -608,7 +568,6 @@ fn row(line: &Line, y: f32, size: f32, font: Font, room: f32) -> Row {
         h += b.height + 2.0;
     }
     let still = Spring::default();
-    // A short line takes more of the room, one in several rows has none to spare.
     let one_row = top == 0.0 && !line.rtl;
     let swell = if one_row { (0.96 * room / wide.max(1.0)).clamp(1.0, 1.26) } else { 1.0 };
     let size = Size::new(wide, h);
@@ -659,7 +618,6 @@ impl State {
         if !free {
             self.hand = to;
         }
-        // Do not animate the first time, or after a long pause.
         let jump = !self.placed || fade::still() || dt > 1.5;
         self.placed = true;
         let dt = if jump { 10.0 } else { dt.min(0.05) };
@@ -724,7 +682,6 @@ impl Widget<Message, Theme, Renderer> for Verse {
         if s.key != Some(key) {
             let room = self.sing.room(w);
             let apart = match face::now() {
-                // The minutes run between the lines.
                 Face::Chrono => 0.66,
                 _ if self.sing.large() => 0.4,
                 _ => 0.54,
@@ -880,7 +837,6 @@ impl Widget<Message, Theme, Renderer> for Verse {
                     continue;
                 }
                 let lit = row.lit.at.clamp(0.0, 1.0);
-                // A line in several rows is gone when its outer row is, or that would be cut.
                 let outer = (half - self.size * 0.6).max(0.0) * (1.0 - lit);
                 let near = (yc - b.y).min(b.y + b.height - yc) - outer;
                 let clear = come * soft(near / edge + 0.1);
@@ -934,12 +890,10 @@ impl Verse {
             }
             Face::Deco => {
                 let foot = top + s.slab.1.at + pad * 1.15;
-                // Not while it crosses the words on its way to the next line.
                 let runs = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 return self.draw_gilt(r, (b.x + side, foot, wide), done, clear * (1.0 - runs));
             }
             Face::Summit => {
-                // A low ridge below the line, red as far as it is sung.
                 if clear < 0.004 {
                     return;
                 }
@@ -962,7 +916,6 @@ impl Verse {
                 return;
             }
             Face::Piano => {
-                // One string below the line, brass as far as it is sung.
                 if clear < 0.004 {
                     return;
                 }
@@ -975,14 +928,12 @@ impl Verse {
                     width: (area.width - pad * 0.8).max(20.0),
                     height: 18.0,
                 };
-                // It swings while the line moves on.
                 let speed = (s.slab.0.speed.abs() / (pad * 12.0)).min(1.0);
                 let inks = [alpha(self.accent, clear), alpha(self.ink, 0.24 * clear)];
                 scene(Kind::Swing, &[far, 9.0, 0.5 * speed, 1.0], &inks).paint(r, at);
                 return;
             }
             Face::Departures => {
-                // The row of a board, and a strip of lamps along its foot that go on as it is sung.
                 if clear < 0.004 {
                     return;
                 }
@@ -1013,7 +964,6 @@ impl Verse {
                 return;
             }
             Face::Pool => {
-                // A lane rope below the line. Its balls turn red as far as it is sung.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
@@ -1040,7 +990,6 @@ impl Verse {
                 return;
             }
             Face::Gallery => {
-                // A lamp shines on the line, and a thin line below it says how far it is.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
@@ -1062,7 +1011,6 @@ impl Verse {
                 return;
             }
             Face::Mercury => {
-                // Metal runs along below the line, as far as it is sung.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
@@ -1083,7 +1031,6 @@ impl Verse {
                 return;
             }
             Face::Dither => {
-                // Dots lie behind the line, and the voice draws them together below it.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
@@ -1099,7 +1046,6 @@ impl Verse {
                 return;
             }
             Face::Blueprint => {
-                // The line has a box whose lines cross, and the voice is measured on its lower edge.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
@@ -1122,7 +1068,6 @@ impl Verse {
                 return;
             }
             Face::Cards => {
-                // A card lies behind the line. Its suit runs along the lower edge with the voice.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
@@ -1149,12 +1094,10 @@ impl Verse {
                 return;
             }
             Face::Prix => {
-                // A plate leans behind the line, and the colour drives through it.
                 use crate::widgets::scene::{scene, Kind};
                 if clear < 0.004 {
                     return;
                 }
-                // It stays inside, or its slanted ends would be cut off.
                 let area = self.around(b, (top, s.slab.1.at, wide));
                 let room = b.x + b.width - area.x;
                 let area = Rectangle { width: (area.width + 10.0).min(room), ..area };
@@ -1186,7 +1129,6 @@ impl Verse {
                     [marks, self.accent, self.ink],
                 );
             }
-            // A caption under a film.
             Face::Cinema => {
                 let bounds = Rectangle {
                     x: b.x + side - pad * 1.6,
@@ -1217,7 +1159,6 @@ impl Verse {
             width: b.width - 8.0,
             height: s.slab.1.at + 2.0 * pad,
         };
-        // Brightest where the line begins.
         let turn = std::f32::consts::FRAC_PI_2 * if line.rtl { -1.0 } else { 1.0 };
         let light = gradient::Linear::new(Radians(turn))
             .add_stop(0.0, alpha(self.accent, a))
@@ -1230,7 +1171,6 @@ impl Verse {
         );
     }
 
-    /// Below the line runs a bar of gold with a diamond at its end, as far as it is sung.
     fn draw_gilt(&self, r: &mut Renderer, (x, y, wide): (f32, f32, f32), done: f32, a: f32) {
         let k = if self.sing.large() { 1.5 } else { 1.0 };
         let mut quad = |x: f32, y: f32, w: f32, h: f32, round: f32, c: Color| {
@@ -1247,8 +1187,6 @@ impl Verse {
         quad(x + wide * done - d / 2.0, y - d / 2.0, d, d, -d / 2.0, alpha(self.ink, a));
     }
 
-    /// The line of Metro down the side: every line of the song is a station, and it is travelled as
-    /// far as the song has come.
     fn draw_track(&self, s: &State, r: &mut Renderer, b: Rectangle, mid: f32) {
         let k = if self.sing.large() { 1.6 } else { 1.0 };
         let thick = 7.0 * k;
@@ -1264,7 +1202,6 @@ impl Verse {
                 return;
             }
             let bounds = Rectangle { x: x - thick / 2.0, y: from, width: thick, height: tall };
-            // It fades out above and below, like the words.
             let seen = |y: f32| alpha(c, soft((y - b.y).min(b.y + b.height - y) / edge));
             let light = [0.0, 0.08, 0.2, 0.5, 0.8, 0.92, 1.0]
                 .into_iter()
@@ -1297,7 +1234,6 @@ impl Verse {
         }
     }
 
-    /// Every line of the song is a star beside it, and they are joined as they are sung.
     fn draw_stars(&self, s: &State, r: &mut Renderer, b: Rectangle, mid: f32) {
         const MOST: usize = 12;
         let k = if self.sing.large() { 1.55 } else { 1.0 };
@@ -1312,7 +1248,6 @@ impl Verse {
             .iter()
             .map(|i| {
                 let row = &s.rows[*i];
-                // The same line always hangs in the same place.
                 let sway =
                     ((*i as f32 * 2.399).sin() * 0.62 + (*i as f32 * 1.1).cos() * 0.38) * 11.0;
                 let at = (24.0 + sway) * k;
@@ -1344,7 +1279,6 @@ impl Verse {
         }
     }
 
-    /// The text marker goes over the line as it is sung, row by row.
     fn draw_marker(&self, s: &State, r: &mut Renderer, (x, top, wide): (f32, f32, f32), a: f32) {
         use crate::widgets::scene::{scene, Kind};
         let Some(i) = s.active.filter(|_| a > 0.01) else { return };
@@ -1382,7 +1316,6 @@ impl Verse {
         }
     }
 
-    /// The line is selected, and what is sung of it is a little lighter.
     fn draw_choice(&self, r: &mut Renderer, b: Rectangle, at: (f32, f32, f32), done: f32, a: f32) {
         if a < 0.004 {
             return;
@@ -1442,7 +1375,6 @@ impl Verse {
             let round = |radius: f32| Border { radius: radius.into(), ..Border::default() };
             let (bounds, border) = match face::now() {
                 Face::Lithic => (bounds, round(-d / 2.0)),
-                // Three strokes that fill one after the other.
                 Face::Minimal | Face::Magazine => {
                     let (w, h) = (size * 1.4, if face::now() == Face::Minimal { 2.0 } else { 5.0 });
                     let x = at.x + i as f32 * size * 1.7;
@@ -1587,8 +1519,6 @@ impl<'a> From<Verse> for Element<'a, Message> {
     }
 }
 
-/// Shows one line at a time, as large as it fits, for interfaces without a lyrics list. It keeps
-/// time itself.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Voice {
     Plain,
@@ -1596,42 +1526,23 @@ pub enum Voice {
     Type(Color),
     Slam(Color),
     Brush(Color),
-    /// A line is laid below the words, with a station at its end.
     Line(Color),
-    /// Every word is a star below the line, and they are joined as it is sung.
     Stars(Color),
-    /// Turns to gold, with a gleam where the voice is.
     Gild(Color),
-    /// Written by hand on a stroke of a text marker: its colour, and that of the pencil.
     Write(Color, Color),
-    /// A dark box behind the words, as below a film. It grows as they are sung.
     Caption(Color),
-    /// The minutes of a watch run below the words, with its hand where the voice is: the colour of
-    /// what is sung, and that of the hand.
     Time(Color, Color),
-    /// Only the outlines of the words, which are filled in as they are sung. How long the line takes
-    /// is measured below. The colour is what lies behind.
     Drafted(Color),
-    /// Made of dots until it is sung. The colour is the paper that shows between them.
     Develops(Color),
-    /// Light comes down over every word like the sun over a mountain, its top first. Its colour.
     Dawn(Color),
-    /// Every word goes down like a key when it is sung, and strikes the string below it. Its colour.
     Struck(Color),
-    /// Every word comes up out of the water when it is sung. The colour of its shadow on the ground.
     Surfaces(Color),
-    /// A lamp follows the voice, and what it has shone on can be read. The colour of its light.
     Lit(Color),
-    /// Filled with metal as it is sung: the darkest and the brightest tone of the letters.
     Pours(Color, Color),
-    /// A suit hops from word to word, and is another one every time.
     Hops(Color),
-    /// Every word comes with the air a car leaves behind.
     Speed(Color),
-    /// Selected as it is sung, with the mark of a text field after it.
     Select(Color),
 }
-/// The suit that hops along above the words: spade, heart, club, diamond, and again.
 fn hops(
     r: &mut Renderer,
     from: Point,
@@ -1650,7 +1561,6 @@ fn hops(
     let next = words.get(n + 1).and_then(|w| Some((w.from, place(n + 1)?)));
     let (mut at, mut u) = (a, 0.0);
     if let Some((then, to)) = next {
-        // It leaves in time to be there when the word begins.
         let start = words[n].from.max(then - 300.0);
         u = ((ms - start) / (then - start).max(1.0)).clamp(0.0, 1.0) as f32;
         let k = soft(u);
@@ -1661,14 +1571,12 @@ fn hops(
     let gone = 1.0 - soft(((ms - last) / 500.0) as f32);
     let suit = (n + usize::from(u > 0.5)) % 4;
     let ink = alpha(if suit % 2 == 1 { hot } else { ink }, come * gone);
-    // It is turned over in the air.
     let thin = (std::f32::consts::PI * u).sin();
     let d = (size * 0.27).clamp(9.0, 24.0);
     let area = Rectangle::new(at, Size::ZERO).expand(d / 2.0);
     scene(Kind::Suit, &[suit as f32, 0.0, thin * 0.94], &[ink]).paint(r, area);
 }
 
-/// The light of a lamp behind the word that is sung. It glides on to the next one.
 fn shines(
     r: &mut Renderer,
     from: Point,
@@ -1748,7 +1656,6 @@ impl Sung {
         self.tall = h;
         self
     }
-    /// The smallest it may get to fit.
     pub fn least(mut self, size: f32) -> Self {
         self.least = size;
         self
@@ -1765,7 +1672,6 @@ impl Sung {
         self.outline = Some((c, px));
         self
     }
-    /// A pause in Mercury: one drop runs along and takes up those that lie before it.
     fn draw_drops(
         &self,
         r: &mut Renderer,
@@ -1785,15 +1691,12 @@ impl Sung {
         scene(Kind::Stream, &p, &[dark, bright, Color::TRANSPARENT]).paint(r, area);
     }
 
-    /// Nothing before the first line or after the last.
     fn line(&self, ms: f64) -> Option<usize> {
         let now = self.verse.song.singing(ms).map_or(-1, |i| i as i32);
         usize::try_from(now + self.step).ok().filter(|i| *i < self.verse.song.lines.len())
     }
 }
 
-/// How the words of a line are set: width, size, leading, height and least size, font, capitals
-/// and centred.
 type Cut = ([u32; 5], Font, bool, bool);
 
 #[derive(Default)]
@@ -1803,7 +1706,6 @@ struct Shown {
     pieces: Vec<Piece>,
     old: Vec<Piece>,
     old_size: Size,
-    /// How many stars the line before had.
     old_stars: usize,
     size: f32,
     ms: f64,
@@ -1832,7 +1734,6 @@ impl Widget<Message, Theme, Renderer> for Sung {
         let sizes = [w, self.size, self.leading, self.tall, self.least].map(f32::to_bits);
         let key = Some((song, s.line, (sizes, self.font, self.capitals, self.centred)));
         if s.key != key {
-            // A new width is not a new line, so do not animate.
             let turned = s.key.is_some_and(|k| k.0 == song && k.1 != s.line);
             s.key = key;
             s.old.clear();
@@ -1847,7 +1748,6 @@ impl Widget<Message, Theme, Renderer> for Sung {
             s.size = self.size;
             s.pieces.clear();
             s.stars = s.line.map_or(0, |i| self.verse.song.lines[i].words.len().min(12));
-            // Mercury draws the pause itself, see `draw_drops`.
             let sign = if face::now() == Face::Mercury { "\u{a0}" } else { "\u{2026}" };
             let rest = Word { text: sign.into(), gap: true, ..Word::default() };
             let line = s.line.map(|i| &self.verse.song.lines[i]);
@@ -1970,7 +1870,6 @@ impl Widget<Message, Theme, Renderer> for Sung {
             for (y, from, to, at) in rows_of(&s.pieces, words, ms) {
                 let foot = b.y + y + up + s.size * (self.leading * 0.5 + 0.62);
                 let done = (at - from) / (to - from).max(1.0);
-                // The hand is only in the row that is sung.
                 let hand = if done > 0.0 && done < 1.0 { hand } else { Color::TRANSPARENT };
                 let inks = [alpha(self.inks.1, 0.55 * self.inks.1.a), hot, hand];
                 minutes(r, (b.x + from, foot, to - from), s.size, done, come, inks);
@@ -2012,7 +1911,6 @@ impl Widget<Message, Theme, Renderer> for Sung {
             }
         }
         if let (Voice::Select(_), false) = (self.voice, fade::still()) {
-            // White as far as it is selected. Two voices can overlap, so the row decides.
             let rows = rows_of(&s.pieces, words, s.ms);
             for p in &s.pieces {
                 let Some(row) = rows.iter().find(|q| (q.0 - p.at.y).abs() <= 1.0) else { continue };
@@ -2063,7 +1961,6 @@ impl Widget<Message, Theme, Renderer> for Sung {
     }
 }
 
-/// The marks of a dial below words, lit as far as they are sung. `foot`: where the line lies.
 fn minutes(
     r: &mut Renderer,
     (x, foot, wide): (f32, f32, f32),
@@ -2087,7 +1984,6 @@ fn minutes(
     scene(Kind::Scale, &p, &inks).paint(r, area);
 }
 
-/// The rows of a line: how far down each is, where it begins and ends, and where the song is in it.
 fn rows_of(pieces: &[Piece], words: &[Word], ms: f64) -> Vec<(f32, f32, f32, f32)> {
     let mut all: Vec<(f32, f32, f32, f32)> = Vec::new();
     for (i, p) in pieces.iter().enumerate() {
@@ -2100,7 +1996,6 @@ fn rows_of(pieces: &[Piece], words: &[Word], ms: f64) -> Vec<(f32, f32, f32, f32
         let Some(w) = words.get(p.word).filter(|w| w.from <= ms) else { continue };
         let done = ((ms - w.from) / (w.to - w.from).max(1.0)).min(1.0) as f32;
         row.3 = from + p.size.width * done;
-        // Between two words it goes on to the next one.
         let next = pieces.get(i + 1).filter(|n| (n.at.y - p.at.y).abs() < 1.0);
         if let Some((n, w2)) = next.and_then(|n| Some((n, words.get(n.word)?))) {
             let t = ((ms - w.to) / (w2.from - w.to).max(1.0)).clamp(0.0, 1.0) as f32;
@@ -2110,7 +2005,6 @@ fn rows_of(pieces: &[Piece], words: &[Word], ms: f64) -> Vec<(f32, f32, f32, f32
     all
 }
 
-/// How many stars of a line are joined at `ms`. It travels evenly from word to word.
 fn joined(words: &[Word], ms: f64) -> f32 {
     let n = words.len().min(12);
     let at = |i: usize| words[(i * words.len() / n.max(1)).min(words.len() - 1)].from;
@@ -2193,14 +2087,12 @@ impl Sung {
             }
         };
         if let Voice::Stars(hot) = self.voice {
-            // The words go out, their stars stay a little longer and rise into the sky.
             line(r, (0.0, -self.size * 0.16 * soft(t * 1.6)), 1.0 - soft(t * 2.2), view);
             let b = Rectangle { y: b.y - self.size * 1.1 * t * t, height: s.old_size.height, ..b };
             let line = s.line.unwrap_or(1).saturating_sub(1);
             return self.draw_line(r, b, (s.old_stars, line), 99.0, hot, 1.0 - soft(t));
         }
         if let Voice::Write(mark, _) = self.voice {
-            // Rubbed out from the left, the marker under it with it.
             let gone = soft(t * 1.25);
             let from = area.x + area.width * gone;
             let part = Rectangle { x: from, width: (area.x + area.width - from).max(0.0), ..area };
@@ -2214,7 +2106,6 @@ impl Sung {
             });
         }
         if let Voice::Gild(_) = self.voice {
-            // The doors of a lift close over it.
             let wide = area.width * (1.0 - soft(t * 1.5));
             let part = Rectangle { x: area.center_x() - wide / 2.0, width: wide, ..area };
             let Some(part) = part.intersection(&view) else { return };
@@ -2259,13 +2150,10 @@ impl Sung {
                 width: to - from + 2.0 * out,
                 height: size * 0.7,
             };
-            // A little ahead of the pencil.
             let done = ((at - from + out * 2.0) / area.width).clamp(0.0, 1.0);
             scene(Kind::Marker, &[done, (i * 5 + n * 3) as f32 % 37.0, 3.5], &[c]).paint(r, area);
         }
     }
-    /// The pencil that writes the words. It goes on to the next one by itself and leaves at the
-    /// end of the line.
     fn draw_pencil(
         &self,
         s: &Shown,
@@ -2290,7 +2178,6 @@ impl Sung {
         if let Some(i) = i {
             let (p, w) = (&s.pieces[i], &l.words[s.pieces[i].word]);
             let done = ((s.ms - w.from) / (w.to - w.from).max(1.0)).clamp(0.0, 1.0) as f32;
-            // Up and down once for every letter.
             let n = w.text.chars().count().max(1) as f32;
             let up = (done * n * std::f32::consts::TAU).cos() * 0.5 - 0.5;
             at = Point::new(b.x + p.at.x + p.size.width * done, foot(p) + up * size * 0.24);
@@ -2326,7 +2213,6 @@ impl Sung {
         });
     }
 
-    /// Room below the words.
     fn below(&self) -> f32 {
         if matches!(self.voice, Voice::Stars(_)) && self.step == 0 {
             self.size * 1.06
@@ -2336,7 +2222,6 @@ impl Sung {
             0.0
         }
     }
-    /// The measure below a line: how long it is, and how far the voice is.
     fn draw_length(&self, r: &mut Renderer, b: Rectangle, s: &Shown, words: &[Word], come: f32) {
         use crate::widgets::scene::{scene, Kind};
         let (Some(a), Some(z)) = (words.first(), words.last()) else { return };
@@ -2351,7 +2236,6 @@ impl Sung {
         let done = ((s.ms - a.from) / (z.to - a.from).max(1.0)).clamp(0.0, 1.0) as f32;
         if done > 0.0 && !self.verse.song.guess {
             let (y, half) = (area.center_y(), area.width / 2.0);
-            // Not over the number in its middle.
             for (from, to) in [(0.0, half - gap), (half + gap, area.width)] {
                 let to = (area.width * done).min(to);
                 let bounds =
@@ -2370,7 +2254,6 @@ impl Sung {
         matches!(self.voice, Voice::Stars(_) | Voice::Write(..) | Voice::Drafted(_))
             && span.is_some_and(|(a, z)| (a.from..z.to + AFTER).contains(&ms))
     }
-    /// The constellation of a line, below its words. `(n, i)`: how many stars, and which line it is.
     fn draw_line(
         &self,
         r: &mut Renderer,
@@ -2384,7 +2267,6 @@ impl Sung {
             return;
         }
         let tall = self.size * 1.06;
-        // The largest star may reach further than its place.
         let area = Rectangle { y: b.y + b.height, height: tall + self.size * 0.3, ..b };
         let pitch = (self.size * 1.9).min((b.width - self.size) / (n - 1) as f32);
         let from = (b.width - pitch * (n - 1) as f32) / 2.0;
@@ -2406,7 +2288,6 @@ impl Sung {
         matches!(self.voice, Voice::Type(_) | Voice::Select(_))
     }
 
-    /// Only the edge of a word.
     #[allow(clippy::too_many_arguments)]
     fn hollow(
         &self,
@@ -2418,7 +2299,6 @@ impl Sung {
         come: f32,
         clip: Rectangle,
     ) {
-        // Small letters are too thin to have an outline.
         if size < 30.0 {
             return r.fill_paragraph(p.para.raw(), at, alpha(line, 0.72 * line.a * come), clip);
         }
@@ -2450,7 +2330,6 @@ impl Sung {
         let since = ms - w.from;
         if since < 0.0 {
             if let Voice::Surfaces(_) = self.voice {
-                // Below the surface everything is a little lower and moves a little.
                 let sway = ((ms / 900.0) as f32 + at.x * 0.02).sin() * size * 0.012;
                 let at = Point::new(at.x + sway, at.y + size * 0.05);
                 return r.fill_paragraph(p.para.raw(), at, alpha(wait, wait.a * come), clip);
@@ -2480,7 +2359,6 @@ impl Sung {
             Voice::Surfaces(shade) => {
                 let u = (since / 520.0) as f32;
                 let up = soft(u);
-                // Up, a little too far, and it bobs once.
                 let bob = (u * 5.2).sin() * (-u * 1.9).exp() * size * 0.05;
                 let at = Point::new(at.x, at.y + size * 0.05 * (1.0 - up) - bob);
                 let low = Point::new(at.x + size * 0.05 * up, at.y + size * 0.13 * up);
@@ -2503,7 +2381,6 @@ impl Sung {
                 }
             }
             Voice::Dawn(sun) => {
-                // The edge of the light lies aslant, so that long words are not lit all at once.
                 let t = (since / 1000.0) as f32;
                 if done < 1.0 {
                     r.fill_paragraph(p.para.raw(), at, alpha(wait, wait.a * come), clip);
@@ -2533,7 +2410,6 @@ impl Sung {
             }
             Voice::Struck(brass) => {
                 use crate::widgets::scene::{scene, Kind};
-                // Down fast, and up again in its own time.
                 let t = (since / 1000.0) as f32;
                 let deep = (t / 0.07).min(1.0) * (-(t - 0.07).max(0.0) * 6.5).exp();
                 let at = Point::new(at.x, at.y + size * 0.05 * deep);
@@ -2577,7 +2453,6 @@ impl Sung {
                 if size < 26.0 {
                     return put(r, mix(dark, bright, 0.45), 1.0, full);
                 }
-                // The letters mirror a room: a bright sky, a dark horizon, and light from below.
                 let (top, tall) = (at.y + size * (self.leading * 0.5 - 0.42), size * 0.84);
                 let n = (size / 5.0).clamp(7.0, 14.0) as usize;
                 for i in 0..n {
@@ -2615,14 +2490,12 @@ impl Sung {
                 let part = Rectangle { width: (front - clip.x).max(0.0), ..clip };
                 put(r, wait, 1.0, clip);
                 put(r, mix(ink, hot, glow * 0.9), 1.0, if done >= 1.0 { clip } else { part });
-                // Lines behind the front, which then fly on and get shorter.
                 let gone = 1.0 - glow;
                 let top = foot - size * 0.86;
                 for (i, k) in [0.72f32, 1.0, 0.8, 0.56].into_iter().enumerate() {
                     let y = top + size * (0.13 + 0.21 * i as f32);
                     let fly = size * 1.5 * gone * k;
                     let long = size * k * (0.3 + 0.75 * done) * glow * glow;
-                    // It leans with the letters.
                     let x = front + size * 0.12 - size * 0.05 * i as f32 + fly;
                     let c = alpha(hot, 0.8 * glow * come * (1.0 - done * 0.25));
                     if done < 1.0 || gone > 0.0 {
@@ -2655,7 +2528,6 @@ impl Sung {
                 put(r, wait, 1.0, clip);
                 put(r, ink, 1.0, part);
                 let (thick, y) = ((size * 0.09).max(4.0), foot + size * 0.1);
-                // On to the next word, so that it stays one line.
                 let wide = (p.size.width + size * 0.3) * done;
                 bar(r, at.x, y, wide, thick, alpha(hot, come));
                 if done < 1.0 {
@@ -2692,7 +2564,6 @@ impl Sung {
             }
             Voice::Type(hot) => {
                 let n = w.text.chars().count().max(1) as f32;
-                // Typed faster than it is sung, so there is time to read it.
                 let typed = (done * 1.6 * n).ceil().min(n);
                 let x = at.x + p.size.width * typed / n;
                 let open = Rectangle { width: (x - clip.x).max(0.0), ..clip };
@@ -2719,7 +2590,6 @@ impl Sung {
                 let x = at.x - size * 0.1 + (p.size.width + size * 0.2) * done;
                 let upto = |x: f32| Rectangle { width: (x - clip.x).max(0.0), ..clip };
                 put(r, ink, 1.0, if done >= 1.0 { clip } else { upto(x) });
-                // The gleam is brightest at the edge, and goes out after the word.
                 for (back, k) in [(0.9, 0.4), (0.5, 0.6), (0.2, 1.0)] {
                     let from = (x - size * back).max(clip.x);
                     let part = Rectangle { x: from, width: (x - from).max(0.0), ..clip };
@@ -2729,7 +2599,6 @@ impl Sung {
                 }
             }
             Voice::Write(..) => {
-                // Faint like a first draft, then in ink up to where the pencil is.
                 let part =
                     Rectangle { width: (at.x + p.size.width * done - clip.x).max(0.0), ..clip };
                 put(r, wait, 1.0, clip);
@@ -2738,7 +2607,6 @@ impl Sung {
             Voice::Slam(hot) => {
                 let t = (since / 300.0).min(1.0) as f32;
                 let k = 1.0 + 0.46 * (1.0 - t).powi(3) - 0.07 * (t * std::f32::consts::PI).sin();
-                // Only a few sizes, to keep the text cache small.
                 let k = (k * 16.0).round() / 16.0;
                 let (x, y) = (at.x + p.size.width / 2.0, at.y + p.size.height / 2.0);
                 let to = Transformation::translate(x * (1.0 - k), y * (1.0 - k))
@@ -2750,7 +2618,6 @@ impl Sung {
 
     fn set(&self, words: &[Word], size: f32, w: f32) -> (Vec<Piece>, f32, f32) {
         let pitch = size * self.leading;
-        // The crossbar of a handwritten t reaches far to the left.
         let wide = if self.font.family == face::PEN.family { 1.1 } else { 0.56 };
         let space = size * theme::letter(self.font) * wide;
         let (mut out, mut x, mut top, mut wide) = (Vec::<Piece>::new(), 0.0f32, 0.0f32, 0.0f32);
@@ -2819,8 +2686,6 @@ mod tests {
     fn silences_get_a_line_and_words_a_time() {
         let s = song();
         let kinds: Vec<_> = s.lines.iter().map(|l| (l.at.unwrap(), l.words.len())).collect();
-        // The test song: an intro, two lines, a long pause, then a line that belongs to the one
-        // before.
         assert_eq!(kinds, [(0.0, 0), (9000.0, 2), (12000.0, 2), (30000.0, 0), (40000.0, 1)]);
         assert_eq!((s.lines[0].until, s.lines[3].until), (9000.0, 40000.0));
         assert!(!s.lines[2].words[0].gap && s.lines[2].words[1].gap, "syllables stay together");
@@ -2838,7 +2703,6 @@ mod tests {
         let line = Line { words, ..Line::default() };
         let whole = row(&line, 0.0, 20.0, theme::ui(), 1000.0);
         let w = |i: usize| whole.pieces[i].size.width;
-        // Room for the first syllable but not the second, then for neither word on one line.
         let r = row(&line, 0.0, 20.0, theme::ui(), w(0) + w(1) + 10.0);
         let at = |i: usize| r.pieces[i].at;
         assert_eq!((at(1).x, at(1).y > at(0).y, at(2).y), (0.0, true, at(1).y));
@@ -2928,7 +2792,6 @@ mod tests {
         let (v, t) = (verse(11700.0, false, false), Instant::now());
         let mut s = state(&v);
         s.step(&v, t, 600.0);
-        // A moment before 12000, when the line starts.
         let v = verse(11760.0, false, false);
         let ms = |n: u64| t + Duration::from_millis(n);
         assert!(s.step(&v, ms(16), 600.0));

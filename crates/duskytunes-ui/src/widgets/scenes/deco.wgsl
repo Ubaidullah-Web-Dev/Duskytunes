@@ -1,4 +1,3 @@
-// Deco: a theatre of the twenties. Rays of gold, frames with stepped corners, doors and diamonds.
 
 const ROUNDS_ITSELF = -1;
 
@@ -19,7 +18,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-// ---- shapes ----
 
 fn eight(p: vec2<f32>, r: f32) -> f32 {
     let a = abs(p);
@@ -43,9 +41,7 @@ fn slant(at: vec2<f32>, size: vec2<f32>) -> f32 {
     return (at.x / size.x + at.y / size.y) * 0.5;
 }
 
-// ---- what happens ----
 
-/// An octagon opens around the pointer, with a short ray at every corner.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -59,7 +55,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], edge(ray) * step(t, 0.96));
 }
 
-/// The heart is gilded from its middle, and rays stand around it for a moment.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -81,7 +76,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// A fan covers the page. It folds from its middle to both sides, one blade after the other.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let k = 1.0 - pow(1.0 - t, 2.2);
@@ -94,7 +88,6 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let veil = s.ink[0];
     var c = vec4(veil.rgb, veil.a * edge(-from_mid * r));
     let line = s.ink[1];
-    // The folds of the blades that still stand, and the two that move, with a double edge.
     let fold = abs(fract((a - k * (far + blade)) / blade + 0.5) - 0.5) * blade * r;
     c = over(c, line, edge(max(fold - 0.7, -from_mid * r)) * 0.4 * (1.0 - t));
     c = over(c, line, edge(abs(from_mid * r) - 2.6) * min((1.0 - t) * 6.0, 1.0));
@@ -117,7 +110,6 @@ fn beams(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let beam = 1.0 - smoothstep(wide * 0.55, wide, abs(a));
         light += beam * (1.0 - 0.72 * smoothstep(0.0, length(size), r)) * 0.3;
     }
-    // Gold dust floats in the light.
     let g = at + vec2(sin(at.y * 0.02 + t * 2.0) * 8.0, t * 46.0);
     let i = floor(g / 34.0);
     let h = vec2(hash(i + s.p.y), hash(i + 41.0));
@@ -126,7 +118,6 @@ fn beams(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], edge(mote) * min(light * 3.2, 1.0) * there * step(0.45, h.y));
 }
 
-// ---- grounds ----
 
 /// Rays that rise from a point, with arches over it. p: that point, how many rays, how far they
 /// reach; q: from which part of the height on it fades into the page, the radius of the arches,
@@ -142,7 +133,6 @@ fn fan(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = s.ink[4];
     let w = a / whole * s.p.z;
     let i = floor(w);
-    // The outer ones follow the high notes, the middle the low ones.
     let part = abs((i + 0.5) / s.p.z * 2.0 - 1.0);
     var loud = 0.5;
     if (s.a.z > 0.0) { loud = 0.22 + 1.1 * heard(0.02 + 0.7 * part); }
@@ -187,7 +177,6 @@ fn gilt(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, gold, edge(abs(e) - 0.55) * 0.9);
 }
 
-// ---- programmes ----
 
 fn hoop(d: f32, r: f32) -> f32 { return abs(d - r) - 0.8; }
 
@@ -210,12 +199,10 @@ fn door(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let beat = 1.0 + 0.06 * bass();
     switch kind {
         case 0: {
-            // The sun comes up.
             for (var i = 1; i < 6; i++) { d = min(d, hoop(r, f32(i) * 34.0 * u * beat)); }
             d = min(d, r - 13.0 * u);
         }
         case 1: {
-            // A cut stone.
             for (var i = 0; i < 4; i++) {
                 let f = f32(i);
                 let q = abs(v) / vec2(78.0 - f * 19.0, 128.0 - f * 22.0) / u;
@@ -224,14 +211,12 @@ fn door(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             d = min(d, diamond(v, 13.0 * u));
         }
         case 2: {
-            // Chevrons, one over the other.
             for (var i = 0; i < 7; i++) {
                 let y = size.y - 40.0 * u - f32(i) * 30.0 * u * beat;
                 d = min(d, abs(at.y - y + 62.0 * u - abs(at.x - mid) * 0.62) * 0.85 - 0.8);
             }
         }
         case 3: {
-            // Scales, as on the curtain.
             let g = 34.0 * u;
             let row = ceil((size.y - at.y) / g * 0.999);
             for (var i = 0; i < 3; i++) {
@@ -246,12 +231,10 @@ fn door(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
             }
         }
         case 4: {
-            // A record, or a rose window.
             for (var i = 1; i < 6; i++) { d = min(d, hoop(length(v), f32(i) * 17.0 * u * beat)); }
             d = min(d, length(v) - 6.0 * u);
         }
         default: {
-            // A tower with steps.
             for (var i = 0; i < 6; i++) {
                 let f = f32(i);
                 let half = vec2(84.0 - f * 14.5, (f + 1.0) * 23.0) * u;
@@ -263,7 +246,6 @@ fn door(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[2], edge(d));
 }
 
-// ---- small things ----
 
 /// The timeline: a bar of gold with a diamond at every eighth, and a large one for the song.
 /// p: where the song is, how near the pointer is, whether it plays, how many parts it has; ink: light, plain and dark
@@ -276,7 +258,6 @@ fn rail(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let x = s.p.x;
     let ahead = max(abs(abs(v.y) - 2.5) - 0.5, abs(at.x - size.x * 0.5) - (size.x * 0.5 - end));
     var c = over(vec4(s.ink[3].rgb, 0.0), s.ink[3], edge(ahead) * 0.75);
-    // A gleam travels along what has been played.
     let gold = metal(at.x / max(x, 40.0), s.ink[0], s.ink[1], s.ink[2]);
     let run = fract(s.a.z * 0.16) * (x + 260.0) - 130.0;
     let gleam = exp(-pow((at.x - run) / 46.0, 2.0)) * step(0.001, s.a.z);
@@ -288,7 +269,6 @@ fn rail(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let i = clamp(round((at.x - end) / gap), 0.0, s.p.w);
     let q = v - vec2(end + i * gap, 0.0);
     let on = end + i * gap <= x;
-    // The eighth that has just been reached stands out for a moment.
     let new_one = max(1.0 - (x - end - i * gap) / 14.0, 0.0) * f32(on);
     let small = min(size.y * 0.2, 6.5) + 3.0 * new_one;
     c = over(c, s.ink[5], edge(diamond(q, small + 2.0)));
@@ -330,7 +310,6 @@ fn gauge(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, gold, edge(below(v, abs(r - far + 9.0) - 0.6)));
     c = over(c, gold, edge(below(v, abs(r - near) - 0.8)));
     c = over(c, gold, edge(max(abs(v.y) - 1.0, abs(v.x) - far - 10.0)));
-    // The hand is a long diamond with a round foot.
     let dir = vec2(-cos(s.p.x), -sin(s.p.x));
     let along = dot(v, dir);
     let aside = abs(dot(v, vec2(dir.y, -dir.x)));
@@ -355,7 +334,6 @@ fn tower(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     d = min(d, max(v.x - 0.8, v.y - size.y));
     let gold = metal(at.x / size.x, s.ink[0], s.ink[1], s.ink[2]);
     var c = over(vec4(0.0), gold, edge(d));
-    // Lines that run up to the top, as windows do.
     let g = max(half * 0.36, 3.0);
     let line = abs(fract(v.x / g + 0.5) - 0.5) * g - 0.55;
     return over(c, s.ink[3], edge(max(line, d + 2.0)) * select(0.55, 0.8, s.p.x > 0.5) * step(3.5, half));

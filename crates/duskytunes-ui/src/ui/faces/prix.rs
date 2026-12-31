@@ -1,7 +1,3 @@
-//! Grand Prix: a race, and the song is one lap of it. Every song has a circuit of its own, which is
-//! also its timeline. The queue is the grid, playlists are pit boards, artists are the drivers, and
-//! new albums come on fresh tyres.
-
 use super::*;
 use crate::face::{RACE_BOLD, RACE_LOUD};
 use crate::widgets::circuit::{self, Circuit, Track as Lap};
@@ -17,7 +13,6 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
-/// The dark of the road, for bars, boards and tables. It is dark in every light.
 pub fn tar(l: &Look) -> Color {
     if l.paper_dark() {
         mix(l.p.paper_lift, l.p.ink, 0.03)
@@ -25,7 +20,6 @@ pub fn tar(l: &Look) -> Color {
         mix(l.p.ink, Color::BLACK, 0.12)
     }
 }
-/// Letters and lines on it, then quieter ones.
 pub fn chalk(l: &Look) -> Color {
     if l.paper_dark() {
         l.p.ink
@@ -36,7 +30,6 @@ pub fn chalk(l: &Look) -> Color {
 pub fn faint(l: &Look) -> Color {
     mix(chalk(l), tar(l), 0.36)
 }
-/// The accent on the dark, light enough to be read there.
 pub fn flare(l: &Look) -> Color {
     readable(l.accent, tar(l))
 }
@@ -45,11 +38,9 @@ fn readable(c: Color, on: Color) -> Color {
     let mut steps = steps.skip_while(|c| theme::contrast(*c, on) < 4.2);
     steps.next().unwrap_or(Color::WHITE)
 }
-/// The colour of a team. The same name always has the same one.
 pub fn team(l: &Look, n: usize) -> Color {
     face::chord(&l.t, l.accent)[n % 6]
 }
-/// The road itself, a little lighter than the bars so that its shadow shows.
 fn asphalt(l: &Look) -> Color {
     if l.paper_dark() {
         mix(l.p.paper_lift, l.p.ink, 0.16)
@@ -68,7 +59,6 @@ fn kerb(l: &Look) -> Color {
     let red = theme::hex("#d6202f");
     mix(red, l.accent, if app_coloured(l) { 0.6 } else { 0.0 })
 }
-/// Whether a skin or a cover decides the colours.
 fn app_coloured(l: &Look) -> bool {
     face::chord(&l.t, l.accent)[0] != l.accent
 }
@@ -93,7 +83,6 @@ pub fn lap_inks(l: &Look) -> circuit::Inks {
         plate: [tar(l), chalk(l)],
     }
 }
-/// A straight with the car on it.
 pub fn rail(l: &Look) -> (Rail, [Color; 3]) {
     let rail =
         Rail::Straight { road: asphalt(l), line: white(l), kerb: kerb(l), helmet: helmet(l) };
@@ -103,12 +92,10 @@ fn straight(app: &App, h: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     straight(app, h.min(44.0))
 }
 
-/// What the circuit of the song that plays is made from.
 fn name_now(app: &App) -> String {
     match &app.pb.now {
         Some(n) => Track(n).id(),
@@ -130,32 +117,26 @@ fn lap(app: &App, live: bool) -> Circuit {
         font: RACE_LOUD,
     }
 }
-/// The outline of a song's circuit, as small as a word.
 fn little<'a>(song: &str, (w, h): (f32, f32), at: f32, inks: [Color; 2]) -> El<'a> {
     circuit::outline(&Lap::of(song), Size::new(w, h), 2.0, at, inks).into()
 }
 
-/// A plate that leans the way the race goes.
 pub fn plate_of(lean: f32, c: Color) -> Scene {
     scene(Pic::Slant, &[lean], &[c])
 }
-/// Black and white squares in two rows, the line where every lap ends.
 pub fn finish<'a>(l: &Look, h: f32) -> El<'a> {
     let inks = [Color::TRANSPARENT, Color::TRANSPARENT, l.p.ink, alpha(l.p.ink, 0.0)];
     let p = [0.0, 99999.0, 0.0, 0.0, h / 2.0];
     scene(Pic::Slant, &p, &inks).size(Fill, h).into()
 }
 
-/// The dark squares of the flag. They are the same in every light.
 const SOOT: Color = Color::from_rgb8(18, 18, 20);
 
-/// The colour of the team along an edge, with a piece of the flag at its end.
 pub fn band<'a>(l: &Look, h: f32) -> El<'a> {
     let inks = [l.accent, l.accent, SOOT, Color::WHITE];
     let p = [0.0, h * 6.0, 0.0, 0.0, h / 2.0, 1.0];
     scene(Pic::Slant, &p, &inks).size(Fill, h).into()
 }
-/// A place on the grid, for the queue beside a page.
 pub fn place<'a>(l: &Look, pic: El<'a>, n: usize) -> El<'a> {
     let no = label(n.to_string()).font(RACE_LOUD).size(24.0).color(l.p.ink);
     let stripe = container(space()).width(5).height(42).style(bg(team(l, n - 1)));
@@ -168,7 +149,6 @@ fn loud<'a>(s: impl Into<String>, size: f32, c: Color) -> El<'a> {
 fn title<'a>(app: &App, s: &str) -> El<'a> {
     loud(s, 44.0, app.look.p.ink)
 }
-/// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
     let (chars, word) = letters(s, 0.41);
     let room = if lines > 1.0 { lines * 0.82 } else { 1.0 };
@@ -192,7 +172,6 @@ pub fn nav(app: &App) -> El<'_> {
         let c = if on { l.on_accent(l.accent) } else { faint(l) };
         let word = link(label(name).font(RACE_BOLD).size(size), c, ink, go(app, page));
         let word = container(word).padding([5.0, if w < 600.0 { 9.0 } else { 17.0 }]);
-        // The page that is open stands on a plate in the colour of the team.
         let word: El =
             if on { stack![word].push_under(plate_of(9.0, l.accent)).into() } else { word.into() };
         r = r.push(word);
@@ -251,7 +230,6 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, tar(l), 0.0, r)
 }
 
-/// The start, stop and time of the song.
 fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     let l = &app.look;
     let play = play_key(app, t.icon, d, t.play.clone());
@@ -268,7 +246,6 @@ fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     }
     r.into()
 }
-/// The time as it stands on the screens beside the track.
 fn clock<'a>(app: &App, size: f32) -> El<'a> {
     let l = &app.look;
     let now = label(time(app.pb.shown_position())).font(RACE_LOUD).size(size).color(l.p.ink);
@@ -278,7 +255,6 @@ fn clock<'a>(app: &App, size: f32) -> El<'a> {
     row![now, all].spacing(size * 0.16).align_y(iced::Bottom).into()
 }
 
-/// The place of the song in the queue, as large as on the side of a car.
 fn number_plate<'a>(app: &App, size: f32) -> El<'a> {
     let n = if app.pb.now.is_some() { app.pb.current_index + 1 } else { 1 };
     let c = alpha(app.look.p.ink, if app.look.paper_dark() { 0.045 } else { 0.05 });
@@ -290,7 +266,6 @@ fn track<'a>(app: &'a App, live: bool, h: f32) -> El<'a> {
     let back = container(number_plate(app, size)).width(Fill).height(Fill);
     let back = back.align_x(iced::Right).align_y(Center).clip(true);
     let both = stack![back, Element::from(lap(app, live))].width(Fill).height(Fill);
-    // In a flat place the number would be far away from the road.
     container(container(both).max_width(h * 2.1)).center_x(Fill).height(Fill).into()
 }
 type Element<'a> = iced::Element<'a, Message>;
@@ -305,7 +280,6 @@ fn cover_now<'a>(app: &App, name: &'static str, art: &str, px: f32) -> El<'a> {
     column![playing_cover(app, name, art, px, 0.0), stripe(px)].into()
 }
 
-/// The choice between cover and video, unless the picture is large enough to have it on itself.
 fn choice<'a>(app: &App, px: f32) -> Option<El<'a>> {
     let w = if app.film.showing() { film::size(app, px).0 } else { px };
     film::switch(app, w).is_none().then(|| film::switch(app, 260.0)).flatten()
@@ -331,7 +305,6 @@ fn hero<'a>(app: &'a App, d: &Day, full: f32, edge: f32) -> El<'a> {
             .spacing(16)
             .align_y(Center);
         let name = big(t.title.clone(), size, RACE_LOUD, 0.9, l.p.ink, 2.0);
-        // The keys should still be seen above the bar.
         let left = room - px - size * 1.9 - 76.0 - 90.0;
         let high = (w * 0.62).min(left.max(room * 0.42)).max(150.0);
         let all = column![head, rolled(app, name), container(track(app, live, high)).height(high)]
@@ -341,15 +314,12 @@ fn hero<'a>(app: &'a App, d: &Day, full: f32, edge: f32) -> El<'a> {
             .spacing(16);
         return container(all).padding(pad(18.0, edge, 0.0, edge)).into();
     }
-    // What is next stands below, if there is room for it.
     let low = room >= 720.0 && w >= 900.0;
     let high = if low { room - LOW } else { room };
     let left_w = (w * 0.37).clamp(330.0, 660.0).round();
     let px = (high * 0.25).clamp(76.0, 190.0).round();
-    // A film is flat, so it may be larger.
     let film = app.film.showing();
     let px = if film { (px * 1.5).min(left_w * 0.42).round() } else { px };
-    // In a low window the key in the bar has to do.
     let switch = choice(app, px).filter(|_| high >= 320.0);
     let tall = if film { film::size(app, px).1 } else { px };
     let spare = high - tall - 88.0 - 96.0
@@ -362,7 +332,7 @@ fn hero<'a>(app: &'a App, d: &Day, full: f32, edge: f32) -> El<'a> {
         label(t.hello).font(RACE_BOLD).size(23.0).color(quiet(app)),
         label(t.by.clone()).font(RACE_BOLD).size(33.0).line_height(1.1).color(l.p.ink).fill()
     ]
-    .push(album.map(|a| a.fill()));
+    .push(album.map(crate::widgets::label::Label::fill));
     let head = row![to_stage(cover_now(app, spot::FRONT, &t.art, px), open), by]
         .spacing(22)
         .align_y(Center);
@@ -384,10 +354,8 @@ fn hero<'a>(app: &'a App, d: &Day, full: f32, edge: f32) -> El<'a> {
     }
     column![front, container(start(app, d, w)).padding([0.0, edge]).height(LOW)].into()
 }
-/// How high the grid below the circuit is.
 const LOW: f32 = 316.0;
 
-/// What comes next, and what was heard last.
 fn start<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let next = coming(app, 5);
     let gap = (w * 0.04).clamp(28.0, 70.0);
@@ -405,11 +373,9 @@ fn start<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let inside = w - left_w - if left_w > 0.0 { gap } else { 0.0 };
     let head = loud("Last races", 34.0, app.look.p.ink);
     let head = led(app, head, About::Things, &d.ways.recent);
-    // The words below the covers need their room.
     let most = LOW - 12.0 - 42.0 - 62.0 - 22.0;
     all.push(column![head, recent(app, d, inside, 8, most)].spacing(12).width(inside)).into()
 }
-/// A dark board with a row for every car, and thin lines between them.
 fn tower<'a>(app: &App, rows: Vec<El<'a>>) -> El<'a> {
     let l = &app.look;
     let mut all = column![].width(Fill);
@@ -421,7 +387,6 @@ fn tower<'a>(app: &App, rows: Vec<El<'a>>) -> El<'a> {
     }
     container(all).style(bg(tar(l))).into()
 }
-/// One car on the board: its place, the colour of its team, song and time.
 fn line_up<'a>(app: &App, t: &Track, n: usize, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let ink = if plays { flare(l) } else { chalk(l) };
@@ -461,7 +426,6 @@ fn recent<'a>(app: &'a App, d: &Day, w: f32, most: usize, tall: f32) -> El<'a> {
     let cell = cell.min(tall).round();
     let cards = d.recent.iter().take(n).enumerate().map(|(i, it)| {
         let c = team(l, i);
-        // The stripe grows into a flag under the pointer.
         let stripe = container(space()).width(cell).height(7).style(bg(c));
         let flag = [Color::TRANSPARENT, Color::TRANSPARENT, SOOT, Color::WHITE];
         let flag = scene(Pic::Slant, &[0.0, 9999.0, 0.0, 0.0, 3.5], &flag).size(cell, 7.0);
@@ -476,7 +440,6 @@ fn recent<'a>(app: &'a App, d: &Day, w: f32, most: usize, tall: f32) -> El<'a> {
     row(cards.collect::<Vec<_>>()).spacing(gap).into()
 }
 
-/// A playlist is a board that is held out to the driver.
 fn boards<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 26.0;
@@ -501,7 +464,6 @@ fn boards<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 26.0)
 }
 
-/// New albums come with new tyres.
 fn tyres<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 30.0;
@@ -523,7 +485,6 @@ fn tyres<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 28.0)
 }
 
-/// The drivers, each with a number and the colour of the team.
 fn drivers<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 20.0;
@@ -533,13 +494,11 @@ fn drivers<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         let name = text(a, "title");
         let c = team(l, i);
         let lean = cell * 0.17;
-        // The picture is cut slanting, and the colour of the team runs along its side.
         let around = scene(Pic::Slant, &[lean, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[l.p.paper]);
         let stripe = scene(Pic::Slant, &[lean], &[c]).size(lean + 8.0, cell);
         let no = 1 + number(name) % 98;
         let no = label(no.to_string()).font(RACE_LOUD).size(cell * 0.27).color(Color::WHITE);
         let no = container(no).padding(pad(0.0, 0.0, 4.0, 14.0)).height(Fill).width(Fill);
-        // Or white numbers get lost on a bright picture.
         let shade = iced::gradient::Linear::new(iced::Radians(0.0))
             .add_stop(0.0, alpha(Color::BLACK, 0.62))
             .add_stop(0.46, alpha(Color::BLACK, 0.0));
@@ -626,7 +585,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
 pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let l = &app.look;
     let (full, edge) = wide(app);
-    // The keys below must be there without scrolling.
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.225).clamp(240.0, 350.0).round();
     let px = (left_w - 16.0).min(room - 340.0).max(150.0).round();
@@ -665,7 +623,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
             row_heart(app, &t, (chalk(l), flare(l))),
             space().width(8)
         ];
-        // The gap between two rows belongs to the row, so that the table has no holes.
         let r = container(r.align_y(Center)).height(h - 2.0).style(bg(tar(l)));
         container(list.press(app, i, hovered_row(l, r))).height(h).into()
     });
@@ -717,7 +674,6 @@ pub fn search(app: &App) -> El<'_> {
     };
     column![head, answer(app, (edge, edge), body)].into()
 }
-/// The best answer stands on pole position.
 fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let name = text(t, "title").to_string();
@@ -773,7 +729,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     if slim {
         return container(right).padding(pad(0.0, edge, 0.0, edge)).height(Fill).into();
     }
-    // The circuit lies below the cover.
     let px = (left_w * 0.72).min(h * 0.42).max(130.0).round();
     let high = (left_w * 0.62).min(h - px - 180.0).max(90.0);
     let size = fits(&t.title, left_w, 1.0, 46.0).max(26.0);
@@ -864,7 +819,6 @@ pub fn player(app: &App) -> El<'_> {
     front.width(Fill).height(Fill).align_y(Center).into()
 }
 
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 26.0
@@ -924,7 +878,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let w = s.width - 2.0 * edge;
     let filmed = app.film.showing();
     let mut all = column![].spacing(if low { 6 } else { 10 });
-    // A film needs the room, then the lap is only a straight.
     if filmed && !low {
         let px = (s.height - 300.0).min(w).max(120.0);
         let pic = cover_now(app, spot::MINI, &t.art, px.round());
@@ -950,7 +903,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     stack![all.align_y(Center), open].into()
 }
 
-/// The next car is called out, with its place on the grid.
 pub fn leads(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);

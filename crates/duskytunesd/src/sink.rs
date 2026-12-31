@@ -1,5 +1,3 @@
-//! `EventSink` over the socket: every event goes to every connection that subscribed.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -9,11 +7,8 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{mpsc, Notify};
 
-/// How much may wait for one client. One that is this far behind is frozen, and everything sent to
-/// it would stay in memory. It gets the whole state again when it reconnects.
 pub const MAX_WAITING: usize = 48 * 1024 * 1024;
 
-/// The lines on their way to one client.
 #[derive(Clone)]
 pub struct Out {
     tx: mpsc::UnboundedSender<String>,
@@ -40,7 +35,6 @@ impl Out {
     pub fn written(&self, bytes: usize) {
         self.waiting.fetch_sub(bytes, Ordering::AcqRel);
     }
-    /// Returns once too much is waiting.
     pub async fn gave_up(&self) {
         self.full.notified().await;
     }
@@ -62,10 +56,7 @@ impl SocketSink {
         self.subscribers.lock().push(tx);
     }
 
-    /// Live subscribers, after dropping the ones whose connection has gone. A client killed
-    /// outright leaves its sender open until the next emit would find it closed; `show` reads
-    /// this to decide between raising a client and launching one, so it must not count ghosts
-    /// (a stale count kept the daemon emitting `show` to nobody instead of spawning the client).
+    /// Live subscribers, after dropping the ones whose connection has gone.
     pub fn subscriber_count(&self) -> usize {
         let mut subs = self.subscribers.lock();
         subs.retain(|tx| !tx.gone());

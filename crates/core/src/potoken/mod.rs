@@ -1,13 +1,5 @@
-//! PoToken / BotGuard generator (PoToken flow, webview runtime). Ports Metrolist's `PoTokenWebView` +
-//! `PoTokenGenerator`, using the flow validated on WebKitGTK.
-//!
-//! Native Rust does all HTTP (`/Create`, `/GenerateIT`); the hidden webview only runs Google's
-//! BotGuard JS (which cannot be reimplemented). Two tokens per session/video (PoToken flow): a
-//! session token (minted from visitorData, cached in Rust with its TTL — `get_session_po_token`)
-//! → the `/player` request body; a per-video streaming token (minted from videoId, lazy —
-//! `get_streaming_po_token`) → `&pot=` on the stream URL. Everything is wrapped so a timeout /
-//! broken webview returns `None` and the orchestrator falls through to the non-PoToken clients
-//! (graceful degradation — stream selection §5).
+//! PoToken generator for YouTube, ported from Metrolist's `PoTokenWebView` and
+//! `PoTokenGenerator`.
 
 mod jsutil;
 
@@ -28,19 +20,17 @@ const REQUEST_KEY: &str = "O43z0dpjhgX20SCx4KAo";
 const CREATE: &str = "https://www.youtube.com/api/jnn/v1/Create";
 const GENERATE_IT: &str = "https://www.youtube.com/api/jnn/v1/GenerateIT";
 const POTOKEN_LABEL: &str = "duskytunes-potoken";
-/// Per-BotGuard-call budget — the webview's sandbox can be culled and hang forever (PoToken flow).
+/// Per-BotGuard-call budget — the webview's sandbox can be culled and hang forever.
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);
-/// Overall budget for a full mint (webview build + page-load + BotGuard bootstrap + token). Loose
-/// backstop above the sum of the per-step timeouts; the per-call `CALL_TIMEOUT`s do the real work.
 const MINT_BUDGET: Duration = Duration::from_secs(35);
-/// Safety margin before the integrity token's TTL (PoToken flow §GenerateIT).
+/// Safety margin before the integrity token's TTL.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(10 * 60);
 
 const HARNESS: &str = include_str!("../../po_token.html");
 
-/// Glue defining `__lm.{run,mintInit,mint}` around the harness's BotGuard fns. `webPoSignalOutput`
-/// holds a live JS function that can't cross to Rust, so it's parked in a JS global between calls
-/// (webview runtime). One minter serves both session and per-video tokens.
+/// Glue defining `__lm.{run,mintInit,mint}` around the harness's BotGuard fns.
+/// `webPoSignalOutput` holds a live JS function that can't cross to Rust, so it's parked in a
+/// JS global between calls. One minter serves both session and per-video tokens.
 const GLUE: &str = r#"window.__lm={
   wpso:null,
   async run(cd){var r=await runBotGuard(cd);window.__lm.wpso=r.webPoSignalOutput;return r.botguardResponse;},
@@ -61,19 +51,8 @@ impl Minter {
     }
 }
 
-/// Where the session token is persisted between runs. Internal: not in `UI_SETTINGS`, so the
-/// webview can neither read nor write it.
 const SESSION_TOKEN_KEY: &str = "potoken_session";
 
-/// Cached session token (PoToken flow: minted from visitorData, ~12h TTL). Lives OUTSIDE the
-/// webview `Minter` so the mint-and-destroy idle teardown doesn't force a full BotGuard
-/// bootstrap on the next track start just to re-learn a string we already had.
-///
-/// Also survives the process, in `settings`. Google's own `/GenerateIT` says how long it is good
-/// for (43200s, ~12h), and re-minting means standing up a whole hidden web process and running
-/// BotGuard: measured at 88 MiB PSS and ~1.6s, at every launch, to re-learn a string we were told
-/// stays valid until tomorrow. `expires_at` is therefore wall-clock, not an `Instant`, which
-/// cannot outlive the process.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SessionToken {
     session_id: String,
@@ -91,20 +70,15 @@ pub struct PoTokenGenerator {
     js: Arc<dyn JsBridge>,
     db: Arc<Db>,
     minter: Mutex<Option<Minter>>,
-    /// Session token cache (PoToken flow: minted from visitorData, ~12h TTL). Lives OUTSIDE the
-    /// webview minter so the mint-and-destroy idle teardown doesn't force a full BotGuard
-    /// bootstrap on the next track start just to re-learn a string we already had.
+    /// Session token cache. Lives OUTSIDE the webview minter so the mint-and-destroy idle teardown
+    /// doesn't force a full BotGuard bootstrap on the next track start just to re-learn a string we
+    /// already had.
     session_token: Mutex<Option<SessionToken>>,
-    /// Latched once the system webview proves unusable (uncaught JS error) — thereafter always
-    /// degrade to non-PoToken clients (PoToken flow §BadWebViewException).
     webview_bad: AtomicBool,
 }
 
 impl PoTokenGenerator {
     pub fn new(js: Arc<dyn JsBridge>, db: Arc<Db>) -> Self {
-        // A token stored by a previous run is as good as one minted now, right up to its expiry.
-        // A wrong-session or expired one is simply never returned by `cached_session_token`, so it
-        // costs nothing to load it optimistically and let the normal validity check reject it.
         let stored: Option<SessionToken> =
             db.get_setting(SESSION_TOKEN_KEY).and_then(|raw| serde_json::from_str(&raw).ok());
         if let Some(t) = &stored {
@@ -122,18 +96,11 @@ impl PoTokenGenerator {
         }
     }
 
-    /// Forget the session token, in memory and on disk.
-    ///
-    /// Called when a web-client stream is rejected (the orchestrator's off-hot-path self-heal).
-    /// Without this a token that Google stopped honouring early would be replayed for the rest of
-    /// its nominal 12 hours instead of only until the next launch.
     pub async fn invalidate_session_token(&self) {
         *self.session_token.lock().await = None;
         self.db.delete_setting(SESSION_TOKEN_KEY);
     }
 
-    /// Session token for the `/player` request body (PoToken flow). Cheap when cached; otherwise
-    /// performs the full bootstrap (and leaves the minter warm for streaming-token mints).
     pub async fn get_session_po_token(&self, visitor_data: &str) -> Option<String> {
         if self.webview_bad.load(Ordering::SeqCst) {
             return None;
@@ -159,8 +126,6 @@ impl PoTokenGenerator {
         }
     }
 
-    /// Per-video streaming token for the `&pot=` URL param (PoToken flow). Builds/reuses the
-    /// minter; call ONLY when a web-client stream URL actually resolved (post-decipher).
     pub async fn get_streaming_po_token(
         &self,
         video_id: &str,
@@ -187,7 +152,6 @@ impl PoTokenGenerator {
         }
     }
 
-    /// The session token, if there is one that is still good.
     pub async fn cached_session_token(&self, visitor_data: &str) -> Option<String> {
         let now = now_secs();
         self.session_token
@@ -198,10 +162,6 @@ impl PoTokenGenerator {
             .map(|t| t.token.clone())
     }
 
-    /// Ensure `self.minter` holds a valid minter for `visitor_data`, (re)building it via
-    /// `create_minter` (which also refreshes the cached session token through `bootstrap_minter`)
-    /// if needed. Returns the locked guard so callers needing the minter's bridge (streaming
-    /// mint) can keep using it without a re-lock race.
     async fn ensure_minter<'a>(
         &'a self,
         visitor_data: &str,
@@ -216,7 +176,6 @@ impl PoTokenGenerator {
         Ok(guard)
     }
 
-    /// Per-video token (identifier = videoId). One retry with a fresh minter on failure.
     async fn mint_streaming(
         &self,
         video_id: &str,
@@ -239,30 +198,25 @@ impl PoTokenGenerator {
         }
     }
 
-    /// Full BotGuard bootstrap: Create → runBotGuard → GenerateIT → createMinter → session token.
     async fn create_minter(&self, session_id: &str) -> Result<Minter, MintError> {
         let bridge = self.js.create(POTOKEN_LABEL, HARNESS, GLUE).await?;
         match self.bootstrap_minter(&*bridge, session_id).await {
             Ok(m) => Ok(m),
             Err(e) => {
-                bridge.destroy(); // don't orphan the hidden window on a failed bootstrap
+                bridge.destroy();
                 Err(e)
             }
         }
     }
 
-    /// The fallible BotGuard steps, run against an already-built `bridge`. Split out so
-    /// `create_minter` can destroy the webview on any error path.
     async fn bootstrap_minter(
         &self,
         bridge: &dyn JsSession,
         session_id: &str,
     ) -> Result<Minter, MintError> {
-        // 1. /Create → descrambled challengeData for runBotGuard.
         let scrambled = self.create_challenge().await?;
         let challenge = jsutil::parse_challenge_data(&scrambled).map_err(MintError::Parse)?;
 
-        // 2. [webview] runBotGuard(challenge) → botguardResponse.
         let botguard_response = bridge
             .call_async(&format!("__lm.run({challenge})"), CALL_TIMEOUT)
             .await?
@@ -270,10 +224,8 @@ impl PoTokenGenerator {
             .map(str::to_owned)
             .ok_or_else(|| MintError::Parse("runBotGuard returned non-string".into()))?;
 
-        // 3. /GenerateIT → integrity token + ttl.
         let (int_token, ttl) = self.generate_it(&botguard_response).await?;
 
-        // 4. [webview] createPoTokenMinter(integrityToken).
         bridge
             .call_async(
                 &format!("__lm.mintInit({})", jsutil::js_byte_array(&int_token)),
@@ -281,14 +233,11 @@ impl PoTokenGenerator {
             )
             .await?;
 
-        // 5. [webview] session token (identifier = visitorData). Minted exactly once.
         let session_pot = mint_token(bridge, session_id.as_bytes()).await?;
         // One lifetime, two clocks: the minter never outlives this process, so its expiry stays an
         // `Instant`, while the session token is written to disk and needs wall-clock.
         let good_for = Duration::from_secs(ttl).saturating_sub(EXPIRY_MARGIN);
 
-        // Cache the session token outside the minter (see `SessionToken` doc) so it survives both
-        // the webview's mint-and-destroy idle teardown and the process itself.
         let token = SessionToken {
             session_id: session_id.to_owned(),
             token: session_pot,
@@ -308,7 +257,6 @@ impl PoTokenGenerator {
         })
     }
 
-    /// POST `/Create` and return the scrambled challenge blob (`create[1]`). Native HTTP.
     async fn create_challenge(&self) -> Result<String, MintError> {
         let resp = crate::http::client()
             .post(CREATE)
@@ -329,7 +277,6 @@ impl PoTokenGenerator {
             .ok_or_else(|| MintError::Parse("create[1] missing".into()))
     }
 
-    /// POST `/GenerateIT(botguardResponse)` → `(integrityToken bytes, ttlSeconds)`. Native HTTP.
     async fn generate_it(&self, botguard_response: &str) -> Result<(Vec<u8>, u64), MintError> {
         let body = serde_json::json!([REQUEST_KEY, botguard_response]).to_string();
         let resp = crate::http::client()
@@ -346,7 +293,6 @@ impl PoTokenGenerator {
         jsutil::parse_integrity_token_data(&resp).map_err(MintError::Parse)
     }
 
-    /// Warm the PoToken webview for `visitor_data` (PoToken flow §startup). Non-fatal.
     pub async fn teardown_if_idle(&self, idle: Duration) {
         let mut guard = self.minter.lock().await;
         if let Some(m) = guard.as_ref() {
@@ -362,13 +308,10 @@ impl PoTokenGenerator {
         if let Some(m) = self.minter.lock().await.take() {
             m.bridge.destroy();
         }
-        // A failed/cancelled create_minter (or a mint timeout that cancelled us mid-bootstrap)
-        // leaves an untracked window on our label — reclaim it so no hidden webview is orphaned.
         self.js.reclaim(POTOKEN_LABEL).await;
     }
 }
 
-/// [webview] obtain one PoToken for `identifier` (raw UTF-8 bytes) → URL-safe base64.
 async fn mint_token(bridge: &dyn JsSession, identifier: &[u8]) -> Result<String, MintError> {
     let arr = bridge
         .call_async(&format!("__lm.mint({})", jsutil::js_byte_array(identifier)), CALL_TIMEOUT)
@@ -410,8 +353,6 @@ mod tests {
 
     #[test]
     fn session_token_invalid_for_wrong_id() {
-        // Signing in or out changes visitorData, so a token minted for the old one must not be
-        // replayed against the new one.
         assert!(!token("vd123", 1_000).valid_for("other", 900));
     }
 
@@ -423,14 +364,11 @@ mod tests {
 
     #[test]
     fn session_token_survives_a_round_trip_through_settings() {
-        // What is stored between runs. A shape change here silently turns every launch back into
-        // a full BotGuard bootstrap (the load is a best-effort `ok()`), so pin it.
         let json = serde_json::to_string(&token("vd123", 4_000)).unwrap();
         let back: SessionToken = serde_json::from_str(&json).unwrap();
         assert!(back.valid_for("vd123", 3_999));
         assert_eq!(back.token, "tok");
 
-        // Anything unreadable must read as "no token" rather than panic the constructor.
         assert!(serde_json::from_str::<SessionToken>("{}").is_err());
         assert!(serde_json::from_str::<SessionToken>("not json").is_err());
     }

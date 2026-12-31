@@ -1,6 +1,3 @@
-//! Gallery: a room in a museum. Covers hang in frames under lamps, and somebody walks along the wall
-//! for as long as the song lasts.
-
 use super::*;
 use crate::face::{Hall, LABEL, LABEL_BOLD, WALL};
 use crate::widgets::drawn::{drawn, Moment};
@@ -22,7 +19,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     let size = if slim(app) { 28.0 } else { 38.0 };
     label(s).font(WALL).size(size).line_height(1.1).color(app.look.p.ink).fill().into()
 }
-/// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
     let (chars, word) = letters(s, 0.48);
     (1..=lines.max(1))
@@ -39,14 +35,9 @@ fn name<'a>(app: &App, s: &str, size: f32, lines: f32) -> El<'a> {
     container(words).padding(pad(0.0, 0.0, 0.0, -size * 0.035)).into()
 }
 
-// ---- the room ----
-
-/// How bright the light of a lamp is on the wall.
 fn bright(l: &Look, day: f32, night: f32) -> Color {
     alpha(hall(l).light, if l.paper_dark() { night } else { day })
 }
-/// A wall `high` with lamps over these places. Below it there is a board and the floor, or, if `board`
-/// is 0, the wall goes on as plain paper.
 fn room(l: &Look, high: f32, lamps: [f32; 3], board: f32) -> Scene {
     let g = hall(l);
     let (rest, strong) = if l.paper_dark() { (0.94, 0.2) } else { (0.92, 0.19) };
@@ -55,17 +46,14 @@ fn room(l: &Look, high: f32, lamps: [f32; 3], board: f32) -> Scene {
     let p = [high, a, b, c, rest, strong, board, loose];
     scene(Pic::Room, &p, &[l.p.paper, g.floor, g.board, g.light])
 }
-/// Behind the pages that all interfaces share.
 pub fn wall(app: &App) -> El<'_> {
     let (w, h) = (app.size.width, app.size.height);
     room(&app.look, h, [w * 0.18, w * 0.54, w * 0.9], 0.0).into()
 }
 
-/// How thick the frame of a picture is, and how wide the paper in it.
 fn mount(px: f32) -> (f32, f32) {
     ((px * 0.026).clamp(3.0, 13.0).round(), (px * 0.085).clamp(5.0, 60.0).round())
 }
-/// A picture in a frame. Its lamp goes on under the pointer. `least`: how much it is on anyway.
 fn hung<'a>(l: &Look, (px, high): (f32, f32), near: Padding, least: f32, late: f32) -> Hung<'a> {
     let g = hall(l);
     let (thick, mat) = mount(px.min(high));
@@ -87,7 +75,6 @@ impl<'a> Hung<'a> {
         self.frame.holds(pic, Point::new(self.off, self.off)).into()
     }
 }
-/// A cover for a frame, without one of its own.
 fn own<'a>(app: &App, it: &Value, px: f32) -> El<'a> {
     plain_art(app, text(it, "thumbnail"), px, 0.0, "music")
 }
@@ -95,19 +82,16 @@ fn inside(px: f32) -> f32 {
     let (thick, mat) = mount(px);
     px - 2.0 * (thick + mat)
 }
-/// A small cover in a frame, for rows.
 pub fn framed<'a>(app: &App, url: &str, px: f32, kind: &'static str) -> El<'a> {
     let (thick, mat) = small_mount(px);
     let pic = artwork(app, url, px - 2.0 * (thick + mat), 0.0, kind);
     in_frame(app, pic, (thick, mat))
 }
-/// The same for the song that plays, or its video.
 pub fn framed_now<'a>(app: &App, name: &'static str, url: &str, px: f32) -> El<'a> {
     let (thick, mat) = small_mount(px);
     let pic = playing_cover(app, name, url, px - 2.0 * (thick + mat), 0.0);
     in_frame(app, pic, (thick, mat))
 }
-/// A large cover on the pages that all interfaces share.
 pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
     let (thick, mat) = ((px * 0.024).clamp(3.0, 6.0).round(), (px * 0.065).round());
     let g = hall(&app.look);
@@ -124,7 +108,6 @@ fn in_frame<'a>(app: &App, pic: El<'a>, (thick, mat): (f32, f32)) -> El<'a> {
     let paper = container(pic).padding(mat).style(plate_bare(g.mat, 0.0));
     container(paper).padding(thick).style(plate_bare(g.frame, 0.0)).into()
 }
-/// The cover of the song, or its video, as the picture everybody came for.
 pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> (El<'a>, f32) {
     let l = &app.look;
     let least = if app.playing() { 0.8 } else { 0.35 };
@@ -148,7 +131,6 @@ pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) 
     };
     (container(pic).into(), px)
 }
-/// The little card beside a picture.
 fn card<'a>(l: &Look, words: impl Into<El<'a>>, w: f32) -> El<'a> {
     let dark = l.paper_dark();
     let ground = face::label_card(l.p.paper, l.p.ink, l.accent);
@@ -175,12 +157,9 @@ fn on_card<'a>(app: &App, lines: [&str; 3], size: f32) -> El<'a> {
     column![first.color(l.p.ink).fill()].push(more(b, l.p.ink)).push(more(c, quiet(app))).into()
 }
 
-// ---- the song ----
-
 pub fn rail(l: &Look, hangs: bool) -> (Rail, [Color; 3]) {
     let g = hall(l);
     let dark = l.paper_dark();
-    // At night they stand in the light of the lamps.
     let coat = if dark { mix(l.p.paper, l.p.ink, 0.66) } else { mix(l.p.ink, Color::BLACK, 0.1) };
     let shade = alpha(Color::BLACK, if dark { 0.5 } else { 0.26 });
     let rest = alpha(l.p.ink, if dark { 0.36 } else { 0.3 });
@@ -190,7 +169,6 @@ fn walk(app: &App, h: f32, hangs: bool) -> El<'_> {
     let (rail, inks) = rail(&app.look, hangs);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     walk(app, h.min(52.0), false)
 }
@@ -218,8 +196,6 @@ fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     r.into()
 }
 
-// ---- pages ----
-
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);
@@ -239,7 +215,6 @@ pub fn nav(app: &App) -> El<'_> {
         let c = if on { l.p.ink } else { quiet(app) };
         let word = label(name).font(LABEL).size(if small { 16.0 } else { 18.0 });
         let word = link(word, c, l.p.ink, go(app, page));
-        // The dot that says it is taken.
         let dot: El = if on { spot_of(l, 6.0) } else { space().height(6).into() };
         r = r.push(column![space().height(12), word, dot].spacing(4).align_x(Center));
     }
@@ -249,12 +224,10 @@ pub fn nav(app: &App) -> El<'_> {
     let r = r.push(corner(app, l.p.ink, l.accent));
     container(r).padding([0.0, edge]).height(top()).width(Fill).align_y(Center).into()
 }
-/// The red dot of something that is taken.
 fn spot_of<'a>(l: &Look, d: f32) -> El<'a> {
     container(space()).width(d).height(d).style(plate_bare(l.accent, d / 2.0)).into()
 }
 
-/// The foot of the wall: somebody walks past small pictures, and everything to press lies on the floor.
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = (app.size.width, side(app.size.width));
@@ -299,14 +272,12 @@ pub fn bar(app: &App) -> El<'_> {
     let front = column![song, low, space().height(4)].height(foot()).width(Fill);
     let floor = mix(g.floor, l.p.paper, 0.3);
     let under = room(l, high, [-9000.0; 3], board).ink(1, floor).with(4, 1.0);
-    // A rail along the wall, where the page ends.
     let rail = container(space()).width(Fill).height(2);
     let rail = rail.style(plate_bare(mix(l.p.paper, l.p.ink, 0.2), 0.0));
     stack![front, rail].push_under(pattern(app, 0.9)).push_under(under).into()
 }
 const BAR_WALL: f32 = 30.0;
 
-/// What comes next, as the next picture on the wall.
 fn next_one<'a>(app: &'a App, px: f32) -> Option<El<'a>> {
     let (i, it) = coming(app, 1).into_iter().next()?;
     let l = &app.look;
@@ -315,7 +286,6 @@ fn next_one<'a>(app: &'a App, px: f32) -> Option<El<'a>> {
     let pic = hung(l, (px, px), pad(0.0, 0.0, 90.0, 0.0), 0.3, 0.35).with(pic);
     let words = on_card(app, [&t.title(), &t.artists(), "Next on the wall"], 14.5);
     let card = card(l, words, (px * 0.86).min(200.0));
-    // Its lamp says that it is pointed at.
     let all = reachable(app, it, column![pic, card].spacing(24));
     let next = mouse_area(all).on_press(Message::Call("play_index", json!({ "index": i })));
     Some(next.interaction(iced::mouse::Interaction::Pointer).into())
@@ -346,7 +316,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
         let back = room(l, top() + high + 220.0, [full * 0.08, full * 0.5, full * 0.95], 0.0);
         return stack![column![nav(app), all]].push_under(back).into();
     }
-    // The next row should be seen below it.
     let high = if space_ >= 640.0 { (space_ - 74.0).min(900.0) } else { space_ };
     let there = high - top();
     let film = app.film.showing();
@@ -399,7 +368,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
 fn below(h: f32) -> Padding {
     pad(0.0, 0.0, h, 0.0)
 }
-/// A picture in its frame, with a card below it.
 fn piece<'a>(app: &'a App, it: &Value, px: f32, late: f32) -> El<'a> {
     let l = &app.look;
     let person = text(it, "kind") == "artist";
@@ -416,10 +384,8 @@ fn pieces<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let cards = cards.map(|(i, it)| piece(app, it, cell, 0.06 * (i % n) as f32));
     table(cards.collect(), n, cell, gap, 34.0)
 }
-/// Pictures of all sizes, close together as they hung in old salons. The large one is in the middle.
 fn salon<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let (gap, low, words) = (34.0, 30.0, 18.0 + 58.0);
-    // Two on top of each other: their sizes add up to the height of the large one.
     const SMALL: f32 = 0.42;
     let sides = match w {
         w if w >= 1500.0 => 4,
@@ -445,7 +411,6 @@ fn salon<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         let up = i % 2 == 0;
         let (a, b) = if up { (little, big_) } else { (big_, little) };
         let (Some(first), Some(then)) = (rest.next(), rest.next()) else { break };
-        // The smaller one stands on the side of the large picture.
         let side = if i < sides / 2 { iced::Right } else { iced::Left };
         let one = |it: &Value, px: f32, late| {
             container(piece(app, it, px, late)).width(big_).align_x(side)
@@ -455,7 +420,6 @@ fn salon<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     }
     container(row(cols).spacing(gap)).center_x(Fill).into()
 }
-/// Portraits that hang from one rail.
 fn portraits<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let g = hall(l);
@@ -486,7 +450,6 @@ fn portraits<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     container(row(cards.collect::<Vec<_>>())).center_x(Fill).into()
 }
 
-/// One line of the catalogue: its number, a small picture, the name, who made it, and how long it is.
 fn song<'a>(app: &App, t: &Track, n: Option<usize>, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let ink = if plays { l.accent } else { l.p.ink };
@@ -547,7 +510,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
 }
 
 const WORKS: usize = 8;
-/// Every mood is another sculpture, and it turns while it is looked at.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let g = hall(l);
@@ -578,7 +540,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 26.0)
 }
-/// The moods as words, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -638,7 +599,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let (full, edge) = wide(app);
     let room_ = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.27).clamp(240.0, 400.0).round();
-    // The keys below must be there without scrolling.
     let px = left_w.min(room_ - 260.0).round();
     let pic = (px >= 90.0).then(|| {
         let art = plain_art(app, list.art, inside(px), 0.0, "playlist");
@@ -680,7 +640,6 @@ pub fn search(app: &App) -> El<'_> {
     let w = full - 2.0 * edge;
     let size = (w * 0.05).clamp(30.0, 66.0);
     let long = w.min(1600.0);
-    // Somebody walks along with what is typed.
     let typed = app.search.query.chars().count() as f32;
     let hint = "What would you like to see?";
     let chars = if typed > 0.0 { typed } else { hint.chars().count() as f32 };
@@ -760,7 +719,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let t = top_song(app);
     let tools = container(lyric_tools(app, l.p.ink, l.accent)).width(Fill).align_x(iced::Right);
     let alone = full < 900.0;
-    // In a low window the picture hangs alone, or it would be tiny.
     let low = h < 330.0;
     let choose = film::switch(app, 260.0).filter(|_| !low);
     let space_ = h - 44.0 - if choose.is_some() { 60.0 } else { 0.0 };
@@ -819,7 +777,6 @@ pub fn player(app: &App) -> El<'_> {
     let key = |n: &'static str, size: f32, msg| sign(n, size, l.p.ink, l.accent, msg);
     let low = h < 600.0;
     let choose = film::switch(app, 260.0);
-    // The wall ends here, and everybody stands a little further down on the floor.
     let deep = (h * 0.2).clamp(92.0, 230.0).round();
     let board = (h * 0.021).clamp(9.0, 24.0).round();
     let high = h - deep;
@@ -850,7 +807,6 @@ pub fn player(app: &App) -> El<'_> {
         ]
         .align_y(Center)
     };
-    // What hangs on the wall ends above the head of whoever walks past.
     let clear = feet - tall - top();
     if w < if low { 600.0 } else { 860.0 } {
         let d = if low { 54.0 } else { 74.0 };
@@ -980,7 +936,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let w = s.width - 2.0 * edge;
     let there = app.film.there() && !low;
     let (d, tall) = if low { (50.0, 36.0) } else { (62.0, 50.0) };
-    // From below: the small keys, the large ones, and the edge of the wall.
     let under = 6.0 + small::TOOLS + 8.0 + d + if low { 6.0 } else { 12.0 };
     let (board, stand) = (8.0, 6.0);
     let wall = s.height - under - stand - board;
@@ -993,7 +948,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         let pic = grip(container(pic).center_x(Fill));
         column![pic, grip(names(w, 34.0, true))].spacing(gap).into()
     } else {
-        // Too low for a large picture, so a small one hangs beside the name.
         let pic = framed(app, &t.art, 58.0, "music");
         grip(row![pic, names(w - 58.0 - 50.0, 26.0, false)].spacing(14).align_y(Center))
     };
@@ -1012,7 +966,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let back = room(l, wall, [-9000.0, lamps[0], -9000.0], board).ink(1, floor);
     stack![all, open].push_under(back).into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 54.0
@@ -1024,7 +977,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height - 44.0).min(s.width - 270.0).max(100.0).round()
 }
 
-/// The lamps go out between two songs.
 pub fn lamps(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let dark = alpha(Color::BLACK, if l.paper_dark() { 0.5 } else { 0.4 });

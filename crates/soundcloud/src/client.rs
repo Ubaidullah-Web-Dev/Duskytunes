@@ -1,7 +1,3 @@
-//! The `SoundCloud` client: `client_id` discovery + cache + one-retry for guests, an OAuth
-//! bearer (with rotating refresh) once the host installs a sign-in, and every endpoint the
-//! daemon bridge needs. Pure transport — no UI, no mpv.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -16,12 +12,9 @@ use crate::{asset_script_srcs, downsample_waveform, scrape_client_id_from_js};
 
 const API: &str = "https://api-v2.soundcloud.com";
 const HOME: &str = "https://soundcloud.com/";
-/// A current desktop-Chrome UA; SoundCloud serves the client_id bundles only to browser-shaped UAs.
 const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
                   Chrome/124.0.0.0 Safari/537.36";
-/// The page limit used across listing endpoints.
 const LIMIT: &str = "20";
-/// Hydration batch size for `/tracks?ids=…`.
 const HYDRATE_BATCH: usize = 50;
 
 #[derive(Debug, thiserror::Error)]
@@ -42,31 +35,16 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// A SoundCloud client: guest-capable, and signed-in once an OAuth bearer is installed. Cheap
-/// to clone the way callers expect an `Arc` wrapper (holds a pooled `reqwest::Client` and
-/// shared, refreshable `client_id` / auth).
 pub struct SoundCloud {
     http: reqwest::Client,
     cache_dir: PathBuf,
     client_id: RwLock<Option<String>>,
-    /// The current sign-in, installed by the host after capture or a refresh. When present its
-    /// bearer rides every api-v2 request as `Authorization: OAuth <token>`, which is what
-    /// unlocks `/me` and the personal endpoints. A sync (parking_lot) lock: the guards are
-    /// only ever held long enough to clone, never across an `.await` — so the plain accessors
-    /// below are safe to call from async context (a tokio `blocking_read` there panics).
     auth: parking_lot::RwLock<Option<SoundcloudAuth>>,
-    /// Serialises refreshes: SoundCloud's refresh token is single-use and rotates on every
-    /// exchange, so two concurrent refreshes would spend one token twice and log the session
-    /// out. The loser re-reads what the winner installed instead of exchanging again.
     refresh_lock: tokio::sync::Mutex<()>,
-    /// Called after a successful refresh so the host can persist the rotated pair (the crate
-    /// owns no storage for secrets).
     on_rotate: parking_lot::RwLock<Option<std::sync::Arc<dyn Fn(SoundcloudAuth) + Send + Sync>>>,
 }
 
 impl SoundCloud {
-    /// `cache_dir` is where the discovered `client_id` is persisted (`<cache_dir>/client_id`);
-    /// the caller passes `<data>/soundcloud`.
     pub fn new(cache_dir: PathBuf) -> Self {
         let http = reqwest::Client::builder()
             .no_brotli()
@@ -90,9 +68,6 @@ impl SoundCloud {
         self.cache_dir.join("client_id")
     }
 
-    // --- client_id lifecycle -------------------------------------------------
-
-    /// The current `client_id`: in-memory, then disk cache, then a fresh scrape.
     async fn client_id(&self) -> Result<String> {
         if let Some(id) = self.client_id.read().await.clone() {
             return Ok(id);
@@ -107,8 +82,6 @@ impl SoundCloud {
         self.refresh_client_id().await
     }
 
-    /// Scrape a fresh `client_id`, replacing the cached value (memory + disk). Called on startup
-    /// discovery and once on a 401/403 (the public id rotates).
     async fn refresh_client_id(&self) -> Result<String> {
         let id = self.scrape_client_id().await?;
         *self.client_id.write().await = Some(id.clone());
@@ -118,33 +91,22 @@ impl SoundCloud {
         Ok(id)
     }
 
-    // --- sign-in -------------------------------------------------------------
-
-    /// Install (or clear, with `None`) the sign-in. Takes effect through every clone
-    /// immediately, the same way the shared `client_id` does.
     pub fn set_auth(&self, auth: Option<SoundcloudAuth>) {
         *self.auth.write() = auth;
     }
 
-    /// A snapshot of the current sign-in, if any.
     pub fn auth(&self) -> Option<SoundcloudAuth> {
         self.auth.read().clone()
     }
 
-    /// Whether a bearer is installed (the client presents itself as signed in). An expired
-    /// bearer still counts until proven dead: expiry is repaired by `ensure_fresh` on use.
     pub fn signed_in(&self) -> bool {
         self.auth.read().is_some()
     }
 
-    /// Register the persistence hook for rotated tokens (see `SoundcloudAuth`'s single-use
-    /// refresh rotation).
     pub fn set_on_rotate(&self, hook: std::sync::Arc<dyn Fn(SoundcloudAuth) + Send + Sync>) {
         *self.on_rotate.write() = Some(hook);
     }
 
-    /// The signed-in user (`/me`). Requires a token — without one SoundCloud answers 401 and
-    /// this returns `Err(Api{{401}})`, which is also how the host detects a dead token.
     pub async fn me(&self) -> Result<User> {
         self.ensure_fresh().await?;
         let url = format!("{API}/me");
@@ -163,12 +125,9 @@ impl SoundCloud {
             return Ok(());
         }
         if current.refresh_token.is_none() || current.connect_session.is_none() {
-            // Nothing to rotate with: the bearer is what it is. Personal calls will 401 and the
-            // host will ask the user to sign in again.
             return Ok(());
         }
         let _guard = self.refresh_lock.lock().await;
-        // Re-check under the lock: a sibling refresh may have landed while this call queued.
         let Some(auth) = self.auth.read().clone() else { return Ok(()) };
         if !auth.is_expired(now) {
             return Ok(());
@@ -214,8 +173,6 @@ impl SoundCloud {
             auth.connect_session.clone(),
         )
         .ok_or(Error::ClientId)?;
-        // The JWT's own exp wins; expires_in is the site's promise and the earlier of the two
-        // is the safe choice.
         if let Some(secs) = wire.expires_in {
             rotated.expires_at = rotated.expires_at.min(now + secs);
         }
@@ -223,7 +180,6 @@ impl SoundCloud {
         Ok(rotated)
     }
 
-    /// The signed-in user's own playlists (`/users/{me}/playlists`).
     pub async fn my_playlists(&self) -> Result<Vec<Playlist>> {
         let me = self.me().await?;
         let url = format!("{API}/users/{}/playlists", me.id);
@@ -232,15 +188,11 @@ impl SoundCloud {
         Ok(w.collection.iter().map(map_playlist).collect())
     }
 
-    /// The tracks the signed-in user liked (`/users/{me}/likes` — the same envelope
-    /// `user_likes` reads, reached through the token's identity).
     pub async fn my_likes(&self) -> Result<Vec<Track>> {
         let me = self.me().await?;
         self.user_likes(me.id).await
     }
 
-    /// The users the signed-in account follows (`/users/{me}/followings`), for the
-    /// Following shelf.
     pub async fn my_followings(&self) -> Result<Vec<User>> {
         let me = self.me().await?;
         let url = format!("{API}/users/{}/followings", me.id);
@@ -248,7 +200,6 @@ impl SoundCloud {
         Ok(w.collection.into_iter().map(map_user).collect())
     }
 
-    /// Fetch soundcloud.com, collect its asset bundles, and scan them (last first) for a client_id.
     async fn scrape_client_id(&self) -> Result<String> {
         let html = self.http.get(HOME).send().await?.text().await?;
         let mut srcs = asset_script_srcs(&html);
@@ -265,11 +216,6 @@ impl SoundCloud {
         Err(Error::ClientId)
     }
 
-    // --- transport -----------------------------------------------------------
-
-    /// GET `url` with `extra` query params plus the current `client_id` (and the bearer token
-    /// when signed in); on 401/403 re-scrape the id once and retry. Returns the raw
-    /// (decompressed) body bytes.
     async fn get_bytes(&self, url: &str, extra: &[(&str, String)]) -> Result<Vec<u8>> {
         let personal = url.starts_with(API) && is_personal_path(url);
         if personal {
@@ -315,7 +261,6 @@ impl SoundCloud {
         Ok(req.send().await?)
     }
 
-    /// GET + deserialize JSON, with the client_id retry.
     async fn get_json<T: DeserializeOwned>(
         &self,
         url: &str,
@@ -325,9 +270,6 @@ impl SoundCloud {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
-    // --- search --------------------------------------------------------------
-
-    /// Mixed search (`/search`): tracks, users, and playlists (albums flagged via `is_album`).
     pub async fn search(&self, q: &str) -> Result<SearchResults> {
         let url = format!("{API}/search");
         let w: WireCollection<serde_json::Value> =
@@ -357,7 +299,6 @@ impl SoundCloud {
         Ok(out)
     }
 
-    /// Paged track search (`/search/tracks`).
     pub async fn search_tracks(&self, q: &str, offset: u32) -> Result<Page<Track>> {
         let url = format!("{API}/search/tracks");
         let w: WireCollection<WireTrack> = self
@@ -369,7 +310,6 @@ impl SoundCloud {
         Ok(page(w, offset, map_track))
     }
 
-    /// User search (`/search/users`).
     pub async fn search_users(&self, q: &str) -> Result<Vec<User>> {
         let url = format!("{API}/search/users");
         let w: WireCollection<WireUser> =
@@ -377,7 +317,6 @@ impl SoundCloud {
         Ok(w.collection.into_iter().map(map_user).collect())
     }
 
-    /// Playlist search (`/search/playlists`).
     pub async fn search_playlists(&self, q: &str) -> Result<Vec<Playlist>> {
         let url = format!("{API}/search/playlists");
         let w: WireCollection<WirePlaylist> =
@@ -385,16 +324,12 @@ impl SoundCloud {
         Ok(w.collection.iter().map(map_playlist).collect())
     }
 
-    // --- tracks --------------------------------------------------------------
-
-    /// A single track (`/tracks/{id}`).
     pub async fn track(&self, id: u64) -> Result<Track> {
         let url = format!("{API}/tracks/{id}");
         let w: WireTrack = self.get_json(&url, &[]).await?;
         Ok(map_track(w))
     }
 
-    /// Hydrate many tracks (`/tracks?ids=…`), 50 per call, preserving the caller's order.
     pub async fn tracks(&self, ids: &[u64]) -> Result<Vec<Track>> {
         let mut by_id: HashMap<u64, Track> = HashMap::with_capacity(ids.len());
         for chunk in ids.chunks(HYDRATE_BATCH) {
@@ -430,8 +365,6 @@ impl SoundCloud {
         Ok(resolved.url)
     }
 
-    /// Fetch `track`'s waveform and downsample it to 240 peaks scaled `0..=100`. The waveform JSON
-    /// is a public CDN payload (no client_id needed).
     pub async fn waveform(&self, track: &Track) -> Result<Vec<u8>> {
         let url = track.waveform_url.as_deref().ok_or(Error::NoWaveform(track.id))?;
         let bytes = self.http.get(url).send().await?.bytes().await?;
@@ -439,16 +372,12 @@ impl SoundCloud {
         Ok(downsample_waveform(&wave.samples, wave.height, 240))
     }
 
-    // --- users ---------------------------------------------------------------
-
-    /// A user profile (`/users/{id}`).
     pub async fn user(&self, id: u64) -> Result<User> {
         let url = format!("{API}/users/{id}");
         let w: WireUser = self.get_json(&url, &[]).await?;
         Ok(map_user(w))
     }
 
-    /// A user's tracks, paged (`/users/{id}/tracks`).
     pub async fn user_tracks(&self, id: u64, offset: u32) -> Result<Page<Track>> {
         let url = format!("{API}/users/{id}/tracks");
         let w: WireCollection<WireTrack> =
@@ -456,7 +385,6 @@ impl SoundCloud {
         Ok(page(w, offset, map_track))
     }
 
-    /// A user's albums (`/users/{id}/albums`).
     pub async fn user_albums(&self, id: u64) -> Result<Vec<Playlist>> {
         let url = format!("{API}/users/{id}/albums");
         let w: WireCollection<WirePlaylist> =
@@ -464,7 +392,6 @@ impl SoundCloud {
         Ok(w.collection.iter().map(map_playlist).collect())
     }
 
-    /// A user's non-album playlists (`/users/{id}/playlists_without_albums`).
     pub async fn user_playlists(&self, id: u64) -> Result<Vec<Playlist>> {
         let url = format!("{API}/users/{id}/playlists_without_albums");
         let w: WireCollection<WirePlaylist> =
@@ -472,8 +399,6 @@ impl SoundCloud {
         Ok(w.collection.iter().map(map_playlist).collect())
     }
 
-    /// A user's liked tracks (`/users/{id}/likes`), unwrapping the `{track}` envelope and dropping
-    /// liked playlists.
     pub async fn user_likes(&self, id: u64) -> Result<Vec<Track>> {
         let url = format!("{API}/users/{id}/likes");
         let w: WireCollection<serde_json::Value> =
@@ -494,10 +419,6 @@ impl SoundCloud {
         Ok(out)
     }
 
-    // --- playlists / related / charts ---------------------------------------
-
-    /// A playlist with every track fully hydrated in order (`/playlists/{id}` hands back only the
-    /// first few tracks hydrated; the rest are `{id}` stubs, hydrated in 50-id batches).
     pub async fn playlist(&self, id: u64) -> Result<PlaylistDetail> {
         let url = format!("{API}/playlists/{id}");
         let w: WirePlaylist = self.get_json(&url, &[]).await?;
@@ -522,15 +443,12 @@ impl SoundCloud {
         Ok(PlaylistDetail { playlist: map_playlist(&w), tracks, description })
     }
 
-    /// Related / autoplay tracks (`/tracks/{id}/related`).
     pub async fn related(&self, id: u64) -> Result<Vec<Track>> {
         let url = format!("{API}/tracks/{id}/related");
         let w: WireCollection<WireTrack> = self.get_json(&url, &[("limit", LIMIT.into())]).await?;
         Ok(w.collection.into_iter().map(map_track).collect())
     }
 
-    /// The guest Discover feed (`/mixed-selections`): titled shelves of playlists and system
-    /// playlists. This replaces the retired `/charts` endpoint for guest Home.
     pub async fn discover(&self) -> Result<Vec<Selection>> {
         let url = format!("{API}/mixed-selections");
         let w: WireCollection<WireSelection> =
@@ -562,9 +480,6 @@ impl SoundCloud {
         Ok(out)
     }
 
-    /// Hydrate a system playlist (`/system-playlists/{urn}`) into a `PlaylistDetail`. `permalink`
-    /// is e.g. "trending-by-genre:trap"; the response carries id-stub tracks, hydrated via
-    /// `tracks()` in order. The synthetic playlist has id 0 and `set_type = "system"`.
     pub async fn system_playlist(&self, permalink: &str) -> Result<PlaylistDetail> {
         let urn = format!("soundcloud:system-playlists:{permalink}");
         let url = format!("{API}/system-playlists/{urn}");
@@ -585,14 +500,10 @@ impl SoundCloud {
             release_date: None,
             duration_ms,
         };
-        Ok(PlaylistDetail { playlist, tracks, description: system.description.clone() })
+        Ok(PlaylistDetail { playlist, tracks, description: system.description })
     }
 }
 
-/// Whether an api-v2 URL asks for the signed-in user's own data (`/me`, or a personal
-/// collection like `/users/{id}/likes|followings|playlists` when the id is the caller's).
-/// A 401 here with a token installed means the token died — re-scraping the public
-/// client_id cannot help, so `get_bytes` surfaces the 401 instead of burning a retry.
 fn is_personal_path(url: &str) -> bool {
     let Some(rest) = url.strip_prefix(API) else { return false };
     let rest = rest.trim_start_matches('/');
@@ -605,21 +516,17 @@ fn is_personal_path(url: &str) -> bool {
             .any(|suffix| rest.ends_with(suffix))
 }
 
-/// Turn a `{collection, next_href}` envelope into a `Page`, deriving the next offset from the
-/// presence of `next_href` (SoundCloud paginates these endpoints by numeric offset).
 fn page<W, T>(w: WireCollection<W>, offset: u32, map: impl Fn(W) -> T) -> Page<T> {
     let items: Vec<T> = w.collection.into_iter().map(map).collect();
     let next = w.next_href.map(|_| offset + items.len() as u32);
     Page { items, next }
 }
 
-/// The `/media/transcodings/…` resolution response.
 #[derive(Deserialize)]
 struct StreamUrl {
     url: String,
 }
 
-/// A waveform payload (`{width, height, samples}`).
 #[derive(Deserialize, Default)]
 struct WireWaveform {
     #[serde(default)]
@@ -628,7 +535,6 @@ struct WireWaveform {
     samples: Vec<u32>,
 }
 
-/// A `/mixed-selections` shelf: `{urn:"soundcloud:selections:<slug>", title, items:{collection}}`.
 #[derive(Deserialize, Default)]
 struct WireSelection {
     #[serde(default)]

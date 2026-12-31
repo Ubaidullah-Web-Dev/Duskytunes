@@ -1,7 +1,5 @@
-// Scrapbook: squared paper, polaroids, tape, torn notes, cassettes, and everything drawn by pen.
 
 const ROUNDS_ITSELF = -1;
-/// Room around a sheet for its shadow and for the corners that turn.
 const ROOM = 32.0;
 
 fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -34,7 +32,6 @@ fn grain(p: vec2<f32>) -> f32 {
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
                mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
-/// A drawing that lives is drawn again a few times a second, never quite the same.
 fn again() -> f32 {
     return floor(s.a.z * 5.0) % 4.0;
 }
@@ -42,7 +39,6 @@ fn shade(c: vec4<f32>, k: f32) -> vec4<f32> {
     return vec4(mix(c.rgb, vec3(step(0.0, k)), abs(k)), c.a);
 }
 
-// ---- paper ----
 
 /// p: how far it is moved (x, y), how strong, how far down it fades in. ink: lines, specks.
 fn squared(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -54,7 +50,6 @@ fn squared(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let faded = 0.75 + 0.5 * grain(v * 0.02);
     var c = vec4(s.ink[0].rgb, 0.0);
     c = over(c, s.ink[0], clamp((max(px, 1.0) * 0.5 - near) / px + 0.5, 0.0, 1.0) * faded);
-    // Small fibres in the paper.
     let i = floor(v / 26.0);
     let h = hash(i + 7.0);
     let w = (fract(v / 26.0) - vec2(0.2 + 0.6 * hash(i + 11.0), 0.2 + 0.6 * hash(i + 17.0))) * 26.0;
@@ -66,7 +61,6 @@ fn squared(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// Soft below, darker close to the sheet. `up`: how far it is lifted.
 fn shadow(q: vec2<f32>, half: vec2<f32>, up: f32) -> f32 {
     let far = 13.0 + 11.0 * up;
     let d = box(q - vec2(0.0, 4.0 + 6.0 * up), half - 3.0, 3.0);
@@ -75,9 +69,7 @@ fn shadow(q: vec2<f32>, half: vec2<f32>, up: f32) -> f32 {
     return k * k * k * 0.6 + close * 0.22;
 }
 
-/// A strip of paper tape around the middle `q`. `r`: half its size.
 fn tape(q: vec2<f32>, r: vec2<f32>, c: vec4<f32>, seed: f32) -> vec4<f32> {
-    // Both ends are cut in small teeth.
     let teeth = abs(fract(q.y / 6.0 + seed * 0.37) - 0.5) * 3.4;
     let d = max(abs(q.x) + teeth - r.x, abs(q.y) - r.y);
     let k = edge(d);
@@ -109,7 +101,6 @@ fn snap(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (k > 0.0) {
         let soft = (grain(q * 0.7) - 0.5) * 0.02 + (0.5 - (q.y + half.y) / s.p.z) * 0.035;
         c = over(c, shade(vec4(s.ink[0].rgb, 1.0), soft), k * s.ink[0].a);
-        // The edge catches the light above and loses it below.
         c = over(c, vec4(0.0, 0.0, 0.0, 0.16), edge(abs(d + 0.5) - 0.5) * smoothstep(-0.6, 1.0, q.y / half.y));
         let up = vec2(0.0, -half.y + s.q.y + s.q.w * 0.5);
         let pic = box(q - up, vec2(s.q.z, s.q.w) * 0.5, 0.5);
@@ -133,7 +124,6 @@ fn note(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = size * 0.5 - ROOM;
     let seed = s.p.y;
     let torn = i32(s.p.w);
-    // A torn edge lies a little higher than the sheet ends.
     let low = select(0.0, 3.0, torn == 1 || torn == 2);
     var c = vec4(s.ink[1].rgb, s.ink[1].a * shadow(q + vec2(0.0, low), half - vec2(0.0, low), s.q.z));
     var d = max(abs(q.x + wob(q.y * 0.03, seed) * 0.7) - half.x, abs(q.y) - half.y);
@@ -151,7 +141,6 @@ fn note(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         white = max(white, clamp(1.0 + (high + 2.0) / 1.6, 0.0, 1.0));
     }
     if (torn == 3) {
-        // Holes along the upper edge, some of them torn open.
         let i = round(q.x / 22.0);
         let hole = vec2(q.x - i * 22.0, q.y + half.y - 10.0);
         d = max(d, 3.6 - length(hole));
@@ -200,12 +189,10 @@ fn cassette(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, shade(shell, 0.08 - 0.13 * (q.y / half.y * 0.5 + 0.5)), edge(d));
     c = over(c, shade(shell, 0.35), edge(abs(d + 1.1) - 0.6) * smoothstep(0.4, -1.0, q.y / half.y));
     c = over(c, shade(shell, -0.35), edge(abs(d + 0.5) - 0.5) * smoothstep(-0.2, 1.0, q.y / half.y) * 0.7);
-    // Screws in the corners.
     let far = abs(q) - half + 6.5 * u;
     let screw = length(far) - 2.3 * u;
     c = over(c, shade(shell, -0.3), edge(screw));
     c = over(c, shade(shell, 0.25), edge(max(length(far) - 1.7 * u, abs(far.x - far.y) - 0.35 * u)));
-    // The label.
     let mid = q - vec2(0.0, -0.18 * half.y);
     let sheet = box(mid, vec2(87.0 * u, half.y * 0.67), 3.0 * u);
     c = over(c, shade(s.ink[1], (grain(q * 0.7) - 0.5) * 0.02), edge(sheet));
@@ -213,7 +200,6 @@ fn cassette(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let band = step(0.06, low);
     c = over(c, vec4(shell.rgb, 0.42), edge(sheet) * band);
     c = over(c, vec4(shell.rgb, 0.85), edge(sheet) * step(0.06, low) * step(low, 0.10));
-    // The window with both reels.
     let w = q - vec2(0.0, 0.12 * half.y);
     let pane = box(w, vec2(62.0, 15.5) * u, 15.0 * u);
     c = over(c, dark, edge(pane));
@@ -228,14 +214,12 @@ fn cassette(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let wheel = r - 11.0 * u;
         c = over(c, s.ink[1], edge(wheel));
         c = over(c, dark, edge(r - 6.6 * u));
-        // Six teeth look inwards.
         let w6 = (fract(atan2(a.y, a.x) / (2.0 * PI) * 6.0) - 0.5) * PI / 3.0;
         let tooth = box(vec2(cos(w6), sin(w6)) * r - vec2(6.2 * u, 0.0), vec2(2.4, 1.15) * u, 0.3 * u);
         c = over(c, s.ink[1], edge(tooth));
     }
     let glass = clamp((w.x * 0.8 + w.y + 26.0 * u) / (30.0 * u), 0.0, 1.0);
     c = over(c, vec4(1.0, 1.0, 1.0, 0.11), edge(pane + 1.0) * glass * step(w.x * 0.8 + w.y, 4.0 * u));
-    // The thicker part below, with its holes.
     let y = (q.y - half.y * 0.62) / (half.y * 0.38);
     let foot = max(abs(q.x) - (56.0 + 7.0 * y) * u, -y * half.y * 0.38);
     let part = max(foot, d);
@@ -246,21 +230,17 @@ fn cassette(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// ---- by pen ----
 
 fn corner_of(i: i32) -> vec2<f32> {
     let a = f32(i) * 2.0 * PI * 0.4 - PI * 0.5;
     return vec2(cos(a), sin(a) + 0.08);
 }
-/// Where the pen is after `t` of the way, between -1 and 1.
 fn way(which: i32, t: f32) -> vec2<f32> {
     switch which {
-        // Around something, a little more than once.
         case 0: {
             let a = -2.3 + t * 2.0 * PI * 1.13;
             return vec2(cos(a), sin(a)) * (0.93 + 0.07 * t);
         }
-        // Under something, there and back.
         case 1: {
             if (t < 0.6) { return vec2(-1.0 + t / 0.6 * 2.0, 0.1 - 0.5 * t); }
             let k = (t - 0.6) / 0.4;
@@ -276,7 +256,6 @@ fn way(which: i32, t: f32) -> vec2<f32> {
             let x = sin(a);
             return vec2(x * x * x, -(13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a)) / 15.5 - 0.1);
         }
-        // An arrow, its head in one go.
         case 4: {
             if (t < 0.6) {
                 let k = t / 0.6;
@@ -289,7 +268,6 @@ fn way(which: i32, t: f32) -> vec2<f32> {
             if (t < 0.32) { return mix(vec2(-0.85, 0.05), vec2(-0.25, 0.8), t / 0.32); }
             return mix(vec2(-0.25, 0.8), vec2(0.95, -0.9), (t - 0.32) / 0.68);
         }
-        // A box that ends past its first corner.
         case 6: {
             let k = t * 4.12;
             if (k < 1.0) { return vec2(-1.0 + 2.0 * k, -0.97); }
@@ -297,7 +275,6 @@ fn way(which: i32, t: f32) -> vec2<f32> {
             if (k < 3.0) { return vec2(1.0 - 2.0 * (k - 2.0), 0.97); }
             return vec2(-0.97, 1.0 - 2.0 * (k - 3.0));
         }
-        // Up and down.
         case 7: {
             let k = t * s.q.y;
             return vec2(-1.0 + 2.0 * t, (abs(fract(k) - 0.5) * 4.0 - 1.0) * (0.7 + 0.3 * hash(vec2(floor(k * 2.0), 3.0))));
@@ -306,12 +283,10 @@ fn way(which: i32, t: f32) -> vec2<f32> {
             if (t < 0.5) { return mix(vec2(-0.8, -0.85), vec2(0.85, 0.8), t * 2.0); }
             return mix(vec2(0.8, -0.8), vec2(-0.85, 0.85), t * 2.0 - 1.0);
         }
-        // Loops, one into the next.
         case 9: {
             let a = t * s.q.y * 2.0 * PI;
             return vec2(-0.92 + 1.84 * t - sin(a) * 1.05 / s.q.y, cos(a) * 0.8);
         }
-        // A curly line that points down to something.
         default: {
             let a = t * 2.6 * PI;
             return vec2(-0.8 + 1.5 * t + 0.3 * sin(a) * (1.0 - t), -0.9 + 1.7 * t - 0.35 * sin(a * 0.9) * (1.0 - t));
@@ -323,7 +298,6 @@ fn lifts(which: i32, a: f32, b: f32) -> bool {
     if (which == 4) { return a < 0.6 && b > 0.6; }
     return false;
 }
-/// How far a place is from the line of the pen, in pixels.
 fn line_to(q: vec2<f32>, which: i32, half: vec2<f32>, seed: f32, shake: f32, until: f32, steps: i32) -> f32 {
     var d = 1.0e5;
     var old = vec2(0.0);
@@ -353,7 +327,6 @@ fn drawn(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (which == 6) { steps = 25; }
     if (which == 2) { steps = 20; }
     if (s.ink[1].a > 0.0) {
-        // Coloured in with a broad pen, not quite inside the lines.
         let v = q - vec2(1.5, 1.0);
         var d = 1.0e5;
         if (which == 2) { d = star(v / half.y, 0.98) * half.y; }
@@ -369,12 +342,10 @@ fn drawn(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (two && s.p.y > 0.5) {
         d = min(d, line_to(q, which, half * 0.985, seed + 17.0, s.q.z, s.p.y * 2.0 - 1.0, steps) - press * 0.9);
     }
-    // Ink runs a little into the paper.
     let dry = 0.9 + 0.1 * grain(at * 1.7);
     return over(c, s.ink[0], edge(d) * dry);
 }
 
-/// A star with five points that reach `r` far.
 fn star(p: vec2<f32>, r: f32) -> f32 {
     let a = vec2(0.809016994, -0.587785252);
     let b = vec2(-0.809016994, -0.587785252);
@@ -402,7 +373,6 @@ fn scribble_rail(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let lead = abs(v.y - wob(at.x * 0.011, 4.0) * 1.3) - 0.8;
     let r = high * (1.0 + 0.16 * s.p.y);
     c = over(c, s.ink[1], edge(max(lead, max(x + r - at.x, at.x - size.x + 3.0))) * soft);
-    // Up and down, never twice the same.
     let pitch = 5.2;
     let i = floor(at.x / pitch);
     var d = 1.0e5;
@@ -433,7 +403,6 @@ fn marker(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let side = max(2.5 + wob(at.x * 0.05, seed + 2.0) * 0.8 - y, y - size.y + 2.5 + wob(at.x * 0.04, seed + 4.0));
     let bite = wob(at.y * 0.5, seed + 6.0) * s.p.z;
     let d = max(side, max(2.0 + bite - at.x - slant, at.x - to - slant * 0.6 - bite + 3.0));
-    // Two strokes over each other, and both ends are wetter.
     let lap = smoothstep(-0.6, 0.6, (y / size.y - 0.52) * size.y * 0.5) * smoothstep(0.6, -0.6, (y / size.y - 0.6) * size.y * 0.5);
     let ends = smoothstep(9.0, 0.0, at.x) + smoothstep(9.0, 0.0, to - at.x);
     let streak = grain(vec2(at.x * 0.02, at.y * 0.9 + seed)) - 0.5;
@@ -445,7 +414,6 @@ fn marker(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 /// Its point is at p.xy. p.z: how it leans. p.w: its size. ink: lacquer, wood, lead, metal, rubber.
 fn pencil(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let u = s.p.w;
-    // From here on x runs along the pencil, from its point.
     let q = turn(at - s.p.xy, s.p.z) / u;
     let w = 0.55;
     var c = vec4(s.ink[5].rgb, 0.0);
@@ -480,9 +448,7 @@ fn hatched(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[1], edge(abs(d) - 0.7) * 0.85);
 }
 
-// ---- what happens ----
 
-/// Short strokes fly from where it was pressed.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -502,7 +468,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// The outline is drawn once more, and then it is coloured in.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -511,7 +476,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = over(vec4(0.0), s.ink[1], edge(abs(heart(v, u)) - 0.75 * u));
     let shape = body(v, u, 1.0);
     if (!up) {
-        // Rubbed out from the right.
         let to = mix(12.0, -13.0, t) * u + wob(v.y / u * 0.6, floor(t * 9.0)) * 2.0 * u;
         return over(c, s.ink[0], edge(max(shape, v.x - to)));
     }
@@ -527,13 +491,11 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         old = p;
     }
     c = over(c, s.ink[0], edge(d - 0.9 * u));
-    // Hatched from the upper left to the lower right.
     let along = (v.x + v.y * 0.6) / u;
     let to = mix(-17.0, 17.0, smoothstep(0.3, 0.86, t));
     let hatch = (abs(fract(along / 3.4) - 0.5) * 3.4 - mix(0.75, 2.2, smoothstep(0.7, 1.0, t))) * u;
     let zig = to + 2.5 * sin(v.y / u * 1.6);
     c = over(c, s.ink[0], edge(max(max(shape, hatch), (along - zig) * u * 0.8)) * step(0.3, t));
-    // Three strokes on each side, as one draws them around something loud.
     let on = clamp((t - 0.5) / 0.5, 0.0, 1.0);
     if (on > 0.0) {
         for (var i = 0; i < 6; i++) {
@@ -548,13 +510,11 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// The page before is turned over: its loose edge runs to the left.
 fn leaf(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let k = 1.0 - pow(1.0 - t, 2.6);
     let lean = (at.y / size.y - 0.35) * size.x * 0.16 * (1.0 - k * 0.4);
     let fold = mix(size.x * 1.12, -size.x * 0.32, k) + lean;
-    // What is turned over lies to the right of the fold and is as wide as what is gone.
     let wide = max(size.x * 0.24 * sin(clamp(t * 1.08, 0.0, 1.0) * PI), 0.0);
     let x = at.x - fold;
     var c = vec4(0.0);
@@ -585,7 +545,6 @@ fn flick(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let high = min(size.x * 0.045, 62.0);
     let base = size.y * s.p.y;
     let wide = size.x * 1.16;
-    // Only the part of the line near this place is looked at.
     let here = (at.x + size.x * 0.08) / wide;
     var d = 1.0e5;
     if (abs(at.y - base) < high * 3.0) {
@@ -614,7 +573,6 @@ fn film(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let q = turn(at - size * 0.5, s.p.x);
     let half = s.p.zw * 0.5;
     let blot = grain(q * 0.012 + 3.0) * 0.65 + grain(q * 0.03 + 9.0) * 0.35;
-    // The middle comes first, the corners last.
     let late = length(q / half) * 0.25 + blot * 0.35;
     let k = 1.0 - smoothstep(late, late + 0.55, s.p.y * 1.15);
     return vec4(s.ink[0].rgb, s.ink[0].a * k * edge(box(q, half, 0.0)));

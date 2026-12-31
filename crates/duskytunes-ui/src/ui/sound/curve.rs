@@ -1,6 +1,3 @@
-//! The maths of the equalizer, the presets, and importing curves (AutoEq, Equalizer APO,
-//! ArchiveTune).
-
 use super::{Band, Eq, Fx, BANDS};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -25,7 +22,6 @@ enum Kind {
     Low,
     High,
 }
-/// The usual cookbook filters, the same ones the daemon runs.
 fn filter(kind: Kind, f: f64, gain: f64, q: f64, hz: f64) -> f64 {
     if gain == 0.0 {
         return 0.0;
@@ -62,8 +58,6 @@ pub fn headroom(fx: &Fx) -> f64 {
     }
 }
 
-/// Adjusts the bands until together they match `goal`. Neighbours overlap, so it goes round several
-/// times. The small pull towards zero stops them from working against each other.
 fn fit(bands: &mut [Band], goal: impl Fn(f64) -> f64) {
     let goal: Vec<f64> = bands.iter().map(|b| goal(b.frequency)).collect();
     for _ in 0..12 {
@@ -165,14 +159,12 @@ pub fn set_tone(bands: &mut [Band], which: usize, to: f64) {
     let (one, two): (f64, f64) = shares.iter().fold((0.0, 0.0), |(a, b), k| (a + k, b + k * k));
     let more = (to - tone(bands, which)) * if two > 0.0 { one / two } else { 0.0 };
     if bands.iter().all(|b| b.gain == 0.0 && b.q == 1.0) {
-        // The bands have not been touched, so use narrower ones. They follow a curve better.
         bands.iter_mut().for_each(|b| b.q = 1.8);
     }
     let was = bands.to_vec();
     fit(bands, |hz| db_at(&was, hz) + more * share(which, hz));
 }
 
-/// A saved sound: the equalizer and its effects, but not tempo, pitch or reverb.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
@@ -197,8 +189,6 @@ impl Profile {
     }
 }
 
-/// Saved the way ArchiveTune does it, so it can read our files. Anything it does not know goes
-/// under our own name.
 pub fn export(all: &[Profile]) -> String {
     let all: Vec<Value> = all
         .iter()
@@ -247,7 +237,6 @@ pub fn import(text: &str, name: &str) -> Vec<Profile> {
         if points.len() < 2 {
             return Vec::new();
         }
-        // Such curves are written relative to their highest point. Turn that into real boosts.
         let mid = through(&points, 1000.0);
         return made(drawn(|hz| through(&points, hz) - mid));
     }
@@ -391,7 +380,6 @@ mod tests {
         assert!(!p.is_on(&now));
         p.put_on(&mut now);
         assert!(p.is_on(&now) && now.speed == 0.8);
-        // Leave out anything the daemon would refuse.
         let wild = export(&[p]).replace("\"bass\": 4.0", "\"bass\": 400.0");
         assert_eq!(import(&wild, "")[0].fx.bass, MOST);
     }

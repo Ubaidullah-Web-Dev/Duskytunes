@@ -1,6 +1,3 @@
-//! The window's own settings, in `~/.config/duskytunes/client.json`. Keys we do not know are kept
-//! when saving.
-
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
@@ -43,10 +40,10 @@ impl Prefs {
         }
         let body =
             serde_json::to_string_pretty(&Value::Object(self.raw.clone())).unwrap_or_default();
-        // Write a new file and rename it, so a crash never leaves half a file.
         let tmp = p.with_extension("json.tmp");
-        if std::fs::write(&tmp, body + "\n").is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
+        let saved = std::fs::write(&tmp, body + "\n").and_then(|()| std::fs::rename(&tmp, &p));
+        if let Err(e) = saved {
+            eprintln!("the window's settings were not saved: {e}");
         }
     }
 
@@ -55,7 +52,6 @@ impl Prefs {
         crate::face::Face::parse(&own.unwrap_or_else(|| self.str_or("interface", "lithic")))
     }
     pub fn own_colours(&self) -> bool {
-        // Lithic always wore the skin, so its own colours are something to ask for.
         let lithic = crate::face::now() == crate::face::Face::Lithic;
         self.str_or(self.colours_key(), if lithic { "skin" } else { "own" }) != "skin"
     }
@@ -86,7 +82,6 @@ impl Prefs {
         };
         Wear::Own { dark }
     }
-    /// How much later than usual the lyrics of this song should show, in ms.
     pub fn offset(&self, id: &str) -> i64 {
         self.raw.get("lyricOffsets").and_then(|o| o.get(id)).and_then(Value::as_i64).unwrap_or(0)
     }
@@ -103,15 +98,12 @@ impl Prefs {
             all.insert(id.into(), ms.into());
         }
     }
-    /// The shortcuts the user changed.
     pub fn keys(&self) -> Value {
         self.get("keys").cloned().unwrap_or_default()
     }
-    /// `Some(false)` while the welcome is open.
     pub fn welcomed(&self) -> Option<bool> {
         self.get("welcomed").and_then(Value::as_bool)
     }
-    /// The newest release whose news were shown.
     pub fn news_seen(&self) -> String {
         self.str_or("newsSeen", "")
     }

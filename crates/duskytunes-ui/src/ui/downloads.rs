@@ -1,5 +1,3 @@
-//! The Downloads page and the download button.
-
 use super::frame::vscroll;
 use super::kit::*;
 use crate::app::{text, App, Message, Page};
@@ -19,9 +17,7 @@ pub struct Downloads {
     pub error: String,
     pub settings: Value,
     pub open: HashSet<String>,
-    /// The small display was closed. It comes back with the next downloads.
     pub hushed: bool,
-    /// Those that were still going when we last heard.
     going: HashSet<String>,
 }
 
@@ -34,7 +30,6 @@ impl Downloads {
             self.error.clear();
         }
     }
-    /// What there is to say once the last one is through.
     pub fn finished(&mut self) -> Option<(String, bool)> {
         let ids = |f: &dyn Fn(&Value) -> bool| -> Vec<&Value> {
             self.jobs.iter().filter(|j| self.going.contains(text(j, "id")) && f(j)).collect()
@@ -96,7 +91,6 @@ fn percent(j: &Value) -> f32 {
     j.get("progress").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 100.0) as f32
 }
 
-/// "1.4 of 3.3 MB \u{b7} 310 KB/s \u{b7} 6 s left", with what is known of it.
 fn pace(j: &Value) -> String {
     let n = |k: &str| j.get(k).and_then(Value::as_u64).unwrap_or(0);
     let (have, size, speed) = (n("have"), n("size"), n("speed"));
@@ -119,7 +113,6 @@ fn pace(j: &Value) -> String {
     parts.join(" \u{b7} ")
 }
 
-/// What is being downloaded, small, wherever one is in the app. A click opens the page.
 pub fn pill(app: &App) -> El<'_> {
     let l = &app.look;
     let d = &app.downloads;

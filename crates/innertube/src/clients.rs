@@ -1,21 +1,14 @@
-//! YouTube client identities (impersonation). client identities.
-//!
-//! Constants are copied verbatim from Metrolist's `YouTubeClient.kt` into the bundled
-//! `clients.json` (config, not hardcoded — see client registry D-table). An optional override
-//! file in the app data dir can replace it without a recompile when versions rotate.
+//! YouTube client identities, copied from Metrolist's `YouTubeClient.kt` into `clients.json`.
 
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
-/// A bag of identity strings + feature flags. client identities.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YouTubeClient {
-    /// Goes in `context.client.clientName` and is the string name.
     pub client_name: String,
     pub client_version: String,
-    /// The NUMERIC id → `X-YouTube-Client-Name` header (as a string).
     pub client_id: String,
     pub user_agent: String,
 
@@ -46,64 +39,41 @@ pub struct YouTubeClient {
     pub use_signature_timestamp: bool,
     #[serde(default)]
     pub is_embedded: bool,
-    /// Web client: requires PoToken and n-transform handling.
     #[serde(default)]
     pub use_web_po_tokens: bool,
 }
 
 const BUNDLED: &str = include_str!("../clients.json");
 
-/// The client registry, loaded once at startup.
-/// `WEB_REMIX` (metadata endpoints only — search/next), and the three direct-URL stream
-/// clients `VISIONOS`, `ANDROID_VR_1_43_32`, `IOS`.
 #[derive(Debug, Clone)]
 pub struct Clients(HashMap<String, YouTubeClient>);
 
 impl Clients {
-    /// Parse the bundled `clients.json`. Panics only on a corrupt bundled asset (a build bug).
     pub fn bundled() -> Self {
         Clients(serde_json::from_str(BUNDLED).expect("bundled clients.json is valid"))
     }
 
-    /// Parse a caller-supplied override (app data dir). Falls back to bundled on error.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         Ok(Clients(serde_json::from_str(json)?))
     }
 
-    /// Look up a client by its registry key (e.g. `"VISIONOS"`, `"ANDROID_VR_1_43_32"`).
     pub fn get(&self, key: &str) -> Option<&YouTubeClient> {
         self.0.get(key)
     }
 }
 
-/// The primary `/player` client (stream selection). WEB_REMIX gives authenticated-quality streams but
-/// needs STS + PoToken + cipher/n-transform. The orchestrator tries it first
-/// (`startIndex = -1`) and takes track metadata from its response even when a fallback client
-/// wins the actual stream.
 pub const MAIN_CLIENT: &str = "WEB_REMIX";
 
-/// Registry keys for the stream fallback order tried after MAIN_CLIENT (stream selection
-/// §minimal-but-correct). Direct-URL clients — no cipher, no PoToken — so they always play even
-/// when the cipher/PoToken webviews are unavailable (graceful degradation).
-///
-/// IOS is deliberately absent. Its googlevideo URLs are served ONLY for bounded-Range requests:
-/// a plain GET, a HEAD, or `Range: bytes=0-` (exactly what mpv opens a stream with) all 403,
-/// while `Range: bytes=0-2047` returns 206. Measured on 21 of 22 sampled videos. That is the same
-/// behavior already documented for rustypipe URLs in `state.rs`, and it reaches the user as
-/// "YouTube rejected the stream link". Metrolist's ANDROID_VR 1.65 build takes the slot instead
-/// (its URLs answer an open-ended Range with 206), matching Metrolist's own default chain.
+/// Registry keys for the stream fallback order tried after MAIN_CLIENT. Direct-URL clients — no
+/// cipher, no PoToken — so they always play even when the cipher/PoToken webviews are
+/// unavailable (graceful degradation).
 pub const STREAM_FALLBACK_ORDER: [&str; 3] =
     ["VISIONOS", "ANDROID_VR_1_65_10", "ANDROID_VR_1_43_32"];
 
-/// Authenticated fallback chain for privately-owned uploads. Anonymous clients and rustypipe
-/// cannot access these tracks.
 pub const UPLOAD_FALLBACK_ORDER: [&str; 2] = ["TVHTML5", "WEB_CREATOR"];
 
-/// The metadata client for search/next (renderer shape only comes back as WEB_REMIX).
 pub const METADATA_CLIENT: &str = "WEB_REMIX";
 
-/// The client for *timed* lyrics browse: only mobile clients get the `timedLyricsData` model
-/// (WEB_REMIX degrades to plain text). See models::lyrics.
 pub const LYRICS_TIMED_CLIENT: &str = "IOS_MUSIC";
 
 #[cfg(test)]

@@ -1,5 +1,3 @@
-//! The client: one request funnel, the two sign-in flows, token upkeep, and the catalogue calls.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,7 +17,6 @@ use crate::{Error, Result};
 const API: &str = "https://api.tidal.com/v1";
 const USER_AGENT: &str = concat!("Duskytunes/", env!("CARGO_PKG_VERSION"));
 
-/// The hook the host registers to persist a rotated token.
 type RotateHook = Arc<dyn Fn(TidalAuth) + Send + Sync>;
 
 pub struct Tidal {
@@ -27,12 +24,8 @@ pub struct Tidal {
     cache_dir: PathBuf,
     creds: parking_lot::RwLock<Credentials>,
     auth: parking_lot::RwLock<Option<TidalAuth>>,
-    /// One refresh at a time: TIDAL rotates the refresh token, so two concurrent exchanges would
-    /// spend a token that is already dead and sign the user out.
     refresh_lock: tokio::sync::Mutex<()>,
     on_rotate: parking_lot::RwLock<Option<RotateHook>>,
-    /// Bumped by every sign-out. A token exchange reads it before it leaves and `adopt` refuses
-    /// a session minted under an older number, so a sign-out that lands mid-flight stays.
     epoch: std::sync::atomic::AtomicU64,
 }
 
@@ -79,20 +72,14 @@ impl Tidal {
         self.auth.read().is_some()
     }
 
-    /// The host registers this to persist a rotated token. Called after every exchange.
     pub fn set_on_rotate<F: Fn(TidalAuth) + Send + Sync + 'static>(&self, f: F) {
         *self.on_rotate.write() = Some(Arc::new(f));
     }
 
-    /// The best tier the current token can actually fetch, or `None` when signed out.
     pub fn ceiling(&self) -> Option<Quality> {
         self.auth.read().as_ref().map(|a| a.entitlement.ceiling())
     }
 
-    // ---- sign-in -------------------------------------------------------------------------
-
-    /// Start the device flow. The user opens the returned page; the caller then polls
-    /// [`Tidal::device_poll`] at the interval TIDAL asked for.
     pub async fn device_start(&self) -> Result<DeviceLogin> {
         let (id, _) = self.device_creds()?;
         let res = self
@@ -124,8 +111,6 @@ impl Tidal {
         })
     }
 
-    /// One poll of the device flow. [`Error::Pending`] means keep waiting;
-    /// [`Error::LoginExpired`] means start over.
     pub async fn device_poll(&self, device_code: &str) -> Result<TidalAuth> {
         let epoch = self.epoch();
         let (id, secret) = self.device_creds()?;
@@ -152,8 +137,6 @@ impl Tidal {
         }
     }
 
-    /// Build the PKCE pair and the page the user has to open. Hi-res is only reachable through
-    /// this flow: the device client is not entitled to it, whatever quality is later requested.
     pub fn pkce_start(&self) -> Result<(PkceChallenge, String)> {
         let creds = self.creds.read().clone();
         if !creds.has_pkce() {
@@ -173,7 +156,6 @@ impl Tidal {
         Ok((PkceChallenge { verifier, challenge, state }, url))
     }
 
-    /// Redeem the code the host captured from the redirect.
     pub async fn pkce_finish(&self, code: &str, verifier: &str) -> Result<TidalAuth> {
         let epoch = self.epoch();
         let creds = self.creds.read().clone();
@@ -208,10 +190,6 @@ impl Tidal {
         self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Read the account's public profile name and keep it. TIDAL's token response only carries
-    /// the username, which for an email registration is the email itself, so the name a person
-    /// recognises costs one request. `None` is an account that never made a profile, and that is
-    /// a normal answer, not a failure.
     pub async fn load_profile_name(&self) -> Result<TidalAuth> {
         let id = self.auth.read().as_ref().map(|a| a.user_id).ok_or(Error::SignedOut)?;
         let profile: UserProfile = self.get(&format!("/users/{id}"), &[]).await?;
@@ -227,8 +205,6 @@ impl Tidal {
         }
         Ok(updated)
     }
-
-    // ---- catalogue -----------------------------------------------------------------------
 
     pub async fn search(&self, query: &str, limit: u32) -> Result<SearchResults> {
         self.get("/search", &[("query", query), ("limit", &limit.to_string())]).await
@@ -281,14 +257,6 @@ impl Tidal {
         self.get(&format!("/users/{user}/playlists"), &[("limit", &limit.to_string())]).await
     }
 
-    // ---- playback ------------------------------------------------------------------------
-
-    /// Resolve a track to something openable at the best tier the token allows, never above it.
-    ///
-    /// Asking above the entitlement does not fail loudly: TIDAL answers with a preview, which this
-    /// reports as [`Error::Preview`]. Asking for a protected asset yields [`Error::Protected`].
-    /// Neither is retried here, and neither should be retried by the caller at a lower quality
-    /// without telling the user what happened.
     pub async fn stream(&self, id: u64, want: Quality) -> Result<Stream> {
         let quality = match self.ceiling() {
             Some(ceiling) => want.min(ceiling),
@@ -309,8 +277,6 @@ impl Tidal {
             .await?;
         resolve(&info)
     }
-
-    // ---- plumbing ------------------------------------------------------------------------
 
     fn device_creds(&self) -> Result<(String, Option<String>)> {
         let creds = self.creds.read().clone();
@@ -367,7 +333,6 @@ impl Tidal {
         Ok(auth)
     }
 
-    /// Refresh under the lock, re-checking first in case a sibling already did it.
     async fn ensure_fresh(&self) -> Result<TidalAuth> {
         let epoch = self.epoch();
         let current = self.auth.read().clone().ok_or(Error::SignedOut)?;
@@ -405,9 +370,6 @@ impl Tidal {
         self.adopt(token, current.entitlement, epoch)
     }
 
-    /// Walk a track list to `want` items. TIDAL serves at most 100 per request, so a longer album
-    /// or playlist needs the offset; without this the head count reports a total the list does not
-    /// hold and everything past the first hundred is unreachable.
     async fn paged(&self, path: &str, want: u32) -> Result<Page<Track>> {
         const PER_REQUEST: u32 = 100;
         let mut out: Page<Track> = self
@@ -433,8 +395,6 @@ impl Tidal {
         Ok(out)
     }
 
-    /// Every catalogue call goes through here: refresh if needed, add the bearer and the country,
-    /// and turn a refusal into a typed error.
     async fn get<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T> {
         let auth = self.ensure_fresh().await?;
         let url = format!("{API}{path}");
@@ -464,8 +424,6 @@ enum Pending {
     Expired,
 }
 
-/// The device endpoint answers a pending login with an error body rather than a status a caller
-/// can switch on, so the body decides whether to keep polling.
 fn pending_kind(body: &str) -> Option<Pending> {
     let lower = body.to_ascii_lowercase();
     if lower.contains("authorization_pending") || lower.contains("slow_down") {
@@ -619,8 +577,6 @@ mod tests {
         assert_eq!(fresh.username.as_deref(), Some("vlad"));
     }
 
-    // The profile name is read once and never repeated by TIDAL, so a refresh that drops it would
-    // send the status line back to showing the email an hour after every sign-in.
     #[test]
     fn a_refresh_keeps_the_profile_name_but_another_account_does_not_inherit_it() {
         let t = client();
@@ -670,9 +626,6 @@ mod tests {
         assert_eq!(other.display_name().as_deref(), Some("someone@example.com"));
     }
 
-    // A sign-out that lands while a token exchange is in flight used to be undone when the
-    // exchange came back, in memory and through the rotate hook on disk, so the user stayed
-    // signed in to an account they had just left.
     #[test]
     fn a_sign_out_during_a_token_exchange_is_not_undone() {
         let t = client();
@@ -700,7 +653,6 @@ mod tests {
         assert!(t.auth().is_none(), "the sign-out stands");
         assert!(persisted.lock().is_none(), "and nothing reaches the disk either");
 
-        // The same exchange started after the sign-out is a real sign-in and must still work.
         let fresh = t.epoch();
         assert!(t
             .adopt(

@@ -1,5 +1,3 @@
-//! The Duskytunes window. The daemon (`duskytunesd`) plays the music, this draws it.
-
 mod app;
 mod art;
 mod clock;
@@ -56,7 +54,6 @@ fn main() -> iced::Result {
             text_color: a.look.p.ink,
         })
         .default_font(theme::UI);
-    // Only the font of the interface in use is loaded.
     let face = prefs::Prefs::load().face();
     face::put_on(face);
     face::read_fonts(&theme::FONT_BYTES);
@@ -65,7 +62,6 @@ fn main() -> iced::Result {
     if let Err(e) = &end {
         note(&format!("the window system ended it: {e}"));
     } else if !app::left() {
-        // iced does not tell a lost display from a normal quit, so leave a trace here.
         note("the connection to the display was lost");
         reopen(started.elapsed());
     }
@@ -74,8 +70,6 @@ fn main() -> iced::Result {
 
 pub const REOPENED: &str = "DUSKYTUNES_REOPENED";
 
-/// Starts the window again after the display was lost. Not if it had only just started: then the
-/// session is probably over.
 fn reopen(ran: std::time::Duration) {
     use std::os::unix::process::CommandExt;
     if ran < std::time::Duration::from_secs(15) {
@@ -101,21 +95,18 @@ fn frugal() {
     }
 }
 
-/// Gives back the memory that opening windows and pages left behind: soon after there is much of
-/// it, and otherwise now and then.
 pub async fn tidy() {
     use duskytunes_protocol::shed;
     let mut watch = shed::Watch::default();
-    for turn in 0u32.. {
+    for turn in (0..300).cycle() {
         tokio::time::sleep(shed::Watch::EVERY).await;
         watch.look();
-        if turn % 300 == 0 {
+        if turn == 0 {
             shed::libraries();
         }
     }
 }
 
-/// Two workers are enough for a socket and some pictures. The default is one per core.
 struct Few(tokio::runtime::Runtime);
 impl iced::Executor for Few {
     fn new() -> Result<Self, std::io::Error> {
@@ -129,7 +120,7 @@ impl iced::Executor for Few {
             .map(Self)
     }
     fn spawn(&self, future: impl std::future::Future<Output = ()> + Send + 'static) {
-        let _ = self.0.spawn(future);
+        drop(self.0.spawn(future));
     }
     fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
         self.0.block_on(future)
@@ -140,7 +131,6 @@ impl iced::Executor for Few {
     }
 }
 
-/// Crash reports go to `~/.local/state/duskytunes/ui-crash.log`.
 fn note(what: &str) {
     use std::io::Write;
     let dir = theme::state_home().join("duskytunes");
@@ -159,7 +149,6 @@ fn note(what: &str) {
     }
 }
 
-/// Started from a menu there is no terminal to show a panic, so save it to a file.
 fn note_crashes() {
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

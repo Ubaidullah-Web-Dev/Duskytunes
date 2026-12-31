@@ -1,14 +1,9 @@
-//! Live input that does not come from the daemon: theme files, the sound spectrum and the test
-//! socket.
-
 use futures::channel::mpsc::Sender;
 use futures::SinkExt;
 use iced::Subscription;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-/// Reports when a file the theme uses changes. It checks four times a second, and the app only
-/// wakes up when something did.
 pub fn theme_changes() -> Subscription<()> {
     Subscription::run(|| {
         iced::stream::channel(4, async |mut out: Sender<()>| {
@@ -31,8 +26,6 @@ pub fn theme_changes() -> Subscription<()> {
     })
 }
 
-/// Listens to the music for the visualizers, thirty times a second, without waking the app.
-/// Dropping the subscription stops the recording.
 pub fn spectrum() -> Subscription<()> {
     const FPS: usize = 30;
     Subscription::run(|| {
@@ -60,7 +53,6 @@ const FRAMES: usize = RATE / 25;
 const TRACE: usize = 180;
 const DOTS: usize = 240;
 
-/// Scaled so quiet songs still show. It starts at a zero crossing so a steady tone stands still.
 pub fn analyse(audio: &[(f32, f32)], scale: &mut f32) -> Scope {
     let n = audio.len();
     let peak = audio.iter().fold(0f32, |m, (l, r)| m.max(l.abs()).max(r.abs()));
@@ -87,8 +79,6 @@ pub fn analyse(audio: &[(f32, f32)], scale: &mut f32) -> Scope {
     }
 }
 
-/// Records what the default output plays, through PipeWire. Nothing is saved. Only returns if
-/// pw-record is missing.
 async fn listen<T>(
     name: &str,
     frames: usize,
@@ -96,7 +86,6 @@ async fn listen<T>(
     mut turn: impl FnMut(Vec<(f32, f32)>) -> Option<T>,
 ) {
     use tokio::io::AsyncReadExt;
-    // Older versions of pw-record have no --raw, there "-" already means raw.
     let mut raw = true;
     loop {
         let mut cmd = tokio::process::Command::new("pw-record");
@@ -142,7 +131,6 @@ pub fn scope() -> Subscription<Result<Scope, String>> {
     })
 }
 
-/// `$DUSKYTUNES_CTL`: a socket that takes commands like `nav home`, for screenshot tests.
 pub fn ctl() -> Subscription<String> {
     if std::env::var_os("DUSKYTUNES_CTL").is_none() {
         return Subscription::none();

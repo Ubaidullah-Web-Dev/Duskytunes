@@ -1,5 +1,3 @@
-//! High-level endpoint facade over the transport. player model, 08.
-
 use serde::Serialize;
 
 use crate::clients::YouTubeClient;
@@ -17,22 +15,24 @@ use crate::models::player::{
 };
 use crate::transport::{Error, InnerTube};
 
-/// Search filter params (opaque base64). browse parser.
 pub const FILTER_SONG: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
-/// Music videos.
 pub const FILTER_VIDEO: &str = "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D";
 pub const FILTER_ALBUM: &str = "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D";
 pub const FILTER_ARTIST: &str = "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
 pub const FILTER_COMMUNITY_PLAYLIST: &str = "EgeKAQQoAEABagoQAxAEEAoQCRAF";
 
+fn drop_video_songs(items: &mut Vec<SongItem>) {
+    items.retain(|i| !i.is_video);
+}
+
+fn drop_video_cards(items: &mut Vec<BrowseItem>) {
+    items.retain(|i| !i.is_video);
+}
+
 impl InnerTube {
-    /// `/player` for one client. player model, stream selection.
-    ///
-    /// `sts` — signature timestamp from the deciphering player.js (cipher runtime); sent as
-    /// `playbackContext.contentPlaybackContext.signatureTimestamp` so ciphered clients return
-    /// usable formats. `po_token` — the session/streaming PoToken (PoToken flow); sent as
-    /// `serviceIntegrityDimensions.poToken` for web clients. Both `None` for the plain
-    /// direct-URL clients that need neither.
+    /// `/player` for one client. `sts` — signature timestamp from the deciphering player.js; sent
+    /// as `playbackContext.contentPlaybackContext.signatureTimestamp` so ciphered clients return
+    /// usable formats.
     pub async fn player(
         &self,
         client: &YouTubeClient,
@@ -57,14 +57,10 @@ impl InnerTube {
             content_check_ok: true,
             racy_check_ok: true,
         };
-        let value = self.post("player", client, &body, /* set_login */ true).await?;
+        let value = self.post("player", client, &body, true).await?;
         Ok(serde_json::from_value(value)?)
     }
 
-    /// Raw `search` POST. `params` = a filter (None = the mixed, unfiltered search). browse parser.
-    ///
-    /// Never signed in: YouTube writes every signed in search into the history of the account, also
-    /// those the app does by itself to find the video of a song, and half typed words.
     async fn search_raw(
         &self,
         client: &YouTubeClient,
@@ -87,9 +83,6 @@ impl InnerTube {
         self.post("search", client, &body, false).await
     }
 
-    /// Continue a search with YouTube's opaque token. Search continuations use the same query
-    /// carrier shape as browse continuations, but stay on the `search` endpoint. The body remains
-    /// context-only so the original query/filter state is entirely owned by the token.
     async fn search_continuation_raw(
         &self,
         client: &YouTubeClient,
@@ -106,19 +99,8 @@ impl InnerTube {
         self.post(&path, client, &body, false).await
     }
 
-    // --- audio-only product policy ---------------------------------------------------------------
-    // Filter video rows at the fetch boundary so every consumer inherits one policy. Classification
-    // comes from YouTube metadata (`metadata::is_video_row`), never from title matching.
+    // Music videos are filtered out here, where rows are fetched, so everything follows one rule.
 
-    fn drop_video_songs(&self, items: &mut Vec<SongItem>) {
-        items.retain(|i| !i.is_video);
-    }
-
-    fn drop_video_cards(&self, items: &mut Vec<BrowseItem>) {
-        items.retain(|i| !i.is_video);
-    }
-
-    /// Search songs only (`FILTER_SONG`). browse parser.
     pub async fn search_songs(
         &self,
         metadata_client: &YouTubeClient,
@@ -126,11 +108,10 @@ impl InnerTube {
     ) -> Result<SearchResult, Error> {
         let value = self.search_raw(metadata_client, query, Some(FILTER_SONG)).await?;
         let mut r = metadata::parse_search(&value);
-        self.drop_video_songs(&mut r.items);
+        drop_video_songs(&mut r.items);
         Ok(r)
     }
 
-    /// Music videos only: the one place that asks for pictures (`duskytunes_core::video`).
     pub async fn search_videos(
         &self,
         metadata_client: &YouTubeClient,
@@ -142,7 +123,6 @@ impl InnerTube {
         Ok(found)
     }
 
-    /// Next page of a songs-only search.
     pub async fn search_songs_continuation(
         &self,
         metadata_client: &YouTubeClient,
@@ -150,11 +130,10 @@ impl InnerTube {
     ) -> Result<SearchResult, Error> {
         let value = self.search_continuation_raw(metadata_client, token).await?;
         let mut r = metadata::parse_search(&value);
-        self.drop_video_songs(&mut r.items);
+        drop_video_songs(&mut r.items);
         Ok(r)
     }
 
-    /// The words YouTube Music offers while a search is typed.
     pub async fn search_suggestions(
         &self,
         client: &YouTubeClient,
@@ -170,7 +149,6 @@ impl InnerTube {
         Ok(metadata::parse_suggestions(&value))
     }
 
-    /// Unfiltered search → categorized sections (top / songs / albums / artists / playlists).
     pub async fn search_all(
         &self,
         client: &YouTubeClient,
@@ -178,12 +156,11 @@ impl InnerTube {
     ) -> Result<SearchResults, Error> {
         let value = self.search_raw(client, query, None).await?;
         let mut r = browse::parse_search_all(&value);
-        self.drop_video_cards(&mut r.top);
-        self.drop_video_cards(&mut r.songs);
+        drop_video_cards(&mut r.top);
+        drop_video_cards(&mut r.songs);
         Ok(r)
     }
 
-    /// Next page of the mixed/unfiltered search.
     pub async fn search_all_continuation(
         &self,
         client: &YouTubeClient,
@@ -191,12 +168,11 @@ impl InnerTube {
     ) -> Result<SearchResults, Error> {
         let value = self.search_continuation_raw(client, token).await?;
         let mut r = browse::parse_search_all(&value);
-        self.drop_video_cards(&mut r.top);
-        self.drop_video_cards(&mut r.songs);
+        drop_video_cards(&mut r.top);
+        drop_video_cards(&mut r.songs);
         Ok(r)
     }
 
-    /// Filtered card search for a "Show more" page. `category` ∈ albums / artists / playlists.
     pub async fn search_cards(
         &self,
         client: &YouTubeClient,
@@ -211,11 +187,10 @@ impl InnerTube {
         };
         let value = self.search_raw(client, query, Some(filter)).await?;
         let mut page = browse::parse_search_cards_page(&value);
-        self.drop_video_cards(&mut page.items);
+        drop_video_cards(&mut page.items);
         Ok(page.items)
     }
 
-    /// Filtered search with its continuation token, for bounded incremental UI loading.
     pub async fn search_cards_page(
         &self,
         client: &YouTubeClient,
@@ -230,11 +205,10 @@ impl InnerTube {
         };
         let value = self.search_raw(client, query, Some(filter)).await?;
         let mut page = browse::parse_search_cards_page(&value);
-        self.drop_video_cards(&mut page.items);
+        drop_video_cards(&mut page.items);
         Ok(page)
     }
 
-    /// Continue a filtered card search. The opaque token already remembers the category.
     pub async fn search_cards_continuation(
         &self,
         client: &YouTubeClient,
@@ -242,14 +216,10 @@ impl InnerTube {
     ) -> Result<browse::SearchCardPage, Error> {
         let value = self.search_continuation_raw(client, token).await?;
         let mut page = browse::parse_search_cards_page(&value);
-        self.drop_video_cards(&mut page.items);
+        drop_video_cards(&mut page.items);
         Ok(page)
     }
 
-    /// Up-next queue / radio for a video. browse parser. Uses the metadata client.
-    ///
-    /// `video_id` is optional: an artist/mood radio is a playlist id with no seed track
-    /// (`playlistId` alone), which is how YouTube itself opens one.
     pub async fn next(
         &self,
         metadata_client: &YouTubeClient,
@@ -274,13 +244,10 @@ impl InnerTube {
         };
         let value = self.post("next", metadata_client, &body, true).await?;
         let mut next = metadata::parse_next(&value);
-        // The seed itself survives if already playing; generated continuation rows remain audio-only.
         next.items.retain(|i| !i.is_video || Some(i.video_id.as_str()) == video_id);
         Ok(next)
     }
 
-    /// Logged-in account summary (`account/account_menu`, write API). Requires a cookie. Also the
-    /// source of `dataSyncId` (account identity) and a login-bound visitorData (authentication flow).
     pub async fn account_menu(&self, client: &YouTubeClient) -> Result<AccountInfo, Error> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -292,8 +259,6 @@ impl InnerTube {
         Ok(metadata::parse_account_menu(&value))
     }
 
-    /// Validate and refresh one delegated identity without mutating the transport's shared
-    /// selection. This keeps unrelated in-flight requests on the previously committed channel.
     pub async fn account_menu_for_identity(
         &self,
         client: &YouTubeClient,
@@ -309,9 +274,6 @@ impl InnerTube {
         Ok(metadata::parse_account_menu(&value))
     }
 
-    /// Every usable YouTube identity under the signed-in Google account. The official web client
-    /// opens this sibling endpoint from the account menu; `account/account_menu` itself only
-    /// carries the active header.
     pub async fn account_identities(
         &self,
         client: &YouTubeClient,
@@ -326,8 +288,6 @@ impl InnerTube {
         Ok(metadata::parse_account_identities(&value))
     }
 
-    /// Raw `browse` call (write API, browse parser). `browse_id`/`params` optional; response is the
-    /// deeply-nested renderer tree the browse parsers walk.
     async fn browse(
         &self,
         client: &YouTubeClient,
@@ -357,9 +317,6 @@ impl InnerTube {
         Ok(value)
     }
 
-    /// POST a paging token. The ctoken is carried in the query, matching Metrolist's
-    /// browse-continuation call; every paged surface (home, playlist tracks, library grids) uses
-    /// this same carrier.
     async fn browse_continuation(
         &self,
         client: &YouTubeClient,
@@ -377,13 +334,7 @@ impl InnerTube {
     }
 
     /// A library grid, paged to the end. YouTube hands these out ~25 at a time, so a single browse
-    /// silently truncated anyone's bigger library (issue #72).
-    ///
-    /// Library grids only. `browse_grid`'s "More" targets deliberately do NOT page: they are read
-    /// as cards, and some of them (an album's `VL…` shelf) are really 100-track pages, so paging
-    /// one would spend a dozen sequential requests building a card wall nobody asked for. The
-    /// card grids behind those buttons come back whole anyway (a 91-album discography arrived in
-    /// one response, no token).
+    /// silently truncated anyone's bigger library (issue #72). Library grids only.
     async fn library_grid(
         &self,
         client: &YouTubeClient,
@@ -399,13 +350,13 @@ impl InnerTube {
             // A failed page must not throw away the ones that worked: a short library beats an
             // error where the grid should be.
             let Ok(value) = self.browse_continuation(client, &t).await.inspect_err(|e| {
-                tracing::warn!(error = %e, browse_id, "grid continuation failed; keeping what loaded")
+                tracing::warn!(error = %e, browse_id, "grid continuation failed; keeping what loaded");
             }) else {
                 break;
             };
             let page = browse::parse_library(&value);
             if page.is_empty() {
-                break; // a spurious token (some grids carry one that resolves to nothing)
+                break;
             }
             items.extend(page);
             token = browse::continuation_token(&value).filter(|next| *next != t);
@@ -413,8 +364,6 @@ impl InnerTube {
         Ok(items)
     }
 
-    /// Home feed (`FEmusic_home`). `params` is a mood/genre chip token from a previous home
-    /// response — pass it to get that chip's filtered feed. browse parser.
     pub async fn home(
         &self,
         client: &YouTubeClient,
@@ -423,16 +372,12 @@ impl InnerTube {
         let value = self.browse(client, Some("FEmusic_home"), params).await?;
         let mut page = browse::parse_home(&value);
         for s in &mut page.sections {
-            self.drop_video_cards(&mut s.items);
+            drop_video_cards(&mut s.items);
         }
-        // A shelf the filter emptied (an all-videos row) would render as a bare heading.
         page.sections.retain(|s| !s.items.is_empty());
         Ok(page)
     }
 
-    /// Next batch of home shelves via a continuation token. Same ctoken carrier as
-    /// `playlist_continuation`; the response's shelves parse with `parse_home` (its find_all walk
-    /// doesn't care whether shelves sit under `contents` or `continuationContents`).
     pub async fn home_continuation(
         &self,
         client: &YouTubeClient,
@@ -441,13 +386,12 @@ impl InnerTube {
         let value = self.browse_continuation(client, token).await?;
         let mut page = browse::parse_home(&value);
         for s in &mut page.sections {
-            self.drop_video_cards(&mut s.items);
+            drop_video_cards(&mut s.items);
         }
         page.sections.retain(|s| !s.items.is_empty());
         Ok(page)
     }
 
-    /// Library playlists grid (`FEmusic_liked_playlists`). browse parser. Needs login.
     pub async fn library_playlists(
         &self,
         client: &YouTubeClient,
@@ -455,23 +399,14 @@ impl InnerTube {
         self.library_grid(client, "FEmusic_liked_playlists").await
     }
 
-    /// Saved albums grid (`FEmusic_liked_albums`). browse parser. Needs login.
     pub async fn library_albums(&self, client: &YouTubeClient) -> Result<Vec<BrowseItem>, Error> {
         self.library_grid(client, "FEmusic_liked_albums").await
     }
 
-    /// Library artists (`FEmusic_library_corpus_track_artists`) — the artists behind the songs and
-    /// albums in your library, which is what YouTube Music's own Artists tab shows (subscriptions
-    /// live under `FEmusic_library_corpus_artists`). browse parser. Needs login.
     pub async fn library_artists(&self, client: &YouTubeClient) -> Result<Vec<BrowseItem>, Error> {
         self.library_grid(client, "FEmusic_library_corpus_track_artists").await
     }
 
-    /// A playlist or album page by browseId (`VL…` / `MPRE…`). browse parser.
-    ///
-    /// `sort` asks YouTube to order the tracks — see `PlaylistSort::params`. Passing `None` gets
-    /// whatever order the account already has the list in, which is the one thing a fresh visit
-    /// wants: it is what YouTube Music would show.
     pub async fn playlist(
         &self,
         client: &YouTubeClient,
@@ -483,12 +418,6 @@ impl InnerTube {
         Ok(browse::parse_playlist(&value))
     }
 
-    /// An album page by album browseId (`MPRE…`). browse parser.
-    ///
-    /// Some album rows link the official music video (`musicVideoType` ≠ ATV), so playing them
-    /// streams the MV's audio (intros, skits, crowd) instead of the album track. The album's
-    /// `OLAK5uy_` *audio* playlist carries the album-audio uploads in track order, so for those
-    /// rows we swap in its videoId (one extra fetch, only for affected albums).
     pub async fn album(&self, client: &YouTubeClient, browse_id: &str) -> Result<AlbumPage, Error> {
         let value = self.browse(client, Some(browse_id), None).await?;
         let mut page = browse::parse_album(&value);
@@ -496,8 +425,6 @@ impl InnerTube {
         if video.contains(&true) {
             if let Some(pl) = &page.playlist_id {
                 match self.playlist(client, &format!("VL{pl}"), None).await {
-                    // Note: positional match, guarded on equal track counts — the OLAK
-                    // playlist is the same album in the same order. Mismatch → keep the MV ids.
                     Ok(audio) if audio.items.len() == page.items.len() => {
                         for ((item, is_video), audio_item) in
                             page.items.iter_mut().zip(&video).zip(audio.items)
@@ -514,22 +441,19 @@ impl InnerTube {
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        tracing::warn!(error = %e, "audio-playlist fetch failed; keeping MV ids")
+                        tracing::warn!(error = %e, "audio-playlist fetch failed; keeping MV ids");
                     }
                 }
             }
         }
         for c in &mut page.sections {
-            self.drop_video_cards(&mut c.items);
-            // YouTube lists the album you are already on under "Other versions". A card that
-            // reopens the current page is noise, so drop it.
+            drop_video_cards(&mut c.items);
             c.items.retain(|i| i.id != browse_id);
         }
         page.sections.retain(|c| !c.items.is_empty());
         Ok(page)
     }
 
-    /// An artist page by channel browseId (`UC…`). browse parser.
     pub async fn artist(
         &self,
         client: &YouTubeClient,
@@ -537,16 +461,14 @@ impl InnerTube {
     ) -> Result<ArtistPage, Error> {
         let value = self.browse(client, Some(browse_id), None).await?;
         let mut page = browse::parse_artist(&value, browse_id);
-        self.drop_video_songs(&mut page.top_songs);
+        drop_video_songs(&mut page.top_songs);
         for c in &mut page.sections {
-            self.drop_video_cards(&mut c.items);
+            drop_video_cards(&mut c.items);
         }
-        page.sections.retain(|c| !c.items.is_empty()); // e.g. the artist's "Videos" carousel
+        page.sections.retain(|c| !c.items.is_empty());
         Ok(page)
     }
 
-    /// A browse target that returns a grid of cards (e.g. an artist's "all albums" page reached
-    /// via a carousel's "More" button). browse parser.
     pub async fn browse_grid(
         &self,
         client: &YouTubeClient,
@@ -555,11 +477,10 @@ impl InnerTube {
     ) -> Result<Vec<BrowseItem>, Error> {
         let value = self.browse(client, Some(browse_id), params).await?;
         let mut items = browse::parse_library(&value);
-        self.drop_video_cards(&mut items);
+        drop_video_cards(&mut items);
         Ok(items)
     }
 
-    /// Next page of playlist tracks via a continuation token. browse parser.
     pub async fn playlist_continuation(
         &self,
         client: &YouTubeClient,
@@ -568,8 +489,6 @@ impl InnerTube {
         let value = self.browse_continuation(client, token).await?;
         Ok(browse::parse_playlist_continuation(&value))
     }
-
-    // --- lyrics (browse parser §lyrics; browseId comes from `next`) -----------------------------
 
     /// Line-synced lyrics. `client` must be a mobile identity (`LYRICS_TIMED_CLIENT`) — web
     /// clients never return `timedLyricsData`. Empty vec = track has no timed lyrics.
@@ -582,7 +501,6 @@ impl InnerTube {
         Ok(lyrics::parse_lyrics_timed(&value))
     }
 
-    /// Plain-text lyrics via WEB_REMIX (`musicDescriptionShelfRenderer`). `None` = none exist.
     pub async fn lyrics_plain(
         &self,
         client: &YouTubeClient,
@@ -592,10 +510,6 @@ impl InnerTube {
         Ok(lyrics::parse_lyrics_plain(&value))
     }
 
-    // --- write actions (write API ✎, authentication flow D7). All auth-gated (SAPISIDHASH). ---------
-
-    /// Rate a video, or clear its rating. write API. The three states are mutually exclusive on
-    /// YouTube's side: disliking a liked track removes it from Liked Music in the same call.
     pub async fn rate(
         &self,
         client: &YouTubeClient,
@@ -626,8 +540,6 @@ impl InnerTube {
         Ok(())
     }
 
-    /// Save an album/playlist to the library, or remove it. Same `like` endpoint as a track, with
-    /// a playlist target: for an album pass its `OLAK5uy_…` audio playlist id. Live-verified.
     pub async fn like_playlist(
         &self,
         client: &YouTubeClient,
@@ -654,10 +566,6 @@ impl InnerTube {
         Ok(())
     }
 
-    /// Add a video to a playlist. write API `browse/edit_playlist`.
-    ///
-    /// Returns `false` when the track is already in the playlist: YouTube refuses the add (see
-    /// `edit_rejection`) rather than storing a second copy.
     pub async fn playlist_add(
         &self,
         client: &YouTubeClient,
@@ -678,7 +586,6 @@ impl InnerTube {
         }
     }
 
-    /// Remove a video from a playlist. Needs `set_video_id` (the item's playlistSetVideoId).
     pub async fn playlist_remove(
         &self,
         client: &YouTubeClient,
@@ -698,12 +605,6 @@ impl InnerTube {
         .await
     }
 
-    /// Store a sort order on a playlist you own, so every other client on the account shows the
-    /// list the same way. write API `browse/edit_playlist`.
-    ///
-    /// Only meaningful where `SortMenu::editable` said so. A `browseEndpoint`-flavoured list has
-    /// no equivalent write: Liked Music persists whatever page was last asked for, and someone
-    /// else's playlist keeps nothing at all.
     pub async fn playlist_set_sort(
         &self,
         client: &YouTubeClient,
@@ -713,11 +614,6 @@ impl InnerTube {
         self.edit_playlist(client, playlist_id, sort.edit_action()).await
     }
 
-    /// Edit the details of a playlist you own. write API `browse/edit_playlist`.
-    ///
-    /// Every field is optional and only the ones given are sent, so an edit of the name cannot
-    /// blank a description this parser failed to read back. `privacy` is YouTube's own vocabulary:
-    /// `PUBLIC` / `PRIVATE` / `UNLISTED`.
     pub async fn playlist_edit_details(
         &self,
         client: &YouTubeClient,
@@ -749,20 +645,12 @@ impl InnerTube {
         self.edit_playlist_actions(client, playlist_id, actions).await
     }
 
-    /// Give a playlist you own a cover of your own, the way YouTube Music's web client does it:
-    /// open a resumable ("Scotty") upload, send the whole image in one go, then attach the blob id
-    /// that comes back. Two of the three calls are not InnerTube endpoints at all. write API
-    /// §custom playlist thumbnail.
-    ///
-    /// Signed in only, and YouTube treats the slot as square (`studio_square_thumbnail`): a photo
-    /// that isn't gets cropped or refused at the far end, which the caller surfaces as-is.
     pub async fn playlist_set_cover(
         &self,
         client: &YouTubeClient,
         playlist_id: &str,
         image: Vec<u8>,
     ) -> Result<(), Error> {
-        // 1. Open the upload. The id comes back in a header; the body says nothing.
         let (headers, _) = self
             .post_upload(
                 PLAYLIST_IMAGE_UPLOAD,
@@ -781,7 +669,6 @@ impl InnerTube {
             .ok_or_else(|| Error::Other("YouTube didn't open an upload for the artwork.".into()))?
             .to_owned();
 
-        // 2. Send the bytes. "Resumable" in name only: one request, offset 0, finalized.
         let (_, body) = self
             .post_upload(
                 &format!(
@@ -804,7 +691,6 @@ impl InnerTube {
         let uploaded: Uploaded = serde_json::from_slice(&body)
             .map_err(|_| Error::Other("YouTube rejected the artwork upload.".into()))?;
 
-        // 3. Attach the blob to the playlist. This one is an ordinary edit_playlist action.
         self.edit_playlist(
             client,
             playlist_id,
@@ -820,9 +706,6 @@ impl InnerTube {
         .map_err(cover_refusal)
     }
 
-    /// Drop the custom cover again, so YouTube goes back to building one out of the tracks.
-    /// Answers that rebuilt thumbnail: nothing here can guess the collage's URL.
-    /// write API `browse/edit_playlist`.
     pub async fn playlist_clear_cover(
         &self,
         client: &YouTubeClient,
@@ -885,7 +768,6 @@ impl InnerTube {
         }
     }
 
-    /// Create a private playlist; returns the new playlistId. write API `playlist/create`.
     pub async fn create_playlist(
         &self,
         client: &YouTubeClient,
@@ -908,7 +790,6 @@ impl InnerTube {
             .ok_or_else(|| Error::Other("create_playlist: no playlistId in response".into()))
     }
 
-    /// Delete a playlist you own. write API `playlist/delete`.
     pub async fn delete_playlist(
         &self,
         client: &YouTubeClient,
@@ -928,7 +809,6 @@ impl InnerTube {
         Ok(())
     }
 
-    /// Subscribe / unsubscribe to a channel (artist). write API `subscription/*`.
     pub async fn subscribe(
         &self,
         client: &YouTubeClient,
@@ -949,17 +829,10 @@ impl InnerTube {
     }
 }
 
-/// Where custom playlist artwork goes up. Not a `youtubei/v1` endpoint: it is Google's generic
-/// resumable uploader, sitting on `music.youtube.com` under its own path. write API.
 const PLAYLIST_IMAGE_UPLOAD: &str = "playlist_image_upload/playlist_custom_thumbnail";
 
-/// YouTube saying no to a custom playlist image, as opposed to the network saying nothing at all.
-///
-/// The gate is phone verification, and it is invisible: the account uploads the bytes fine (the
-/// credential is clearly good, the uploader took it), and then the attach comes back 4xx with
-/// nothing in the body naming a reason. A 403 in particular must not reach the user as our
-/// "session expired, sign in again", which is what the transport makes of one everywhere else.
-/// Timeouts and connect failures are left alone: those really are try-again.
+/// YouTube saying no to a custom playlist image, as opposed to the network saying nothing at
+/// all.
 fn cover_refusal(e: Error) -> Error {
     match &e {
         Error::SessionExpired | Error::Other(_) => Error::CoverRefused,
@@ -968,14 +841,10 @@ fn cover_refusal(e: Error) -> Error {
     }
 }
 
-/// The playlist's thumbnail as the edit left it, off the header YouTube echoes back. Both cover
-/// actions answer with one, and after a removal it is the only way to learn the collage YouTube
-/// rebuilt out of the tracks. Scoped to `newHeader` so an unrelated avatar can't stand in for it.
 fn edited_thumbnail(response: &serde_json::Value) -> Option<String> {
     metadata::find_all(response, "newHeader").into_iter().find_map(metadata::last_thumbnail)
 }
 
-/// The single image slot a playlist has. Square by name and by what YouTube does with it.
 fn custom_thumbnail_key() -> serde_json::Value {
     serde_json::json!({
         "name": "studio_square_thumbnail",
@@ -983,15 +852,10 @@ fn custom_thumbnail_key() -> serde_json::Value {
     })
 }
 
-/// Playlist edit/delete want the raw playlistId; browse gives it `VL`-prefixed. write API.
 fn strip_vl(id: &str) -> &str {
     id.strip_prefix("VL").unwrap_or(id)
 }
 
-/// `browse/edit_playlist` answers HTTP 200 even when it applies nothing: the refusal is
-/// `"status": "STATUS_FAILED"` in the body. Adding a track the playlist already holds is the
-/// common one, and YouTube marks it by offering an "Add anyway" button whose endpoint repeats the
-/// action with a `dedupeOption`. Left unread, the caller thinks the edit landed.
 fn edit_rejection(v: &serde_json::Value) -> Option<Error> {
     if v.get("status").and_then(serde_json::Value::as_str) != Some("STATUS_FAILED") {
         return None;
@@ -1013,22 +877,16 @@ mod tests {
         assert_eq!(strip_vl("PL123"), "PL123");
     }
 
-    /// The image bytes were accepted moments earlier, so the credential is good: a refusal on the
-    /// attach is the account not being allowed a custom playlist image. Above all it must not come
-    /// out as "your session expired", which is what a 403 means anywhere else in this crate.
     #[test]
     fn a_refused_cover_never_reads_as_a_dead_session() {
         assert!(matches!(cover_refusal(Error::SessionExpired), Error::CoverRefused));
-        // `edit_playlist`'s STATUS_FAILED rejection, which is how a 200 says no.
         assert!(matches!(
             cover_refusal(Error::Other("YouTube refused the playlist edit.".into())),
             Error::CoverRefused
         ));
-        // Nothing reached YouTube at all: still worth a retry, so leave it be.
         assert!(matches!(cover_refusal(Error::VisitorDataNotFound), Error::VisitorDataNotFound));
     }
 
-    // Both bodies are trimmed captures of the live responses.
     #[test]
     fn duplicate_add_is_rejected() {
         let ok = json!({ "playlistEditResults": [{ "playlistEditVideoAddedResultData": {

@@ -1,7 +1,3 @@
-//! Cover art: downloaded in the background, cached on disk (`~/.cache/duskytunes/art`) and in
-//! memory. A view asks for a URL, and a missing one is fetched on the next tick, so covers load as
-//! they scroll into view.
-
 use iced::widget::image::Handle;
 use iced::Color;
 use iced_wgpu::pictures::Pixels;
@@ -22,15 +18,10 @@ pub fn bucket(px: f32) -> u32 {
     BUCKETS.iter().copied().find(|b| *b as f32 >= px).unwrap_or(1200)
 }
 
-/// How large the cover of the song that plays was last shown, in real pixels. The next one is fetched
-/// in this size before it is needed.
 pub static LARGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Added to a cover's address when its server has no sizes, to say what size to decode it at.
 const AT: &str = "#cover=";
 
-/// Ask Google's servers for the size we draw. Other covers are scaled down here, because a screen
-/// full of full-size covers would use far too much memory.
 pub fn thumb(url: &str, px: f32) -> String {
     if url.is_empty() {
         return String::new();
@@ -80,21 +71,18 @@ pub fn thumb(url: &str, px: f32) -> String {
     format!("{url}{AT}{b}")
 }
 
-/// A SoundCloud address without its size: `artworks-1-abc-t500x500.jpg`, or `-large.jpg`.
 fn soundcloud_size(url: &str) -> Option<(&str, &str)> {
     let (before, name) = url.rsplit_once('-').filter(|_| url.contains(".sndcdn.com/"))?;
     let (size, _) = name.split_once('.')?;
     let known = size == "large" || (size.starts_with('t') && size.contains('x'));
     known.then(|| (before, &name[size.len()..]))
 }
-/// A TIDAL address without its size, and the size: `images/1/2/3/320x320.jpg`.
 fn tidal_size(url: &str) -> Option<(&str, u32)> {
     let (before, name) = url.rsplit_once('/').filter(|_| url.contains("//resources.tidal.com/"))?;
     let (w, _) = name.strip_suffix(".jpg")?.split_once('x')?;
     Some((before, w.parse().ok()?))
 }
 
-/// Where a Spotify address says how large its picture is.
 fn spotify_size(url: &str) -> Option<usize> {
     let kinds = ["/image/ab67616d", "/image/ab676161"];
     let at = kinds.iter().find_map(|k| url.find(k).map(|i| i + k.len()))?;
@@ -143,7 +131,6 @@ fn find_s(url: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Milliseconds since the app started, never 0 (0 means "not drawn yet").
 fn now() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
@@ -167,10 +154,8 @@ pub struct Art {
     pub handle: Handle,
     pub seen: Seen,
     pub accent: Option<Color>,
-    /// Another colour of the cover, clearly different from the main one.
     pub second: Option<Color>,
     pub small: Arc<(u32, u32, Vec<u8>)>,
-    /// How dark, how bright on the whole, and how light it is, from 0 to 1.
     pub tones: [f32; 3],
 }
 
@@ -183,15 +168,12 @@ pub struct Cache {
     tries: HashMap<String, u8>,
 }
 
-/// How many covers to remember. If more than this are on screen they are all kept, otherwise they
-/// would be dropped and reloaded again and again.
 const MOST: usize = 240;
 
 impl Cache {
     pub fn get(&self, url: &str) -> Option<&Art> {
         self.ready.get(url).map(|(a, _)| a)
     }
-    /// The same cover in whatever size there is, the largest first.
     pub fn any(&self, url: &str) -> Option<&Art> {
         if url.is_empty() {
             return None;
@@ -233,8 +215,6 @@ impl Cache {
     pub fn report(&self) -> String {
         format!("{} covers, {} loaded", self.ready.len(), self.loaded)
     }
-    /// How long to wait before asking for this cover again. The internet may only have stumbled, but a
-    /// cover that is not there does not come by asking.
     pub fn again(&mut self, url: &str, why: &str) -> Option<std::time::Duration> {
         if why.starts_with("HTTP 4") || url.starts_with("file://") {
             return None;
@@ -244,7 +224,6 @@ impl Cache {
         let wait = [2, 8, 30].get(usize::from(*n) - 1)?;
         Some(std::time::Duration::from_secs(*wait))
     }
-    /// The covers that did not come, so that they are loaded now.
     pub fn retry_failed(&mut self) -> Vec<String> {
         self.tries.clear();
         let lost: Vec<String> = self.failed.drain().take(80).collect();
@@ -290,11 +269,10 @@ fn parts(key: &str) -> (&str, u32) {
 }
 
 static FRESH: Mutex<VecDeque<(PathBuf, Pixels)>> = Mutex::new(VecDeque::new());
-/// Unused covers are dropped above this many bytes. They can always be decoded again.
 const FRESH_BYTES: usize = 6 * 1024 * 1024;
 
 fn hand_over(key: &str, px: Pixels) -> Handle {
-    let mut f = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+    let mut f = FRESH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     f.push_back((PathBuf::from(key), px));
     while f.len() > 1 && f.iter().map(|(_, p)| p.2.len()).sum::<usize>() > FRESH_BYTES {
         f.pop_front();
@@ -302,7 +280,6 @@ fn hand_over(key: &str, px: Pixels) -> Handle {
     Handle::from_path(key)
 }
 
-/// Only the renderer keeps the picture itself, and it asks here for the pixels.
 pub fn hold_pictures_once() {
     iced_wgpu::pictures::source(iced_wgpu::pictures::Source {
         fresh: |key| {
@@ -312,7 +289,7 @@ pub fn hold_pictures_once() {
             if let Some(flap) = crate::ui::flaps::drawn(key) {
                 return Some(flap);
             }
-            let mut f = FRESH.lock().unwrap_or_else(|e| e.into_inner());
+            let mut f = FRESH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let at = f.iter().position(|(k, _)| k == key)?;
             f.remove(at).map(|(_, px)| px)
         },
@@ -351,7 +328,6 @@ async fn load_inner(key: &str) -> Result<Art, String> {
         .await
         .map_err(|e| e.to_string())?;
     if art.is_err() && !url.starts_with("file://") {
-        // Not a picture, so ask again next time.
         let _ = tokio::fs::remove_file(cache_path(url)).await;
     }
     art
@@ -385,7 +361,6 @@ async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     })
 }
 
-/// Cuts the black bars off a video thumbnail. A cover that is black all around is left alone.
 fn unbarred(img: image::DynamicImage) -> image::DynamicImage {
     use image::GenericImageView;
     let (w, h) = img.dimensions();
@@ -421,7 +396,6 @@ impl Art {
         let n = all.len();
         [all[n * 4 / 100], all.iter().sum::<f32>() / n as f32, all[n * 97 / 100]]
     }
-    /// How bright the brighter half of its middle is, from 0 to 1.
     pub fn glare(&self) -> f32 {
         let (w, h, px) = &*self.small;
         let (from, to) = ((h / 5 * w * 4) as usize, (h * 4 / 5 * w * 4) as usize);
@@ -471,7 +445,6 @@ fn decode(key: &str, bytes: &[u8], cap: u32) -> Result<Art, String> {
     Ok(art)
 }
 
-/// The colour there is most of, and the next one that looks different.
 fn main_colours(img: &image::RgbaImage) -> Option<(Color, Option<Color>)> {
     let mut bins = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 24];
     for p in img.pixels() {
@@ -646,7 +619,6 @@ mod tests {
         assert!(c.again("https://covers.example/b", "HTTP 404 Not Found").is_none());
         c.insert(u.into(), Err("timed out".into()));
         assert!(!c.begin(u));
-        // The internet is back.
         assert_eq!(c.retry_failed(), [u]);
         assert!(!c.begin(u), "it is on its way already");
         assert!(c.again(u, "timed out").is_some());

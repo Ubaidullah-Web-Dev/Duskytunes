@@ -1,7 +1,3 @@
-//! A split-flap board as in an old airport. Every letter is printed on two flaps, and the upper one
-//! falls over its hinge until the right letter is there. Words that cannot be taken apart, as in
-//! Urdu or Hindi, get a long flap of their own.
-
 use super::print::{self, Side};
 use super::verse::Verse;
 use crate::app::Message;
@@ -25,12 +21,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// How wide a flap is for its height.
 const SLIM: f32 = 0.63;
-/// The size of the letters on it, and where the middle of a capital is.
 const LETTER: f32 = 0.86;
 const MIDDLE: f32 = 0.4725;
-/// How long one flap falls, and how long the last one takes to lie still.
 const FALL: f32 = 0.088;
 const REST: f32 = 0.17;
 
@@ -38,25 +31,19 @@ const REST: f32 = 0.17;
 pub struct Skin {
     pub upper: Color,
     pub lower: Color,
-    /// What is seen between them.
     pub gap: Color,
     pub ink: Color,
-    /// What is sung, or stands out.
     pub hot: Color,
 }
 
 enum Says {
     Text(String),
-    /// The line of the song that is this far from the one that is sung.
     Song(Verse, i32),
 }
 #[derive(Clone, Copy)]
 enum Grid {
-    /// This high, and so many of them.
     Cells(f32, usize),
-    /// This high, as many as there is room for.
     Row(f32),
-    /// As large as possible: at most so many rows, how high all of them may be, and the highest flap.
     Fits(usize, f32, f32),
 }
 
@@ -83,7 +70,6 @@ pub fn flaps(text: impl Into<String>, skin: Skin, density: f32) -> Flaps {
         right: false,
     }
 }
-/// The line that is sung. Every word turns when its time has come.
 pub fn sung(verse: Verse, step: i32, skin: Skin, density: f32) -> Flaps {
     Flaps { says: Says::Song(verse, step), ..flaps("", skin, density) }
 }
@@ -104,29 +90,24 @@ impl Flaps {
         self.late = seconds;
         self
     }
-    /// A flap that is touched turns over once.
     pub fn plays(mut self) -> Self {
         self.plays = true;
         self
     }
-    /// All in the loud colour.
     pub fn loud(mut self, on: bool) -> Self {
         self.loud = on;
         self
     }
-    /// Ends at the right edge, as numbers do.
     pub fn right(mut self) -> Self {
         self.right = true;
         self
     }
 }
 
-/// How wide a row of so many flaps is.
 pub fn wide(tall: f32, n: usize) -> f32 {
     let (w, gap) = sizes(tall);
     n as f32 * (w + gap) - gap
 }
-/// How many fit next to each other.
 pub fn room(tall: f32, w: f32) -> usize {
     let (one, gap) = sizes(tall);
     (((w + gap + 0.5) / (one + gap)) as usize).max(1)
@@ -135,20 +116,16 @@ fn sizes(tall: f32) -> (f32, f32) {
     ((tall * SLIM).round(), (tall * 0.052).round().max(1.0))
 }
 
-/// Can be printed letter by letter.
 fn apart(s: &str) -> bool {
     !s.chars().any(|c| matches!(u32::from(c), 0x0590..=0x10ff | 0x1780..=0x18af | 0xfb1d..=0xfeff))
 }
 fn from_right(s: &str) -> bool {
     s.chars().any(|c| matches!(u32::from(c), 0x0590..=0x08ff | 0xfb1d..=0xfeff))
 }
-/// Written wide, as Chinese and Japanese are.
 fn full(c: char) -> bool {
     matches!(u32::from(c), 0x2e80..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0xff01..=0xff60)
 }
 
-/// Words in rows of `n` letters. Gives for every letter its row, its place there, and its word.
-/// Its row, its place there, and which word it belongs to.
 type Letter = (usize, usize, char, usize);
 fn set(words: &[String], n: usize) -> (Vec<Letter>, usize) {
     let (mut all, mut row, mut at) = (Vec::new(), 0, 0);
@@ -164,13 +141,11 @@ fn set(words: &[String], n: usize) -> (Vec<Letter>, usize) {
             all.push((row, at, c, i));
             at += 1;
         }
-        // The empty flap after it.
         at += 1;
     }
     let rows = all.last().map_or(1, |l| l.0 + 1);
     (all, rows)
 }
-/// More words than there is room for: the last row is filled to its end, and says that it goes on.
 fn cut(words: &[String], mut all: Vec<Letter>, (n, rows): (usize, usize)) -> Vec<Letter> {
     all.retain(|l| l.0 < rows);
     let last = rows - 1;
@@ -178,7 +153,6 @@ fn cut(words: &[String], mut all: Vec<Letter>, (n, rows): (usize, usize)) -> Vec
         Some(l) if l.0 == last => (l.1 + 1, l.3 + 1),
         l => (0, l.map_or(0, |l| l.3 + 1)),
     };
-    // One letter alone says nothing, so at least two of the next word.
     if let Some(w) = words.get(next).filter(|_| at + 4 <= n) {
         for c in w.chars().take(n - at - 2) {
             at += 1;
@@ -196,7 +170,6 @@ fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
 }
 
-/// What stands on a flap.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Sign {
     text: String,
@@ -206,20 +179,16 @@ struct Sign {
 struct Spot {
     at: Rectangle,
     sign: Sign,
-    /// Which word of the line it belongs to.
     word: Option<usize>,
-    /// So many empty ones in a row.
     many: usize,
 }
 #[derive(Default)]
 struct One {
-    /// Everything that falls past, from what was there to what comes.
     run: Vec<Sign>,
     since: Option<Instant>,
     late: f32,
 }
 impl One {
-    /// Which flap falls, and how far it is. After the last one, how long that lies there.
     fn at(&self, now: Instant) -> (usize, f32) {
         let gone = self.since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f32());
         let t = (gone - self.late).max(0.0) / FALL;
@@ -237,7 +206,6 @@ impl One {
 
 #[derive(Default)]
 struct State {
-    /// What it was laid out for.
     key: Option<(String, [u32; 4], usize)>,
     line: Option<usize>,
     grid: (usize, usize, f32, f32, f32),
@@ -246,7 +214,6 @@ struct State {
     ms: f64,
     now: Option<Instant>,
     touched: Option<usize>,
-    /// How many flaps the lines of this song need: the song, the room, and the answer.
     fit: Option<((usize, u32, u32), usize)>,
 }
 
@@ -259,7 +226,6 @@ fn chance(n: usize) -> usize {
 const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 impl Flaps {
-    /// The words, and which line of the song they are.
     fn text(&self, ms: f64) -> (Vec<String>, Option<usize>) {
         match &self.says {
             Says::Text(s) => (words(s), None),
@@ -271,7 +237,6 @@ impl Flaps {
             }
         }
     }
-    /// Letters next to each other and rows, so that every line of the song fits.
     fn columns(&self, s: &mut State, w: f32, rows: usize, tall: f32, most: f32) -> usize {
         let holds = |lines: &[Vec<String>]| {
             for n in 6..90 {
@@ -302,7 +267,6 @@ impl Flaps {
             }
         }
     }
-    /// Which words have been sung.
     fn hot(&self, line: Option<usize>, ms: f64, word: Option<usize>) -> bool {
         let Says::Song(v, step) = &self.says else { return self.loud };
         let (Some(line), Some(word)) = (line.and_then(|i| v.song.lines.get(i)), word) else {
@@ -314,10 +278,8 @@ impl Flaps {
         starts(line, word).is_some_and(|t| t <= ms)
     }
 }
-/// The words of a line, or three dots for a pause.
 fn said(line: &super::verse::Line) -> Vec<String> {
     if line.words.is_empty() {
-        // On the line, where the hinge does not cut them.
         return vec![".".to_string(); 3];
     }
     line.words
@@ -332,13 +294,11 @@ fn said(line: &super::verse::Line) -> Vec<String> {
         })
         .0
 }
-/// When a word of a line is sung.
 fn starts(line: &super::verse::Line, word: usize) -> Option<f64> {
     if line.words.is_empty() {
         let from = line.starts()?;
         return Some(from + (line.until - from).max(0.0) * (word as f64 + 0.6) / 3.0);
     }
-    // Parts of one word are on their own in some lyrics.
     let mut n = 0;
     let mut joined = false;
     for (i, w) in line.words.iter().enumerate() {
@@ -380,7 +340,6 @@ impl Widget<Message, Theme, Renderer> for Flaps {
             Grid::Row(tall) => {
                 let n = room(tall, w);
                 let gap = sizes(tall).1;
-                // They fill the row to its end.
                 (n, 1, ((w + gap) / n as f32 - gap).max(4.0), tall)
             }
             Grid::Fits(rows, all, most) => {
@@ -458,7 +417,6 @@ impl Widget<Message, Theme, Renderer> for Flaps {
             self.turn(s, *now, false);
         }
         if !b.intersects(viewport) {
-            // Nobody sees it, so it is there when somebody does.
             return;
         }
         let mut moves = false;
@@ -482,8 +440,7 @@ impl Widget<Message, Theme, Renderer> for Flaps {
                     .and_then(|i| song.lines.get(i))
                     .and_then(|l| (0..l.words.len().max(3)).find_map(|n| soon(starts(l, n))));
                 let next = song.singing(s.ms).map_or(0, |i| i + 1);
-                let turn = soon(song.lines.get(next).and_then(|l| l.starts()));
-                // It turns a moment before the line is sung.
+                let turn = soon(song.lines.get(next).and_then(super::verse::Line::starts));
                 let turn = turn.map(|t| if t - 270.0 > s.ms { t - 270.0 } else { t });
                 let next = [turn, word].into_iter().flatten().fold(f64::MAX, f64::min);
                 let wait = (next - s.ms).clamp(12.0, 1500.0) as u64;
@@ -568,7 +525,6 @@ impl Flaps {
         }
         spots
     }
-    /// Every flap that shows something else than it should begins to turn.
     fn turn(&self, s: &mut State, now: Instant, fresh: bool) {
         let n = s.grid.0.max(1);
         let (line, ms) = (s.line, s.ms);
@@ -584,11 +540,9 @@ impl Flaps {
             }
             let was = one.shows(now);
             let mut run = vec![was.clone()];
-            // Letters fall past until the right one comes. In a song there is no time for that.
             let one_letter = x.sign.text.chars().count() < 2 && was.text.chars().count() < 2;
             let more = match (song, one_letter) {
                 (true, _) | (_, false) => 0,
-                // Only a number that counts on.
                 _ if !fresh || x.sign.text.is_empty() => 1,
                 _ if was.text.chars().all(|c| c.is_ascii_digit()) && !was.text.is_empty() => 0,
                 _ => 2 + chance(i + x.sign.text.bytes().map(usize::from).sum::<usize>()) % 5,
@@ -599,7 +553,6 @@ impl Flaps {
             }
             run.push(x.sign.clone());
             let late = if song {
-                // A word turns as one.
                 if fresh {
                     0.012 * (i % n) as f32
                 } else {
@@ -627,7 +580,6 @@ impl Flaps {
         };
         let last = i + 1 >= one.run.len();
         if last && (one.since.is_none() || u >= 1.0 || one.run.len() < 2) {
-            // Most of them, in every frame: one picture is enough.
             letter(r, sign(i), Part::Whole, 0.0, 0.0);
             return;
         }
@@ -635,7 +587,6 @@ impl Flaps {
             lay(r, plate(at.size(), round, self.density), at, part, a, c);
         };
         let (was, next, a) = if last {
-            // It bounces once before it lies still.
             let v = (1.0 - u).max(0.0);
             (sign(i.saturating_sub(1)), sign(i), PI - 0.42 * (u * PI).sin() * v)
         } else {
@@ -643,7 +594,6 @@ impl Flaps {
         };
         letter(r, next, Part::Upper, 0.0, 0.0);
         letter(r, was, Part::Lower, 0.0, 0.0);
-        // Its shadow runs over the lower one ahead of it.
         let near = a.sin();
         let shade = Color { a: 0.42 * near.max(0.0) * (a / PI), ..Color::BLACK };
         plate(r, Part::Lower, 0.0, shade);
@@ -652,7 +602,6 @@ impl Flaps {
             plate(r, Part::Upper, a, mix(k.upper, Color::BLACK, dark));
             letter(r, was, Part::Upper, a, dark);
         } else {
-            // The light comes from above, so its other side is bright at first.
             let c = mix(k.lower, k.upper, 0.9 * near);
             plate(r, Part::Lower, a - PI, mix(c, Color::WHITE, 0.07 * near));
             letter(r, next, Part::Lower, a - PI, 0.12 * near);
@@ -660,7 +609,6 @@ impl Flaps {
     }
 }
 
-/// Words in one piece, each on a flap as long as it is.
 fn long(text: &[String], all: Size, (rows, tall, down, gap): (usize, f32, f32, f32)) -> Vec<Spot> {
     let size = tall * 0.56;
     let wide: Vec<f32> = text.iter().map(|w| (measured(w) * size + tall * 0.5).ceil()).collect();
@@ -685,7 +633,6 @@ fn long(text: &[String], all: Size, (rows, tall, down, gap): (usize, f32, f32, f
         ends[row] = x + long + gap;
         x += long + gap;
     }
-    // The rest of every row is empty flaps.
     for (row, from) in ends.into_iter().enumerate() {
         let left = all.width - from;
         let many = ((left + gap) / (sizes(tall).0 + gap)).round() as usize;
@@ -702,7 +649,6 @@ fn long(text: &[String], all: Size, (rows, tall, down, gap): (usize, f32, f32, f
     }
     spots
 }
-/// How wide a word is at size 1.
 fn measured(s: &str) -> f32 {
     let para = Plain::<<Renderer as text::Renderer>::Paragraph>::new(text::Text {
         content: s.to_string(),
@@ -724,7 +670,6 @@ enum Part {
     Upper,
     Lower,
 }
-/// Half of a picture, turned by this around the hinge in its middle.
 fn lay(r: &mut Renderer, pic: Handle, at: Rectangle, part: Part, a: f32, ink: Color) {
     if ink.a <= 0.003 {
         return;
@@ -732,7 +677,6 @@ fn lay(r: &mut Renderer, pic: Handle, at: Rectangle, part: Part, a: f32, ink: Co
     let (cx, cy, half) = (at.center_x(), at.center_y(), at.height / 2.0);
     let mut p = Posed::flat(Point::new(cx, cy));
     let (sin, cos) = a.sin_cos();
-    // How much nearer it is further from the hinge.
     let k = sin / (at.height * 3.4);
     p.rows = [[1.0, cx * k, cx], [0.0, cos + cy * k, cy], [0.0, k, 1.0]];
     p.tint = [ink.r, ink.g, ink.b, 1.0];
@@ -750,7 +694,6 @@ fn lay(r: &mut Renderer, pic: Handle, at: Rectangle, part: Part, a: f32, ink: Co
 
 const FLAP: &str = "duskytunes flap ";
 const PLATE: &str = "duskytunes plate ";
-/// Its size, and a letter or how round it is.
 type Key = (u32, u32, Result<char, u32>);
 fn kept(key: Key, name: impl Fn() -> String) -> Handle {
     thread_local! {
@@ -760,7 +703,6 @@ fn kept(key: Key, name: impl Fn() -> String) -> Handle {
         if let Some(h) = all.get(&key) {
             return h.clone();
         }
-        // Sizes that are no longer on the screen.
         if all.len() > 500 {
             for (_, h) in all.drain() {
                 iced_wgpu::pictures::forget(&h);
@@ -784,7 +726,6 @@ fn plate(size: Size, round: f32, density: f32) -> Handle {
     let [w, h, r] = [size.width, size.height, round].map(|v| (v * density).round() as u32);
     kept((w, h, Err(r)), || format!("{PLATE}{w} {h} {r}"))
 }
-/// The white picture that belongs to a name. The renderer asks for it, and nobody else keeps it.
 pub fn drawn(key: &Path) -> Option<Pixels> {
     let key = key.to_str()?;
     if let Some(rest) = key.strip_prefix(PLATE) {
@@ -807,7 +748,6 @@ pub fn drawn(key: &Path) -> Option<Pixels> {
         Some(c) if full(c) => tall * 0.6,
         _ => tall * LETTER,
     };
-    // Wide letters are printed narrower and not smaller, so that all stand on one line.
     let most = if whole { w as f32 } else { w as f32 * 0.9 };
     let long = measured(s) * size;
     let mut wide = w;
@@ -827,7 +767,6 @@ pub fn drawn(key: &Path) -> Option<Pixels> {
         true => all,
         false => image::imageops::resize(&all, w, h, image::imageops::FilterType::Triangle),
     };
-    // The gap between the two halves goes through the letter as well.
     let gap = (tall * 0.011).clamp(0.5, 2.4);
     let px = all.enumerate_pixels().flat_map(|(_, y, p)| {
         let off = (y as f32 + 0.5 - tall / 2.0).abs();
@@ -854,7 +793,6 @@ mod tests {
         let (all, rows) = set(&words("Let It Happen"), 9);
         assert_eq!(rows, 2);
         assert_eq!(all[5], (1, 0, 'H', 2));
-        // Longer than a row, so it goes on in the next one.
         let (all, rows) = set(&words("Supercalifragilistic"), 8);
         assert_eq!((rows, all.len()), (3, 20));
         assert!(all.iter().all(|l| l.1 < 8));
@@ -901,7 +839,6 @@ mod tests {
         let (said, blank): (Vec<Spot>, Vec<Spot>) = all.into_iter().partition(|x| x.word.is_some());
         assert_eq!(said.len(), 2);
         assert!(said[0].at.x > said[1].at.x, "it begins on the right");
-        // Empty flaps fill the rest of the row, up to the last word and not under it.
         assert_eq!((blank.len(), blank[0].at.x), (1, 0.0));
         assert!(blank[0].many > 1 && blank[0].sign.text.is_empty());
         assert!((blank[0].at.width + 3.0 - said[1].at.x).abs() < 0.01);

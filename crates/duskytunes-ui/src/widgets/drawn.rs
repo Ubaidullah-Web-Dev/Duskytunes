@@ -1,6 +1,3 @@
-//! What is drawn with a pen while you look at it: frames with their measures, technical figures, and
-//! the wheel of moods. A `Drawn` holds one picture of the shader, a few words, and maybe a cover.
-
 use super::fade::{still, Fade};
 use super::scene::{scene, waits, Kind, Scene};
 use crate::app::Message;
@@ -15,18 +12,12 @@ use std::time::{Duration, Instant};
 
 type Para = Plain<<Renderer as text::Renderer>::Paragraph>;
 
-/// How things are right now.
 #[derive(Debug, Clone, Copy)]
 pub struct Moment {
-    /// How far it is drawn.
     pub drawn: f32,
-    /// How much it is touched.
     pub hot: f32,
-    /// For how long its parts have moved, in seconds.
     pub turned: f32,
-    /// How loud it is, 0 while nothing moves.
     pub loud: f32,
-    /// How much it moves: it gathers speed, and takes a moment to stand still.
     pub pace: f32,
 }
 
@@ -35,7 +26,6 @@ pub struct Word {
     pub size: f32,
     pub font: Font,
     pub ink: Color,
-    /// Its middle: a part of the size, and pixels on top of that.
     pub at: ((f32, f32), (f32, f32)),
 }
 
@@ -47,28 +37,20 @@ pub struct Drawn<'a> {
     size: Size<Length>,
     words: Vec<Word>,
     inside: Option<(Element<'a, Message>, Point)>,
-    /// It is drawn again when this changes.
     key: u64,
     late: f32,
     lasts: f32,
-    /// What else counts as touching it.
     near: Padding,
-    /// How far its lines reach over its edge.
     room: f32,
     turns: bool,
     runs: bool,
-    /// Large enough for every frame to be seen.
     flows: bool,
-    /// As wide as these words are.
     fits: Option<(String, f32, Font)>,
     less: f32,
-    /// How far it is turned.
     tilt: Option<Box<dyn Fn(Moment) -> f32 + 'a>>,
-    /// It is rolled out from above. The colour of what is still rolled up.
     rolled: Option<Color>,
 }
 
-/// `paint` gets the moment, and how large the words are.
 pub fn drawn<'a>(kind: Kind, paint: impl Fn(Moment, &[Size]) -> Scene + 'a) -> Drawn<'a> {
     Drawn {
         paint: Box::new(paint),
@@ -108,7 +90,6 @@ impl<'a> Drawn<'a> {
         self.key = k;
         self
     }
-    /// When it begins and how long it takes, in seconds.
     pub fn when(mut self, late: f32, lasts: f32) -> Self {
         (self.late, self.lasts) = (late, lasts);
         self
@@ -121,17 +102,14 @@ impl<'a> Drawn<'a> {
         self.room = r;
         self
     }
-    /// Its parts move under the pointer, and all the time if `on`.
     pub fn turns(mut self, on: bool) -> Self {
         (self.turns, self.runs) = (true, on);
         self
     }
-    /// The same for what is large: it follows the music in every frame.
     pub fn flows(mut self, on: bool) -> Self {
         (self.turns, self.runs, self.flows) = (true, on, true);
         self
     }
-    /// The picture in it is turned by this around the middle. The scene has to do it itself.
     pub fn tilts(mut self, angle: impl Fn(Moment) -> f32 + 'a) -> Self {
         self.tilt = Some(Box::new(angle));
         self
@@ -140,7 +118,6 @@ impl<'a> Drawn<'a> {
         self.rolled = Some(back);
         self
     }
-    /// `less`: the empty room beside the letters.
     pub fn wide_like(mut self, s: String, size: f32, font: Font, less: f32) -> Self {
         self.fits = Some((s, size, font));
         self.less = less;
@@ -192,7 +169,6 @@ impl State {
     fn sizes(&self) -> Vec<Size> {
         self.set.iter().map(|w| w.2.min_bounds()).collect()
     }
-    /// How far the pen is. It asks for frames until it is done.
     fn draws(&mut self, now: Instant, late: f32, lasts: f32) -> bool {
         if still() {
             self.drawn = 1.0;
@@ -288,7 +264,6 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
                 if goes || s.rate > 0.0 {
                     let dt = s.last.map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
                     let dt = dt.min(0.1);
-                    // It gathers speed, and needs a moment to stand still.
                     let to = if goes { 1.0 } else { 0.0 };
                     s.rate += (to - s.rate) * (1.0 - (-dt * 4.0).exp());
                     if !goes && s.rate < 0.01 {
@@ -365,7 +340,6 @@ impl Widget<Message, Theme, Renderer> for Drawn<'_> {
             }
             let paint = |r: &mut Renderer| (self.paint)(now, &s.sizes()).paint(r, area);
             match self.inside.is_some().then(|| area.intersection(viewport)).flatten() {
-                // Its lines lie over the picture.
                 Some(clip) => r.with_layer(clip, paint),
                 None => paint(r),
             }
@@ -434,18 +408,14 @@ impl<'a> From<Drawn<'a>> for Element<'a, Message> {
     }
 }
 
-/// Somebody in the middle, and lines that lead to every mood around them.
 pub struct Hub {
     pub all: Vec<(String, Message)>,
     pub middle: String,
     pub size: f32,
     pub font: Font,
-    /// How far the lines reach.
     pub far: f32,
-    /// The line, the thin ones, what is touched, and the ground.
     pub inks: [Color; 4],
 }
-/// From the end of a line to its word.
 const REACH: f32 = 38.0;
 
 #[derive(Default)]
@@ -463,7 +433,6 @@ impl Hub {
     fn tall(&self) -> f32 {
         self.far * 2.32
     }
-    /// Where the words around it are, from the middle.
     fn places<'a>(&'a self, s: &'a State) -> impl Iterator<Item = Rectangle> + 'a {
         let one = std::f32::consts::TAU / self.all.len().max(1) as f32;
         s.sizes().into_iter().skip(1).enumerate().map(move |(i, size)| {

@@ -1,7 +1,3 @@
-//! Debug tool: which clients' links open the way mpv opens them.
-//!   cargo run -p innertube --example links -- <videoId>...
-//! Per client: the status of a HEAD, and of the open-ended `Range: bytes=0-` GET mpv sends.
-
 use innertube::{find_format, AudioQuality, Clients, InnerTube, Session, STREAM_FALLBACK_ORDER};
 
 async fn open(http: &reqwest::Client, url: &str, ua: Option<&str>) -> String {

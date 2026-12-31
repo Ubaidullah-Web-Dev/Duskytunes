@@ -1,5 +1,3 @@
-//! Minimal: text, space and one thin line that moves with the music.
-
 use super::*;
 use crate::face::{GROTESK, TIGHT};
 use iced::widget::column;

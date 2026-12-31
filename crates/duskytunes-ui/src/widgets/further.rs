@@ -1,6 +1,3 @@
-//! The key beside the name of a row, which opens all of it on a page of its own. Every interface
-//! has its own, and each answers the pointer in its own way.
-
 use super::fade::{Fade, QUICK};
 use super::scene::{scene, waits, Kind};
 use super::slider::Inks;
@@ -16,7 +13,6 @@ use iced::{
     Size, Theme, Vector,
 };
 
-/// What the row holds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum About {
     Things,
@@ -25,7 +21,6 @@ pub enum About {
 }
 
 struct Further<'a, M> {
-    /// The words, and the arrow after them.
     parts: [Element<'a, M>; 2],
     inks: Inks,
     msg: M,
@@ -90,7 +85,6 @@ fn words(about: About) -> &'static str {
     }
 }
 
-/// `f`: the letters it is written in, and how large.
 pub fn further<'a, M: Clone + 'a>(
     about: About,
     (font, size): (iced::Font, f32),
@@ -103,7 +97,6 @@ pub fn further<'a, M: Clone + 'a>(
     Element::new(Further { parts, inks, msg })
 }
 
-/// The arrow beside the letters.
 fn ratio() -> f32 {
     match face::now() {
         Face::Scrapbook => 0.72,
@@ -141,7 +134,6 @@ fn room() -> Padding {
     };
     Padding { top: y, bottom: y, left, right }
 }
-/// Between the words and the arrow, and what the arrow's own round ground adds to it.
 fn gap() -> (f32, f32) {
     match face::now() {
         Face::Material | Face::Glass | Face::Metro => (11.0, 6.0),
@@ -178,7 +170,6 @@ fn edge(color: Color, width: f32, radius: impl Into<Radius>) -> Border {
 }
 
 impl<M: Clone> Further<'_, M> {
-    /// The ground of it, and the colours of the words and the arrow on it.
     fn ground(
         &self,
         r: &mut Renderer,
@@ -196,14 +187,12 @@ impl<M: Clone> Further<'_, M> {
             width: wide.max(0.0),
             height: h,
         };
-        // What lies under the arrow alone.
         let disc = |grow: f32| {
             let d = b.height - 8.0 + grow;
             let m = arrow.center();
             Rectangle { x: m.x - d / 2.0, y: m.y - d / 2.0, width: d, height: d }
         };
         match face::now() {
-            // A slab with cut corners that is painted from the left.
             Face::Lithic => {
                 quad(r, b, alpha(c.ink, 0.05), edge(alpha(c.ink, 0.22), 1.0, -7.0));
                 if k > 0.0 {
@@ -212,7 +201,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [mix(alpha(c.ink, 0.78), c.on_accent, k); 2]
             }
-            // The line to the arrow gets longer.
             Face::Minimal => {
                 let y = arrow.center_y();
                 let from = arrow.x - 22.0;
@@ -221,7 +209,6 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, line, mix(alpha(c.ink, 0.6), c.accent, k), flat);
                 [mix(alpha(c.ink, 0.72), c.ink, k), mix(alpha(c.ink, 0.6), c.accent, k)]
             }
-            // The ends turn from round to square.
             Face::Material => {
                 let round = b.height / 2.0 + (12.0 - b.height / 2.0) * k;
                 quad(r, b, mix(c.paper, c.accent, 0.2 + 0.1 * k), edge(none, 0.0, round));
@@ -242,21 +229,18 @@ impl<M: Clone> Further<'_, M> {
                 };
                 r.fill_quad(q, alpha(Color::WHITE, 0.14 + 0.12 * k));
                 let d = disc(0.0);
-                // The bead grows into the whole capsule.
                 let x = d.x + (b.x + 4.0 - d.x) * k;
                 let bead = Rectangle { x, width: d.x + d.width - x, ..d };
                 quad(r, bead, alpha(Color::WHITE, 0.92), edge(none, 0.0, d.height / 2.0));
                 let dark = Color::from_rgb(0.12, 0.08, 0.2);
                 [mix(c.ink, dark, k), dark]
             }
-            // Two rules, the lower one gets thick.
             Face::Magazine => {
                 quad(r, foot(0.0, b.width, 3.0, 1.0), alpha(c.ink, 0.35), flat);
                 let thick = 3.0;
                 quad(r, foot(0.0, b.width * k, 2.0 + thick / 2.0, thick), c.accent, flat);
                 [mix(c.ink, c.accent, k); 2]
             }
-            // A key that goes down.
             Face::Arcade => {
                 let s = 4.0;
                 let dark = mix(c.accent, Color::BLACK, 0.42);
@@ -269,7 +253,6 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, light, alpha(Color::WHITE, 0.45), flat);
                 [c.on_accent; 2]
             }
-            // A caption that jumps out of the page.
             Face::Comic => {
                 let far = 3.0 + 3.0 * k - 4.0 * down;
                 let up = Vector::new(-1.5, -1.5) * (k - down);
@@ -277,7 +260,6 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, b + up, mix(c.loud, Color::WHITE, 0.3 * k), edge(c.ink, 3.0, 0.0));
                 [face::on(c.loud); 2]
             }
-            // A stroke of the brush under it, drawn when the pointer comes.
             Face::Ink => {
                 quad(r, foot(0.0, b.width, 3.0, 1.0), alpha(c.ink, 0.25 * (1.0 - k)), flat);
                 if k > 0.02 {
@@ -286,7 +268,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [c.ink, mix(alpha(c.ink, 0.7), c.accent, k)]
             }
-            // A sign with the interchange ring at its end.
             Face::Metro => {
                 quad(r, b, c.ink, edge(none, 0.0, 4.0));
                 let line = foot(0.0, b.width * k, 4.0, 4.0);
@@ -296,7 +277,6 @@ impl<M: Clone> Further<'_, M> {
                 quad(r, d, mix(c.paper, c.accent, k), edge(none, 0.0, d.width / 2.0));
                 [c.paper, mix(c.ink, c.on_accent, k)]
             }
-            // A star travels along the dotted line and leaves it drawn.
             Face::Cosmos => {
                 let y = b.y + b.height - 3.0;
                 let n = (b.width / 7.0) as usize;
@@ -317,7 +297,6 @@ impl<M: Clone> Further<'_, M> {
                 scene(Kind::Star, &[6.0, 0.0, 0.22], &[c.accent, c.accent]).paint(r, star);
                 [mix(c.ink, c.accent, 0.4 + 0.6 * k), c.accent]
             }
-            // Gone over with a marker.
             Face::Scrapbook => {
                 let line = foot(4.0, b.width - 8.0, 4.0, 1.6);
                 quad(r, line, alpha(c.ink, 0.5 * (1.0 - k)), edge(none, 0.0, 0.8));
@@ -327,14 +306,12 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [c.ink; 2]
             }
-            // A grey key.
             Face::Desktop => {
                 use crate::face::{RAISED, SUNK};
                 let lit = mix(c.paper, Color::WHITE, 0.16 * k);
                 quad(r, b, lit, edge(c.ink, 1.0, if down > 0.4 { SUNK } else { RAISED }));
                 [c.ink; 2]
             }
-            // Red, white, red: the marks along a way. The paint runs on below the words.
             Face::Summit => {
                 let g = face::alp(c.paper, c.ink, c.accent);
                 let white = if g.night { g.snow } else { Color::WHITE };
@@ -342,7 +319,6 @@ impl<M: Clone> Further<'_, M> {
                 let on = ((k - 0.35) / 0.4).clamp(0.0, 1.0);
                 [mix(c.ink, face::on(g.red), on), mix(g.red, face::on(g.red), on)]
             }
-            // The lid over the keys. It is lifted under the pointer, and they are seen below it.
             Face::Piano => {
                 let g = face::grand(c.paper, c.ink, c.accent);
                 let shade = alpha(Color::BLACK, if g.night { 0.6 } else { 0.3 });
@@ -351,7 +327,6 @@ impl<M: Clone> Further<'_, M> {
                 scene(Kind::Lid, &[k * 0.5, down, 10.0], &inks).paint(r, b.expand(10.0));
                 [mix(face::on(wood), g.brass, 0.5 * k), g.brass]
             }
-            // A sign with an arrow, which leaves to the right while its field grows over the words.
             Face::Departures => {
                 let g = face::airport(c.paper, c.ink, c.accent);
                 let shade = alpha(Color::BLACK, if g.night { 0.5 } else { 0.3 });
@@ -359,7 +334,6 @@ impl<M: Clone> Further<'_, M> {
                 scene(Kind::Arrow, &[k, down, 10.0], &inks).paint(r, b.expand(10.0));
                 [mix(g.letter, g.on_sign, k), Color::TRANSPARENT]
             }
-            // A diving board. It gives way under the pointer.
             Face::Pool => {
                 let g = face::basin(c.paper, c.ink, c.accent);
                 let board = if g.night { mix(g.white, g.deep, 0.08) } else { Color::WHITE };
@@ -368,7 +342,6 @@ impl<M: Clone> Further<'_, M> {
                 scene(Kind::Plank, &[k, down, 12.0], &inks).paint(r, b.expand(12.0));
                 [face::on(board), g.line]
             }
-            // A little card on the wall. Under the pointer a frame is put around it.
             Face::Gallery => {
                 let hall = face::hall(c.paper, c.ink, c.accent);
                 let q = renderer::Quad {
@@ -388,7 +361,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [c.ink, c.accent]
             }
-            // A bubble that metal closes around.
             Face::Mercury => {
                 let radius = b.height / 2.0;
                 quad(r, b, alpha(c.ink, 0.07 + 0.04 * k), edge(none, 0.0, radius));
@@ -399,7 +371,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [c.ink; 2]
             }
-            // A line of dots that closes under the pointer.
             Face::Dither => {
                 let area = foot(0.0, b.width, 3.0, 4.0);
                 scene(Kind::Shade, &[2.0, 0.34, 0.34, 0.0, 1.0], &[alpha(c.ink, 0.8 * (1.0 - k))])
@@ -410,7 +381,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [mix(c.ink, c.accent, k); 2]
             }
-            // A line that is measured from its middle to both ends.
             Face::Blueprint => {
                 quad(r, foot(0.0, b.width, 5.5, 1.0), alpha(c.ink, 0.5 * (1.0 - k)), flat);
                 if k > 0.002 {
@@ -419,7 +389,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [mix(c.ink, c.accent, k); 2]
             }
-            // The edge of a card. Under the pointer it is turned over to its back.
             Face::Cards => {
                 quad(r, b, alpha(c.ink, 0.05), edge(alpha(c.ink, 0.42 * (1.0 - k)), 1.0, 7.0));
                 let light = Color::from_rgb8(252, 248, 238);
@@ -439,7 +408,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [mix(c.ink, light, k); 2]
             }
-            // A leaning plate. The colour races through it from the left.
             Face::Prix => {
                 let p = |gone: f32| [10.0, 0.0, 0.0, gone];
                 let line = [alpha(c.ink, 0.07), alpha(c.ink, 0.3)];
@@ -449,7 +417,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [mix(c.ink, c.on_accent, k); 2]
             }
-            // The arrow lies on a small dial. Its marks light up all around.
             Face::Chrono => {
                 let area = disc(6.0);
                 let (marks, far) = (alpha(c.ink, 0.42), k * 1.001 - 0.001);
@@ -458,7 +425,6 @@ impl<M: Clone> Further<'_, M> {
                 scene(Kind::Bezel, &[6.0, far, 0.6, 0.0], &inks).paint(r, area);
                 [mix(c.ink, c.accent, k), mix(alpha(c.ink, 0.8), c.accent, k)]
             }
-            // The edge of a film. It runs on, and light goes through its holes.
             Face::Cinema => {
                 let pitch = 9.0;
                 let n = (b.width / pitch).floor().max(1.0);
@@ -471,7 +437,6 @@ impl<M: Clone> Further<'_, M> {
                 }
                 [mix(c.ink, c.accent, k); 2]
             }
-            // A small plaque between two diamonds, polished under the pointer.
             Face::Deco => {
                 let [light, plain, dark] = metal(c.accent);
                 let line = mix(plain, light, k);
@@ -596,7 +561,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Further<'_, M> {
         let (Some(words), Some(arrow)) = (at.next(), at.next()) else { return };
         let inks = self.ground(r, layout.bounds(), arrow.bounds(), k, down);
         let f = face::now();
-        // The caption and the key take what is on them along.
         let all = match f {
             Face::Comic => Vector::new(-1.5, -1.5) * (k - down),
             Face::Arcade => Vector::new(0.0, (2.0 * down).round() * 2.0 - 2.0),

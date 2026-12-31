@@ -1,12 +1,7 @@
-//! The statues on Home. Each is an engraving with lines and body stored apart, so it can be drawn
-//! in the wallpaper's colours at the exact size needed.
-
 use iced::widget::image::Handle;
 use iced::Color;
 use image::imageops::{resize, FilterType};
 
-/// The lines show where light falls, or with `light` where the shadows are. On the opposite
-/// background the two are swapped.
 pub struct Figure {
     pub key: &'static str,
     pub name: &'static str,
@@ -49,7 +44,6 @@ pub fn figure(choice: &str, song: &str, light: bool) -> usize {
     usize::from(light)
 }
 
-/// By itself, one for each song, every statue, the cover, and round again.
 pub fn next(now: &str, back: bool) -> &'static str {
     let mut all = vec!["", "each"];
     all.extend(FIGURES.iter().map(|f| f.key));

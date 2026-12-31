@@ -1,6 +1,3 @@
-//! The lyric card dialog: pick a few lines and save or copy them as a picture. `paint` draws the
-//! picture on a worker thread.
-
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message};
 use crate::face::{self, Face};
@@ -34,9 +31,7 @@ pub enum C {
     Save,
     Copy,
     Done(Result<String, String>),
-    /// A card about the recap that is open.
     Recap,
-    /// Which of its pages.
     Page(usize),
 }
 
@@ -44,7 +39,6 @@ pub enum C {
 pub struct Card {
     pub from: usize,
     pub n: usize,
-    /// The card keeps its own song, even when the next one starts.
     song: Value,
     lines: Vec<(usize, String)>,
     look: Option<(Face, [Color; 3])>,
@@ -53,7 +47,6 @@ pub struct Card {
     turn: u64,
     pub shown: Option<Handle>,
     done: Option<Arc<RgbaImage>>,
-    /// What the recap holds, if the card is about that and not about a song.
     recap: Option<Value>,
     page: usize,
 }
@@ -75,12 +68,9 @@ pub struct Spec {
     pub tones: [Color; 4],
     pub sky: [Color; 8],
     pub wood: (Color, Color),
-    /// The words of a recap. Its pictures come after they were loaded.
     pub sum: Option<super::sheet::Sum>,
 }
 
-/// A line next to the selection is added, one at either end is removed, and any other starts a new
-/// selection.
 fn choose(from: usize, n: usize, hit: usize) -> (usize, usize) {
     let end = from + n;
     if n > 0 && hit + 1 == from && n < MOST {
@@ -98,7 +88,7 @@ fn choose(from: usize, n: usize, hit: usize) -> (usize, usize) {
 
 impl App {
     pub fn card_lines(&self) -> Vec<(usize, String)> {
-        let all = self.lyrics.song.lines.iter().map(|l| l.text()).enumerate();
+        let all = self.lyrics.song.lines.iter().map(super::verse::Line::text).enumerate();
         all.filter(|(_, t)| !t.is_empty()).collect()
     }
 
@@ -125,7 +115,6 @@ impl App {
                 self.dialog = Some(Dialog::Card);
             }
             C::Line(i) => {
-                // Only count lines with words, so an empty line does not split the selection.
                 let at: Vec<usize> = self.card.lines.iter().map(|l| l.0).collect();
                 let place = |i: usize| at.iter().position(|a| *a == i);
                 let (Some(from), Some(hit)) = (place(self.card.from), place(i)) else {
@@ -265,7 +254,6 @@ fn png(img: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
-/// The Pictures folder, whatever it is called in the user's language.
 fn pictures() -> PathBuf {
     let dirs = std::fs::read_to_string(theme::config_home().join("user-dirs.dirs"));
     let own = dirs.ok().and_then(|t| {
@@ -307,7 +295,6 @@ async fn copied(img: Arc<RgbaImage>) -> Result<String, String> {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(&bytes).await;
         }
-        // wl-copy keeps running in the background to hand the picture over when it is pasted.
         if child.wait().await.is_ok_and(|s| s.success()) {
             return Ok("Card copied".into());
         }
@@ -361,7 +348,6 @@ fn set(
     (b, tall, wide)
 }
 
-/// The sun, the statue in front of it and the carved frame.
 pub fn ground(s: &Spec) -> Option<RgbaImage> {
     let (w, h) = s.size;
     let (wf, hf) = (w as f32, h as f32);
@@ -641,7 +627,7 @@ mod tests {
         }
         let spec = |lines: &[&str], light: bool, size| Spec {
             size,
-            lines: lines.iter().map(|s| s.to_string()).collect(),
+            lines: lines.iter().map(std::string::ToString::to_string).collect(),
             title: "A song with a rather long name that goes on".into(),
             artists: "Somebody".into(),
             cover: Some((60, 40, [0u8, 255, 0, 255].repeat(2400))),

@@ -1,6 +1,3 @@
-//! Play history, shortcuts and favourite artists. The daemon only stores this as JSON, the window
-//! does the rest.
-
 use crate::app::text;
 use serde_json::{json, Map, Value};
 
@@ -14,7 +11,6 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Repairs old or broken data. Only what cannot be read is lost.
 pub fn hydrate(raw: &Value) -> Value {
     let mut v = raw.as_object().cloned().unwrap_or_default();
     for k in ["picks", "saved", "pins", "dismissedSeeds"] {
@@ -27,7 +23,6 @@ pub fn hydrate(raw: &Value) -> Value {
             v.insert(k.into(), json!({}));
         }
     }
-    // `manual: false` marks tiles that an old version added on its own.
     if let Some(p) = v.get_mut("picks").and_then(Value::as_array_mut) {
         p.retain(|t| {
             t.get("id").is_some_and(Value::is_string) && t.get("manual") != Some(&json!(false))
@@ -49,8 +44,6 @@ fn num(v: &Value, k: &str) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
-/// Keeps the top hundred, and always the new one. Otherwise a new artist could never get into a
-/// full list.
 fn cap(m: &mut Map<String, Value>, by: &str, new: &str) {
     if m.len() > MAX_KEPT {
         let mut all: Vec<(String, f64)> = m
@@ -124,7 +117,6 @@ pub fn touch_pick(p: &mut Value, id: &str, now: u64) -> bool {
     true
 }
 
-/// False if it was already a shortcut. A full grid drops the one unused for longest.
 pub fn add_pick(p: &mut Value, item: &Value, now: u64) -> bool {
     if touch_pick(p, text(item, "id"), now) {
         return false;
@@ -153,7 +145,6 @@ pub fn remove_pick(p: &mut Value, id: &str) {
     }
 }
 
-/// After signing out, remove what only that account could open. Songs stay.
 pub fn forget(p: &mut Value, spotify: bool) {
     if let Some(r) = map(p, "recent") {
         r.retain(|id, v| {

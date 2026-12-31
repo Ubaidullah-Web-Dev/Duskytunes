@@ -1,17 +1,3 @@
-//! Pure mapping from the TIDAL provider's models ([`duskytunes_tidal`]) to the YouTube-shaped browse
-//! JSON the client already renders, the TIDAL twin of [`crate::soundcloud_bridge`]. The daemon
-//! calls these when the selected provider is TIDAL (browsing) or an id carries a `tidal:` prefix.
-//!
-//! Ids are `tidal:track:<num>` / `tidal:artist:<num>` / `tidal:album:<num>` and, because TIDAL keys
-//! playlists by uuid rather than a number, `tidal:playlist:<uuid>`. The crate speaks bare ids, so
-//! these functions add the prefix on the way out and the daemon strips it on the way back in.
-//!
-//! The artist page reuses the YouTube [`ArtistPage`] rather than inventing a TIDAL superset the way
-//! SoundCloud needed to: TIDAL's artist view carries nothing the shared shape cannot hold, and every
-//! extra page kind buys a branch in the client.
-//!
-//! These are pure: no network, no `AppState`, no async.
-
 use duskytunes_tidal::{Album, Artist, Playlist, SearchResults as TdResults, Track};
 use innertube::models::browse::ArtistCarousel;
 use innertube::models::metadata::ArtistRun;
@@ -22,17 +8,12 @@ const ARTIST: &str = "tidal:artist:";
 const ALBUM: &str = "tidal:album:";
 const PLAYLIST: &str = "tidal:playlist:";
 
-/// Card artwork, and the larger size a page header wants.
 // TIDAL has other sizes for artists and playlists than for albums, and refuses the rest. All of
 // them have 750. The window asks for a smaller one where that is enough.
 const CARD_ART: u32 = 750;
 const ALBUM_ART: u32 = 1280;
 const PLAYLIST_ART: u32 = 1080;
 
-// --- tracks ----------------------------------------------------------------------------------
-
-/// A TIDAL [`Track`] as a queue/playlist [`SongItem`]. `rating` stays `None`: favourites live in
-/// TIDAL's own collection rather than in a per-track like the client's control writes to.
 pub fn track_to_song(track: &Track) -> SongItem {
     SongItem {
         video_id: format!("{TRACK}{}", track.id),
@@ -61,7 +42,6 @@ pub fn track_to_song(track: &Track) -> SongItem {
     }
 }
 
-/// A TIDAL [`Track`] as a `song` [`BrowseItem`] (a home/search card).
 pub fn track_to_card(track: &Track) -> BrowseItem {
     BrowseItem {
         kind: "song",
@@ -77,8 +57,6 @@ pub fn track_to_card(track: &Track) -> BrowseItem {
         explicit: false,
     }
 }
-
-// --- cards -----------------------------------------------------------------------------------
 
 pub fn artist_to_card(artist: &Artist) -> BrowseItem {
     BrowseItem {
@@ -128,9 +106,6 @@ pub fn playlist_to_card(pl: &Playlist) -> BrowseItem {
     }
 }
 
-// --- pages -----------------------------------------------------------------------------------
-
-/// A TIDAL album with its tracks as the album page.
 pub fn album_page(album: &Album, tracks: &[Track]) -> AlbumPage {
     let count = tracks.len().max(album.track_count.unwrap_or(0) as usize) as u64;
     AlbumPage {
@@ -156,7 +131,6 @@ pub fn album_page(album: &Album, tracks: &[Track]) -> AlbumPage {
     }
 }
 
-/// A TIDAL playlist with its tracks as the playlist page.
 pub fn playlist_page(pl: &Playlist, tracks: &[Track]) -> PlaylistPage {
     PlaylistPage {
         title: Some(pl.title.clone()),
@@ -173,7 +147,6 @@ pub fn playlist_page(pl: &Playlist, tracks: &[Track]) -> PlaylistPage {
     }
 }
 
-/// A TIDAL artist page: the top tracks shelf plus one carousel of albums.
 pub fn artist_page(artist: &Artist, top: &[Track], albums: &[Album]) -> innertube::ArtistPage {
     let sections = if albums.is_empty() {
         Vec::new()
@@ -200,9 +173,6 @@ pub fn artist_page(artist: &Artist, top: &[Track], albums: &[Album]) -> innertub
     }
 }
 
-// --- search ----------------------------------------------------------------------------------
-
-/// TIDAL [`TdResults`] as the `search_all` payload. TIDAL names no top result, so `top` is empty.
 pub fn search_all(results: &TdResults) -> SearchResults {
     SearchResults {
         top: Vec::new(),
@@ -214,7 +184,6 @@ pub fn search_all(results: &TdResults) -> SearchResults {
     }
 }
 
-/// One `search_cards` category (`songs`|`albums`|`artists`|`playlists`) as a flat card list.
 pub fn search_cards(results: &TdResults, category: &str) -> Vec<BrowseItem> {
     match category {
         "songs" => results.tracks.items.iter().map(track_to_card).collect(),
@@ -225,15 +194,10 @@ pub fn search_cards(results: &TdResults, category: &str) -> Vec<BrowseItem> {
     }
 }
 
-/// The `search_page` items: the track hits as song rows.
 pub fn search_songs(results: &TdResults) -> Vec<SongItem> {
     results.tracks.items.iter().map(track_to_song).collect()
 }
 
-// --- home ------------------------------------------------------------------------------------
-
-/// The signed-in account's own shelves. TIDAL has no guest catalogue, so this is the whole of
-/// Home; an empty list drops its shelf rather than rendering a blank row.
 pub fn library_sections(
     tracks: &[Track],
     albums: &[Album],
@@ -257,8 +221,6 @@ pub fn library_sections(
     sections
 }
 
-// --- helpers ---------------------------------------------------------------------------------
-
 fn card_section(title: String, items: Vec<BrowseItem>) -> Section {
     Section { title, title_is_artist: false, items, more_browse_id: None, more_params: None }
 }
@@ -275,7 +237,6 @@ fn artist_line(artists: &[Artist]) -> String {
     artists.iter().map(|a| a.name.as_str()).filter(|n| !n.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
-/// "Album · 2019", or just "Album" when TIDAL names no release date.
 fn album_line(album: &Album) -> String {
     match album.release_date.as_deref().and_then(|d| d.get(..4)) {
         Some(year) if !year.is_empty() => format!("Album · {year}"),
@@ -287,7 +248,6 @@ fn track_count_line(n: u64) -> String {
     format!("{n} track{}", if n == 1 { "" } else { "s" })
 }
 
-/// TIDAL reports seconds; the client wants "m:ss", or "h:mm:ss" past an hour.
 fn fmt_duration(seconds: u32) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, (seconds % 3600) / 60, seconds % 60);
     if hours > 0 {

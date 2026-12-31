@@ -1,6 +1,3 @@
-//! Mercury: liquid metal on quiet paper. It holds the cover, it is the song, and it gathers wherever
-//! something is touched.
-
 use super::*;
 use crate::face::{metal, CHROME, CHROME_LIGHT, SHADE};
 use crate::widgets::drawn::{drawn, Moment};
@@ -8,9 +5,7 @@ use crate::widgets::scene::{scene, Kind as Pic};
 use iced::widget::column;
 use iced::{Padding, Point, Size};
 
-/// How round the corners of covers are.
 const ROUND: f32 = 26.0;
-/// How much room the ring needs around its cover, in radii of the cover.
 const WIDE: f32 = 4.0;
 const HIGH: f32 = 3.36;
 
@@ -32,7 +27,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     let size = if slim(app) { 23.0 } else { 30.0 };
     label(s).font(CHROME_LIGHT).size(size).line_height(1.15).color(app.look.p.ink).fill().into()
 }
-/// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
     let (chars, word) = letters(s, 0.77);
     (1..=lines.max(1))
@@ -49,10 +43,6 @@ fn name<'a>(app: &App, s: &str, size: f32, lines: f32) -> El<'a> {
     container(words).padding(pad(0.0, 0.0, 0.0, -size * 0.04)).into()
 }
 
-// ---- what is made of metal ----
-
-/// The cover of the song in a ring of metal. A video gets a frame of it instead.
-/// `size`: the room for all of it.
 pub fn ringed<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> El<'a> {
     let l = &app.look;
     let [dark, bright] = metal(l.accent);
@@ -82,7 +72,6 @@ pub fn ringed<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32))
     };
     container(inside).center_x(w).center_y(h).into()
 }
-/// A cover that metal closes around while it is pointed at. `least`: how much of it is there anyway.
 fn rimmed<'a>(l: &Look, pic: El<'a>, px: f32, round: f32, near: Padding, least: f32) -> El<'a> {
     let inks = metal(l.accent);
     let room = (px * 0.045).clamp(5.0, 14.0);
@@ -102,14 +91,12 @@ fn shape<'a>(l: &Look, n: usize, px: f32, near: Padding, late: f32) -> El<'a> {
     };
     drawn(Pic::Blob, paint).size(px, px).near(near).turns(false).when(late, 0.8).into()
 }
-/// A small piece of metal for dialogs, notes and choices.
 pub fn drop<'a>(l: &Look, n: usize, size: f32) -> El<'a> {
     let [dark, bright] = metal(l.accent);
     scene(Pic::Blob, &[n as f32, 0.0, 0.0, 1.0, 0.0], &[dark, bright]).size(size, size).into()
 }
 pub fn rail(l: &Look) -> (Rail, [Color; 3]) {
     let [dark, bright] = metal(l.accent);
-    // By day it would be as light as the page.
     let bright = if l.paper_dark() { bright } else { mix(bright, l.accent, 0.34) };
     (Rail::Stream, [dark, bright, alpha(Color::BLACK, shade(l) * 0.8)])
 }
@@ -117,12 +104,9 @@ fn stream(app: &App, h: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     stream(app, h.min(48.0))
 }
-
-// ---- pages ----
 
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
@@ -144,7 +128,6 @@ pub fn nav(app: &App) -> El<'_> {
         let c = if on { l.p.ink } else { quiet(app) };
         let word = label(name).font(SHADE).size(if small { 16.0 } else { 17.5 });
         let word = link(word, c, l.p.ink, go(app, page));
-        // A drop runs along below it and draws a line of metal behind it.
         let paint = move |m: Moment, _: &[Size]| {
             let k = 1.0 - (1.0 - m.drawn).powi(3);
             let p = [3.0, 3.0 + 26.0 * k, 5.0 * m.drawn.min(0.2) * 5.0, 2.0];
@@ -163,7 +146,6 @@ pub fn nav(app: &App) -> El<'_> {
     container(r).padding([0.0, edge]).height(top()).width(Fill).align_y(Center).into()
 }
 
-/// The song flows along the whole upper edge of the player.
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = (app.size.width, side(app.size.width));
@@ -255,9 +237,7 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
             .padding(pad(0.0, edge, 0.0, edge));
         return column![nav(app), to_stage(pic, open), words].into();
     }
-    // The next row should be seen below it.
     let high = if room >= 640.0 { (room - 92.0).min(860.0) } else { room };
-    // The ring may reach up beside the names of the pages, there is nothing on that side.
     let pic_w = (w * 0.5).round();
     let pic_h = high - top() * 0.72;
     let pic = ringed(app, spot::FRONT, &t.art, (pic_w, pic_h));
@@ -314,7 +294,6 @@ fn covers<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let cards = all.iter().take(some).map(|it| card(app, it, cell, 0.0));
     table(cards.collect(), n, cell, gap, 30.0)
 }
-/// One large playlist in metal, and small ones beside it that end where it ends.
 fn poured<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let (gap, low, words) = (26.0, 26.0, 56.0);
     let most = match w {
@@ -328,7 +307,6 @@ fn poured<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         return covers(app, all, w);
     }
     let k = n as f32;
-    // Two small ones with their words are as high as the large one with its own.
     let less = (low + words) / 2.0;
     let large = ((w + k * (less - gap)) / (1.0 + k / 2.0)).min(620.0).floor();
     let little = (large / 2.0 - less).floor();
@@ -337,7 +315,6 @@ fn poured<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         .spacing(gap)
         .into()
 }
-/// Everybody hangs on one string of metal.
 fn strung<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let n = columns(w, 142.0, 14.0, 8).0.min(all.len().max(1));
@@ -367,7 +344,6 @@ fn strung<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     container(one).center_x(Fill).into()
 }
 
-/// One song: its number, a round cover, its name, who made it, and how long it is.
 fn song<'a>(app: &App, t: &Track, n: Option<usize>, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let ink = if plays { l.accent } else { l.p.ink };
@@ -418,7 +394,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     row![part(0, half)].push((half < n).then(|| part(half, n))).spacing(gap).into()
 }
 
-/// Every mood is another shape that metal takes.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 18.0;
@@ -438,7 +413,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 26.0)
 }
-/// The moods as words, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -498,7 +472,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let (full, edge) = wide(app);
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.27).clamp(240.0, 400.0).round();
-    // The keys below must be there without scrolling.
     let px = left_w.min(room - 260.0).round();
     let pic = (px >= 90.0).then(|| {
         let round = ROUND.min(px * 0.16);
@@ -542,7 +515,6 @@ pub fn search(app: &App) -> El<'_> {
     let size = (w * 0.044).clamp(24.0, 56.0);
     let [dark, bright] = metal(l.accent);
     let long = w.min(1600.0);
-    // What is typed lets the metal below it run further.
     let typed = app.search.query.chars().count() as f32;
     let far = (typed * size * 0.62 + size).min(long - 24.0);
     let paint = move |m: Moment, _: &[Size]| {
@@ -656,7 +628,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let all = row![words, container(pic).height(Fill).align_y(Center)].spacing(24);
     container(column![tools.height(44), all]).padding([0.0, edge]).height(Fill).into()
 }
-/// The tones of the letters that are sung: dark metal on bright paper, and the other way around.
 fn poured_voice(l: &Look) -> Voice {
     let [dark, bright] = metal(l.accent);
     if l.paper_dark() {
@@ -729,7 +700,6 @@ pub fn player(app: &App) -> El<'_> {
             .spacing(if low { 6 } else { 14 });
         return column![nav(app), to_stage(pic, open), all].into();
     }
-    // The ring stands in the middle, and the song flows through below it from edge to edge.
     let long = if low { 44.0 } else { 62.0 };
     let foot = if low { 84.0 } else { 128.0 };
     let high = h - long - 22.0 - foot;
@@ -814,7 +784,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         all = all.push(grip(names(w, 32.0, true)));
         Some(grip(ringed(app, spot::MINI, &t.art, (s.width, high))))
     } else {
-        // Too low for the ring, so the cover stands beside the name.
         let px = 56.0;
         let pic = bare_cover(app, spot::MINI, &t.art, px, px / 2.0);
         let head = row![pic, names(w - px - 60.0, 24.0, false)].spacing(14).align_y(Center);
@@ -831,7 +800,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let all = column![].push(head).push(all.height(Fill).align_y(iced::Bottom));
     stack![all, open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 22.0
@@ -843,7 +811,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height * 1.1).min(s.width - 250.0).max(100.0).round()
 }
 
-/// The next song runs out from the player and breaks into drops.
 pub fn splashes(app: &App, song: &str) -> flourish::Flourish {
     let up = if app.stage && app.poster { app.size.height * 0.56 } else { foot() * 0.42 };
     flourish::splashes(song, up, metal(app.look.accent))

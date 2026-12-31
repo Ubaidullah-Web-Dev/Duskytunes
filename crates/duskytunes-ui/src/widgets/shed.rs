@@ -1,6 +1,3 @@
-//! The transition when the interface, skin or colours change. A picture of the old look is pulled
-//! away from where you clicked (`shed.wgsl`). It takes a few megabytes, only while it runs.
-
 use super::film::Press;
 use crate::face::Face;
 use iced::advanced::layout::{self, Layout};
@@ -15,7 +12,6 @@ use std::time::{Duration, Instant};
 
 const LASTS: Duration = Duration::from_millis(820);
 
-/// The picture is handed to the graphics card once and not kept here.
 #[derive(Debug, Clone)]
 pub struct Shot {
     bytes: Arc<Mutex<Option<window::Screenshot>>>,
@@ -169,7 +165,7 @@ impl Primitive for Old {
                 table.old = Some((texture, skin));
             }
         }
-        let k = viewport.scale_factor() as f32;
+        let k = viewport.scale_factor();
         let mut n = vec![bounds.x * k, bounds.y * k, bounds.width * k, bounds.height * k];
         n.extend(self.numbers);
         n.extend([k, 0.0, 0.0, 0.0]);

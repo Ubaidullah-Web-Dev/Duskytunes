@@ -1,5 +1,3 @@
-//! `/player` request + response models and audio format selection. player model.
-
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::context::Context;
@@ -20,17 +18,12 @@ fn deserialize_i64_lenient<'de, D: Deserializer<'de>>(deserializer: D) -> Result
     }
 }
 
-/// Option variant — `expiresInSeconds` comes back as the string `"21540"` on every client.
 fn deserialize_opt_i64_lenient<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<i64>, D::Error> {
     deserialize_i64_lenient(deserializer).map(Some)
 }
 
-/// `/player` request body. player model.
-///
-/// `playbackContext` and `serviceIntegrityDimensions` are optional because not every client
-/// or playback path needs STS/cipher and PoToken metadata.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerBody {
@@ -90,7 +83,6 @@ impl PlayabilityStatus {
     pub fn is_ok(&self) -> bool {
         self.status == "OK"
     }
-    /// Age/login gate; the orchestrator may retry with an authenticated client.
     pub fn is_age_gated(&self) -> bool {
         matches!(
             self.status.as_str(),
@@ -101,9 +93,7 @@ impl PlayabilityStatus {
         )
     }
     /// YouTube's anti-bot gate: a `LOGIN_REQUIRED` whose reason asks the (anonymous) client to
-    /// prove it isn't a bot. Distinct from a genuine age/login gate — it is answered by carrying a
-    /// valid `visitorData` (or signing in), not by the WEB_CREATOR retry, so the orchestrator
-    /// treats it as "our session identity is missing/stale" and re-bootstraps it.
+    /// prove it isn't a bot.
     pub fn is_bot_gate(&self) -> bool {
         self.status == "LOGIN_REQUIRED"
             && self.reason.as_deref().is_some_and(|r| {
@@ -144,18 +134,15 @@ pub struct StreamingData {
 #[serde(rename_all = "camelCase")]
 pub struct Format {
     pub itag: i32,
-    /// Direct URL, or `None` when `signature_cipher` must be deciphered.
     #[serde(default)]
     pub url: Option<String>,
     pub mime_type: String,
     #[serde(default, deserialize_with = "deserialize_i64_lenient")]
     pub bitrate: i64,
-    /// `None` for audio-only formats → used to detect audio.
     #[serde(default)]
     pub width: Option<i32>,
     #[serde(default)]
     pub height: Option<i32>,
-    /// Video formats only. Used to prefer 30fps over the 60fps twin at the same height.
     #[serde(default)]
     pub fps: Option<i32>,
     #[serde(default)]
@@ -174,7 +161,6 @@ pub struct Format {
     pub cipher: Option<String>,
     #[serde(default)]
     pub audio_track: Option<AudioTrack>,
-    /// The twin of a format with its loud and quiet parts evened out ("stable volume").
     #[serde(default)]
     pub is_drc: bool,
 }
@@ -187,23 +173,18 @@ pub struct AudioTrack {
 }
 
 impl Format {
-    /// Audio-only formats have no width. player model.
     pub fn is_audio(&self) -> bool {
         self.width.is_none()
     }
-    /// Not an auto-dubbed foreign-language track. player model.
     pub fn is_original(&self) -> bool {
         self.audio_track.as_ref().and_then(|t| t.is_auto_dubbed).is_none()
     }
-    /// Direct, playable URL with no cipher required (present on the non-web fallback clients).
     pub fn direct_url(&self) -> Option<&str> {
         if self.signature_cipher.is_some() || self.cipher.is_some() {
             return None;
         }
         self.url.as_deref()
     }
-    /// The raw `signatureCipher` (or legacy `cipher`) query string, when the format is ciphered.
-    /// The orchestrator hands this to the cipher helper to deobfuscate.
     pub fn cipher_string(&self) -> Option<&str> {
         self.signature_cipher.as_deref().or(self.cipher.as_deref())
     }
@@ -228,12 +209,9 @@ impl Format {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioQuality {
-    /// The best there is, also where that is YouTube Premium's 256 kbps.
     Max,
-    /// The best of the ordinary ones, up to about 160 kbps.
     High,
     Low,
-    /// Desktop has no metered-network concept → the same as MAX (desktop policy).
     Auto,
 }
 
@@ -244,7 +222,6 @@ pub fn find_format(data: &StreamingData, quality: AudioQuality) -> Option<&Forma
     if audio.is_empty() {
         return None;
     }
-    // The untouched master before its evened-out twin.
     let full: Vec<&Format> = audio.iter().copied().filter(|f| !f.is_drc).collect();
     let mut audio = if full.is_empty() { audio } else { full };
     if quality == AudioQuality::High && audio.iter().any(|f| f.quality_rank() < 3) {
@@ -263,7 +240,6 @@ pub fn find_format(data: &StreamingData, quality: AudioQuality) -> Option<&Forma
         AudioQuality::Low => {
             let capped: Vec<&&Format> = audio.iter().filter(|f| f.bitrate <= 128_000).collect();
             let pool = if capped.is_empty() { audio.iter().collect() } else { capped };
-            // Prefer original (non-dubbed), then highest bitrate under the cap.
             pool.into_iter()
                 .max_by(|a, b| {
                     a.is_original().cmp(&b.is_original()).then(a.bitrate.cmp(&b.bitrate))
@@ -273,11 +249,6 @@ pub fn find_format(data: &StreamingData, quality: AudioQuality) -> Option<&Forma
     }
 }
 
-/// Best VP9 video-only format at or below `max_height`, for the player view's music-video mode.
-///
-/// Video-only: the audio still comes from mpv, which is playing the same videoId. VP9 rather than
-/// MP4 because a stock Fedora only ships openh264 (constrained baseline) and YouTube's 720p/1080p
-/// MP4 is High profile, so itag 137 would fail for those users. player model.
 pub fn find_video_format(data: &StreamingData, max_height: i32) -> Option<&Format> {
     data.adaptive_formats
         .iter()
@@ -286,7 +257,6 @@ pub fn find_video_format(data: &StreamingData, max_height: i32) -> Option<&Forma
                 && f.mime_type.contains("vp9")
                 && f.height.is_some_and(|h| h <= max_height)
         })
-        // Biggest picture that fits, then the smoother of a 30/60fps pair, then the better encode.
         .max_by(|a, b| {
             a.height
                 .cmp(&b.height)
@@ -313,10 +283,7 @@ pub struct VideoDetails {
 
 impl VideoDetails {
     /// Whether this videoId is a video upload rather than the audio track YouTube generates for a
-    /// release, from YouTube's own `musicVideoType`. `None` when the response didn't say, which is
-    /// every non-Music client: only WEB_REMIX carries the field, so a fallback client's answer
-    /// must not be read as "not a video". Authoritative for the player view's music-video mode,
-    /// where the queue row's flag is only as good as the parse that built it.
+    /// release, from YouTube's own `musicVideoType`.
     pub fn is_music_video(&self) -> Option<bool> {
         Some(super::metadata::is_video_type(self.music_video_type.as_deref()?))
     }
@@ -341,8 +308,6 @@ pub struct Thumbnail {
 mod tests {
     use super::*;
 
-    /// Regression: YouTube sends `expiresInSeconds` as a STRING ("21540") on every client.
-    /// Parsing it as i64 rejected the whole response and exhausted all direct clients.
     #[test]
     fn streaming_data_string_expiry_parses() {
         let json = r#"{
@@ -393,7 +358,6 @@ mod tests {
             (pick(free.clone(), AudioQuality::High), pick(paid.clone(), AudioQuality::High)),
             (251, 251)
         );
-        // Only the evened-out one left: better than silence.
         assert_eq!(pick(vec![free[2].clone()], AudioQuality::Max), 2511);
     }
 
@@ -416,12 +380,11 @@ mod tests {
             ] }
         }"#;
         let sd = serde_json::from_str::<PlayerResponse>(json).unwrap().streaming_data.unwrap();
-        assert_eq!(find_video_format(&sd, 720).unwrap().itag, 302); // 720p60 over the 720p24
+        assert_eq!(find_video_format(&sd, 720).unwrap().itag, 302);
         assert_eq!(find_video_format(&sd, 480).unwrap().itag, 244);
-        assert_eq!(find_video_format(&sd, 2160).unwrap().itag, 248); // never the AV1/H.264 1080p
+        assert_eq!(find_video_format(&sd, 2160).unwrap().itag, 248);
     }
 
-    /// Audio-only response (the ordinary case for a song): no video, so the view keeps the artwork.
     #[test]
     fn find_video_format_none_without_vp9() {
         let json = r#"{
@@ -435,8 +398,6 @@ mod tests {
         assert!(find_video_format(&sd, 720).is_none());
     }
 
-    /// The player view's video mode believes this over the queue row's flag, so ATV must classify
-    /// as audio and a response without the field must stay undecided rather than answer "audio".
     #[test]
     fn music_video_type_classifies_the_track() {
         let details = |kind: &str| {
@@ -461,8 +422,6 @@ mod tests {
         assert_eq!(bare.is_music_video(), None);
     }
 
-    /// The bot gate must be told from a genuine login/age gate: only the former is answered by
-    /// a fresh visitorData, and the orchestrator re-bootstraps the session on it.
     #[test]
     fn bot_gate_is_the_login_required_why_not_a_bot() {
         let gate = |status: &str, reason: Option<&str>| PlayabilityStatus {
@@ -472,7 +431,6 @@ mod tests {
         assert!(gate("LOGIN_REQUIRED", Some("Sign in to confirm you're not a bot")).is_bot_gate());
         assert!(gate("LOGIN_REQUIRED", Some("Please sign in to confirm you're not a bot"))
             .is_bot_gate());
-        // A real login/age gate: nothing to do with visitorData.
         assert!(!gate("LOGIN_REQUIRED", Some("This video is unavailable")).is_bot_gate());
         assert!(!gate("LOGIN_REQUIRED", None).is_bot_gate());
         assert!(!gate("UNPLAYABLE", Some("Sign in to confirm you're not a bot")).is_bot_gate());

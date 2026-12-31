@@ -1,5 +1,3 @@
-//! What the pages show without internet: what is on this computer.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -13,7 +11,6 @@ use crate::methods;
 
 const SHELF: usize = 24;
 
-/// The answer to `method` while offline. `None` for everything that works as always.
 pub fn answer(
     st: &Arc<AppState>,
     method: &str,
@@ -55,7 +52,6 @@ pub fn answer(
     }
 }
 
-/// The downloaded songs and those from the music folders.
 fn here(st: &Arc<AppState>) -> Vec<SongItem> {
     let mut all = st.saved.songs();
     all.extend(st.db.local_tracks(None).iter().map(local::to_song));
@@ -94,7 +90,6 @@ fn home(st: &Arc<AppState>) -> HomePage {
     HomePage { chips: Vec::new(), sections, continuation: None }
 }
 
-/// The artists with the most saved songs.
 fn artists(saved: &[SongItem]) -> Vec<(String, Vec<SongItem>)> {
     let mut by: HashMap<&str, Vec<SongItem>> = HashMap::new();
     for song in saved {

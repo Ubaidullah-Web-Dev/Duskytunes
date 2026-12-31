@@ -18,7 +18,6 @@ use crate::{collection, profiles, wire};
 const TRACK_PREFIX: &str = "spotify:track:";
 const PLAYLIST_PREFIX: &str = "spotify:playlist:";
 const ROOTLIST_LIMIT: usize = 10000;
-const COVER_SLACK: usize = 4;
 const MODIFIED_LIMIT: usize = 300;
 
 pub async fn create(session: &Session, name: &str) -> Result<String> {
@@ -64,13 +63,6 @@ pub async fn delete(session: &Session, playlist_id: &str) -> Result<()> {
 
     let body = changes(None, delete_op());
     edit(session, playlist_id, &body).await.context("cannot delete the playlist")?;
-    Ok(())
-}
-
-pub async fn remove_from_library(session: &Session, playlist_id: &str) -> Result<()> {
-    drop_from_rootlist(session, playlist_id)
-        .await
-        .context("cannot remove the playlist from the library")?;
     Ok(())
 }
 
@@ -205,27 +197,6 @@ pub async fn playlist_tracks(session: &Session, playlist_id: &str) -> Result<Vec
     tracks_from(session, &content).await
 }
 
-pub async fn covers(session: &Session, playlist_id: &str, wanted: usize) -> Result<Vec<String>> {
-    let content = snapshot(session, playlist_id).await?;
-    let uris: Vec<String> = content
-        .contents
-        .items
-        .iter()
-        .map(|item| item.uri())
-        .filter(|uri| uri.starts_with(TRACK_PREFIX))
-        .take(wanted * COVER_SLACK)
-        .map(str::to_owned)
-        .collect();
-    if uris.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let known = collection::metadata(session, &uris).await?;
-    let tracks: Vec<Track> = uris.iter().filter_map(|uri| known.get(uri).cloned()).collect();
-
-    Ok(crate::distinct_covers(&tracks, wanted))
-}
-
 async fn tracks_from(session: &Session, content: &SelectedListContent) -> Result<Vec<Track>> {
     let added: Vec<(String, Option<i64>, Option<String>)> = content
         .contents
@@ -292,7 +263,7 @@ async fn stamp(session: &Session, playlist_id: &str) -> Option<i64> {
         .request(&Method::GET, &endpoint, None, None)
         .await
         .inspect_err(|error| {
-            log::debug!("playlists: cannot read the metadata of {playlist_id}: {error}")
+            log::debug!("playlists: cannot read the metadata of {playlist_id}: {error}");
         })
         .ok()?;
 

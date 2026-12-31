@@ -1,5 +1,3 @@
-//! Glass: see-through sheets over coloured light.
-
 use super::*;
 use crate::face::ROUND_BOLD;
 use iced::widget::column;
@@ -8,7 +6,6 @@ pub fn light(app: &App) -> Scene {
     let l = &app.look;
     let mut c = face::chord(&l.t, l.accent);
     if !l.paper_dark() {
-        // Paler in light mode, so dark text stays readable.
         c = c.map(|c| mix(c, Color::WHITE, 0.5));
     }
     let k = if l.t.skin_id.starts_with("own:") {
@@ -112,7 +109,6 @@ pub fn bar(app: &App) -> El<'_> {
         r = r.push(container(line).width(Length::FillPortion(4)));
     }
     let r = r.push(extras(app, app.size.width - 100.0));
-    // Text scrolls under this one, so it is less see-through than the others.
     let under = alpha(mix(l.p.paper, l.accent, if l.paper_dark() { 0.06 } else { 0.0 }), 0.93);
     let body = container(r).padding([0, 24]).width(w).height(96).align_y(Center);
     let glass = pane(app, 48.0, [0.32, 0.16, 0.2], Color::TRANSPARENT, body);
@@ -482,7 +478,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let t = small(app);
     let film = app.film.showing();
     let mut art = (s.height - 262.0).min(s.width - 80.0).max(60.0);
-    // A video is wider than a cover, so keep it below the button in the corner.
     art *= ((s.width - 48.0) / super::super::film::size(app, art).0).min(1.0);
     let top = if film { 50.0 } else { 24.0 };
     let words = column![

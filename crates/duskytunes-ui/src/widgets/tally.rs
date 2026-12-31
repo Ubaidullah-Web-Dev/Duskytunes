@@ -1,5 +1,3 @@
-//! A number that counts up to what it is.
-
 use super::fade::along;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, paragraph::Plain, Paragraph as _, Renderer as _};
@@ -24,7 +22,6 @@ pub fn tally(to: i64, size: f32, font: Font, color: Color) -> Tally {
     Tally { to, size, font, color }
 }
 
-/// `12,480`
 pub fn grouped(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
     let mut out = String::from(if n < 0 { "-" } else { "" });
@@ -51,7 +48,6 @@ impl Tally {
             content,
             bounds,
             size: Pixels(self.size),
-            // Digits have nothing above or below them, so the line can be tight.
             line_height: text::LineHeight::Relative(1.0),
             font: self.font,
             align_x: text::Alignment::Default,
@@ -86,7 +82,6 @@ impl<M> Widget<M, Theme, Renderer> for Tally {
     }
     fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
         let s = tree.state.downcast_mut::<State>();
-        // As wide as the end of the count, so nothing beside it moves.
         let end = grouped(self.to);
         s.wide.update(self.words(end.as_str(), Size::INFINITE));
         let size = Size::new(s.wide.raw().min_bounds().width + 2.0, self.size);

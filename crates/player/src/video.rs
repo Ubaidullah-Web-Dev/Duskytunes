@@ -1,13 +1,3 @@
-//! The picture of a music video, in a process of its own (`duskytunesd video`): it exists only while
-//! a video is on screen, and everything it needed goes with it. libmpv decodes without sound and
-//! draws into memory shared with the window; the window says on stdin where the song is, and the
-//! picture follows it.
-//!
-//! Started as `video <file> <width> <height>`; `file` is made here, private to the user. The first
-//! line on stdin is the user agent, the second the address, the third where to begin (seconds) and
-//! how fast. Then, one a line: `at <seconds> <speed>` (the song is there now), `pause`, `play`.
-//! Closing stdin ends it. On stdout: `open` once there is a first picture, `end` when it broke.
-
 use duskytunes_protocol::shed::{self, Watch};
 use libmpv2_sys as mpv;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -19,22 +9,16 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 
-/// The head of the shared memory, in `u32`s: what it is, then the width, height and bytes a line of
-/// the picture, which of the two pictures is the newest, how many there have been, and
-/// pictures a second times 1000.
 pub const HEAD: usize = 64;
 pub const MAGIC: u32 = 0x4456_4944;
-/// One is shown while the other is painted.
 pub const PICTURES: usize = 2;
 
-/// The bytes the file has for pictures of up to `w` by `h`.
 pub fn room(w: usize, h: usize) -> usize {
     HEAD + PICTURES * stride(w) * h
 }
 fn stride(w: usize) -> usize {
     (w * 4).next_multiple_of(64)
 }
-/// `w` by `h` made to fit into `most`, even in both.
 fn fitted((w, h): (i64, i64), most: (usize, usize)) -> (usize, usize) {
     if w <= 0 || h <= 0 {
         return most;
@@ -44,16 +28,11 @@ fn fitted((w, h): (i64, i64), most: (usize, usize)) -> (usize, usize) {
     (even(w, most.0), even(h, most.1))
 }
 
-/// How to get the picture back in step with the song: nothing, slightly faster or slower, or a
-/// jump.
 #[derive(Debug, PartialEq)]
 enum Follow {
     Speed(f64),
     Jump,
 }
-/// How long before it is seen a picture has to be the newest one, in seconds: mpv names its time when
-/// it is ready and not when it is drawn, and the window takes a moment to show it. Measured by
-/// comparing screenshots with the video.
 fn lead(fps: f64) -> f64 {
     0.05 + 1.1 / if (10.0..=60.0).contains(&fps) { fps } else { 30.0 }
 }
@@ -83,7 +62,6 @@ struct Mpv(*mut mpv::mpv_handle);
 impl Mpv {
     fn set(&self, k: &str, v: &str) {
         let (k, v) = (CString::new(k).unwrap(), CString::new(v.replace('\0', "")).unwrap());
-        // An option this libmpv does not know is not worth failing over.
         unsafe { mpv::mpv_set_option_string(self.0, k.as_ptr(), v.as_ptr()) };
     }
     fn property(&self, k: &str, v: &str) {
@@ -108,7 +86,6 @@ impl Mpv {
     }
 }
 
-/// Runs until stdin closes. The code it ends with.
 pub fn run(args: &[String]) -> i32 {
     match show(args) {
         Ok(()) => 0,
@@ -120,9 +97,6 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-/// All the sound of an address, decoded as fast as it arrives: one channel, `rate` samples a second,
-/// at most `most` of them. `None` if it broke off, was longer or took too long, because half a song
-/// would be compared wrongly. It keeps the thread busy until then.
 pub fn listen(agent: &str, url: &str, rate: u32, most: usize) -> Option<Vec<i16>> {
     use std::io::Read;
     use std::os::fd::{FromRawFd, OwnedFd};
@@ -171,7 +145,11 @@ pub fn listen(agent: &str, url: &str, rate: u32, most: usize) -> Option<Vec<i16>
             let n = n + odd;
             if all.len() <= most {
                 all.extend(
-                    some[..n & !1].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])),
+                    some[..n & !1]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| i16::from_le_bytes([b[0], b[1]])),
                 );
             }
             odd = n & 1;
@@ -197,14 +175,12 @@ pub fn listen(agent: &str, url: &str, rate: u32, most: usize) -> Option<Vec<i16>
             _ => {}
         }
     }
-    // What is still on its way is written when it is taken down.
     unsafe { mpv::mpv_terminate_destroy(core.0) };
     drop(into);
     let all = reads.join().ok()?;
     (whole && !all.is_empty() && all.len() <= most).then_some(all)
 }
 
-/// mpv without everything that is for a window of its own.
 const LEAN: [(&str, &str); 16] = [
     ("config", "no"),
     ("terminal", "no"),
@@ -221,7 +197,6 @@ const LEAN: [(&str, &str); 16] = [
     ("osd-level", "0"),
     ("sid", "no"),
     ("audio-display", "no"),
-    // The default sets four megabytes aside.
     ("curl-buffer-size", "512KiB"),
 ];
 
@@ -250,7 +225,6 @@ fn show(args: &[String]) -> Result<(), String> {
     let mut lines = std::io::stdin().lock().lines();
     let mut line = || lines.next().and_then(Result::ok).unwrap_or_default();
     let (agent, url, begin) = (line(), line(), line());
-    // Another thread listens to the rest.
     drop(lines);
     if url.is_empty() {
         return Err("nothing to show".into());
@@ -292,7 +266,6 @@ fn show(args: &[String]) -> Result<(), String> {
     if unsafe { mpv::mpv_initialize(core.0) } < 0 {
         return Err("libmpv did not start".into());
     }
-    // Loading the libraries filled megabytes that a film never looks at again.
     shed::libraries();
     shed::code();
 
@@ -309,7 +282,6 @@ fn show(args: &[String]) -> Result<(), String> {
         return Err(unsafe { CStr::from_ptr(mpv::mpv_error_string(r)) }.to_string_lossy().into());
     }
     let (to, from) = channel();
-    // Both live until the process ends.
     let waker: &'static Sender<Say> = Box::leak(Box::new(to.clone()));
     unsafe {
         let to = waker as *const Sender<Say> as *mut c_void;
@@ -319,7 +291,7 @@ fn show(args: &[String]) -> Result<(), String> {
         return Err("it did not open".into());
     }
     drop(url);
-    let heard = to.clone();
+    let heard = to;
     std::thread::spawn(move || {
         for l in std::io::stdin().lock().lines().map_while(Result::ok) {
             if heard.send(Say::Line(l)).is_err() {
@@ -338,7 +310,6 @@ fn show(args: &[String]) -> Result<(), String> {
             looked = std::time::Instant::now();
             watch.look();
         }
-        // Empty mpv's event queue now and then. Only a broken stream matters here.
         let say = from.recv_timeout(every.min(Duration::from_millis(500)));
         loop {
             let e = unsafe { &*mpv::mpv_wait_event(core.0, 0.0) };
@@ -375,7 +346,6 @@ fn show(args: &[String]) -> Result<(), String> {
                         let Some(here) = core.number("time-pos") else { continue };
                         let song = if paused { song } else { song + lead(fps) * speed };
                         match follow(song.max(0.0), here, speed) {
-                            // A jump takes a moment, so only ask for it once.
                             Follow::Jump if jumped.elapsed() > Duration::from_millis(1500) => {
                                 jumped = std::time::Instant::now();
                                 let ahead = if paused { 0.0 } else { 0.25 * speed };
@@ -435,14 +405,12 @@ fn show(args: &[String]) -> Result<(), String> {
                     head(0).store(MAGIC, Ordering::Release);
                     println!("open");
                     let _ = std::io::stdout().flush();
-                    // The libraries fill megabytes when they are loaded, and a film needs few.
                     shed::libraries();
                     watch.look();
                 }
             }
         }
     }
-    // The system frees everything else when the process ends.
     unsafe { mpv::mpv_render_context_free(ctx) };
     let _ = std::fs::remove_file(file);
     Ok(())
@@ -471,13 +439,11 @@ mod tests {
         assert!(room(1280, 720) >= HEAD + PICTURES * 1280 * 720 * 4);
     }
 
-    /// A real libmpv draws its own test picture into the shared memory.
     #[test]
     fn a_picture_arrives() {
         let file = std::env::temp_dir().join(format!("dt-video-{}", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let me = std::env::current_exe().unwrap();
-        // The test runner starts itself again as the helper.
         let mut child = std::process::Command::new(me)
             .args(["--exact", "video::tests::helper", "--nocapture", "--ignored"])
             .env("DT_VIDEO_FILE", &file)
@@ -515,7 +481,6 @@ mod tests {
         }
     }
 
-    /// A wave file whose every sample is known.
     fn wave(seconds: usize) -> (std::path::PathBuf, Vec<i16>) {
         let n = 8000 * seconds;
         let s: Vec<i16> = (0..n).map(|i| ((i as f64 * 0.31).sin() * 9000.0) as i16).collect();

@@ -1,5 +1,3 @@
-//! Bounded, daemon-owned downloads. Slots live until child processes are reaped, settings are
-//! frozen when a job is queued, and files are atomically published without replacing existing files.
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -34,13 +32,9 @@ const MAX_COMPONENT_BYTES: usize = 120;
 const STAGING_DIR: &str = ".duskytunes-incomplete";
 const NO_INTERNET: &str = "Waiting for the internet";
 const TOO_SLOW: &str = "The download exceeded 30 minutes. Retry when the connection improves.";
-/// How long finding the stream of a song may take.
 const LINK_TIMEOUT: Duration = Duration::from_secs(120);
 const JOB_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// Container/codec choice. `Original` keeps the source stream (no re-encode); `Mp3`/`Opus`
-/// transcode with ffmpeg. `Flac` decodes the source and stores it without another lossy encode;
-/// it cannot restore what the source lost, at several times the file size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadFormat {
@@ -50,8 +44,6 @@ pub enum DownloadFormat {
     Flac,
 }
 
-/// Where a job is in its lifecycle. `queued`/`downloading` are active (cap-counted, lifecycle-busy);
-/// the rest are terminal. `failed` and `cancelled` are retryable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadStatus {
@@ -68,7 +60,6 @@ impl DownloadStatus {
     }
 }
 
-/// The user-editable download settings. camelCase over the wire.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadSettings {
@@ -77,15 +68,11 @@ pub struct DownloadSettings {
     pub workers: u32,
     pub organize_by_artist: bool,
     pub embed_metadata: bool,
-    /// Cover and lyrics as files of their own too. They are in the song already.
     #[serde(default)]
     pub separate_files: bool,
 }
 
 impl DownloadSettings {
-    /// First-run defaults: the XDG Music dir's `Duskytunes/`, original format, one worker, organized
-    /// by artist with metadata embedded. Does not touch the filesystem — the folder is created on
-    /// the first `set_download_settings` or the first download.
     fn defaults() -> Self {
         DownloadSettings {
             path: default_music_dir().to_string_lossy().into_owned(),
@@ -98,7 +85,6 @@ impl DownloadSettings {
     }
 }
 
-/// One download, exactly as the client renders it. camelCase; timestamps are Unix seconds.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadJob {
@@ -112,19 +98,14 @@ pub struct DownloadJob {
     pub file_path: Option<String>,
     pub error: Option<String>,
     pub source: String,
-    /// The album/playlist this track was batch-added from, when it was. The client groups
-    /// collection downloads under one card per collection using this label. `#[serde(default)]`
-    /// keeps queues persisted by older builds loadable.
     #[serde(default)]
     pub collection: Option<String>,
     #[serde(default)]
     pub collection_kind: Option<String>,
     #[serde(default)]
     pub album: Option<String>,
-    /// What it is busy with, when that is not the download itself.
     #[serde(default)]
     pub note: Option<String>,
-    /// Bytes that are here, bytes in all, and bytes per second. 0 where nobody knows.
     #[serde(default)]
     pub have: u64,
     #[serde(default)]
@@ -135,15 +116,10 @@ pub struct DownloadJob {
     pub finished_at: Option<i64>,
     #[serde(default = "DownloadSettings::defaults")]
     pub settings: DownloadSettings,
-    /// Non-fatal metadata notes from the enrichment step (missing cover/lyrics, a tag that could
-    /// not be written). Shown in history; their presence never demotes a completed download.
     #[serde(default)]
     pub warnings: Vec<String>,
 }
 
-// --- source classification ---------------------------------------------------------------------
-
-/// Which catalogue a `videoId` came from, and therefore how the worker resolves it.
 #[derive(Clone, Copy)]
 enum Source {
     YouTube,
@@ -152,8 +128,6 @@ enum Source {
 }
 
 impl Source {
-    /// The display label the client shows; the Spotify one is explicit that it is a search match,
-    /// never a claim of the exact Spotify master.
     fn label(self) -> &'static str {
         match self {
             Source::YouTube => "YouTube",
@@ -163,7 +137,6 @@ impl Source {
     }
 }
 
-/// Classify a `videoId`, rejecting the unsupported kinds with a message fit for a tooltip/toast.
 fn classify(video_id: &str) -> Result<Source, String> {
     if local::is_local_song(video_id) {
         return Err("This track is already a local file on your computer.".into());
@@ -183,15 +156,10 @@ fn classify(video_id: &str) -> Result<Source, String> {
     Err("This track can't be downloaded.".into())
 }
 
-/// A strict YouTube video id: exactly 11 of `[A-Za-z0-9_-]`. Anything else is not a bare id and is
-/// refused rather than handed to yt-dlp as an ambiguous URL/search.
 fn is_youtube_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-// --- collection downloads + smart dedup ------------------------------------------------------
-/// One track a collection (playlist/album) offered for batch download. camelCase on the wire,
-/// mirroring the download job's field names so the client sends what it already renders.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionEntry {
@@ -199,8 +167,6 @@ pub struct CollectionEntry {
     pub title: String,
     pub artists: String,
     pub thumbnail: String,
-    /// The album/playlist name the batch came from; stamped onto each created job so the client
-    /// can group them. Optional so a caller may batch unlabelled tracks.
     #[serde(default)]
     pub collection: Option<String>,
     #[serde(default)]
@@ -209,15 +175,8 @@ pub struct CollectionEntry {
     pub album: Option<String>,
 }
 
-/// A snapshot of the download folder's audio files, used to refuse re-downloading a track that
-/// is already saved — possibly under a different source id (a reupload, a remaster, or a file
-/// named before Duskytunes appended the `[videoId]` tag). Stems map to their paths so a dedup hit
-/// can hand the client the file it already owns.
 struct FolderIndex {
-    /// Exact file stems (Duskytunes names always end in ` [videoId]`).
     stems: HashMap<String, PathBuf>,
-    /// The same names, lowercased with non-alphanumerics and the id tag removed: the "smart"
-    /// half — matching two uploads of the same `Artist - Title` across id changes.
     keys: HashMap<String, PathBuf>,
     root: PathBuf,
 }
@@ -263,10 +222,6 @@ impl FolderIndex {
         }
     }
 
-    /// The saved file for a candidate (title/artist/source id, named by the same rules `publish`
-    /// uses), if one exists: exact stem, any ` (N)` collision suffix, or the same normalized
-    /// "artist title" key under a different id. Paths are resolved against the folder root so
-    /// callers can report them directly.
     fn find(&self, settings: &DownloadSettings, entry: &CollectionEntry) -> Option<PathBuf> {
         let base = if settings.organize_by_artist || entry.artists.trim().is_empty() {
             entry.title.clone()
@@ -295,7 +250,6 @@ impl FolderIndex {
     }
 }
 
-/// The trailing `[videoId]` tag Duskytunes appends to every published name, if present.
 fn strip_id_tag(stem: &str) -> &str {
     match stem.rfind(" [") {
         Some(open) if stem.ends_with(']') && open + 2 < stem.len() => &stem[..open],
@@ -303,8 +257,6 @@ fn strip_id_tag(stem: &str) -> &str {
     }
 }
 
-/// Lowercase alphanumeric only: the collision course for "Artist - Title", "artist–title", and a
-/// name re-sanitized through a different character set.
 fn normalize_key(input: &str) -> String {
     input.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -314,7 +266,6 @@ struct Running {
     pace: Pace,
 }
 
-/// How fast a download has been in the last few seconds.
 #[derive(Default)]
 struct Pace {
     since: Option<(Instant, u64)>,
@@ -346,8 +297,6 @@ struct Inner {
     sink: Arc<dyn EventSink>,
     soundcloud: Arc<SoundCloud>,
     lifecycle: Arc<Lifecycle>,
-    /// Shared app state, so a finished download can reuse the core lyrics provider/cache and HTTP
-    /// client to fetch artwork and lyrics. `None` in unit tests, which never run enrichment.
     app: Option<Arc<AppState>>,
     data_dir: PathBuf,
     state: Mutex<State>,
@@ -394,7 +343,6 @@ impl Downloads {
     pub fn snapshot(&self) -> Value {
         self.inner.snapshot()
     }
-    /// Notices files that were added or deleted outside the app.
     pub fn look_again(&self) {
         self.inner.sync_saved();
     }
@@ -434,11 +382,6 @@ impl Downloads {
                 return Ok(job.clone());
             }
             ensure_capacity(&state)?;
-            // Smart dedup beyond the job history (which is capped): a file already sitting in
-            // the download folder under this id, a collision suffix, or the same normalized
-            // title from a different upload counts as downloaded. The record returned is a
-            // description of the existing file, deliberately not part of the queue — the client
-            // renders `jobs`, so it never becomes a cancel/retry target.
             let index = FolderIndex::build(Path::new(&state.settings.path));
             if let Some(path) = index.find(&state.settings, &entry) {
                 let mut job = new_job(&self.inner, &state.settings, source, entry);
@@ -460,13 +403,6 @@ impl Downloads {
         Ok(job)
     }
 
-    /// Queue every downloadable track of a collection (playlist/album) the caller enumerated
-    /// server-side. Smart dedup happens here, once, over a single folder snapshot: a track whose
-    /// audio already sits in the download folder — under this id, a collision suffix, or the same
-    /// normalized title under a different upload — is reported `alreadyDownloaded` with the path
-    /// it found, and a track already queued or downloading is folded into `queued`. The caller
-    /// gets back what actually entered the queue so a toast can say "12 added · 3 already on
-    /// disk · 5 unavailable" instead of a silent partial write.
     pub fn enqueue_collection(
         &self,
         entries: Vec<CollectionEntry>,
@@ -488,9 +424,6 @@ impl Downloads {
         {
             let mut state = self.inner.state.lock();
             ensure_running(&state)?;
-            // A batch either fits or reports the same full-queue condition a single enqueue
-            // would, rather than filling the queue halfway: room counts running workers and
-            // already-queued rows together.
             let queued =
                 state.jobs.iter().filter(|job| job.status == DownloadStatus::Queued).count();
             let room = MAX_ACTIVE_QUEUED.saturating_sub(state.running.len() + queued);
@@ -505,9 +438,6 @@ impl Downloads {
                     skipped += 1;
                     continue;
                 }
-                // Dedupe against the queue: active or completed-with-file jobs already cover it,
-                // and the same id may appear twice inside one collection (a playlist with the
-                // song saved twice).
                 let in_queue = state.jobs.iter().any(|job| {
                     job.video_id == entry.video_id
                         && (job.status.is_active()
@@ -535,8 +465,6 @@ impl Downloads {
             }
             if added > 0 {
                 if let Err(error) = self.inner.persist_locked(&state) {
-                    // Drop exactly the rows this batch added on a failed write: a partial queue
-                    // the client believes is complete is worse than an error it can retry.
                     state.jobs.retain(|job| !created.contains(&job.id));
                     return Err(format!("Could not save the download queue: {error}"));
                 }
@@ -566,7 +494,6 @@ impl Downloads {
             }
             job.status = DownloadStatus::Cancelled;
             job.finished_at = Some(now_secs());
-            // Do NOT release this slot: the worker owns it until its process group has exited.
             if let Some(running) = state.running.get(id) {
                 running.cancel.notify_one();
             }
@@ -602,7 +529,6 @@ impl Downloads {
                 return Ok(other.clone());
             }
             let mut job = old.clone();
-            // A new identity isolates this attempt from a cancelled worker still being reaped.
             job.id = self.inner.next_id();
             job.status = DownloadStatus::Queued;
             job.progress = 0;
@@ -693,7 +619,6 @@ impl Downloads {
     }
 }
 
-/// One fresh, queued job for an entry, freezing the current settings and minting an id.
 fn new_job(
     inner: &Inner,
     settings: &DownloadSettings,
@@ -832,9 +757,6 @@ impl Inner {
             });
         }
         let result = result.unwrap_or_else(|| Err("Download cancelled.".into()));
-        // After the downloader succeeds, embed artwork/lyrics and write local companion files into
-        // staging. The reserved slot stays held across this bounded step; a job cancelled meanwhile
-        // is caught by the publication gate below and never reaches the user's folder.
         let mut warnings: Vec<String> = Vec::new();
         let mut sidecars: Vec<PathBuf> = Vec::new();
         self.note(&job.id, Some("Almost done"));
@@ -877,15 +799,12 @@ impl Inner {
         }
     }
 
-    /// Saves the stream the player would use. `None` when yt-dlp has to try instead: for what is
-    /// not on YouTube, and when no such stream works.
     async fn run_own(&self, job: &mut DownloadJob, staging: &Path) -> Option<Result<(), String>> {
         let app = self.app.as_ref()?;
         if !matches!(classify(&job.video_id), Ok(Source::YouTube | Source::Spotify)) {
             return None;
         }
         let mut part = fetch::Part::new(&staging.join("stream"));
-        // A link can run out while a slow connection is still busy with it.
         let (mut links, mut breaks) = (0, 0);
         while links < 3 && breaks < 8 {
             let ask = app.stream_to_save(&job.video_id, &job.title, &job.artists);
@@ -932,7 +851,6 @@ impl Inner {
         None
     }
 
-    /// Returns when the internet is there, and whether it had been away.
     async fn wait_for_net(&self, id: &str) -> bool {
         let Some(app) = self.app.as_ref() else { return false };
         if app.check_net().await {
@@ -1150,7 +1068,6 @@ impl Inner {
     fn persist_locked(&self, state: &State) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.data_dir)?;
         let temporary = self.data_dir.join("downloads.json.tmp");
-        // Left behind by a power cut, it would make this save fail.
         let _ = std::fs::remove_file(&temporary);
         let result = (|| {
             use std::os::unix::fs::OpenOptionsExt;
@@ -1178,7 +1095,6 @@ impl Inner {
     }
 }
 
-// Owns a reserved slot through every return/unwind. Cancellation never releases the slot early.
 struct WorkerSlot {
     inner: Arc<Inner>,
     id: String,
@@ -1209,7 +1125,7 @@ struct ProcessGroup(Option<i32>);
 impl ProcessGroup {
     fn kill(&mut self) {
         if let Some(pid) = self.0.take() {
-            // Safe: this process group was created for our own live child, never a supplied pid.
+            // SAFETY: this process group was created for our own live child, never a supplied pid.
             unsafe {
                 libc::kill(-pid, libc::SIGKILL);
             }
@@ -1303,7 +1219,7 @@ fn build_command(target: &str, staging: &Path, settings: &DownloadSettings) -> C
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command.process_group(0).kill_on_drop(true);
-    // Only async-signal-safe operations execute between fork and exec.
+    // SAFETY: only async-signal-safe operations execute between fork and exec.
     unsafe {
         command.pre_exec(|| {
             libc::nice(10);
@@ -1370,7 +1286,6 @@ fn create_staging(folder: &str, id: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// What one way of downloading left behind must not end up in the next one's result.
 fn clear(staging: &Path) {
     for entry in std::fs::read_dir(staging).into_iter().flatten().flatten() {
         let _ = std::fs::remove_file(entry.path());
@@ -1407,11 +1322,7 @@ fn publish(
         .map_err(|error| error.to_string())?;
     let stem =
         path.file_stem().and_then(|value| value.to_str()).ok_or("Invalid download filename.")?;
-    // Companion artwork/lyrics validated down to regular, non-empty files inside this staging
-    // directory with a supported extension; anything else is dropped rather than published.
     let companions = collect_sidecars(staging, sidecars);
-    // Flush each validated companion to disk before publishing it, matching the audio's durability
-    // above. Best-effort: a flush failure must not block saving the file.
     for (_, source) in &companions {
         let _ = std::fs::File::open(source).and_then(|file| file.sync_all());
     }
@@ -1429,9 +1340,6 @@ fn publish(
             Err(error) => return Err(format!("Could not save the audio file: {error}")),
         }
         // Each companion lands under the audio's exact stem and suffix, never overwriting a file.
-        // A companion collision means this suffix is not clean for the whole set: roll back only
-        // the links this attempt created and try the next one so audio and sidecars stay together.
-        // A non-collision error on a companion is best-effort — the audio still lands without it.
         let mut created = vec![destination.clone()];
         let mut attempt_warnings: Vec<String> = Vec::new();
         let mut collision = false;
@@ -1447,8 +1355,6 @@ fn publish(
                     collision = true;
                     break;
                 }
-                // A non-collision failure (the filesystem rejected the link) never fails the audio,
-                // but the user must see the companion was skipped rather than lose it silently.
                 Err(error) => attempt_warnings
                     .push(format!("Couldn't save the {} file: {error}", companion_label(ext))),
             }
@@ -1465,10 +1371,6 @@ fn publish(
     Err("Too many files share this track's filename. Choose another download folder.".into())
 }
 
-/// Validate the enrichment's companion files: each must be a regular, non-empty file that lives
-/// directly in this job's staging directory and carries a supported sidecar extension. Duplicates
-/// of an extension and anything failing a check are dropped, so publication never links a symlink,
-/// a directory, an empty file, or a path outside staging.
 fn collect_sidecars(staging: &Path, sidecars: &[PathBuf]) -> Vec<(String, PathBuf)> {
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     for path in sidecars {
@@ -1493,7 +1395,6 @@ fn collect_sidecars(staging: &Path, sidecars: &[PathBuf]) -> Vec<(String, PathBu
     out
 }
 
-/// A friendly noun for a companion extension, used in the non-fatal warning shown in history.
 fn companion_label(ext: &str) -> &'static str {
     match ext {
         "jpg" | "png" => "cover art",
@@ -1601,7 +1502,6 @@ fn fall_back_unknown_format(settings: &mut Value) {
 
 fn load(directory: &Path) -> anyhow::Result<(DownloadSettings, Vec<DownloadJob>)> {
     let path = directory.join(STATE_FILE);
-    // An interrupted atomic write is never authoritative.
     let _ = std::fs::remove_file(directory.join("downloads.json.tmp"));
     let file = match std::fs::File::open(&path) {
         Ok(file) => file,
@@ -1640,7 +1540,6 @@ fn load(directory: &Path) -> anyhow::Result<(DownloadSettings, Vec<DownloadJob>)
     Ok((stored.settings, stored.jobs))
 }
 
-/// What was not finished when Duskytunes stopped starts again.
 fn recover_interrupted(jobs: &mut [DownloadJob]) -> bool {
     let mut changed = false;
     for job in jobs.iter_mut().filter(|job| job.status == DownloadStatus::Downloading) {
@@ -1685,7 +1584,6 @@ fn parse_progress(line: &str) -> Option<u32> {
     None
 }
 
-/// Turn a bounded stderr tail into a one-line error, preferring yt-dlp's own `ERROR:` line.
 fn error_message(tail: &str, code: Option<i32>) -> String {
     let mut last_error = None;
     let mut last_nonempty = None;
@@ -1709,11 +1607,6 @@ fn error_message(tail: &str, code: Option<i32>) -> String {
     }
 }
 
-/// The destination for a finished download. A track batch-added from an album/playlist lands in
-/// a folder named after its collection (the collection *is* the grouping, so the artist
-/// subfolder is skipped for it); a single track follows the plain artist settings. Filenames
-/// are unchanged either way, which keeps `FolderIndex::find` (stem-keyed, walks recursively)
-/// able to dedup files wherever they sit.
 fn compute_final_path(
     settings: &DownloadSettings,
     title: &str,
@@ -1740,10 +1633,9 @@ fn compute_final_path(
     dir.join(format!("{name} [{id_tag}].{ext}"))
 }
 
-/// The first credited artist, for the per-artist folder.
 fn primary_artist(artists: &str) -> &str {
     let cut = artists
-        .find(|c: char| matches!(c, ',' | '&' | '•' | ';'))
+        .find([',', '&', '•', ';'])
         .or_else(|| artists.find(" feat"))
         .or_else(|| artists.find(" ft."))
         .unwrap_or(artists.len());
@@ -1755,9 +1647,6 @@ fn primary_artist(artists: &str) -> &str {
     }
 }
 
-/// Make one path component safe: drop control chars, replace path separators and other reserved
-/// characters with `_`, strip leading/trailing dots and spaces (so no `.`/`..`/hidden component),
-/// and bound the length. Falls back to `download` if nothing usable remains.
 fn sanitize_component(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut last_space = false;
@@ -1769,7 +1658,6 @@ fn sanitize_component(input: &str) -> String {
             '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' => '_',
             c => c,
         };
-        // Collapse runs of whitespace to single spaces.
         if mapped.is_whitespace() {
             if last_space {
                 continue;
@@ -1801,14 +1689,10 @@ fn expand_tilde(raw: &str) -> String {
     }
 }
 
-/// The default download folder: the XDG Music directory's `Duskytunes/`, falling back to
-/// `$HOME/Music/Duskytunes`.
 fn default_music_dir() -> PathBuf {
     music_root().join("Duskytunes")
 }
 
-/// The user's Music directory: `$XDG_MUSIC_DIR` if absolute, then the `user-dirs.dirs`
-/// `XDG_MUSIC_DIR` entry, else `$HOME/Music`.
 fn music_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("XDG_MUSIC_DIR") {
         let p = PathBuf::from(dir);
@@ -1822,7 +1706,6 @@ fn music_root() -> PathBuf {
     home_dir().join("Music")
 }
 
-/// Parse `XDG_MUSIC_DIR="$HOME/Music"` out of `~/.config/user-dirs.dirs` (or `$XDG_CONFIG_HOME`).
 fn xdg_user_music_dir() -> Option<PathBuf> {
     let config_home = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -1871,9 +1754,6 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new() -> Self {
-            // Tests share one process and run on parallel threads: pid+nanos alone can collide
-            // when two threads read the same coarse clock tick, failing create_dir on the
-            // loser's path. A process-local counter guarantees uniqueness.
             static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let path = std::env::temp_dir().join(format!(
                 "duskytunes-download-test-{}-{}-{}",
@@ -1972,7 +1852,6 @@ mod tests {
         let at = args.iter().position(|arg| arg == "--audio-format").unwrap();
         assert_eq!(args[at + 1], "flac");
         assert!(args.iter().any(|arg| arg == "ExtractAudio:-sample_fmt s16"));
-        // A lossless encoder has no bitrate to aim for.
         assert!(!args.iter().any(|arg| arg == "--audio-quality"));
         assert_eq!(serde_json::to_value(DownloadFormat::Flac).unwrap(), json!("flac"));
         assert_eq!(
@@ -2007,14 +1886,10 @@ mod tests {
         let settings = settings(&directory.0, 1);
         let index = FolderIndex::build(&directory.0);
 
-        // Exact id match.
         let exact = entry("AAAAAAAAAAA", "Song", "Artist");
         assert!(index.find(&settings, &exact).is_some());
-        // A reupload of the same recording: different id, same normalized name — the "smart"
-        // half of the match.
         let reupload = entry("BBBBBBBBBBB", "Song", "Artist");
         assert!(index.find(&settings, &reupload).is_some());
-        // A different song, and the staging partial, never match.
         assert!(index.find(&settings, &entry("BBBBBBBBBBB", "Other", "Artist")).is_none());
         assert!(
             index.find(&settings, &entry("whatever", "-whatever", "")).is_none(),
@@ -2031,7 +1906,6 @@ mod tests {
         manager.set_settings(settings(&music, 1)).unwrap();
         std::fs::write(music.join("Daftpunk - Around the World [AAAAAAAAAAA].opus"), b"saved")
             .unwrap();
-        // Same recording, different upload id: dedup must find it and NOT queue a job.
         let job = manager.enqueue(entry("ZZZZZZZZZZZ", "Around the World", "Daftpunk")).unwrap();
         assert_eq!(job.status, DownloadStatus::Completed);
         assert!(job.file_path.unwrap().ends_with("[AAAAAAAAAAA].opus"));
@@ -2047,7 +1921,6 @@ mod tests {
         let manager = manager(&directory.0);
         manager.set_settings(settings(&music, 1)).unwrap();
         std::fs::write(music.join("One - Alpha [AAAAAAAAAAA].opus"), b"saved").unwrap();
-        // One already-queued (downloading) job counts as already covered, not added.
         manager.enqueue(entry("BBBBBBBBBBB", "Beta", "One")).unwrap();
         let res = manager
             .enqueue_collection(vec![
@@ -2072,9 +1945,6 @@ mod tests {
         assert!(!ids.contains(&"AAAAAAAAAAA".to_string()));
     }
 
-    // The exact wire shape the client posts (camelCase keys). The batch endpoint once
-    // deserialized with snake_case field names, so every collection download died with
-    // "entries: missing field `video_id`" before any track was admitted.
     #[test]
     fn collection_entries_deserialize_from_the_camel_case_wire_shape() {
         let wire = serde_json::json!([
@@ -2269,7 +2139,6 @@ mod tests {
         }
         let fast = pace.at(1_050_000, at(10.5));
         assert!((90_000..=110_000).contains(&fast), "{fast}");
-        // Starting over with another file is not a speed.
         assert!(pace.at(0, at(11.0)) <= fast);
     }
 
@@ -2280,7 +2149,6 @@ mod tests {
         std::fs::write(staging.join("audio.mp3"), b"finished audio").unwrap();
         std::fs::write(staging.join("audio.jpg"), b"cover art").unwrap();
         std::fs::write(staging.join("audio.lrc"), b"[00:00.00] la").unwrap();
-        // Empty and out-of-staging entries are dropped, never published.
         std::fs::write(staging.join("audio.txt"), b"").unwrap();
         let outside = directory.0.join("stray.jpg");
         std::fs::write(&outside, b"not ours").unwrap();
@@ -2288,10 +2156,8 @@ mod tests {
             staging.join("audio.jpg"),
             staging.join("audio.lrc"),
             staging.join("audio.txt"),
-            outside.clone(),
+            outside,
         ];
-        // Pre-place a cover at the base stem so a suffix-0 companion collision forces the whole set
-        // (audio + sidecars) to the next suffix, and prove the existing cover is never overwritten.
         let j = job(&directory.0);
         let base_audio =
             compute_final_path(&j.settings, &j.title, &j.artists, &j.video_id, "mp3", None);
@@ -2303,15 +2169,11 @@ mod tests {
         let audio = PathBuf::from(&published);
         assert!(audio.file_name().unwrap().to_str().unwrap().contains("(1)"));
         assert_eq!(std::fs::read(&audio).unwrap(), b"finished audio");
-        // Cover and lyrics share the audio's exact stem and suffix.
         assert_eq!(std::fs::read(audio.with_extension("jpg")).unwrap(), b"cover art");
         assert_eq!(std::fs::read(audio.with_extension("lrc")).unwrap(), b"[00:00.00] la");
-        // The suffix-0 audio slot the collision rolled back is left empty, the pre-existing cover
-        // is untouched, and the empty/out-of-staging companions were dropped.
         assert!(!base_audio.exists());
         assert_eq!(std::fs::read(&base_cover).unwrap(), b"existing cover");
         assert!(!audio.with_extension("txt").exists());
-        // No filesystem error occurred, so the completed job carries no companion warnings.
         assert!(warnings.is_empty());
     }
 }

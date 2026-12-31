@@ -1,6 +1,3 @@
-//! How each interface draws a slider: a short line with something on it to take hold of. The one in
-//! the settings lies on its side, those of the equalizer stand.
-
 use super::scene::{scene, Kind};
 use crate::face::{self, steps, Face};
 use crate::theme::{alpha, deep, metal, mix};
@@ -16,12 +13,10 @@ pub struct Inks {
     pub accent: Color,
     pub on_accent: Color,
     pub ink: Color,
-    /// What is behind it.
     pub paper: Color,
     pub loud: Color,
 }
 
-/// Where it stands and where it rests, from 0 to 1. `hot`: how near the pointer is.
 #[derive(Clone, Copy)]
 pub struct At {
     pub at: f32,
@@ -30,7 +25,6 @@ pub struct At {
     pub held: bool,
 }
 
-/// From its end to the first place its handle can be at.
 pub fn inset() -> f32 {
     match face::now() {
         Face::Lithic => 0.0,
@@ -80,7 +74,6 @@ pub fn height() -> f32 {
     }
 }
 
-/// Whether its picture still waits for a shader.
 pub fn waits() -> bool {
     let kind = match face::now() {
         Face::Comic => Kind::Burst,
@@ -101,7 +94,6 @@ pub fn waits() -> bool {
     super::scene::waits(kind)
 }
 
-/// Lets everything be drawn as if the slider lay on its side.
 struct Hand<'r> {
     r: &'r mut Renderer,
     b: Rectangle,
@@ -109,7 +101,6 @@ struct Hand<'r> {
 }
 
 impl Hand<'_> {
-    /// `a`: where it begins along the slider. `off`: how far its middle is beside the line.
     fn place(&self, a: f32, long: f32, off: f32, thick: f32) -> Rectangle {
         let b = self.b;
         if self.up {
@@ -129,11 +120,9 @@ impl Hand<'_> {
         let q = renderer::Quad { bounds, border, snap: false, ..renderer::Quad::default() };
         self.r.fill_quad(q, c);
     }
-    /// A bar between two places on the line.
     fn bar(&mut self, a: f32, z: f32, thick: f32, round: f32, c: Color) {
         self.part([a, z - a, 0.0, thick], c, edge(Color::TRANSPARENT, 0.0, round));
     }
-    /// Something with its middle at `a`.
     fn knob(&mut self, a: f32, (long, thick): (f32, f32), c: Color, border: Border) {
         self.part([a - long / 2.0, long, 0.0, thick], c, border);
     }
@@ -159,7 +148,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
     let rest = s.rest.map(on);
     let (lo, hi) = rest.map_or((0.0, x), |z| (x.min(z), x.max(z)));
     let (k, held) = (s.hot, s.held);
-    // The bands of the equalizer can be narrow.
     let u = if up { (wide / 28.0).clamp(0.5, 1.0) } else { 1.0 };
     let none = Color::TRANSPARENT;
     let mut h = Hand { r, b, up };
@@ -170,7 +158,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             if let Some(z) = rest {
                 h.bar(z - 1.0, z + 1.0, thick + 4.0, 0.0, c.accent);
             }
-            // The filled part ends in a slant.
             let tip = -thick.min(hi - lo);
             let forth = rest.is_none_or(|z| x >= z);
             let radius = match (up, forth) {
@@ -190,7 +177,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             }
         }
         Face::Minimal => {
-            // One thin line and an open ring.
             h.bar(0.0, long, 1.0, 0.0, alpha(c.ink, 0.28));
             h.bar(lo, hi, 2.0, 0.0, c.accent);
             if let Some(z) = rest {
@@ -201,7 +187,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.knob(x, (d, d), fill, edge(c.accent, 1.5, d / 2.0));
         }
         Face::Material => {
-            // Two thick pieces with a gap for the handle, which gets thinner while it is held.
             let thick = 16.0 * u;
             let gap = 6.0;
             let rail = mix(c.paper, c.accent, 0.24);
@@ -226,7 +211,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.knob(x, (slim, tall), c.accent, edge(none, 0.0, slim / 2.0));
         }
         Face::Glass => {
-            // A bead of liquid in a tube. It stretches while it is pulled.
             h.bar(0.0, long, 8.0, 4.0, alpha(c.ink, 0.14));
             h.bar(lo, hi, 8.0, 4.0, alpha(c.accent, 0.9));
             if let Some(z) = rest {
@@ -242,7 +226,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.knob(x, shine, alpha(c.accent, 0.4), edge(none, 0.0, 2.0));
         }
         Face::Magazine => {
-            // A double rule as in print, and the cursor that stands between letters.
             let bare = edge(none, 0.0, 0.0);
             h.part([0.0, long, 3.5, 1.0], alpha(c.ink, 0.6), bare);
             h.part([lo, hi - lo, 0.0, 3.0], c.accent, bare);
@@ -258,7 +241,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             }
         }
         Face::Arcade => {
-            // Blocks that light up one after the other.
             const PITCH: f32 = 8.0;
             let bare = edge(none, 0.0, 0.0);
             let n = (long / PITCH).floor().max(1.0);
@@ -282,7 +264,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.part([a - 3.0, 2.0, 5.0 - tall / 2.0, 4.0], shine, bare);
         }
         Face::Comic => {
-            // A tube with a thick outline and its shadow, and a star that bangs into the end.
             let t = 11.0 * u;
             let off = if up { 2.0 } else { 2.5 };
             h.part([1.0, long, off, t], c.ink, edge(none, 0.0, t / 2.0));
@@ -300,7 +281,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             scene(Kind::Burst, &[11.0, 0.7, 2.6], &[fill, c.ink]).paint(h.r, star);
         }
         Face::Ink => {
-            // One stroke of the brush that ends in a drop, still wet.
             h.bar(0.0, long, 1.0, 0.5, alpha(c.ink, 0.35));
             if let Some(z) = rest {
                 h.knob(z, (5.0, 5.0), c.ink, edge(none, 0.0, 2.5));
@@ -327,7 +307,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             });
         }
         Face::Metro => {
-            // A line between two stations. The handle is where you change trains.
             h.bar(4.0, long - 4.0, 5.0, 2.5, alpha(c.ink, 0.28));
             h.bar(lo.max(4.0), hi, 6.0, 3.0, c.accent);
             for a in [Some(5.0), rest, Some(long - 5.0)].into_iter().flatten() {
@@ -340,7 +319,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             }
         }
         Face::Cosmos => {
-            // A planet on its way. Its moon goes round it as it is moved.
             let mut a = 3.0;
             while a < long - 2.0 {
                 if a < lo || a > hi {
@@ -362,7 +340,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.part([x + cos * far - 2.0, 4.0, sin * far, 4.0], c.ink, edge(none, 0.0, 2.0));
         }
         Face::Scrapbook => {
-            // A pencil that colours the line in as it is pulled along.
             h.bar(0.0, long, 1.3, 0.6, alpha(c.ink, 0.55));
             if let Some(z) = rest {
                 h.bar(z - 0.8, z + 0.8, 11.0, 0.8, alpha(c.ink, 0.75));
@@ -374,7 +351,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
                 let area = h.place(lo - 2.0, hi - lo + 2.0, 0.0, 12.0);
                 scene(Kind::Marker, &[1.0, 3.0, 1.2], &[alpha(c.accent, 0.62)]).paint(h.r, area);
             }
-            // Its point is on the line.
             let tip = h.place(x, 0.0, 0.0, 0.0);
             let (lean, size) = if up { (-0.72, 2.9 * u) } else { (-1.02 + 0.16 * k, 3.5) };
             let room = size * 9.4;
@@ -398,7 +374,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             });
         }
         Face::Desktop => {
-            // A groove with marks beside it, and a key that is pushed along it.
             use crate::face::{RAISED, SUNK};
             let well = mix(c.paper, c.ink, 0.2);
             let off = if up { 0.0 } else { -3.0 };
@@ -436,7 +411,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             );
         }
         Face::Summit => {
-            // A rope with a link of metal on it.
             let touched = k.max(f32::from(held));
             let p = [7.0, long - 7.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
             let g = face::alp(c.paper, c.ink, c.accent);
@@ -451,7 +425,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             super::scene::scene(Kind::Cord, &p, &inks).paint(h.r, h.b);
         }
         Face::Piano => {
-            // A hammer that rests on its string.
             let touched = k.max(f32::from(held));
             let p = [7.0, long - 7.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
             let g = face::grand(c.paper, c.ink, c.accent);
@@ -467,7 +440,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             super::scene::scene(Kind::Hammer, &p, &inks).paint(h.r, h.b);
         }
         Face::Departures => {
-            // The lever between the seats of the pilots.
             let touched = k.max(f32::from(held));
             let p = [9.0, long - 9.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
             let g = face::airport(c.paper, c.ink, c.accent);
@@ -478,14 +450,12 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             super::scene::scene(Kind::Thrust, &p, &inks).paint(h.r, h.b);
         }
         Face::Pool => {
-            // A rope with balls, and the large one is pushed.
             let touched = k.max(f32::from(held));
             let p = [10.0, long - 10.0, x, touched, f32::from(up), rest.unwrap_or(-1.0)];
             let g = face::basin(c.paper, c.ink, c.accent);
             let paint = alpha(c.accent, 1.0);
             let quiet = [mix(c.paper, c.ink, 0.3), mix(c.paper, c.ink, 0.16)];
             let shade = alpha(Color::BLACK, 0.3);
-            // Two colours that can be told apart.
             let warm = !(0.23..0.94).contains(&crate::theme::to_hsl(c.accent).0);
             let other = if warm { g.white } else { g.red };
             let inks = [paint, other, quiet[0], quiet[1], g.white, g.red, shade];
@@ -506,21 +476,18 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             super::scene::scene(Kind::Bead, &p, &inks).paint(h.r, h.b);
         }
         Face::Dither => {
-            // The dots stand closer the further it is pushed.
             let touched = k.max(f32::from(held));
             let p = [8.0, long - 8.0, x, touched, f32::from(up), rest.unwrap_or(-1.0), 2.0];
             let inks = [c.accent, alpha(c.ink, 0.7), c.ink, c.paper];
             super::scene::scene(Kind::Sift, &p, &inks).paint(h.r, h.b);
         }
         Face::Blueprint => {
-            // A caliper: the value is what lies between its jaws.
             let touched = k.max(f32::from(held));
             let p = [9.0, long - 9.0, x, touched, f32::from(up), s.rest.unwrap_or(-1.0)];
             let inks = [c.accent, alpha(c.ink, 0.6), c.paper, c.ink];
             super::scene::scene(Kind::Caliper, &p, &inks).paint(h.r, h.b);
         }
         Face::Cards => {
-            // The frame line of a card, and a small card on it. Its suit follows the value.
             let full = ((x - 10.0) / (long - 20.0).max(1.0)).clamp(0.0, 1.0);
             let on = f32::from(up);
             let touched = k.max(f32::from(held));
@@ -533,9 +500,7 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             super::scene::scene(Kind::Stack, &p, &inks).paint(h.r, h.b);
         }
         Face::Prix => {
-            // The lamps on the wheel that tell when to change gear.
             let hot = mix(c.accent, Color::WHITE, 0.24);
-            // With a middle, both sides are the same. Without one the last lamps are brighter.
             let last = if rest.is_some() { 2.0 } else { 0.82 };
             let on = f32::from(up);
             let p =
@@ -544,7 +509,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             super::scene::scene(Kind::Revs, &p, &inks).paint(h.r, h.b);
         }
         Face::Chrono => {
-            // The marks of a dial, laid out straight, and a polished baton on them.
             let flat = edge(none, 0.0, 0.0);
             let n = ((long - 12.0) / 6.0).floor().max(2.0);
             let pitch = (long - 12.0) / n;
@@ -567,7 +531,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.part([x - wide / 2.0, wide / 2.0, 0.0, tall], light, edge(none, 0.0, 1.0));
         }
         Face::Cinema => {
-            // A strip of film with a row of holes, and the gate that one picture is in.
             h.bar(0.0, long, 9.0, 1.5, alpha(c.ink, 0.2));
             h.bar(lo, hi, 9.0, 1.5, c.accent);
             let n = (long / 8.0).floor().max(1.0);
@@ -584,7 +547,6 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
             h.knob(x, (2.0, t - 9.0), c.accent, edge(none, 0.0, 0.0));
         }
         Face::Deco => {
-            // The lever of a lift, on a double line with a diamond at both ends.
             let [light, plain, dark] = metal(c.accent);
             for off in [-2.0, 2.0] {
                 h.part([5.0, long - 10.0, off, 1.0], alpha(plain, 0.55), edge(none, 0.0, 0.0));
@@ -611,13 +573,10 @@ pub fn paint(r: &mut Renderer, b: Rectangle, c: Inks, s: At, up: bool) {
     }
 }
 
-/// The bands of the equalizer, all beside each other. It is only the picture: they are dragged by
-/// what lies over it.
 pub struct Columns {
     pub at: Vec<f32>,
     pub picked: usize,
     pub inks: Inks,
-    /// What is left free above and below.
     pub room: (f32, f32),
     pub ground: (Color, Radius),
 }

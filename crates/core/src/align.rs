@@ -1,28 +1,18 @@
-//! Which moment of a video belongs to which moment of a song, found by listening to both. The
-//! beginnings of notes are compared, so another master or loudness does not matter.
-
 use crate::video::Part;
 
-/// What both are decoded to: one channel, this many samples a second.
 pub const RATE: usize = 8000;
 const HOP: usize = RATE / 100;
 const WINDOW: usize = 256;
 const BANDS: usize = 8;
-/// Four fine steps of 10 ms.
 const COARSE: usize = 4;
-/// The song is looked up in pieces this long, one starting every `EVERY`. In coarse steps.
 const PIECE: usize = 200;
 const EVERY: usize = 100;
-/// How many places a piece may turn out to belong to. A chorus sounds the same every time.
 const GUESSES: usize = 6;
-/// What it costs to say that the video was cut here.
 const CUT: f32 = 2.5;
-/// Below this it is another recording.
 const ALIKE: f32 = 0.3;
 
 type Step = [f32; BANDS];
 
-/// `None` when they do not sound like the same recording.
 pub fn align(song: &[i16], video: &[i16]) -> Option<Vec<Part>> {
     let (song, video) = (onsets(song), onsets(video));
     let (a, b) = (thin(&song), thin(&video));
@@ -40,7 +30,6 @@ pub fn align(song: &[i16], video: &[i16]) -> Option<Vec<Part>> {
         return None;
     }
 
-    // Pieces in a row with the same distance are one part.
     let mut runs: Vec<(usize, usize, i64)> = Vec::new();
     for (i, w) in way.iter().enumerate() {
         match runs.last_mut() {
@@ -48,7 +37,6 @@ pub fn align(song: &[i16], video: &[i16]) -> Option<Vec<Part>> {
             _ => runs.push((i, i, w.0)),
         }
     }
-    // A cut that only one doubtful piece speaks for is none.
     if runs.len() > 1 {
         runs.retain(|r| r.1 > r.0 || way[r.0].1 > 0.5);
     }
@@ -68,7 +56,6 @@ pub fn align(song: &[i16], video: &[i16]) -> Option<Vec<Part>> {
         out.push((start, start + off, (to - from) as f64 * COARSE as f64 * step));
         from = to;
     }
-    // A flash at the very beginning or end is a slip, not a scene.
     while out.len() > 1 && out[0].2 < 1.0 {
         let gone = out.remove(0);
         let back = out[0].0 - gone.0;
@@ -83,7 +70,6 @@ pub fn align(song: &[i16], video: &[i16]) -> Option<Vec<Part>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// How much louder each band gets, every 10 ms, evened out so that quiet parts count as well.
 fn onsets(pcm: &[i16]) -> Vec<Step> {
     const EDGES: [usize; BANDS + 1] = [2, 4, 7, 11, 17, 26, 40, 64, 112];
     let shape: Vec<f32> = (0..WINDOW)
@@ -108,7 +94,6 @@ fn onsets(pcm: &[i16]) -> Vec<Step> {
         before = now;
         all.push(up);
     }
-    // Against the average of the second around it.
     let half = 50;
     let mut out = all.clone();
     for b in 0..BANDS {
@@ -132,7 +117,6 @@ fn thin(all: &[Step]) -> Vec<Step> {
 fn dot(a: &[Step], b: &[Step]) -> f32 {
     a.iter().zip(b).map(|(x, y)| (0..BANDS).map(|i| x[i] * y[i]).sum::<f32>()).sum()
 }
-/// How strong every stretch of `n` steps is.
 fn lengths(all: &[Step], n: usize) -> Vec<f32> {
     let mut sums = vec![0.0f64; all.len() + 1];
     for (i, s) in all.iter().enumerate() {
@@ -141,7 +125,6 @@ fn lengths(all: &[Step], n: usize) -> Vec<f32> {
     (0..=all.len() - n).map(|i| ((sums[i + n] - sums[i]) as f32).max(0.0).sqrt()).collect()
 }
 
-/// The places of `b` that sound most like `piece`, as distances from where it is in the song.
 fn places(piece: &[Step], b: &[Step], power: &[f32], start: usize) -> Vec<(i64, f32)> {
     let own = dot(piece, piece).sqrt();
     let floor = power.iter().sum::<f32>() / power.len() as f32 * 0.2;
@@ -160,7 +143,6 @@ fn places(piece: &[Step], b: &[Step], power: &[f32], start: usize) -> Vec<(i64, 
     tops
 }
 
-/// One place for every piece, so that they fit well and the video has few cuts.
 fn likeliest(all: &[Vec<(i64, f32)>]) -> Option<Vec<(i64, f32)>> {
     let mut best: Vec<Vec<(f32, usize)>> = Vec::new();
     for (i, now) in all.iter().enumerate() {
@@ -191,7 +173,6 @@ fn likeliest(all: &[Vec<(i64, f32)>]) -> Option<Vec<(i64, f32)>> {
     Some(out)
 }
 
-/// Where between `from` and `to` the video jumps from one distance to the other.
 fn split(a: &[Step], b: &[Step], (was, is): (i64, i64), (from, to): (usize, usize)) -> usize {
     let fits = |i: usize, off: i64| {
         let j = i as i64 + off;
@@ -209,7 +190,6 @@ fn split(a: &[Step], b: &[Step], (was, is): (i64, i64), (from, to): (usize, usiz
     best.1
 }
 
-/// The distance in fine steps, more exact than one of them.
 fn exact(a: &[Step], b: &[Step], (from, to): (usize, usize), near: i64) -> f64 {
     let fits = |off: i64| -> f32 {
         let lo = from.max(usize::try_from(-off).unwrap_or(0));
@@ -263,7 +243,6 @@ fn fft(re: &mut [f32; WINDOW], im: &mut [f32; WINDOW]) {
 mod tests {
     use super::*;
 
-    /// Notes at random moments, the same for the same seed.
     fn tune(seed: u32, secs: usize) -> Vec<i16> {
         let mut n = seed;
         let mut next = || {

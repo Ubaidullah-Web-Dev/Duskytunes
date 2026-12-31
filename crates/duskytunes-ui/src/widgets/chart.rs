@@ -1,5 +1,3 @@
-//! Bars for the recap, in the manner of each interface. The one under the pointer says what it is.
-
 use super::fade::along;
 use super::scene::{scene, Kind};
 use crate::face::{self, Face};
@@ -18,16 +16,13 @@ use std::time::{Duration, Instant};
 
 const GROW: Duration = Duration::from_millis(620);
 const STEP: Duration = Duration::from_millis(16);
-/// Room for the words above and below the bars.
 const HEAD: f32 = 26.0;
 const FOOT: f32 = 22.0;
 
 pub struct Bar {
     pub worth: f32,
-    /// Written under it, if anything.
     pub under: String,
     pub tip: String,
-    /// Drawn in the accent.
     pub loud: bool,
 }
 
@@ -154,7 +149,6 @@ impl Look {
                 line(r, up(w), 0.0, c, edge, black);
             }
             Face::Ink => {
-                // A stroke pulled upwards: full at the foot, thin and dry at the end.
                 let w = of(0.46, 20.0);
                 let lean = ((i * 7919) % 5) as f32 - 2.0;
                 quad(r, rect(mid - w / 2.0, foot - h * 0.86, w, h * 0.86), w / 2.0, alpha(c, 0.55));
@@ -165,7 +159,6 @@ impl Look {
                 quad(r, rect(x, foot - h * 0.97, hair, h * 0.4), hair, alpha(c, 0.7));
             }
             Face::Cosmos => {
-                // A star over its thread.
                 let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.45) };
                 let thread = gradient::Linear::new(iced::Radians(0.0))
                     .add_stop(0.0, alpha(c, 0.1))
@@ -178,14 +171,12 @@ impl Look {
                 scene(Kind::Star, &p, &[star, c]).paint(r, at);
             }
             Face::Desktop => {
-                // Small blocks piled up, the way a disk was tidied.
                 let cell = 9.0;
                 let across = ((slot.width * 0.8).min(36.0) / cell).floor().max(1.0);
                 let x = (mid - across * cell / 2.0).round();
                 let n = (h / cell).round().max(1.0) as usize;
                 let strong = crate::theme::deep(c, 3.0);
                 for k in 0..n {
-                    // The last row is not full, so it reads as a pile.
                     let last = if k + 1 == n { 1 + (i * 5 + n) % across as usize } else { 99 };
                     for q in 0..(across as usize).min(last) {
                         let at = rect(
@@ -201,7 +192,6 @@ impl Look {
                 }
             }
             Face::Summit => {
-                // Mountains with snow on them, and the loud ones in the colour of the rope.
                 let w = of(0.98, 74.0);
                 let g = crate::face::alp(self.paper, self.ink, c);
                 let on = loud || hot;
@@ -213,7 +203,6 @@ impl Look {
                 scene(Kind::Tops, &[i as f32 * 0.37], &inks).paint(r, at);
             }
             Face::Piano => {
-                // White keys, and the loud ones in brass.
                 let w = of(0.78, 46.0);
                 let g = crate::face::grand(self.paper, self.ink, c);
                 let on = loud || hot;
@@ -229,7 +218,6 @@ impl Look {
                 scene(Kind::Chord, &[], &inks).paint(r, at);
             }
             Face::Departures => {
-                // Flaps on top of each other, and the loud ones are turned to yellow.
                 let w = of(0.6, 40.0);
                 let tall = (w * 0.5).clamp(7.0, 15.0);
                 let n = (h / tall).round().max(1.0);
@@ -243,7 +231,6 @@ impl Look {
                 scene(Kind::Heap, &[tall], &inks).paint(r, at);
             }
             Face::Pool => {
-                // Glasses of water, and the loud ones have the light in them.
                 let w = of(0.64, 42.0);
                 let h = h.max(6.0);
                 let g = crate::face::basin(self.paper, self.ink, c);
@@ -254,7 +241,6 @@ impl Look {
                 scene(Kind::Filled, &[lit, i as f32], &inks).paint(r, at);
             }
             Face::Gallery => {
-                // Plinths. The loud ones are painted.
                 let w = of(0.62, 46.0);
                 let h = h.max(w * 0.22 + 2.0);
                 let c = if loud || hot { c } else { mix(self.paper, self.ink, 0.17) };
@@ -263,7 +249,6 @@ impl Look {
                 scene(Kind::Plinth, &[], &inks).paint(r, at);
             }
             Face::Mercury => {
-                // Glasses filled to the brim: with metal where it is loud, with shade elsewhere.
                 let w = of(0.6, 34.0);
                 let h = h.max(w.min(8.0));
                 let [dark, bright] = face::metal(self.accent);
@@ -275,7 +260,6 @@ impl Look {
                 }
             }
             Face::Dither => {
-                // Dense at its top, and thinner further down.
                 let w = of(0.66, 44.0);
                 let k = if loud || hot { (1.35, 0.5) } else { (0.85, 0.08) };
                 let c = if loud || hot { c } else { mix(self.paper, self.ink, 0.86) };
@@ -283,7 +267,6 @@ impl Look {
                 quad(r, rect(mid - w / 2.0, foot - h, w, 2.0f32.min(h)), 0.0, c);
             }
             Face::Blueprint => {
-                // An outline with hatching. The best one is filled, and its height is marked.
                 let w = of(0.62, 40.0);
                 let bold = loud || hot;
                 let c = if bold { c } else { mix(self.paper, self.ink, 0.72) };
@@ -300,7 +283,6 @@ impl Look {
                 }
             }
             Face::Cards => {
-                // Piles of chips. The best one has another colour on top.
                 let w = of(0.62, 46.0);
                 let one = (w * 0.2).clamp(4.0, 9.0).min(h);
                 let area = rect(mid - w / 2.0, foot - h, w, h);
@@ -310,7 +292,6 @@ impl Look {
                 scene(Kind::Chips, &p, &[c, mix(light, c, 0.1), top]).paint(r, area);
             }
             Face::Prix => {
-                // Plates that lean forward. The best one has the flag on top.
                 let w = of(0.7, 38.0);
                 let lean = (w * 0.34).min(h * 0.4);
                 let area = rect(mid - (w + lean) / 2.0, foot - h, w + lean, h);
@@ -327,13 +308,11 @@ impl Look {
                 }
             }
             Face::Chrono => {
-                // A polished baton: one half in the light, one in the shade.
                 let w = of(0.44, 18.0);
                 quad(r, up(w), 1.0, mix(c, Color::BLACK, 0.16));
                 quad(r, rect(mid - w / 2.0, foot - h, w / 2.0, h), 1.0, mix(c, Color::WHITE, 0.3));
             }
             Face::Cinema => {
-                // A piece of film, with its holes down both sides.
                 let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.4) };
                 let w = of(0.66, 38.0);
                 quad(r, up(w), 1.5, c);
@@ -349,7 +328,6 @@ impl Look {
                 }
             }
             Face::Deco => {
-                // Towers of a skyline.
                 let c = if loud || hot { c } else { mix(self.accent, self.paper, 0.42) };
                 let w = of(0.72, 40.0);
                 let up = (h * 0.16).min(16.0);
@@ -359,7 +337,6 @@ impl Look {
                 scene(Kind::Tower, &[f32::from(loud || hot)], &inks).paint(r, at);
             }
             Face::Scrapbook => {
-                // Coloured in with a pencil, a little over its edges.
                 let c = if loud || hot { c } else { mix(self.chord[i % 6], self.ink, 0.12) };
                 let (w, h) = (of(0.68, 38.0), h.max(5.0));
                 let at = rect(mid - w / 2.0, foot - h, w, h).expand(3.0);
@@ -367,7 +344,6 @@ impl Look {
                 scene(Kind::Hatch, &[i as f32 * 3.0, dense], &[c, self.ink]).paint(r, at);
             }
             Face::Metro => {
-                // A line with a station at its end.
                 let w = of(0.34, 12.0);
                 let c = if loud || hot { c } else { self.chord[1] };
                 quad(r, up(w), 0.0, c);
@@ -463,7 +439,6 @@ impl<M> Widget<M, Theme, Renderer> for Chart {
             r.fill_text(text, Point::new(x, y), c, clip);
         };
         let ui = crate::theme::ui();
-        // The middle of a bar, moved in far enough for the words at both ends of the chart.
         let inside = |words: &str, i: usize, size: f32| {
             let half = words.chars().count() as f32 * crate::theme::letter(ui) * size / 2.0 + 2.0;
             (b.x + (i as f32 + 0.5) * slot).min(b.x + b.width - half).max(b.x + half)

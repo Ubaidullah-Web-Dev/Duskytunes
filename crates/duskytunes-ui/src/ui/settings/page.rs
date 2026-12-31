@@ -1,6 +1,3 @@
-//! What the settings page looks like. Everything on it is an `Item` in a `Group`, so the search can
-//! go through all of them.
-
 use super::*;
 use crate::keys::{self, Act};
 use crate::theme::alpha;
@@ -11,7 +8,6 @@ use crate::widgets::pill::pill as marker;
 use iced::widget::{column, mouse_area, stack};
 use iced::Border;
 
-/// Key, name, icon, and one line about it.
 pub(super) const SECTIONS: [(&str, &str, &str, &str); 9] = [
     ("look", "Look", "theatre", "Interface, colours, size and motion"),
     ("sound", "Sound and playback", "sound", "Quality, crossfade and what plays next"),
@@ -24,7 +20,6 @@ pub(super) const SECTIONS: [(&str, &str, &str, &str); 9] = [
     ("about", "About", "info", "Version, updates and shortcuts"),
 ];
 
-/// Other pages still ask for sections by their old names.
 pub(super) fn section(k: &str) -> &'static str {
     let k = match k {
         "general" | "" => "look",
@@ -38,22 +33,16 @@ pub(super) fn section(k: &str) -> &'static str {
 }
 
 enum Body<'a> {
-    /// The control stands to the right of the words.
     Side(El<'a>),
-    /// It needs the whole width and stands below them.
     Under(El<'a>),
-    /// No words at all.
     Bare(El<'a>),
 }
 struct Item<'a> {
     name: String,
     desc: String,
-    /// More words the search should find it by.
     also: &'static str,
     body: Body<'a>,
-    /// What a click anywhere on the row does.
     click: Option<Message>,
-    /// Lights up under the pointer.
     lit: bool,
 }
 struct Group<'a> {
@@ -70,7 +59,6 @@ impl Item<'_> {
         self.also = words;
         self
     }
-    /// For a whole gallery or list, which is too large to light up.
     fn unlit(mut self) -> Self {
         self.lit = false;
         self
@@ -95,7 +83,6 @@ fn press(act: Act, what: &str) -> String {
         key => format!("Press {key} {what}"),
     }
 }
-/// A setting of the daemon that is on or off.
 fn switch<'a>(app: &App, key: &'static str, usual: bool, name: &str, desc: &str) -> Item<'a> {
     let on = match app.setting(key) {
         "" => usual,
@@ -112,16 +99,13 @@ fn choices(
 ) -> Vec<Choice> {
     all.iter().map(|(k, name)| (name.to_string(), now == *k, Message::Set(msg(k)))).collect()
 }
-/// A drop-down list. Its button shows what is chosen.
 fn list<'a>(l: &Look, all: Vec<Choice>) -> El<'a> {
     let now = all.iter().find(|c| c.1).map_or("Choose", |c| c.0.as_str()).to_string();
     choose(l, &now, all)
 }
 
-/// Below this width the sections are a row on top.
 const SLIM: f32 = 900.0;
 
-/// Scrolls that row to the open section.
 pub fn show_place(section: &str) -> iced::Task<Message> {
     let i = SECTIONS.iter().position(|x| x.0 == section).unwrap_or(0);
     let x = i as f32 / (SECTIONS.len() - 1) as f32;
@@ -194,7 +178,6 @@ pub fn view(app: &App) -> El<'_> {
     let page = crate::widgets::arrive(("settings", shown), (0.0, 22.0), Some(l.p.paper), col);
     let sides = if slim { 16.0 } else { 28.0 };
     let page = container(page).max_width(900).padding(pad(18.0, sides, 72.0, sides));
-    // In a window the page begins where the list of places ends.
     let page = match face::now() {
         Face::Desktop => container(page).width(Fill),
         _ => container(page).center_x(Fill),
@@ -216,7 +199,6 @@ pub fn view(app: &App) -> El<'_> {
         .extend(places)
         .spacing(4)
         .padding(pad(14.0, 12.0, 12.0, 12.0));
-    // Wide letters.
     let wide = if face::now() == Face::Blueprint { 262 } else { 236 };
     row![container(rail).width(wide), page].height(Fill).into()
 }
@@ -250,7 +232,6 @@ fn head<'a>(l: &Look, name: &str, about: &str) -> El<'a> {
     .into()
 }
 
-/// A section in the list on the left, or in the row on top of a narrow window.
 fn place<'a>(
     l: &Look,
     name: &str,
@@ -262,7 +243,6 @@ fn place<'a>(
     let f = face::now();
     let (accent, ink, dim) = (l.accent, l.p.ink, l.ink_muted());
     let loud = face::chord(&l.t, accent)[2];
-    // The marker, and the colour of the words on it.
     let (back, on_it, line, bar) = match f {
         Face::Lithic => (accent, l.on_accent(accent), border(accent, 0.0, l.radius()), false),
         Face::Material => (alpha(accent, 0.24), ink, border(accent, 0.0, 20.0), false),
@@ -337,18 +317,15 @@ fn place<'a>(
     stack![b].push_under(m).into()
 }
 
-/// What colour the tiles of Material have.
 fn tile(l: &Look) -> Color {
     alpha(l.accent, if l.paper_dark() { 0.09 } else { 0.07 })
 }
-/// The surface under a group of things. `tiles`: they bring their own. `n` makes torn paper differ.
 pub fn surface<'a>(
     l: &Look,
     n: usize,
     tiles: bool,
     body: container::Container<'a, Message>,
 ) -> El<'a> {
-    // What is inside keeps its own distance from the edge.
     let body = container(body).width(Fill);
     let dark = l.paper_dark();
     let edge = |color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
@@ -454,19 +431,16 @@ pub fn surface<'a>(
     }
 }
 
-/// The items of a group on one surface.
 fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     let l = &app.look;
     let f = face::now();
     let n = items.len();
     let side = match f {
         Face::Minimal => 0.0,
-        // Room for the bar at the edge.
         Face::Magazine => 14.0,
         Face::Material | Face::Glass => 22.0,
         _ => 18.0,
     };
-    // Material has a tile for every item. The others draw a line between them.
     let tiles = f == Face::Material;
     let tile = tile(l);
     let rows = items.into_iter().enumerate().map(|(i, it)| {
@@ -522,7 +496,6 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     let name =
         name.color(if matches!(f, Face::Material | Face::Deco) { l.accent } else { l.p.ink });
     if f == Face::Metro {
-        // Every group is a line of its own, with its letter.
         let first = title.chars().next().map_or(0, char::len_utf8);
         let c = face::chord(&l.t, l.accent)[title.len() % 6];
         let line = container(space()).width(Fill).height(8).style(plate_bare(c, 4.0));
@@ -533,7 +506,6 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     column![name, body].spacing(if f == Face::Comic { 12 } else { 10 }).into()
 }
 
-/// The corners of the highlight in a row that is the first or the last of its panel.
 fn ends(l: &Look, first: bool, last: bool) -> (f32, f32) {
     let (panel, between) = match face::now() {
         Face::Lithic => (l.slab(), 0.0),
@@ -547,7 +519,6 @@ fn ends(l: &Look, first: bool, last: bool) -> (f32, f32) {
         Face::Pool => (16.0, l.radius()),
         Face::Mercury => (26.0, 14.0),
         Face::Cards => (7.0, 7.0),
-        // The scale of minutes lies above the first row.
         Face::Chrono => return (l.radius(), if last { 10.0 } else { l.radius() }),
         _ => (l.radius(), l.radius()),
     };
@@ -591,8 +562,6 @@ fn groups<'a>(app: &'a App, section: &str) -> Vec<Group<'a>> {
         _ => look(app),
     }
 }
-
-// --- look ---------------------------------------------------------------------------------------
 
 fn look(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
@@ -713,8 +682,6 @@ fn look(app: &App) -> Vec<Group<'_>> {
     out
 }
 
-/// How the tiles of the interfaces lie: how wide each one in a row is, in columns. `Tall` is a large
-/// one beside two rows of two small ones, on the left or on the right.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tiles {
     Row(&'static [u16]),
@@ -728,7 +695,6 @@ impl Tiles {
         }
     }
 }
-/// Uneven on purpose, and full to the last row for any number of tiles.
 fn tiled(n: usize, across: usize) -> Vec<Tiles> {
     use Tiles::{Row, Tall};
     let (all, rest): (&[Tiles], &[Tiles]) = match across {
@@ -744,7 +710,6 @@ fn tiled(n: usize, across: usize) -> Vec<Tiles> {
         if left == 0 {
             break;
         }
-        // One alone in the last row would be far too wide next to the others.
         let fits = t.holds() <= left && (across < 4 || left - t.holds() != 1);
         let t = if fits { *t } else { rest[left.min(rest.len()) - 1] };
         left -= t.holds();
@@ -753,7 +718,6 @@ fn tiled(n: usize, across: usize) -> Vec<Tiles> {
     out
 }
 
-/// As many in a row as fit.
 fn columns(app: &App) -> usize {
     match app.size.width - if app.panel_shown() { 340.0 } else { 0.0 } {
         w if w >= 1240.0 => 4,
@@ -766,7 +730,6 @@ fn bento(app: &App, across: usize) -> El<'_> {
     const GAP: f32 = 14.0;
     const LOW: f32 = 104.0;
     let worn = face::now();
-    // How wide a column is, more or less: only the gaps next to it depend on it.
     let all = (app.size.width - 330.0).clamp(300.0, 816.0);
     let one = (all - GAP * (across as f32 - 1.0)) / across as f32;
     let mut faces = Face::ALL.into_iter();
@@ -779,7 +742,6 @@ fn bento(app: &App, across: usize) -> El<'_> {
         col = match t {
             Tiles::Row(all) => col.push(
                 row(all.iter().map(|w| {
-                    // A wide one also has the gaps it covers, so that the columns stay in line.
                     let own = one * *w as f32 + GAP * (*w - 1) as f32;
                     let wide = iced::Length::FillPortion((own * 10.0) as u16);
                     container(card(LOW)).width(wide).into()
@@ -806,7 +768,6 @@ fn skins(app: &App) -> Item<'_> {
     let l = &app.look;
     let s = &app.settings;
     let across = columns(app).min(3);
-    // Two rows, and the way to the rest.
     let few = 2 * across.max(2) - 1;
     let skin = app.prefs.skin();
     let pick = |id: &str| Message::Set(Set::Pref("skin", json!(id)));
@@ -816,7 +777,6 @@ fn skins(app: &App) -> Item<'_> {
         vec![skin_card(l, "System", desk, &own, 8.0, "", skin == "system", pick("system"))];
     let chosen = s.skins.iter().position(|f| f.id == skin);
     for (i, f) in s.skins.iter().enumerate() {
-        // The chosen one is always there, in the last place if it comes later.
         let last = chosen.filter(|c| *c >= few).unwrap_or(few - 1);
         if !s.all_skins && i >= few - 1 && i != last {
             continue;
@@ -887,8 +847,6 @@ fn skins(app: &App) -> Item<'_> {
         + &press(Act::Colours(false), "to go through them.");
     item("Skin", about, Body::Under(col.into())).also("theme matugen palette").unlit()
 }
-
-// --- sound --------------------------------------------------------------------------------------
 
 fn sound(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
@@ -1014,8 +972,6 @@ fn sound(app: &App) -> Vec<Group<'_>> {
     ]
 }
 
-// --- lyrics and video ---------------------------------------------------------------------------
-
 fn lyrics(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
     let height = app.film_height().to_string();
@@ -1078,8 +1034,6 @@ fn lyrics(app: &App) -> Vec<Group<'_>> {
         ),
     ]
 }
-
-// --- library ------------------------------------------------------------------------------------
 
 fn library(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
@@ -1272,8 +1226,6 @@ fn downloads(app: &App) -> Vec<Item<'_>> {
     out
 }
 
-// --- accounts -----------------------------------------------------------------------------------
-
 fn accounts(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
     let mut all = services(app);
@@ -1324,7 +1276,6 @@ fn channel<'a>(app: &'a App, id: &'a Value) -> El<'a> {
     r.spacing(12).align_y(Center).into()
 }
 
-/// Asked after signing in to a Google account with several channels.
 pub fn channels(app: &App) -> El<'_> {
     let (l, s) = (&app.look, &app.settings);
     let again = || btn(l, None, "Try again", false, Message::Channels);
@@ -1368,7 +1319,6 @@ pub fn channels(app: &App) -> El<'_> {
     col.into()
 }
 
-/// The music services alone, for the welcome.
 pub fn service_rows(app: &App) -> Vec<El<'_>> {
     fn bare(i: Item<'_>) -> El<'_> {
         match i.body {
@@ -1411,7 +1361,6 @@ fn services<'a>(app: &'a App) -> Vec<Item<'a>> {
             pill(l, None, "Sign in", true, Some(Message::Call(calls.0, json!({}))))
         };
         let r = row![glyph, words.spacing(3).width(Fill), b].spacing(14).align_y(Center);
-        // The words are inside the body, so the search is told about them here.
         item("", "", Body::Bare(r.into()))
             .also("account sign in youtube google spotify soundcloud tidal")
     };
@@ -1487,8 +1436,6 @@ fn services<'a>(app: &'a App) -> Vec<Item<'a>> {
         ),
     ]
 }
-
-// --- desktop ------------------------------------------------------------------------------------
 
 fn desktop(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
@@ -1568,8 +1515,6 @@ fn desktop(app: &App) -> Vec<Group<'_>> {
         group("Discord", discord),
     ]
 }
-
-// --- advanced -----------------------------------------------------------------------------------
 
 fn advanced(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
@@ -1692,7 +1637,6 @@ fn log(app: &App) -> Item<'_> {
         col = col.push(small(l, "Nothing went wrong. That is good news."));
     }
     let mono = |t: String, c: Color| label(t).font(theme::mono()).size(fs::XS).color(c);
-    // The same thing again right after itself is one row with a number.
     let same = |a: &Value, b: &Value| ["target", "message", "level"].iter().all(|k| a[k] == b[k]);
     let runs: Vec<_> = all.chunk_by(same).collect();
     let panel = if app.panel_shown() { theme::size::PANEL_W } else { 0.0 };
@@ -1705,7 +1649,6 @@ fn log(app: &App) -> Item<'_> {
         let at = crate::clock::stamp(e.get("ts").and_then(Value::as_f64).unwrap_or(0.0));
         let from = format!("{} {}", text(e, "source"), text(e, "target"));
         let times = if run.len() > 1 { format!("  ({} times)", run.len()) } else { "".into() };
-        // Web addresses have no spaces to break at.
         let message = para(format!("{}{times}", text(e, "message")))
             .font(theme::mono())
             .size(fs::XS)
@@ -1727,8 +1670,6 @@ fn log(app: &App) -> Item<'_> {
     }
     item("Log", counts, Body::Under(col.into())).also("diagnostics errors warnings").unlit()
 }
-
-// --- about --------------------------------------------------------------------------------------
 
 fn shortcuts(app: &App) -> Vec<Group<'_>> {
     let l = &app.look;
@@ -1753,7 +1694,6 @@ fn shortcuts(app: &App) -> Vec<Group<'_>> {
     out
 }
 
-/// A key that can be changed, with the way back beside it once it was.
 fn own_key<'a>(app: &App, place: &'static str, loud: Color) -> El<'a> {
     let l = &app.look;
     let hears = app.settings.hearing == Some(place);

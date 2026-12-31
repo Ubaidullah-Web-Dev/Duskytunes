@@ -1,7 +1,3 @@
-//! The mountain of Summit in numbers. `summit.wgsl` works it out in the same way: here it is needed to
-//! know whether the pointer is on the route, and to print it on cards.
-
-/// Where the ridge is: the top as a part of the width, and how far down the top and the foot are.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slope {
     pub peak: f32,
@@ -10,11 +6,9 @@ pub struct Slope {
 }
 
 impl Slope {
-    /// Lower in a narrow window, or it would be a needle.
     pub fn broad(self, w: f32) -> Slope {
         Slope { high: self.high.max(self.foot - 0.42 * w), ..self }
     }
-    /// So far from the edge that the flag has room beside it. `k`: how large the flag is.
     pub fn clear(self, k: f32, w: f32) -> Slope {
         Slope { peak: self.peak.min(1.0 - 52.0 * k / w.max(1.0)).max(0.5), ..self }
     }
@@ -34,7 +28,6 @@ const WAY: [(f32, f32); 12] = [
     (1.0, 0.388),
     (1.4, 0.75),
 ];
-/// Where the top is in that list.
 pub const TOP: f32 = 0.8575;
 
 fn hash(x: f32, y: f32) -> f32 {
@@ -55,7 +48,6 @@ fn cloud(x: f32, y: f32) -> f32 {
     let row = |j: f32| hash(i, j) * (1.0 - u) + hash(i + 1.0, j) * u;
     row(j) * (1.0 - v) + row(j + 1.0) * v
 }
-/// Sharp tops and round valleys, along a line.
 fn crags(mut x: f32, n: i32) -> f32 {
     let (mut all, mut a, mut sum) = (0.0, 0.5, 0.0);
     for k in 0..n {
@@ -66,7 +58,6 @@ fn crags(mut x: f32, n: i32) -> f32 {
     }
     all / sum
 }
-/// The same over a surface.
 fn crag(mut x: f32, mut y: f32, n: i32) -> f32 {
     let (mut all, mut a, mut sum) = (0.0, 0.5, 0.0);
     for _ in 0..n {
@@ -94,7 +85,6 @@ fn soft(a: f32, b: f32, x: f32) -> f32 {
 }
 
 impl Slope {
-    /// How far down the ridge is at `x` of a picture this wide.
     pub fn at(self, x: f32, w: f32) -> f32 {
         let span = self.foot - self.high;
         let u = (x / w * TOP / self.peak).clamp(0.0, 1.39);
@@ -108,7 +98,6 @@ impl Slope {
     }
 }
 
-/// What it is painted with.
 #[derive(Debug, Clone, Copy)]
 pub struct Paints {
     pub sky: [f32; 3],
@@ -122,7 +111,6 @@ pub struct Paints {
 fn mix(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 }
-/// The colour at one place. `ridge`: how far down the first range is there. `foot`: the same for its foot.
 fn painted((x, y): (f32, f32), h: f32, (ridge, m): (f32, Slope), p: &Paints) -> [f32; 3] {
     let foot = m.foot;
     let z = h / 960.0;
@@ -146,7 +134,6 @@ fn painted((x, y): (f32, f32), h: f32, (ridge, m): (f32, Slope), p: &Paints) -> 
         if d < -1.0 {
             continue;
         }
-        // Large faces first, and gullies in them that are filled with snow further down.
         let lean = |a: f32, b: f32| (a * s, b * s * 0.62 + a * s * 0.22);
         let hi = |a: f32, b: f32, k: f32, n: i32| {
             let (u, v) = lean(a, b);
@@ -165,7 +152,6 @@ fn painted((x, y): (f32, f32), h: f32, (ridge, m): (f32, Slope), p: &Paints) -> 
         let mut m = mix(p.shade, p.lit, l);
         let rock = (1.0 - soft(0.16, 0.34, l)) * (1.0 - soft(0.36, 0.52, own)) * soft(3.0, 9.0, d);
         m = mix(m, p.rock, 0.66 * rock * (1.0 - 0.8 * deep));
-        // Mist lies in the valleys.
         let f = if wash > 0.0 { soft(0.0, fog, d) } else { soft(foot / z - 60.0, 930.0, gy) };
         m = mix(m, p.mist, f * f);
         m = mix(m, mix(p.low, p.mist, 0.4), wash);
@@ -174,7 +160,6 @@ fn painted((x, y): (f32, f32), h: f32, (ridge, m): (f32, Slope), p: &Paints) -> 
     mix(c, p.mist, soft(0.86 * h, h, y))
 }
 
-/// The whole picture. It is worked out at half the size, which nobody sees in snow.
 pub fn picture((w, h): (f32, f32), m: Slope, p: Paints) -> impl Fn(f32, f32) -> [f32; 3] {
     const LESS: f32 = 2.0;
     let (n, rows) = ((w / LESS) as usize + 2, (h / LESS) as usize + 2);

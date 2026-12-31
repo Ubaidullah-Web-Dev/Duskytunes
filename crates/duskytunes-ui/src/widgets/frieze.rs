@@ -1,6 +1,3 @@
-//! Lithic's timeline: the whole song as a row of strokes. The played part is coloured, and under
-//! the pointer the strokes rise and show the time and the lyrics there.
-
 use super::fade::{Fade, QUICK};
 use crate::theme::{self, alpha, mix};
 use iced::advanced::layout::{self, Layout};
@@ -42,7 +39,6 @@ struct State {
     hot: Fade,
     over: bool,
     at: f32,
-    /// The renderer reads the text after drawing, so it has to be kept somewhere.
     tag: RefCell<Option<Tag>>,
 }
 

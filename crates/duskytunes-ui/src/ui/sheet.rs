@@ -1,6 +1,3 @@
-//! The share cards of the recap. Every interface has its own ground, letters, picture frames and
-//! rows, and they all hold the same facts.
-
 use super::card::{self, Spec};
 use super::print::{boxed, cookie, disc, draw, hills, lamps, land, rays, Block, Print, Rect, Side};
 use crate::app::text;
@@ -85,7 +82,6 @@ impl Sum {
         }
     }
     pub async fn load(&mut self) {
-        // The first of the top songs that has a cover.
         let first = self.songs.iter().position(|l| !l.url.is_empty()).unwrap_or(0);
         let (lines, px) = match self.page {
             0 => (self.songs.get_mut(first..=first).unwrap_or_default(), 720.0),
@@ -98,7 +94,6 @@ impl Sum {
     }
 }
 
-/// How an interface writes and frames things on its card.
 struct Dress {
     area: Rect,
     head: Font,
@@ -106,16 +101,11 @@ struct Dress {
     ink: Color,
     quiet: Color,
     accent: Color,
-    /// For small numbers. Large cuts lose their thin strokes there.
     num: Font,
-    /// Wide letters are set smaller.
     k: f32,
-    /// Thin handwriting is set larger.
     tall: f32,
     upper: bool,
-    /// Lettering with this line around it.
     line: Option<Color>,
-    /// Behind every row.
     plate: Option<Color>,
 }
 
@@ -137,7 +127,6 @@ impl Dress {
             plate: None,
         };
         match s.face {
-            // The accent is the colour of the sun behind the words.
             Face::Lithic => Dress {
                 accent: s.ink,
                 quiet: mix(s.ink, s.paper, 0.22),
@@ -220,7 +209,6 @@ impl Dress {
             }
             Face::Ink => {
                 hills(p, s);
-                // Paler where the words stand.
                 let from = h * if s.sum.as_ref().is_some_and(|s| s.page > 0) { 0.2 } else { 0.5 };
                 p.all(|_, y| (s.paper, ((y - from) / (h * 0.12)).clamp(0.0, 1.0) * 0.66));
                 plain(face::MINCHO_BOLD, face::MINCHO)
@@ -246,7 +234,6 @@ impl Dress {
                 super::print::stage(p, s, h);
                 let e = 40.0;
                 let at = (e, e, w - 2.0 * e, h - 2.0 * e);
-                // Inside the frame the light is low, so that small words can be read.
                 let calm = alpha(mix(s.paper, s.chord[1], if s.light { 0.06 } else { 0.14 }), 0.86);
                 p.fill(at, super::print::notched(at, 34.0), calm);
                 super::print::gilt(p, s, at, 34.0, 6.0, 15.0);
@@ -259,7 +246,6 @@ impl Dress {
                 }
             }
             Face::Summit => {
-                // The whole mountain, washed out behind the rows, and the way to its top.
                 let m = super::print::mountain(p, s, h * 0.8, h * 0.95, 0.0);
                 super::print::climbs(p, s, m, 0.62, 1.3);
                 let m = 80.0;
@@ -270,7 +256,6 @@ impl Dress {
                 }
             }
             Face::Piano => {
-                // Lacquer above the keys, and the rows lie on nothing but light.
                 let deep = if h > w * 1.6 { 240.0 } else { 128.0 };
                 let high = super::print::lacquered(p, s, deep);
                 let m = 80.0;
@@ -281,7 +266,6 @@ impl Dress {
                 }
             }
             Face::Departures => {
-                // One large board on the wall of the hall.
                 super::print::apron(p, s, h + 40.0);
                 let g = face::airport(s.paper, s.ink, s.accent);
                 let e = 40.0;
@@ -297,7 +281,6 @@ impl Dress {
                 }
             }
             Face::Pool => {
-                // Deep water, so that small words can be read, and a rope above and below them.
                 super::print::water(p, s, h + 40.0, |_, _| 1.0);
                 let g = face::basin(s.paper, s.ink, s.accent);
                 p.fill((0.0, 0.0, w, h), |_, _| -1.0, alpha(g.deep, 0.56));
@@ -312,7 +295,6 @@ impl Dress {
                 }
             }
             Face::Gallery => {
-                // One large picture, and the words are what it shows.
                 super::print::museum(p, s, 0.0, [0.16, 0.5, 0.84]);
                 let g = face::hall(s.paper, s.ink, s.accent);
                 let e = 44.0;
@@ -346,7 +328,6 @@ impl Dress {
                 Dress { num: face::SHADE_BOLD, ..plain(face::CHROME_LIGHT, face::SHADE) }
             }
             Face::Dither => {
-                // The sheet starts in colour and runs out into dots before the first words.
                 super::print::dotted(p, (0.0, 0.0, w, M), 6, s.accent, |x, y| {
                     1.25 - 1.5 * y / (M - 18.0) - 0.5 * x / w
                 });
@@ -439,13 +420,11 @@ impl Dress {
             s.to_string()
         }
     }
-    /// One line, cut off where it has no room.
     fn one(&self, p: &mut Print<'_>, s: &str, f: Font, size: f32, w: f32, side: Side) -> Block {
         let k = if f == self.head && f != self.body { self.tall } else { 1.0 };
         let said = if f == face::TITLE { s.to_uppercase() } else { self.say(s) };
         p.one(&said, f, size * self.k * k, w, side)
     }
-    /// All of a name: smaller, or on two lines, if it is too long for one.
     fn snug(&self, p: &mut Print<'_>, s: &str, size: f32, (w, h): (f32, f32)) -> Block {
         let (f, tall) = (self.head, if self.head != self.body { self.tall } else { 1.0 });
         let said = if f == face::TITLE { s.to_uppercase() } else { self.say(s) };
@@ -456,7 +435,6 @@ impl Dress {
         }
         b
     }
-    /// Lettering in the manner of the interface.
     fn put(&self, p: &mut Print<'_>, b: &Block, x: f32, y: f32, c: Color, thick: f32) {
         match self.line {
             Some(line) => p.shout(b, x, y, c, line, thick),
@@ -465,7 +443,6 @@ impl Dress {
     }
 }
 
-/// A picture in the frame of the interface.
 fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32, f32)) {
     let at = (x, y, n, n);
     let (cx, cy, r) = (x + n / 2.0, y + n / 2.0, n / 2.0);
@@ -473,14 +450,12 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
     match s.face {
         Face::Material => p.picture(pic, empty, at, cookie(cx, cy, r), 0),
         Face::Summit => {
-            // It stands in the snow.
             p.plate((x + 2.0, y + 6.0, n, n), n * 0.02, alpha(Color::BLACK, 0.26));
             p.picture(pic, empty, at, super::print::boxed(at, 2.0), 0);
             let g = face::alp(s.paper, s.ink, s.accent);
             p.plate((x - n * 0.03, y + n - n * 0.035, n * 1.06, n * 0.07), n * 0.035, g.snow);
         }
         Face::Piano => {
-            // On its own small ledge.
             p.plate((x, y + 6.0, n, n), n * 0.02, alpha(Color::BLACK, 0.3));
             p.picture(pic, empty, at, super::print::boxed(at, 2.0), 0);
             let g = face::grand(s.paper, s.ink, s.accent);
@@ -514,10 +489,9 @@ fn frame(p: &mut Print<'_>, s: &Spec, pic: Option<&Pixels>, (x, y, n): (f32, f32
             } else {
                 2
             };
-            super::print::halftone(p, s, pic, at, cell, 1.0)
+            super::print::halftone(p, s, pic, at, cell, 1.0);
         }
         Face::Glass => p.picture(pic, empty, at, boxed(at, n * 0.2), 0),
-        // Something large gets the whole dial, a small one a ring.
         Face::Cosmos if n > 260.0 => {
             let r = r * 0.6;
             super::print::dial(p, s, (cx, cy + 10.0, r), 1.38);
@@ -579,7 +553,6 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
     draw(ground, |p| {
         let d = Dress::of(p, s);
         if s.face == Face::Lithic {
-            // The rows stand in front of the statue.
             let (h, some) = (p.h, sum.page > 0);
             let from = if some { 0.13 } else { 0.4 };
             p.all(|_, y| {
@@ -595,11 +568,9 @@ pub fn paint(s: &Spec) -> Option<RgbaImage> {
     })
 }
 
-/// "My December 2026" and the name of the app. Returns where the rest begins.
 fn head(p: &mut Print<'_>, d: &Dress, sum: &Sum) -> f32 {
     let (x, y, w, _) = d.area;
     let t = d.snug(p, &sum.over, 46.0, (w * 0.7, 0.0));
-    // The masthead of Magazine and the strip of Grand Prix say it already.
     let name = if d.num == face::DIDONE || d.num == face::RACE_BOLD { "" } else { "Duskytunes" };
     let brand = d.one(p, name, d.body, 28.0, w * 0.28, Side::Right);
     if d.line.is_some() {
@@ -617,7 +588,6 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
     let foot = y + h;
     let tall = h > w * 1.6;
     let facts = 62.0;
-    // The statue is the picture of Lithic.
     let bare = s.face == Face::Lithic;
     let all = foot - facts - top;
     let n = match (bare, tall) {
@@ -625,7 +595,6 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
         (_, true) => (all * 0.42).min(w * 0.8),
         _ => (all - 5.0 * 44.0 - 74.0 - 30.0).min(w * 0.5),
     };
-    // The lists take what the picture leaves.
     let words = if tall && !bare { 330.0 } else { 0.0 };
     let row = ((all - n.max(330.0) - words - 74.0 - 40.0) / 5.0).clamp(42.0, 74.0);
     let lists = row * 5.0 + 74.0;
@@ -647,14 +616,12 @@ fn whole(p: &mut Print<'_>, s: &Spec, d: &Dress, sum: &Sum, top: f32) {
     let unit = d.snug(p, "minutes of music", 42.0, (nw, 0.0));
     let kind = d.one(p, sum.kind, d.head, 42.0, nw, Side::Left);
     let flaps = s.face == Face::Departures;
-    // On flaps it is measured by them.
     let high = if flaps { super::print::flap_tall(&digits, (nw, most)) + 14.0 } else { big.tall };
     let all = high + unit.tall + kind.tall + 12.0;
     let mut at = ny + ((nh - all) / 2.0).max(0.0);
     if tall || bare {
         at = ny;
     }
-    // The sun of Ink stands right behind it.
     let c = if s.face == Face::Ink { d.ink } else { d.accent };
     if flaps {
         super::print::on_flaps(p, s, &digits, (nx, at), (nw, most));
@@ -715,7 +682,6 @@ fn panel(p: &mut Print<'_>, s: &Spec, at: Rect, c: Color) {
         p.plate(at, 2.0, c);
         let k = (y * 0.013 + x * 0.01) as usize;
         let strip = s.chord[[3, 4, 2, 5][k % 4]];
-        // Over the names of a row there is no room for it.
         let (at, size, turn) = if w > 3.0 * h {
             ((x + 7.0, y + 7.0), (74.0, 23.0), -42.0)
         } else {
@@ -747,12 +713,10 @@ fn rows(p: &mut Print<'_>, s: &Spec, d: &Dress, name: &str, lines: &[Line], top:
         d.put(p, &t, x, top, d.accent, 8.0);
         t.tall
     };
-    // The sun of Ink stands above the list.
     let sun = if s.face == Face::Ink && h > w * 1.6 { 78.0 } else { 0.0 };
     let from = top + head + 34.0 + sun;
     let gap = if d.plate.is_some() { 16.0 } else { 0.0 };
     let tall = ((y + h - from + gap) / 5.0).min(270.0);
-    // A story has room for larger names.
     let more = (tall / 210.0).clamp(1.0, 1.2);
     for (i, l) in lines.iter().enumerate() {
         let y = from + i as f32 * tall;
@@ -784,7 +748,6 @@ fn rows(p: &mut Print<'_>, s: &Spec, d: &Dress, name: &str, lines: &[Line], top:
     }
 }
 fn best(d: &Dress) -> Color {
-    // The accent of Comic is only for lettering with a line around it.
     if d.line.is_some() {
         d.ink
     } else {
@@ -819,7 +782,6 @@ pub mod tests {
         let d = json!({ "period": "2026-12", "secs": 104_520, "songs": 214, "artists": 63,
             "streak": 9, "hours": [900, 800], "topSongs": songs, "topArtists": artists });
         let mut s = Sum::from(&d, page);
-        // `CARD_ART` is one cover out of a folder of them, and the rows take the ones beside it.
         let folder = std::env::var("CARD_ART")
             .ok()
             .and_then(|p| Some(PathBuf::from(p).parent()?.to_owned()));

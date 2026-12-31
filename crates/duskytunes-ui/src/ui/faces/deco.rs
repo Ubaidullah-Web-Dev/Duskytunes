@@ -1,6 +1,3 @@
-//! Deco: a theatre of the twenties. The song stands in the light of the stage, playlists are the
-//! programmes for tonight.
-
 use super::*;
 use crate::face::{steps, DECO_BOLD, MARQUEE};
 use crate::widgets::gauge::Gauge;
@@ -17,11 +14,9 @@ fn wide(app: &App) -> (f32, f32) {
     let w = super::super::home::full_width(app);
     (w, side(w))
 }
-/// Light, plain and dark gold.
 fn gold(l: &Look) -> [Color; 3] {
     theme::metal(l.accent)
 }
-/// The curtain and the walls: deep green at night, pale by day.
 pub fn velvet(l: &Look) -> Color {
     mix(l.p.paper, face::chord(&l.t, l.accent)[1], if l.paper_dark() { 0.34 } else { 0.16 })
 }
@@ -36,7 +31,6 @@ fn inks(app: &App) -> [Color; 3] {
 fn track(app: &App, h: f32, ground: Color) -> El<'_> {
     seek(app, Rail::Gems { ground }, h, inks(app))
 }
-/// The timeline on pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     track(app, h.min(48.0), app.look.p.paper)
 }
@@ -44,8 +38,6 @@ pub fn line(app: &App, h: f32) -> El<'_> {
 pub fn gem<'a>(r: f32, c: Color) -> El<'a> {
     scene(Pic::Gem, &[r, 0.0, 0.2], &[c]).size((r * 1.7).ceil(), r * 2.0 + 2.0).into()
 }
-/// Rays from `at`, and arches of this radius over it. `fade`: where it begins to go over into the
-/// page, as a part of its height.
 fn fan(app: &App, at: (f32, f32), far: f32, (fade, arch): (f32, f32), live: bool) -> Scene {
     let l = &app.look;
     let [light, plain, dark] = gold(l);
@@ -53,30 +45,24 @@ fn fan(app: &App, at: (f32, f32), far: f32, (fade, arch): (f32, f32), live: bool
     let p = [at.0, at.1, 46.0, far, fade, arch, 1.0, 0.0];
     scene(Pic::Fan, &p, &[ray, light, plain, dark, velvet(l), l.p.paper]).live(live)
 }
-/// The rays behind a whole page.
 pub fn house(app: &App, Size { width: w, height: h }: Size, live: bool) -> Scene {
     fan(app, (w / 2.0, h * 1.02), h * 1.05, (1.0, 0.0), live)
 }
 
-/// A frame of gold around what already has its distance from it.
 pub fn gilt<'a>(l: &Look, content: impl Into<El<'a>>, size: (f32, f32, f32)) -> Gilt<'a> {
     let [a, b, c] = gold(l);
     gilded(content, size, [a, b, c, l.p.paper])
 }
-/// How wide the frame of a picture is, and the step in its corners.
 fn frame_of(px: f32) -> (f32, f32) {
     ((px * 0.05).round().clamp(5.0, 14.0), (px * 0.065).round().clamp(4.0, 24.0))
 }
 fn thick(px: f32) -> f32 {
     (px * 0.013).clamp(1.5, 4.5)
 }
-/// A picture of `px` with its frame, which lies around it.
 pub fn framed<'a>(l: &Look, pic: impl Into<El<'a>>, px: f32) -> Gilt<'a> {
     let (pad, cut) = frame_of(px);
     gilt(l, container(pic).padding(pad), (cut, thick(px), pad - 2.0))
 }
-/// The cover of the song that plays. Light runs over its frame with every new song.
-/// The switch to the video stands on the upper edge like a plaque, `LID` pixels of it above.
 pub fn framed_now<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> El<'a> {
     let cut = frame_of(px).1;
     let song = app.pb.now.as_ref().map(|n| Track(n).id()).unwrap_or_default();
@@ -92,7 +78,6 @@ pub fn framed_now<'a>(app: &'a App, name: &'static str, art: &str, px: f32) -> E
     }
 }
 const LID: f32 = 15.0;
-/// How large the picture may be so that it fits into this room with its frame.
 fn inside(w: f32, h: f32, app: &App) -> f32 {
     let film = if app.film.showing() { film::size(app, 1.0) } else { (1.0, 1.0) };
     ((w / film.0).min(h / film.1) / 1.1).floor().max(60.0)
@@ -103,11 +88,9 @@ fn art<'a>(app: &App, it: &Value, d: f32) -> El<'a> {
     framed(&app.look, cover(app, it, px, steps(cut)), px).into()
 }
 
-/// Two thin lines, as over the door of the house.
 fn double<'a>(c: Color) -> El<'a> {
     column![hline(c), space().height(3), hline(c)].width(Fill).into()
 }
-/// The key under a row, in the middle like everything on the programme.
 fn plaque<'a>(app: &App, about: About, way: &Option<Message>) -> Option<El<'a>> {
     let key = further(&app.look, about, way.clone()?);
     Some(container(key).center_x(Fill).into())
@@ -123,7 +106,6 @@ fn title<'a>(app: &App, s: &str, w: f32) -> El<'a> {
         .align_y(Center)
         .into()
 }
-/// A line with three diamonds that is drawn from its middle.
 fn flourish_line<'a>(app: &App, w: f32, key: u64) -> El<'a> {
     let s = scene(Pic::Ornament, &[0.0, 1.0], &[app.look.accent]).size(w, 28.0);
     stroke(Pic::Ornament, 0, s).key(key).time(0.05, 0.7).into()
@@ -144,7 +126,6 @@ pub fn nav(app: &App) -> El<'_> {
         let on = here(app, page);
         let ink = if on { l.accent } else { l.p.ink };
         let word = link(label(name).size(words), ink, l.accent, go(app, page));
-        // The diamond slides to the page that is open.
         let round = iced::Border { radius: (-4.5).into(), ..Default::default() };
         let mark: El = if on {
             container(mark_of("nav", l.accent, round)).width(9).height(9).into()
@@ -197,7 +178,6 @@ pub fn bar(app: &App) -> El<'_> {
     ]
     .spacing(12)
     .align_y(Center);
-    // The title comes first when there is little room.
     let line = if w < 1500.0 { 3 } else { 6 };
     if w >= 860.0 {
         let clock = |s: f64| label(time(s)).size(19.0).color(l.p.ink);
@@ -211,14 +191,12 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, ground, 0.0, all)
 }
 
-/// The song before or after this one, at the side of the stage.
 fn beside_it<'a>(app: &'a App, name: &'static str, i: Option<usize>, (w, h): (f32, f32)) -> El<'a> {
     let l = &app.look;
     let Some((i, song)) = i.and_then(|i| Some((i, app.pb.queue_items.get(i)?))) else {
         return space().width(w).into();
     };
     let t = Track(song);
-    // What is left beside its words.
     let px = (w * 0.56).min((h - 106.0) / 1.1).min(140.0).round();
     if px < 54.0 {
         return space().width(w).into();
@@ -244,7 +222,6 @@ fn around(app: &App) -> (Option<usize>, Option<usize>) {
     (app.pb.current_index.checked_sub(1), coming(app, 1).first().map(|c| c.0))
 }
 
-/// The stage: arches of light, the cover in its frame, and the title below. `keys` stand under it.
 fn stage<'a>(app: &'a App, (full, room): (f32, f32), t: Top, keys: El<'a>, below: f32) -> El<'a> {
     let l = &app.look;
     let edge = side(full);
@@ -252,7 +229,6 @@ fn stage<'a>(app: &'a App, (full, room): (f32, f32), t: Top, keys: El<'a>, below
     let slim = full < 780.0;
     let up = (room * 0.105).clamp(20.0, 116.0);
     let size = (w * 0.072).min(room * 0.125).clamp(32.0, 106.0);
-    // A long title may take a second line. The cover makes room for it.
     let chars = t.title.chars().count() as f32;
     let lines = if chars * size * 0.6 > w && room > 520.0 { 2.0 } else { 1.0 };
     let by = (size * 0.27).clamp(19.0, 27.0);
@@ -264,7 +240,6 @@ fn stage<'a>(app: &'a App, (full, room): (f32, f32), t: Top, keys: El<'a>, below
     let tall = if app.film.showing() { film::size(app, px).1 } else { px } + 2.0 * frame;
     let msg = if app.stage { Message::Stage(true) } else { Message::Poster };
     let pic = to_stage(framed_now(app, spot::FRONT, &t.art, px), msg);
-    // The arches stand on the lower edge of the cover, and end below the top bar.
     let from = up + tall - frame;
     let arch = (tall * 1.12).min(full * 0.47).min(from - 34.0);
     let lid = if app.film.there() && px >= 150.0 { LID } else { 0.0 };
@@ -342,7 +317,6 @@ fn recent<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     table(cards.collect(), n, cell, 26.0, 30.0)
 }
 
-/// The front of a programme. The same name always has the same one.
 fn front(app: &App, n: usize, w: f32, h: f32, cut: f32) -> Scene {
     let l = &app.look;
     let c = face::chord(&l.t, l.accent);
@@ -376,7 +350,6 @@ fn doors<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 34.0)
 }
 
-/// Pictures with eight sides, like the photographs in the foyer.
 fn stars<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let (n, cell) = columns(w, 138.0, 26.0, all.len().min(8));
@@ -391,7 +364,6 @@ fn stars<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, 26.0, 20.0)
 }
 
-/// A line of a programme: the name, dots, and whom it is by.
 fn entry<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let half = (w * 0.5).max(120.0);
@@ -505,7 +477,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let l = &app.look;
     let (full, edge) = wide(app);
     let left_w = (full * 0.235).clamp(250.0, 380.0).round();
-    // The button below must be there without scrolling.
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let h = (left_w * 1.36).min(room - 214.0).max(270.0).round();
     let pad_ = 12.0;
@@ -621,7 +592,6 @@ pub fn search(app: &App) -> El<'_> {
     column![head, answer(app, (edge, edge), body)].into()
 }
 
-/// The best answer has the lead: its picture on rays of its own.
 fn best<'a>(app: &'a App, t: &Value, d: f32) -> El<'a> {
     let l = &app.look;
     let (h, pad_, cut) = ((d * 1.26).round(), 11.0, 18.0);
@@ -649,7 +619,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = wide(app);
     let area = app.size.height - foot() - top();
-    // The rays stand lower here, so the words have a calm ground.
     let light = fan(app, (w / 2.0, area), area * 0.92, (1.0, 0.0), app.hero_live());
     let shade = container(space()).width(Fill).height(Fill).style({
         let paper = l.p.paper;
@@ -729,7 +698,7 @@ pub fn player(app: &App) -> El<'_> {
     ]
     .spacing(if slim { 8 } else { 18 })
     .align_y(Center);
-    let more = more.into_iter().fold(row![], |r, x| r.push(x)).align_y(Center).spacing(4);
+    let more = more.into_iter().fold(row![], iced::widget::Row::push).align_y(Center).spacing(4);
     let (keys, below): (El, f32) = if slim {
         let r = row![main, space().width(10), more].align_y(Center);
         (column![track, r, space().height(16)].spacing(6).align_x(Center).into(), d + 78.0)
@@ -743,7 +712,6 @@ pub fn player(app: &App) -> El<'_> {
 pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
-    // Everything gets a little smaller when it is low.
     let low = s.height < 350.0;
     let less = if low { 48.0 } else { 0.0 };
     let px = inside(s.width - 56.0, (s.height - 268.0 - LID + less).max(80.0), app).min(330.0);

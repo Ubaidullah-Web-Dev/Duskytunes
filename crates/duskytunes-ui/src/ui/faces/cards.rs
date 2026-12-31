@@ -1,7 +1,3 @@
-//! Cards: a table with a blue cloth and a deck on it. The queue is a hand of cards with the song in
-//! front, its timeline is the whole deck in one row, playlists lie there as cards, and new albums
-//! are boxes that were not opened yet.
-
 use super::*;
 use crate::face::{CARD, TABLE};
 use crate::widgets::deck::{self, dealt, film_in, shown as laid, width_in, Card, Hand, Lying};
@@ -16,7 +12,6 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
-/// What cards are made of.
 pub fn paper(l: &Look) -> Color {
     if l.paper_dark() {
         mix(l.p.ink, Color::WHITE, 0.32)
@@ -24,21 +19,17 @@ pub fn paper(l: &Look) -> Color {
         mix(l.p.paper_lift, Color::WHITE, 0.6)
     }
 }
-/// The two colours printed on them.
 pub fn black(l: &Look) -> Color {
     mix(if l.paper_dark() { l.p.paper } else { l.p.ink }, Color::BLACK, 0.5)
 }
 pub fn red(l: &Look) -> Color {
     rich(l.accent, 5.2)
 }
-/// The colour of their backs.
 pub fn back(l: &Look) -> Color {
     rich(l.accent, 7.4)
 }
-/// As strong as printed ink, and dark enough for white lines.
 pub fn rich(c: Color, least: f32) -> Color {
     let grey = theme::luma(c);
-    // Only pale colours need more of it.
     let most = c.r.max(c.g).max(c.b).max(0.01);
     let pale = c.r.min(c.g).min(c.b) / most;
     let more = |v: f32| (grey + (v - grey) * (1.0 + 1.15 * pale)).clamp(0.0, 1.0);
@@ -49,7 +40,6 @@ pub fn inks(l: &Look) -> deck::Inks {
     let p = paper(l);
     [p, black(l), red(l), back(l), alpha(mix(p, l.accent, 0.16), 0.8), shadow]
 }
-/// The cloth right below the lower edge, where the deck lies.
 pub fn edge_of(l: &Look) -> Color {
     if l.paper_dark() {
         mix(l.p.paper, Color::BLACK, 0.3)
@@ -57,7 +47,6 @@ pub fn edge_of(l: &Look) -> Color {
         mix(l.p.paper_lift, l.p.paper, 0.35)
     }
 }
-/// Light falls on the table from above.
 pub fn cloth<'a>(app: &App) -> El<'a> {
     let l = &app.look;
     let (dark, light) = if l.paper_dark() {
@@ -76,16 +65,13 @@ pub fn cloth<'a>(app: &App) -> El<'a> {
         .into()
 }
 
-/// One of the four suits.
 pub fn pip<'a>(n: u8, size: f32, c: Color) -> El<'a> {
     scene(Pic::Suit, &[n as f32], &[c]).size(size, size).into()
 }
-/// Rank and suit beside each other, as large as the text around them.
 fn rank_of(rank: u8) -> &'static str {
     ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
         [(rank.clamp(1, 13) - 1) as usize]
 }
-/// On the cloth the black suits are as bright as the text.
 fn on_cloth(l: &Look, suit: u8) -> Color {
     if suit % 2 == 1 {
         l.accent
@@ -101,16 +87,13 @@ fn index<'a>(l: &Look, (rank, suit): (u8, u8), size: f32, hot: bool) -> El<'a> {
         .align_y(Center)
         .into()
 }
-/// A place in the queue beside a page: its card, small.
 pub fn place<'a>(l: &Look, pic: El<'a>, n: usize, now: usize) -> El<'a> {
     let which = index(l, dealt(now + n), 17.0, false);
     row![container(which).width(44), bordered(l, pic, 2.0)].spacing(8).align_y(Center).into()
 }
-/// A picture with the edge of a card around it.
 pub fn bordered<'a>(l: &Look, pic: El<'a>, rim: f32) -> El<'a> {
     container(pic).padding(rim).style(plate_bare(paper(l), rim + 1.5)).into()
 }
-/// A cover with the edge of a card. Without a picture it lies on its face.
 pub fn cover<'a>(app: &App, url: &str, px: f32, sign: &str) -> El<'a> {
     let l = &app.look;
     let rim = (px * 0.028).round().clamp(3.0, 6.0);
@@ -127,7 +110,6 @@ pub fn cover<'a>(app: &App, url: &str, px: f32, sign: &str) -> El<'a> {
     let plate = plate.style(plate_bare(self::back(l), p * 0.22));
     bordered(l, stack![Element::from(back), container(plate).center(p), pic].into(), rim)
 }
-/// A card that stands upright, with its rank above the picture. `pic` is `px` wide.
 pub fn upright<'a>(l: &Look, pic: El<'a>, px: f32, (rank, suit): (u8, u8)) -> El<'a> {
     let c = if suit % 2 == 1 { red(l) } else { black(l) };
     let size = (px * 0.29).round();
@@ -143,7 +125,6 @@ pub fn upright<'a>(l: &Look, pic: El<'a>, px: f32, (rank, suit): (u8, u8)) -> El
     };
     container(all).padding(pad(rim * 0.8, rim, rim, rim)).style(move |_| style).into()
 }
-/// The song that plays on one large card, in a room `px` wide and high.
 pub fn held<'a>(app: &App, name: &'static str, px: f32) -> El<'a> {
     let url = app.pb.now.as_ref().map(|n| Track(n).thumbnail()).unwrap_or_default();
     if app.film.showing() {
@@ -153,7 +134,6 @@ pub fn held<'a>(app: &App, name: &'static str, px: f32) -> El<'a> {
     let card = upright(&app.look, playing_cover(app, name, &url, p, 0.0), p, now_card(app));
     container(card).center(px).into()
 }
-/// The queue place of the song that plays.
 pub fn now_card(app: &App) -> (u8, u8) {
     dealt(app.pb.current_index)
 }
@@ -202,7 +182,6 @@ fn fanned<'a>(app: &'a App, size: Size, open: &Message) -> El<'a> {
     Hand { cards, now, key, front, film, size, inks: inks(l) }.into()
 }
 
-/// The whole deck in one row, and its three colours.
 pub fn rail(l: &Look) -> (Rail, [Color; 3]) {
     let [paper, black, red, back, lines, _] = inks(l);
     (Rail::Ribbon { back, lines }, [paper, black, red])
@@ -211,7 +190,6 @@ fn ribbon(app: &App, h: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     ribbon(app, h.min(52.0))
 }
@@ -222,14 +200,12 @@ fn loud<'a>(s: impl Into<String>, size: f32, c: Color) -> El<'a> {
 fn title<'a>(app: &App, s: &str) -> El<'a> {
     loud(s, if slim(app) { 29.0 } else { 38.0 }, app.look.p.ink)
 }
-/// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
     let (chars, word) = letters(s, 0.55);
     let room = if lines > 1.0 { lines * 0.8 } else { 1.0 };
     (w * room / (chars * 0.55)).min(w / (word * 0.6)).min(most)
 }
 
-/// Every page has a suit of its own.
 const SUITS: [u8; 4] = [0, 1, 2, 3];
 
 pub fn nav(app: &App) -> El<'_> {
@@ -251,7 +227,6 @@ pub fn nav(app: &App) -> El<'_> {
         let size = if small { 17.0 } else { 20.0 };
         let c = if on { l.p.ink } else { quiet(app) };
         let word = link(label(name).font(TABLE).size(size), c, l.p.ink, go(app, page));
-        // The page that is open shows its suit.
         let suit = SUITS[i % 4];
         let sign: El = match on {
             true => {
@@ -291,7 +266,6 @@ pub fn bar(app: &App) -> El<'_> {
     .spacing(if small { 6 } else { 14 })
     .align_y(Center);
     let more = extras_in(app, w, ink, hot);
-    // The keys stay in the middle, whatever stands beside them.
     let clocks = (w >= 1100.0).then(|| {
         row![
             clock(app.pb.shown_position(), ink),
@@ -311,7 +285,6 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, edge_of(l), 0.0, r)
 }
 
-/// The start, stop and time of the song.
 fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     let l = &app.look;
     let play = play_key(app, t.icon, d, t.play.clone());
@@ -346,7 +319,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     let hello = |size: f32| label(t.hello).size(size).color(l.accent);
     let by = |size: f32| label(t.by.clone()).size(size).color(quiet(app)).fill();
     if full < 860.0 {
-        // The hand first, and below it whose it is.
         let size = fits(&t.title, w, 2.0, (w * 0.13).clamp(36.0, 68.0)).max(28.0);
         let lines = if t.title.chars().count() as f32 * size * 0.5 > w { 2.0 } else { 1.0 };
         let choose = film::switch(app, 260.0);
@@ -366,7 +338,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
         .spacing(16);
         return container(all).padding(pad(6.0, edge, 0.0, edge)).into();
     }
-    // The next row should be seen below it.
     let low = room >= 640.0;
     let high = if low { (room - 118.0).min(720.0) } else { room };
     let hand = Size::new((w * 0.6).min(high * 1.68).round(), high);
@@ -390,7 +361,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     container(all).padding([0.0, edge]).height(high).align_y(Center).into()
 }
 
-/// Cards that lie on the table, with their names below.
 fn spread<'a>(app: &'a App, all: &[Value], w: f32, from: usize, rows: usize) -> El<'a> {
     let l = &app.look;
     let gap = 34.0;
@@ -428,7 +398,6 @@ fn below<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     .into()
 }
 
-/// New albums come in boxes that were not opened yet.
 fn boxes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 34.0;
@@ -446,7 +415,6 @@ fn boxes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 34.0)
 }
 
-/// One song on the score sheet.
 fn line_up<'a>(app: &App, t: &Track, n: usize, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let ink = if plays { l.accent } else { l.p.ink };
@@ -473,7 +441,6 @@ fn line_up<'a>(app: &App, t: &Track, n: usize, w: f32, plays: bool, h: f32) -> E
     .align_y(Center);
     container(r).height(h).align_y(Center).padding([0, 16]).width(Fill).into()
 }
-/// Thin lines between the rows.
 fn ruled<'a>(app: &App, rows: Vec<El<'a>>) -> El<'a> {
     let mut all = column![].width(Fill);
     for (i, r) in rows.into_iter().enumerate() {
@@ -485,7 +452,6 @@ fn ruled<'a>(app: &App, rows: Vec<El<'a>>) -> El<'a> {
     all.into()
 }
 
-/// Everybody who plays along is a court card.
 fn court<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 26.0;
@@ -504,7 +470,6 @@ fn court<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 24.0)
 }
 
-/// Every mood is a chip that is put on the table.
 fn moods<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let c = face::chord(&l.t, l.accent);
@@ -579,7 +544,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let (full, edge) = wide(app);
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.225).clamp(240.0, 340.0).round();
-    // The keys below must be there without scrolling.
     let most = (room - 290.0) / if list.album { 1.15 } else { deck::TALL };
     let wide = left_w.min(most).max(120.0).round();
     let px = Lying::picture(wide, list.album);
@@ -624,7 +588,6 @@ pub fn search(app: &App) -> El<'_> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let size = (w * 0.05).clamp(32.0, 68.0);
-    // The same line as around the picture of a card, with a suit in its middle.
     let rule = || container(hline(alpha(l.p.ink, 0.4))).width(Fill);
     let line = row![rule(), pip(1, 15.0, l.accent), rule()].spacing(12).align_y(Center);
     let head = column![ask(app, size, CARD, "Pick a card"), line].spacing(8);
@@ -668,7 +631,6 @@ pub fn search(app: &App) -> El<'_> {
     };
     column![head, answer(app, (edge, edge), body)].into()
 }
-/// The best answer is the ace.
 fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let name = text(t, "title").to_string();
@@ -728,7 +690,7 @@ pub fn lyrics(app: &App) -> El<'_> {
     let size = fits(&t.title, left_w, 1.0, 38.0).max(24.0);
     let words = column![
         label(t.title.clone()).font(CARD).size(size).line_height(1.15).color(l.p.ink).fill(),
-        label(t.by.clone()).size(18.5).color(quiet(app)).fill()
+        label(t.by).size(18.5).color(quiet(app)).fill()
     ]
     .spacing(2);
     let left = column![fanned(app, hand, &Message::Poster), rolled(app, words)]
@@ -789,7 +751,6 @@ pub fn player(app: &App) -> El<'_> {
             .spacing(if low { 6 } else { 16 })
             .into()
     } else {
-        // The whole deck lies along the lower edge.
         let deck = (h * 0.13).clamp(if low { 54.0 } else { 70.0 }, 108.0);
         let high = h - deck - 96.0;
         let hand = Size::new((w * 0.6).min(high * 1.7).round(), high);
@@ -851,7 +812,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         .align_y(Center)
     };
     let open = container(enlarge(l.p.ink, l.accent)).width(Fill).align_x(iced::Right).padding(4);
-    // One card with the song, or its film on a wide one.
     let card = |room: Size| -> El<'a> {
         let tall = 1.42;
         let px = if film {
@@ -893,7 +853,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     if s.height - rest >= 80.0 {
         all = all.push(container(grip(pic)).center_x(Fill)).push(grip(names(w, 29.0)));
     } else {
-        // Too low for a card above, so it stands beside the name.
         let px = 52.0;
         let pic = upright(l, bare_cover(app, spot::MINI, &t.art, px, 0.0), px, now_card(app));
         let head = row![pic, names(w - px - 60.0, 26.0)].spacing(14).align_y(Center);
@@ -907,7 +866,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let all = container(all).padding(pad(edge, edge, 6.0, edge)).width(Fill).height(Fill);
     stack![all.align_y(Center), open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 26.0
@@ -919,7 +877,6 @@ fn mini_px(s: Size) -> f32 {
     ((s.height - 40.0) * 0.72).min(s.width - 300.0).max(100.0).round()
 }
 
-/// The next card is dealt and turned over.
 pub fn deals(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);
@@ -936,7 +893,6 @@ pub fn deals(app: &App, song: &str) -> flourish::Flourish {
     flourish::deals(song, card, [edge_of(l), l.p.ink, alpha(l.p.ink, 0.34)])
 }
 
-/// The two pips in the corners of a slab, and the line inside it.
 pub fn corners<'a>(l: &Look, suit: u8, content: impl Into<El<'a>>, inset: f32) -> El<'a> {
     let c = alpha(l.accent, 0.9);
     let line = plate(Color::TRANSPARENT, alpha(l.p.ink, 0.22), 7.0);

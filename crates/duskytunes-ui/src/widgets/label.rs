@@ -1,7 +1,3 @@
-//! One line of text that ends in "…" if it does not fit, with optional letter spacing. iced's own
-//! text widget has neither. With spacing every letter is laid out on its own, so only use it for
-//! short labels.
-
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse;
 use iced::advanced::renderer;
@@ -95,7 +91,7 @@ impl<P: Paragraph> Default for State<P> {
     }
 }
 
-fn spec<'a, F: Copy>(content: &'a str, size: f32, font: F, lh: f32) -> text::Text<&'a str, F> {
+fn spec<F: Copy>(content: &str, size: f32, font: F, lh: f32) -> text::Text<&str, F> {
     text::Text {
         content,
         bounds: Size::INFINITE,
@@ -142,7 +138,7 @@ where
                     let chars: Vec<(usize, char)> = self.content.char_indices().collect();
                     let (mut lo, mut hi) = (0usize, chars.len());
                     while lo < hi {
-                        let mid = (lo + hi + 1) / 2;
+                        let mid = (lo + hi).div_ceil(2);
                         let cut = chars.get(mid).map(|c| c.0).unwrap_or(self.content.len());
                         let probe = format!("{}…", self.content[..cut].trim_end());
                         if one(&probe).min_width() <= max_w {
@@ -224,8 +220,6 @@ where
     }
 }
 
-/// Letters cannot be turned, so the line is drawn in narrow strips, each a little lower than the
-/// one before. By the few degrees a sheet of paper leans, that looks the same.
 fn leaning<R: text::Renderer>(
     r: &mut R,
     p: &Plain<R::Paragraph>,
@@ -235,7 +229,6 @@ fn leaning<R: text::Renderer>(
     view: Rectangle,
     (angle, pivot): (f32, Point),
 ) {
-    // Room for letters that reach out of their line.
     let out = tall * 0.6;
     let (from, wide) = (at.x - out, p.min_width() + 2.0 * out);
     let (sin, cos) = angle.sin_cos();

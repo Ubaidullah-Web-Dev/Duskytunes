@@ -1,7 +1,3 @@
-//! Chrono: a fine watch. Its large hand is the song, the small dials are the volume and the queue.
-//! Playlists are watches on their straps, artists are pocket watches, and every song in a list has a
-//! little stop watch that says how long it is.
-
 use super::*;
 use crate::face::DIAL;
 use crate::widgets::watch::{self, Watch};
@@ -16,11 +12,9 @@ fn wide(app: &App) -> (f32, f32) {
     (w, side(w))
 }
 
-/// Polished steel, dark and bright, with a breath of the accent on it.
 pub fn steel(l: &Look) -> [Color; 2] {
     ["#6c737b", "#f2f5f8"].map(|c| mix(theme::hex(c), l.accent, 0.09))
 }
-/// The dial in its shade and in its light, and what is printed on it.
 fn dial(l: &Look) -> [Color; 3] {
     let p = &l.p;
     if l.paper_dark() {
@@ -30,7 +24,6 @@ fn dial(l: &Look) -> [Color; 3] {
         [mix(p.paper_lift, p.ink, 0.12), mix(p.paper_lift, Color::WHITE, 0.7), p.ink]
     }
 }
-/// The ring around a dial, which is dark in every light.
 pub fn enamel(l: &Look) -> Color {
     if l.paper_dark() {
         mix(l.p.paper, Color::BLACK, 0.34)
@@ -38,7 +31,6 @@ pub fn enamel(l: &Look) -> Color {
         mix(l.p.ink, Color::BLACK, 0.1)
     }
 }
-/// White on the ring.
 pub fn printed(l: &Look) -> Color {
     if l.paper_dark() {
         l.p.ink
@@ -46,7 +38,6 @@ pub fn printed(l: &Look) -> Color {
         l.p.paper_lift
     }
 }
-/// The accent on the ring.
 fn glow(l: &Look) -> Color {
     if l.paper_dark() {
         l.accent
@@ -54,12 +45,10 @@ fn glow(l: &Look) -> Color {
         mix(l.accent, Color::WHITE, 0.52)
     }
 }
-/// Steel that was heated until it turned blue. It takes the second colour of a cover.
 pub fn hand(l: &Look) -> Color {
     let c = if l.paper_dark() { face::chord(&l.t, l.accent)[1] } else { l.accent };
     theme::deep(c, 6.4)
 }
-/// The hand where the ground is the page.
 fn pointer(l: &Look) -> Color {
     if l.paper_dark() {
         l.p.ink
@@ -67,14 +56,12 @@ fn pointer(l: &Look) -> Color {
         hand(l)
     }
 }
-/// The timeline of this interface: when it is played, its marks, the hand.
 pub fn scale_inks(l: &Look) -> [Color; 3] {
     [l.accent, alpha(l.p.ink, 0.5), pointer(l)]
 }
 fn scale(app: &App, h: f32) -> El<'_> {
     seek(app, Rail::Scale, h, scale_inks(&app.look))
 }
-/// Marks along the upper edge of what floats or lies on a page.
 pub fn minutes<'a>(l: &Look, h: f32) -> El<'a> {
     let none = Color::TRANSPARENT;
     let marks = scene(
@@ -84,12 +71,10 @@ pub fn minutes<'a>(l: &Look, h: f32) -> El<'a> {
     );
     container(marks.size(Fill, h)).padding([0, 9]).into()
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     scale(app, h.min(46.0))
 }
 
-/// Soft light on the table the watch lies on.
 pub fn desk(app: &App, carved: bool) -> El<'_> {
     let l = &app.look;
     let (w, h) = (app.size.width, app.size.height);
@@ -104,14 +89,12 @@ pub fn desk(app: &App, carved: bool) -> El<'_> {
     scene(Pic::Rosette, &p, &[far, light, l.p.ink]).into()
 }
 
-/// The cover of the song that plays, or its film, as round as the watch needs it.
 fn under_glass<'a>(app: &App, name: &'static str, art: &str, px: f32) -> El<'a> {
     if app.film.showing() && !spot::little(name) {
         return film::cut_screen(app, name, art, (px, px), (px / 2.0).into());
     }
     bare_cover(app, name, art, px, px / 2.0)
 }
-/// The watch of the song that plays.
 pub fn watch<'a>(app: &'a App, name: &'static str, size: f32, live: bool) -> El<'a> {
     let (l, pb) = (&app.look, &app.pb);
     let t = top_song(app);
@@ -154,16 +137,13 @@ pub fn watch<'a>(app: &'a App, name: &'static str, size: f32, live: bool) -> El<
     .into()
 }
 
-/// The colour of a small dial. The same name always has the same one.
 fn lacquer(l: &Look, n: usize) -> Color {
     let c = face::chord(&l.t, l.accent)[n % 6];
     mix(theme::deep(c, 5.6), enamel(l), 0.36)
 }
-/// How wide the ring of a small watch is.
 fn rim(d: f32) -> f32 {
     (d * 0.115).clamp(6.0, 26.0).round()
 }
-/// A small watch around a picture. `at`: how much of its ring is lit, below 0 for none.
 pub fn little<'a>(l: &Look, pic: El<'a>, d: f32, n: usize, at: f32) -> El<'a> {
     let [dark, bright] = steel(l);
     let marks = alpha(printed(l), 0.86);
@@ -175,27 +155,21 @@ fn cased<'a>(app: &App, it: &Value, d: f32, n: usize) -> El<'a> {
     let px = d - 2.0 * rim(d);
     little(&app.look, cover(app, it, px, px / 2.0), d, n, -1.0)
 }
-/// The same under the pointer: all its marks light up.
-fn lights<'a>(l: &Look, d: f32) -> Scene {
+fn lights(l: &Look, d: f32) -> Scene {
     let none = Color::TRANSPARENT;
     let c = glow(l);
     scene(Pic::Bezel, &[rim(d), 1.0, 1.0, 0.0], &[none, none, none, c, c]).size(d, d)
 }
-/// The song that plays, as small as in the bar or on top of the queue.
 pub fn going<'a>(app: &App, pic: El<'a>, d: f32) -> El<'a> {
     let pb = &app.pb;
     let at = if pb.duration > 0.0 { pb.shown_position() / pb.duration } else { 0.0 };
-    // As many steps as it has marks.
     let n = if d * 0.5 < 40.0 { 36.0 } else { 60.0 };
     little(&app.look, pic, d, 1, (at as f32 * n).floor() / n)
 }
 
-/// How long a song is, from "7:48".
 fn seconds(s: &str) -> f32 {
     s.split(':').fold(0.0, |n, part| n * 60.0 + part.trim().parse::<f32>().unwrap_or(0.0))
 }
-/// A stop watch for the length of a song: once around is ten minutes. While the song plays its hand
-/// goes with it.
 fn stopped<'a>(app: &App, length: &str, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let pb = &app.pb;
@@ -211,7 +185,6 @@ fn stopped<'a>(app: &App, length: &str, plays: bool, h: f32) -> El<'a> {
 fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s.to_string()).size(35.0).line_height(1.15).color(app.look.p.ink).fill().into()
 }
-/// The largest size at which this fits into `lines` lines.
 fn fits(s: &str, w: f32, lines: f32, most: f32) -> f32 {
     let (chars, word) = letters(s, 0.51);
     let room = if lines > 1.0 { lines * 0.84 } else { 1.0 };
@@ -233,7 +206,6 @@ pub fn nav(app: &App) -> El<'_> {
         let ink = if on { l.accent } else { quiet(app) };
         let size = if w < 600.0 { 17.0 } else { 20.0 };
         let word = link(label(name).size(size), ink, l.p.ink, go(app, page));
-        // An hour mark stands over the page that is open.
         let round = iced::Border { radius: 1.0.into(), ..Default::default() };
         let mark: El = if on {
             container(mark_of("nav", l.accent, round)).width(4).height(13).into()
@@ -285,7 +257,6 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, ground, 0.0, column![top, r.width(Fill)].height(foot()))
 }
 
-/// Play between the keys to both sides, and how far the song is.
 fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     let l = &app.look;
     let play = play_key(app, t.icon, d, t.play.clone());
@@ -340,7 +311,6 @@ fn hero<'a>(app: &'a App, d: &Day, full: f32, edge: f32) -> (El<'a>, bool) {
     let gap = (w * 0.035).clamp(24.0, 70.0);
     let size = (room - 6.0).min(w * 0.53).min(900.0).round();
     let inside = w - size - gap;
-    // The songs of before are the small watches below the words.
     let cell = 150.0;
     let fit = (((inside + 24.0) / (cell + 24.0)).floor() as usize).min(d.recent.len()).min(4);
     let low = fit >= 2 && room >= 640.0;
@@ -383,7 +353,6 @@ fn recent<'a>(app: &'a App, d: &Day, w: f32, most: usize) -> El<'a> {
     row(cards.collect::<Vec<_>>()).spacing(gap).into()
 }
 
-/// A playlist is a watch on its strap.
 fn strapped<'a>(app: &App, art: &str, name: &str, w: f32) -> El<'a> {
     let l = &app.look;
     let n = number(name) as usize;
@@ -422,7 +391,6 @@ fn straps<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 30.0)
 }
 
-/// Albums are square, and so is their watch.
 fn squares<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 26.0;
@@ -448,7 +416,6 @@ fn squares<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 28.0)
 }
 
-/// Artists are pocket watches.
 fn makers<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 26.0;
@@ -471,7 +438,6 @@ fn makers<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     table(cards.collect(), n, cell, gap, 24.0)
 }
 
-/// A song as a line of a list of times.
 fn timed<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let length = Track(&crate::ids::as_song(it)).duration();
@@ -496,7 +462,6 @@ fn moods<'a>(app: &'a App, d: &Day) -> El<'a> {
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
         let on = !d.mood.is_empty() && *key == d.mood;
         let ink = if on { l.accent } else { l.p.ink };
-        // Between two of them stands a mark of the dial.
         let tick = container(space()).width(2).height(if on { 20 } else { 12 });
         let tick = tick.style(plate_bare(if on { l.accent } else { alpha(l.p.ink, 0.34) }, 0.0));
         let word = link(label(name.clone()).size(24.0), ink, l.accent, mood_msg(d, i));
@@ -556,7 +521,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
 pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     let l = &app.look;
     let (full, edge) = wide(app);
-    // The keys below must be there without scrolling.
     let room = app.size.height - top() - if app.pb.now.is_some() { foot() } else { 0.0 };
     let left_w = (full * 0.225).clamp(240.0, 350.0).round();
     let d = left_w.min(room - 330.0).max(170.0).round();
@@ -610,7 +574,6 @@ pub fn search(app: &App) -> El<'_> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let size = (w * 0.05).clamp(32.0, 66.0);
-    // The line below is the scale of the watch.
     let marks = [alpha(l.p.ink, 0.42), Color::TRANSPARENT, Color::TRANSPARENT];
     let rule = scene(Pic::Scale, &[-1.0, 0.0, 0.0, -1.0, 15.0, 11.0], &marks).size(Fill, 17.0);
     let head = column![ask(app, size, DIAL, "What would you like to hear?"), rule];
@@ -657,7 +620,6 @@ pub fn search(app: &App) -> El<'_> {
     };
     column![head, answer(app, (edge, edge), body)].into()
 }
-/// The best answer, as large as a watch in its box.
 fn best<'a>(app: &'a App, t: &Value, w: f32) -> El<'a> {
     let l = &app.look;
     let name = text(t, "title").to_string();
@@ -713,7 +675,7 @@ pub fn lyrics(app: &App) -> El<'_> {
     }
     let words = column![
         label(t.title.clone()).size(25.0).color(l.p.ink).fill().center(),
-        label(t.by.clone()).size(18.0).color(quiet(app)).fill().center()
+        label(t.by).size(18.0).color(quiet(app)).fill().center()
     ]
     .spacing(2);
     let left = column![watch(app, spot::FRONT, left_w, app.hero_live()), rolled(app, words)]
@@ -818,7 +780,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let low = s.height < 400.0;
     let film = app.film.there() && !low;
     let below = small::TOOLS + if low { 118.0 } else { 152.0 } + if film { 40.0 } else { 0.0 };
-    // In a low and wide window the watch lies beside its keys.
     const KEYS: f32 = 330.0;
     let beside = low && s.width >= KEYS + 156.0;
     let size = if beside {
@@ -867,7 +828,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     stack![body, open].into()
 }
 
-/// The date changes: the name of the new song rolls into a window in steel.
 pub fn dates(app: &App, song: &str) -> flourish::Flourish {
     let l = &app.look;
     let t = small(app);

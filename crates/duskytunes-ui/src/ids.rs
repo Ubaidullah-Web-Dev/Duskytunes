@@ -1,15 +1,12 @@
-//! Works out where an id comes from, and turns a card into a song.
 use serde_json::{json, Value};
 
 pub const LOCAL_PLAYLIST: &str = "DUSKYTUNES_LOCAL_PLAYLIST:";
 
-/// The playlist of all downloaded songs.
 pub const SAVED: &str = "DUSKYTUNES_SAVED";
 
 pub fn is_local(id: &str) -> bool {
     ["LOCAL:", "LOCALALBUM:", "LOCALARTIST:"].iter().any(|p| id.starts_with(p))
 }
-/// A playlist kept on this computer.
 pub fn on_device(playlist: &str) -> bool {
     playlist.starts_with(LOCAL_PLAYLIST)
 }
@@ -34,7 +31,6 @@ pub fn provider_of(id: &str) -> &'static str {
         _ => "youtube",
     }
 }
-/// YouTube's own playlists open with "VL" in front of the id.
 pub fn playlist_browse_id(id: &str) -> String {
     if id.is_empty()
         || id.starts_with("VL")
@@ -65,7 +61,6 @@ pub fn as_song(i: &Value) -> Value {
         "duration": g("duration"), "play_count": g("playCount"), "thumbnail": g("thumbnail"),
         "explicit": g("explicit"), "is_upload": g("isUpload"),
     });
-    // Leave empty fields out. The daemon refuses null here.
     if let Some(o) = song.as_object_mut() {
         o.retain(|_, v| !v.is_null());
     }

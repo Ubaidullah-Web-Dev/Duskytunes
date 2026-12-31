@@ -1,5 +1,3 @@
-//! Search results while typing (Ctrl+K and the search fields), and the account menu.
-
 use super::float;
 use super::kit::*;
 use crate::app::{text, App, Message, Modal, Page, Pending};
@@ -303,7 +301,6 @@ pub fn palette(app: &App) -> El<'_> {
 pub fn under<'a>(app: &'a App, place: Place, rest: impl Into<El<'a>>) -> El<'a> {
     under_at(app, place, (0.0, 0.0), 640.0, rest)
 }
-/// The suggestions below a search field. `at`: how far the field is from the left and right edge.
 pub fn under_at<'a>(
     app: &'a App,
     place: Place,
@@ -323,7 +320,6 @@ pub fn under_at<'a>(
         h += WORDS_H;
         col = col.push(words(app));
     }
-    // End after a whole row, so that nothing is cut in half.
     let most = (app.size.height * 0.56).min(500.0);
     let mut shown = h;
     for i in 0..q.items.len() {

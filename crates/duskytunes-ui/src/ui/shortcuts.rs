@@ -1,5 +1,3 @@
-//! The shortcut tiles on Home and the dialog to add them.
-
 use super::home::page_width;
 use super::kit::*;
 use crate::app::{text, App, Dialog, Message, Pending};
@@ -64,7 +62,7 @@ impl App {
             }
             P::Look(n) if n == self.pins.seq => match links::playlist(&self.pins.query) {
                 Some(Ok(id)) => {
-                    self.request("get_playlist", json!({ "id": id }), Pending::PinLink(n, id))
+                    self.request("get_playlist", json!({ "id": id }), Pending::PinLink(n, id));
                 }
                 Some(Err(e)) => {
                     self.pins.loading = false;

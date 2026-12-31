@@ -1,14 +1,9 @@
-//! Finds the music video of the playing song and works out which moment of the video matches which
-//! moment of the song. The sound always comes from the song.
-
 use crate::state::AppState;
 use parking_lot::Mutex;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// A stretch both have: where it starts in the song, where in the video, and how long it is, in
-/// seconds.
 pub type Part = (f64, f64, f64);
 
 #[derive(Debug, Clone, Serialize)]
@@ -17,11 +12,8 @@ pub struct Film {
     pub video_id: String,
     pub url: String,
     pub user_agent: Option<String>,
-    /// Empty where the times are the same.
     pub parts: Vec<Part>,
-    /// How long the video is, where that is known.
     pub secs: Option<f64>,
-    /// The lengths differ and nobody told us how the times match, so this is a guess.
     pub loose: bool,
 }
 
@@ -31,11 +23,9 @@ pub struct Wanted {
     pub title: String,
     pub artists: String,
     pub duration: Option<f64>,
-    /// How many pixels high at most.
     pub height: i32,
 }
 
-/// A video we know exists, before its address was needed.
 #[derive(Debug, Clone, PartialEq)]
 struct Known {
     video_id: String,
@@ -43,15 +33,12 @@ struct Known {
     secs: Option<f64>,
     loose: bool,
 }
-/// Recent answers. Each song is looked up when it starts, and again when its video is wanted.
 static ASKED: Mutex<VecDeque<(String, Option<Known>)>> = Mutex::new(VecDeque::new());
 
-/// Whether `w` has a video.
 pub async fn exists(state: &AppState, w: &Wanted) -> bool {
     known(state, w).await.is_some()
 }
 
-/// The video for `w`, if there is one.
 pub async fn find(state: &AppState, w: &Wanted) -> Option<Film> {
     let k = known(state, w).await?;
     let (url, user_agent) = state.orchestrator.picture(&k.video_id, w.height).await?;
@@ -63,7 +50,6 @@ async fn known(state: &AppState, w: &Wanted) -> Option<Known> {
     if let Some((_, k)) = ASKED.lock().iter().find(|(id, _)| *id == w.video_id) {
         return k.clone();
     }
-    // Do not remember errors, only real answers.
     let k = look(state, w).await.ok()?;
     let mut asked = ASKED.lock();
     asked.push_front((w.video_id.clone(), k.clone()));
@@ -71,14 +57,9 @@ async fn known(state: &AppState, w: &Wanted) -> Option<Known> {
     k
 }
 
-/// The answers for songs whose sound was compared with their video's, kept over restarts.
 const TIMES: &str = "video_times";
-/// The sound of this much is enough, and more than any song has.
-const LONGEST: usize = 20 * 60 * crate::align::RATE as usize;
+const LONGEST: usize = 20 * 60 * crate::align::RATE;
 
-/// Listens to the song and its video to find out how their times match. `None` where that is known
-/// without listening, and where they are not the same recording. Takes as long as two small
-/// downloads, once for every song.
 pub async fn times(state: &Arc<AppState>, w: &Wanted) -> Option<Vec<Part>> {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let film = known(state, w).await?.video_id;
@@ -106,7 +87,6 @@ pub async fn times(state: &Arc<AppState>, w: &Wanted) -> Option<Vec<Part>> {
         return None;
     }
     let video = state.resolve_youtube(&film, false, small).await.ok()?;
-    // One after the other, which takes half the memory.
     let song = sound(&song).await?;
     let video = sound(&video).await?;
     let parts = tokio::task::spawn_blocking(move || crate::align::align(&song, &video));
@@ -121,7 +101,6 @@ pub async fn times(state: &Arc<AppState>, w: &Wanted) -> Option<Vec<Part>> {
     parts
 }
 
-/// All the sound of a stream.
 async fn sound(data: &crate::orchestrator::PlaybackData) -> Option<Vec<i16>> {
     let agent = data.headers.get("User-Agent").cloned().unwrap_or_default();
     let url = data.stream_url.clone();
@@ -131,7 +110,6 @@ async fn sound(data: &crate::orchestrator::PlaybackData) -> Option<Vec<i16>> {
 
 async fn look(state: &AppState, w: &Wanted) -> Result<Option<Known>, innertube::Error> {
     let id = &w.video_id;
-    // Songs of other services, files and stations have ids of their own.
     let youtube = id.len() == 11 && !id.contains(':');
     let Some(client) = state.clients.get(innertube::METADATA_CLIENT) else { return Ok(None) };
     if youtube {
@@ -177,10 +155,7 @@ struct Row<'a> {
     secs: Option<f64>,
 }
 
-/// Words in the name of a video that say what it is, and how much they speak against it. Words
-/// the song has in its own name do not count.
 const SIGNS: [(&[&str], f64); 6] = [
-    // Another recording, or no music video at all.
     (
         &[
             "instrumental",
@@ -219,11 +194,8 @@ const SIGNS: [(&[&str], f64); 6] = [
     (&["visualizer", "visualiser"], 6.0),
     (&["official"], -8.0),
 ];
-/// Rather no video than one that costs more than this.
 const MOST: f64 = 48.0;
 
-/// Picks the search result that is really this song's video: the title matches, it is best from
-/// the artist's own channel, and the length is close. `title` is the song's whole name.
 fn pick<'a>(
     rows: impl Iterator<Item = Row<'a>>,
     title: &str,
@@ -250,7 +222,6 @@ fn pick<'a>(
             if !t.contains(&artist) {
                 continue;
             }
-            // Somebody else has uploaded it.
             cost += 24.0;
         }
         let theirs = words(r.title);
@@ -264,7 +235,6 @@ fn pick<'a>(
         }
         if let (Some(ours), Some(theirs)) = (secs, r.secs) {
             let off = (ours - theirs).abs();
-            // An hour-long loop is not the music video.
             if off > 240.0 {
                 continue;
             }
@@ -276,7 +246,6 @@ fn pick<'a>(
     }
     best.map(|b| b.1)
 }
-/// The name of a song without what stands in brackets.
 fn short(title: &str) -> &str {
     let t = title.split(['(', '[']).next().unwrap_or_default().trim();
     if t.is_empty() {
@@ -286,8 +255,6 @@ fn short(title: &str) -> &str {
     }
 }
 
-/// The parts of a video that are music, one after the other, the way the song plays them. `all` is
-/// its length in seconds.
 fn music_only(skip: &[(f64, f64)], all: f64) -> Vec<Part> {
     let (mut song, mut at, mut out) = (0.0, 0.0, Vec::new());
     for (from, to) in skip.iter().copied().chain([(all, all)]) {

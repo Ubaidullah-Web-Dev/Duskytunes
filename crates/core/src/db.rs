@@ -1,6 +1,3 @@
-//! Local SQLite state. `rusqlite` (bundled) sits behind a Mutex because the app uses one
-//! low-write-volume database and does not need an async connection pool.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,8 +9,6 @@ pub mod recap;
 
 pub struct Db(Mutex<Connection>);
 
-/// Unix seconds. Lives here because every wall-clock value in the app is a column in this file
-/// (`expires_at`, `played_at`, `fetched_at`) or something stored alongside them.
 pub fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -21,23 +16,16 @@ pub fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// A cached stream URL with its expiry. Never a source of truth — purely a latency cache.
 pub struct CachedStream {
     pub url: String,
     pub itag: i64,
     pub expires_at: i64,
-    /// Raw `loudnessDb` (main-client metadata) so a cache-hit replay still normalizes loudness.
     pub loudness_db: Option<f64>,
-    /// YouTube's `musicVideoType` verdict, cached for the same reason: a hit skips `/player`, and
-    /// without it a replay inside the cache window can't tell the player view whether the track
-    /// has a music video. `None` on rows written before the column existed.
     pub is_video: Option<bool>,
     pub ping_url: Option<String>,
     pub ping_client: Option<String>,
 }
 
-/// The file itself is broken. A full disk or a missing permission is something else, and no reason
-/// to put the file away.
 fn broken(e: &rusqlite::Error) -> bool {
     use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
     matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))
@@ -56,7 +44,6 @@ fn whole(conn: &Connection) -> rusqlite::Result<bool> {
 const COPY: &str = ".bak";
 const COPY_EVERY: Duration = Duration::from_secs(24 * 3600);
 
-/// Keeps a copy of a healthy database next to it, at most once a day.
 pub fn keep_copy(path: &Path) -> anyhow::Result<bool> {
     use std::os::unix::fs::OpenOptionsExt;
     let copy = beside(path, COPY);
@@ -76,9 +63,13 @@ pub fn keep_copy(path: &Path) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+fn logged<T>(change: rusqlite::Result<T>) {
+    if let Err(error) = change {
+        tracing::warn!(%error, "the database did not take a change");
+    }
+}
+
 impl Db {
-    /// Opens the database. A damaged one is put aside as `.broken`, and yesterday's copy, or an
-    /// empty one, takes its place: the app must start either way.
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         match Self::try_open(path) {
             Err(e) if broken(&e) => {
@@ -109,12 +100,8 @@ impl Db {
                 Some("quick_check found damage".into()),
             ));
         }
-        // This file is a cache plus a little UI state, and it is written on every volume nudge,
-        // pause, track change and queue edit. WAL keeps those off a full rollback journal, and
-        // `synchronous=NORMAL` drops the fsync per commit: a power cut can lose the last few
-        // seconds of "what was playing", which is the correct trade for a music player, and no
-        // crash of ours can corrupt the file either way. `journal_mode` answers with a row, so it
-        // is a query rather than a `pragma_update`.
+        // This file is a cache plus a little UI state, and it is written on every volume nudge, pause,
+        // track change and queue edit.
         let _ = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0));
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
         conn.execute_batch(
@@ -196,15 +183,9 @@ impl Db {
             );
             "#,
         )?;
-        // Migrate databases that predate the loudness_db column. Errors ("duplicate column")
-        // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
-        // Same one-shot for the music-video verdict, except the rows that predate it have to go:
-        // a cache hit skips `/player`, so a NULL there reads as "no music video" for as long as
-        // the URL lives (hours). `execute` succeeds only on the launch that adds the column, so
-        // this wipes the stale rows once. The cache is disposable; the next play refills it.
         if conn.execute("ALTER TABLE stream_url_cache ADD COLUMN is_video INTEGER", []).is_ok() {
-            let _ = conn.execute("DELETE FROM stream_url_cache", []);
+            logged(conn.execute("DELETE FROM stream_url_cache", []));
         }
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN ping_url TEXT", []);
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN ping_client TEXT", []);
@@ -213,19 +194,11 @@ impl Db {
         // reparses them.
         let _ = conn
             .execute("ALTER TABLE local_tracks ADD COLUMN disc_no INTEGER NOT NULL DEFAULT 0", []);
-        // Local files are no longer recorded as plays (see `AppState::on_position`), but 0.3.1
-        // recorded them for a while, so clear out anything already sitting in On Repeat's table.
-        let _ = conn.execute("DELETE FROM plays WHERE video_id LIKE 'LOCAL:%'", []);
-        // Sweep dead stream URLs here as well as on write. `put_stream` only runs on a cache miss,
-        // so a session spent replaying cached tracks never triggers one, and the backlog that
-        // built up before anything pruned at all (1803 rows, 1772 of them expired, on a real
-        // install) would sit there until it happened to.
-        let _ = conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now_secs()]);
+        logged(conn.execute("DELETE FROM plays WHERE video_id LIKE 'LOCAL:%'", []));
+        logged(conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now_secs()]));
         recap::prepare(&mut conn)?;
         Ok(Db(Mutex::new(conn)))
     }
-
-    // --- settings ---------------------------------------------------------------------------
 
     pub fn get_setting(&self, key: &str) -> Option<String> {
         let conn = self.0.lock();
@@ -246,12 +219,9 @@ impl Db {
 
     pub fn delete_setting(&self, key: &str) {
         let conn = self.0.lock();
-        let _ = conn.execute("DELETE FROM settings WHERE key = ?1", [key]);
+        logged(conn.execute("DELETE FROM settings WHERE key = ?1", [key]));
     }
 
-    /// Persist the canonical selected identity and its two legacy projections atomically. Older
-    /// releases still read `data_sync_id` / `account_json`; keeping all three in one transaction
-    /// prevents a restart from pairing one channel's request delegation with another's display.
     pub fn set_auth_identity(
         &self,
         session_cookie: &str,
@@ -289,9 +259,6 @@ impl Db {
         tx.commit()
     }
 
-    /// Persist an authenticated cookie while deliberately leaving the account unfinished. Keeping
-    /// the marker and removal of stale identity projections in the same transaction means a crash
-    /// during the required picker cannot restart into YouTube's default channel silently.
     pub fn set_pending_auth_selection(&self, session_cookie: &str) -> rusqlite::Result<()> {
         let mut conn = self.0.lock();
         let tx = conn.transaction()?;
@@ -333,27 +300,23 @@ impl Db {
         out
     }
 
-    // --- radio station cache -----------------------------------------------------------------
-
-    /// Keep enough station metadata to resume a persisted live-radio queue after a restart.
-    /// This is metadata only, not audio, and is bounded so browsing radio cannot grow the DB.
     pub fn put_radio_station(&self, station_id: &str, station_json: &str) {
         let conn = self.0.lock();
-        let _ = conn.execute(
+        logged(conn.execute(
             "INSERT INTO radio_station_cache(station_id, station_json, updated_at)
              VALUES(?1, ?2, ?3)
              ON CONFLICT(station_id) DO UPDATE SET
                 station_json = excluded.station_json,
                 updated_at = excluded.updated_at",
             rusqlite::params![station_id, station_json, now_secs()],
-        );
-        let _ = conn.execute(
+        ));
+        logged(conn.execute(
             "DELETE FROM radio_station_cache
              WHERE station_id NOT IN (
                 SELECT station_id FROM radio_station_cache ORDER BY updated_at DESC LIMIT 64
              )",
             [],
-        );
+        ));
     }
 
     pub fn get_radio_station(&self, station_id: &str) -> Option<String> {
@@ -366,9 +329,6 @@ impl Db {
         .ok()
     }
 
-    // --- stream url cache -------------------------------------------------------------------
-
-    /// Return the cached URL only if still valid (`expires_at` in the future). UI state.
     pub fn get_stream(&self, video_id: &str, now: i64) -> Option<CachedStream> {
         let conn = self.0.lock();
         conn.query_row(
@@ -389,47 +349,32 @@ impl Db {
         .ok()
     }
 
-    /// Drop a cached URL (e.g. it 403'd on the real GET). stream selection §2.
     pub fn evict_stream(&self, video_id: &str) {
         let conn = self.0.lock();
-        let _ = conn.execute("DELETE FROM stream_url_cache WHERE video_id = ?1", [video_id]);
+        logged(conn.execute("DELETE FROM stream_url_cache WHERE video_id = ?1", [video_id]));
     }
 
-    /// Cache one resolved URL, and drop every entry that has already expired.
-    ///
-    /// The prune rides along with the insert (same shape as [`Db::record_play`]) because nothing
-    /// else ever deleted a dead row: `get_stream` filters them out but leaves them, so the table
-    /// only ever grew. Measured on a real install before this: 1803 rows / 2.5 MB, nearly all of
-    /// them URLs that expired hours or weeks ago.
     pub fn put_stream(&self, video_id: &str, row: &CachedStream, now: i64) {
         let conn = self.0.lock();
-        let _ = conn.execute(
+        logged(conn.execute(
             "INSERT INTO stream_url_cache(video_id, url, itag, expires_at, loudness_db, is_video, ping_url, ping_client) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, itag = excluded.itag, expires_at = excluded.expires_at, loudness_db = excluded.loudness_db, is_video = excluded.is_video, ping_url = excluded.ping_url, ping_client = excluded.ping_client",
             rusqlite::params![video_id, row.url, row.itag, row.expires_at, row.loudness_db, row.is_video, row.ping_url, row.ping_client],
-        );
-        let _ = conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now]);
+        ));
+        logged(conn.execute("DELETE FROM stream_url_cache WHERE expires_at <= ?1", [now]));
     }
 
-    /// Wipe the whole URL cache (settings "Clear caches"). UI state.
     pub fn clear_stream_cache(&self) {
         let conn = self.0.lock();
-        let _ = conn.execute("DELETE FROM stream_url_cache", []);
-        let _ = conn.execute("DELETE FROM lyrics_cache", []);
+        logged(conn.execute("DELETE FROM stream_url_cache", []));
+        logged(conn.execute("DELETE FROM lyrics_cache", []));
     }
 
-    /// Drop cached lyrics only, leaving stream URLs alone. Changing which providers are allowed
-    /// has to invalidate what earlier ones already answered, or the setting appears to do nothing
-    /// on every track whose lyrics were already fetched (cache hits never expire).
     pub fn clear_lyrics_cache(&self) {
         let conn = self.0.lock();
-        let _ = conn.execute("DELETE FROM lyrics_cache", []);
+        logged(conn.execute("DELETE FROM lyrics_cache", []));
     }
 
-    // --- lyrics cache -----------------------------------------------------------------------
-
-    /// Cached lyrics JSON for a track. `Some(None)` = a cached "no lyrics" verdict (NULL row),
-    /// still valid; misses expire after `miss_ttl` secs while hits live forever.
     pub fn get_lyrics(&self, video_id: &str, now: i64, miss_ttl: i64) -> Option<Option<String>> {
         let conn = self.0.lock();
         let (lyrics, fetched_at): (Option<String>, i64) = conn
@@ -440,39 +385,29 @@ impl Db {
             )
             .ok()?;
         if lyrics.is_none() && now - fetched_at > miss_ttl {
-            return None; // stale negative result → refetch
+            return None;
         }
         Some(lyrics)
     }
 
-    /// `lyrics = None` records a "no lyrics found" verdict.
     pub fn put_lyrics(&self, video_id: &str, lyrics: Option<&str>, now: i64) {
         let conn = self.0.lock();
-        let _ = conn.execute(
+        logged(conn.execute(
             "INSERT INTO lyrics_cache(video_id, lyrics, fetched_at) VALUES(?1, ?2, ?3)
              ON CONFLICT(video_id) DO UPDATE SET lyrics = excluded.lyrics, fetched_at = excluded.fetched_at",
             rusqlite::params![video_id, lyrics, now],
-        );
+        ));
     }
 
-    // --- play history (the On Repeat playlist) ------------------------------------------------
-
-    /// Record one completed play and drop everything that has fallen out of the window, so the
-    /// table stays bounded at roughly a month of listening whether or not anyone opens the
-    /// playlist. `song_json` is the serialized `SongItem`, kept per row so the playlist can be
-    /// rebuilt without asking YouTube for metadata it already gave us.
     pub fn record_play(&self, video_id: &str, song_json: &str, now: i64, window: i64) {
         let conn = self.0.lock();
-        let _ = conn.execute(
+        logged(conn.execute(
             "INSERT INTO plays(video_id, played_at, song_json) VALUES(?1, ?2, ?3)",
             rusqlite::params![video_id, now, song_json],
-        );
-        let _ = conn.execute("DELETE FROM plays WHERE played_at < ?1", [now - window]);
+        ));
+        logged(conn.execute("DELETE FROM plays WHERE played_at < ?1", [now - window]));
     }
 
-    /// The most-played songs since `since`, as `(song_json, play_count)` ranked by plays and then
-    /// by recency. Each row's JSON comes from that song's latest play: SQLite resolves a bare
-    /// column against the row matching the single `max()` in the query.
     pub fn top_plays(&self, since: i64, limit: usize) -> Vec<(String, i64)> {
         let conn = self.0.lock();
         let mut out = Vec::new();
@@ -492,8 +427,6 @@ impl Db {
         out
     }
 
-    /// Latest metadata row for each distinct song played since `since`, newest first. Used by the
-    /// local Recently Played smart playlist without a YouTube round-trip.
     pub fn recent_unique_plays(&self, since: i64, limit: usize) -> Vec<String> {
         let conn = self.0.lock();
         let mut out = Vec::new();
@@ -512,8 +445,6 @@ impl Db {
         out
     }
 
-    /// Songs whose most recent play falls between `newer_than` and `older_than`, oldest first.
-    /// The plays table itself is month-bounded, which makes this a cheap "Rediscover" view.
     pub fn rediscover_plays(&self, newer_than: i64, older_than: i64, limit: usize) -> Vec<String> {
         let conn = self.0.lock();
         let mut out = Vec::new();
@@ -535,9 +466,6 @@ impl Db {
         out
     }
 
-    /// Play count per videoId since `since`. [`Db::top_plays`] answers "what are my 20 most played
-    /// songs"; this answers "how many times have I played each of these", which is what sorting an
-    /// arbitrary playlist by plays needs. Same table, so the same trailing window applies.
     pub fn play_counts(&self, since: i64) -> Vec<(String, i64)> {
         let conn = self.0.lock();
         let mut out = Vec::new();
@@ -551,67 +479,54 @@ impl Db {
         out
     }
 
-    // --- playlist membership index (which of your playlists hold a track) ----------------------
-    // Populated by `commands::sync_playlist_index`, which walks the library's owned playlists.
-    // Nothing here talks to YouTube; it is the answer, cached, so a track list can draw the
-    // "saved" mark on its first row instead of after a round-trip per song.
-
-    /// Replace one playlist's tracks. Delete-then-insert, not an upsert: a removal made on another
-    /// device only disappears if the rows the crawl no longer saw go away with it.
     pub fn set_playlist_tracks(&self, playlist_id: &str, video_ids: &[String]) {
         let mut conn = self.0.lock();
         let Ok(tx) = conn.transaction() else { return };
-        let _ = tx.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [playlist_id]);
+        logged(tx.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [playlist_id]));
         for video_id in video_ids {
-            let _ = tx.execute(
+            logged(tx.execute(
                 "INSERT OR IGNORE INTO playlist_track(playlist_id, video_id) VALUES(?1, ?2)",
                 [playlist_id, video_id.as_str()],
-            );
+            ));
         }
-        let _ = tx.commit();
+        logged(tx.commit());
     }
 
-    /// One track added to one playlist, so an add made here shows its mark without a re-crawl.
     pub fn add_playlist_track(&self, playlist_id: &str, video_id: &str) {
         let conn = self.0.lock();
-        let _ = conn.execute(
+        logged(conn.execute(
             "INSERT OR IGNORE INTO playlist_track(playlist_id, video_id) VALUES(?1, ?2)",
             [playlist_id, video_id],
-        );
+        ));
     }
 
     pub fn remove_playlist_track(&self, playlist_id: &str, video_id: &str) {
         let conn = self.0.lock();
-        let _ = conn.execute(
+        logged(conn.execute(
             "DELETE FROM playlist_track WHERE playlist_id = ?1 AND video_id = ?2",
             [playlist_id, video_id],
-        );
+        ));
     }
 
     pub fn forget_playlist(&self, playlist_id: &str) {
         let conn = self.0.lock();
-        let _ = conn.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [playlist_id]);
+        logged(conn.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", [playlist_id]));
     }
 
-    /// Drop every playlist the crawl no longer saw: deleted, unsaved, or no longer owned. An
-    /// empty list means nothing was indexed, which is the same thing as an empty index.
     pub fn retain_playlists(&self, keep: &[String]) {
         let conn = self.0.lock();
         if keep.is_empty() {
-            let _ = conn.execute("DELETE FROM playlist_track", []);
+            logged(conn.execute("DELETE FROM playlist_track", []));
             return;
         }
         let holes = vec!["?"; keep.len()].join(",");
         let params = rusqlite::params_from_iter(keep.iter());
-        let _ = conn.execute(
+        logged(conn.execute(
             &format!("DELETE FROM playlist_track WHERE playlist_id NOT IN ({holes})"),
             params,
-        );
+        ));
     }
 
-    /// videoId → the playlists holding it. Note: the whole table in one go, like
-    /// `local_tracks`, since an owned-playlist library is thousands of rows and the UI needs random
-    /// access to it on every row it draws.
     pub fn playlist_memberships(&self) -> std::collections::HashMap<String, Vec<String>> {
         let conn = self.0.lock();
         let mut out: std::collections::HashMap<String, Vec<String>> =
@@ -632,18 +547,11 @@ impl Db {
         out
     }
 
-    /// Only the YouTube-derived portion is per-account. Device playlists survive sign-out and
-    /// account changes and are merged back by playlist_memberships.
     pub fn clear_playlist_index(&self) {
         let conn = self.0.lock();
-        let _ = conn.execute("DELETE FROM playlist_track", []);
+        logged(conn.execute("DELETE FROM playlist_track", []));
     }
 
-    // --- local/device playlists ---------------------------------------------------------------
-
-    /// Playlists created without a YouTube Music account. They live in this database and remain
-    /// visible across sign-out/account changes. Track metadata is stored as the same serialized
-    /// SongItem the queue already understands, so opening one never needs a network round trip.
     pub fn local_playlists(&self) -> Vec<LocalPlaylist> {
         let conn = self.0.lock();
         let mut out = Vec::new();
@@ -721,8 +629,6 @@ impl Db {
         tx.commit()
     }
 
-    /// Add one track, at the tail unless `at` says where. False means this playlist already
-    /// contains that video/file id.
     pub fn add_local_playlist_track(
         &self,
         playlist_id: &str,
@@ -818,9 +724,6 @@ impl Db {
         out
     }
 
-    /// The first four distinct, nonempty artwork URLs in playlist order. Extract only the
-    /// thumbnail field and bound the result in SQL so library cards never allocate every
-    /// song's artwork just to draw one cover.
     pub fn local_playlist_track_thumbnails(&self, playlist_id: &str) -> Vec<String> {
         let conn = self.0.lock();
         let mut out = Vec::new();
@@ -856,8 +759,6 @@ impl Db {
         out
     }
 
-    // --- downloaded songs (saved.rs) ---------------------------------------------------------
-
     pub fn saved_songs(&self) -> Vec<SavedRow> {
         let conn = self.0.lock();
         let sql = "SELECT video_id, path, mtime, song_json FROM saved_songs";
@@ -877,21 +778,18 @@ impl Db {
         let mut conn = self.0.lock();
         let Ok(tx) = conn.transaction() else { return };
         for id in gone {
-            let _ = tx.execute("DELETE FROM saved_songs WHERE video_id = ?1", [id]);
+            logged(tx.execute("DELETE FROM saved_songs WHERE video_id = ?1", [id]));
         }
         for s in put {
-            let _ = tx.execute(
+            logged(tx.execute(
                 "INSERT OR REPLACE INTO saved_songs(video_id, path, mtime, song_json)
                  VALUES(?1, ?2, ?3, ?4)",
                 rusqlite::params![s.video_id, s.path, s.mtime, s.song_json],
-            );
+            ));
         }
-        let _ = tx.commit();
+        logged(tx.commit());
     }
 
-    // --- local music library (local.rs) -------------------------------------------------------
-
-    /// Every known file with its recorded mtime — the scanner re-reads tags only where it differs.
     pub fn local_mtimes(&self) -> std::collections::HashMap<String, i64> {
         let conn = self.0.lock();
         let mut out = std::collections::HashMap::new();
@@ -903,8 +801,6 @@ impl Db {
         out
     }
 
-    /// Upsert a batch in one transaction. SQLite fsyncs per statement otherwise, which is the
-    /// difference between a first scan taking a second and taking minutes.
     pub fn put_local_tracks(&self, tracks: &[LocalTrack]) {
         if tracks.is_empty() {
             return;
@@ -912,7 +808,7 @@ impl Db {
         let mut conn = self.0.lock();
         let Ok(tx) = conn.transaction() else { return };
         for t in tracks {
-            let _ = tx.execute(
+            logged(tx.execute(
                 LOCAL_TRACK_UPSERT,
                 rusqlite::params![
                     t.path,
@@ -926,12 +822,11 @@ impl Db {
                     t.cover,
                     t.mtime
                 ],
-            );
+            ));
         }
-        let _ = tx.commit();
+        logged(tx.commit());
     }
 
-    /// Forget files that are no longer on disk (the user deleted or moved them).
     pub fn delete_local_tracks(&self, paths: &[String]) {
         if paths.is_empty() {
             return;
@@ -939,13 +834,11 @@ impl Db {
         let mut conn = self.0.lock();
         let Ok(tx) = conn.transaction() else { return };
         for p in paths {
-            let _ = tx.execute("DELETE FROM local_tracks WHERE path = ?1", [p]);
+            logged(tx.execute("DELETE FROM local_tracks WHERE path = ?1", [p]));
         }
-        let _ = tx.commit();
+        logged(tx.commit());
     }
 
-    /// A local-media id is allowed to become a native file path only when that exact path was
-    /// discovered by the user's library scan and still exists in the local_tracks table.
     pub fn has_local_track(&self, path: &str) -> bool {
         let conn = self.0.lock();
         conn.query_row("SELECT EXISTS(SELECT 1 FROM local_tracks WHERE path = ?1)", [path], |row| {
@@ -954,8 +847,6 @@ impl Db {
         .unwrap_or(false)
     }
 
-    /// All tracks, or one album's, in album order. Note: loads the whole table — a personal
-    /// collection is thousands of rows, so paging it would buy nothing.
     pub fn local_tracks(&self, album_key: Option<&str>) -> Vec<LocalTrack> {
         let conn = self.0.lock();
         let sql =
@@ -991,7 +882,6 @@ impl Db {
     }
 }
 
-/// One downloaded song.
 pub struct SavedRow {
     pub video_id: String,
     pub path: String,
@@ -1007,7 +897,6 @@ const LOCAL_TRACK_UPSERT: &str =
         track_no = excluded.track_no,
         duration_secs = excluded.duration_secs, cover = excluded.cover, mtime = excluded.mtime";
 
-/// One file in the local library. Tag data as read at scan time; `mtime` is the change detector.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalPlaylist {
@@ -1024,13 +913,10 @@ pub struct LocalTrack {
     pub title: String,
     pub artist: String,
     pub album: String,
-    /// Stable, human-readable album id fragment (`artist--album`, sanitized). See `local.rs`.
     pub album_key: String,
-    /// Disc number from the tags, 0 when the file doesn't say. Sorts before `track_no`.
     pub disc_no: i64,
     pub track_no: i64,
     pub duration_secs: i64,
-    /// Absolute path to the cover image (extracted or found next to the files).
     pub cover: Option<String>,
     pub mtime: i64,
 }
@@ -1052,7 +938,6 @@ mod tests {
         let many =
             |d: &Db| (0..400).for_each(|i| d.set_setting(&format!("k{i}"), &"v".repeat(200)));
         let ruin = || {
-            // The start stays right, so only a check of the whole file can tell.
             let mut b = std::fs::read(&path).unwrap();
             let n = b.len();
             b[4096..n].fill(0x5a);
@@ -1071,7 +956,6 @@ mod tests {
         assert_eq!(Db::open(&path).unwrap().get_setting("name").as_deref(), Some("kept"));
         assert!(dir.join("d.sqlite.broken").exists());
 
-        // Without a good copy it starts empty, and a file that was never a database is no problem.
         std::fs::write(dir.join("d.sqlite.bak"), "nothing").unwrap();
         ruin();
         let d = Db::open(&path).unwrap();
@@ -1082,7 +966,6 @@ mod tests {
         std::fs::write(&path, "not a database at all, just some words that are long enough")
             .unwrap();
         assert!(Db::open(&path).is_ok());
-        // No permission is not damage: it says so and leaves the file alone.
         assert!(Db::open(&dir.join("no/such/folder.sqlite")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1114,7 +997,6 @@ mod tests {
     #[test]
     fn top_plays_ranks_by_count_then_recency_and_carries_the_latest_metadata() {
         let d = db();
-        // "a" twice, "b" three times, "c" once but most recently, "old" outside the window.
         for (id, json, at) in [
             ("old", "{\"old\":1}", 100),
             ("a", "{\"a\":1}", 1_000),
@@ -1124,24 +1006,17 @@ mod tests {
             ("b", "{\"b\":3}", 1_060),
             ("c", "{\"c\":1}", 2_000),
         ] {
-            // A window wide enough that inserting doesn't prune what the next row needs; the
-            // "old" row is excluded by `since` below instead.
             d.record_play(id, json, at, 10_000);
         }
 
         let top = d.top_plays(900, 20);
         assert_eq!(
             top,
-            vec![
-                ("{\"b\":3}".into(), 3), // most plays
-                ("{\"a\":2}".into(), 2), // latest json wins for a song, not the first
-                ("{\"c\":1}".into(), 1), // ties on count break toward the recent play
-            ],
+            vec![("{\"b\":3}".into(), 3), ("{\"a\":2}".into(), 2), ("{\"c\":1}".into(), 1),],
             "'old' is outside the window and must not appear"
         );
         assert_eq!(d.top_plays(900, 2).len(), 2, "limit applies");
 
-        // Same rows through `play_counts`: every song, not a top N, and no metadata.
         let mut counts = d.play_counts(900);
         counts.sort();
         assert_eq!(counts, vec![("a".into(), 2), ("b".into(), 3), ("c".into(), 1)]);
@@ -1163,13 +1038,11 @@ mod tests {
         b.sort();
         assert_eq!(b, vec!["VL1", "VL2"], "one track can sit in several playlists");
 
-        // A re-crawl is the whole list, so a track it no longer saw has to disappear with it.
         d.set_playlist_tracks("VL1", &["a".into()]);
         assert_eq!(d.playlist_memberships()["b"], vec!["VL2"]);
 
-        // Single-track patches, the path an add or a remove made inside the app takes.
         d.add_playlist_track("VL2", "a");
-        d.add_playlist_track("VL2", "a"); // idempotent: the index may already know
+        d.add_playlist_track("VL2", "a");
         let mut a = d.playlist_memberships()["a"].clone();
         a.sort();
         assert_eq!(a, vec!["VL1", "VL2"]);
@@ -1179,7 +1052,6 @@ mod tests {
         d.forget_playlist("VL2");
         assert!(!d.playlist_memberships().contains_key("b"), "VL2 held b alone");
 
-        // Retain keeps the named playlists and drops everything else, including on an empty list.
         d.set_playlist_tracks("VL3", &["c".into()]);
         d.retain_playlists(&["VL3".into()]);
         assert_eq!(d.playlist_memberships().keys().collect::<Vec<_>>(), vec!["c"]);
@@ -1246,7 +1118,6 @@ mod tests {
             None,
         )
         .unwrap();
-        // A track whose SongItem carried no thumbnail is skipped, never surfaced as an empty slot.
         d.add_local_playlist_track(id, "b", r#"{"video_id":"b"}"#, None).unwrap();
         d.add_local_playlist_track(
             id,
@@ -1264,14 +1135,10 @@ mod tests {
 
     #[test]
     fn opening_the_db_clears_local_files_out_of_on_repeat() {
-        // 0.3.1 counted local plays before On Repeat excluded them; opening the db drops the rows.
         let path = std::env::temp_dir().join("duskytunes-plays-purge-test.sqlite");
         std::fs::remove_file(&path).ok();
         {
             let d = Db::open(&path).unwrap();
-            // Piggybacking on the one file-backed test: `journal_mode` answers with a row, so
-            // setting it via `pragma_update` would silently do nothing (and `:memory:` cannot be
-            // WAL at all, which is why this can't live in its own in-memory test).
             let mode: String =
                 d.0.lock().query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
             assert_eq!(mode, "wal");
@@ -1308,14 +1175,12 @@ mod tests {
         d.put_stream("live", &cached("https://x/2", 9_000), 900);
         assert!(d.get_stream("stale", 900).is_some(), "not expired yet at t=900");
 
-        // t=2000: "stale" expired at 1_000, so writing anything now sweeps it.
         d.put_stream("fresh", &cached("https://x/3", 8_000), 2_000);
         assert!(d.get_stream("stale", 2_000).is_none());
         assert!(d.get_stream("live", 2_000).is_some(), "unexpired rows survive the sweep");
         assert!(d.get_stream("fresh", 2_000).is_some(), "the row just written survives it");
     }
 
-    /// A cache hit skips `/player`, so stream metadata used after the resolve has to survive too.
     #[test]
     fn put_stream_round_trips_metadata() {
         let d = db();
@@ -1340,7 +1205,7 @@ mod tests {
     fn record_play_prunes_outside_the_window() {
         let d = db();
         d.record_play("stale", "{}", 1_000, 60);
-        d.record_play("fresh", "{}", 5_000, 60); // prunes anything before 4_940
+        d.record_play("fresh", "{}", 5_000, 60);
         assert_eq!(d.top_plays(0, 20), vec![("{}".to_string(), 1)]);
     }
 
@@ -1385,6 +1250,3 @@ mod tests {
         assert_eq!(d.get_setting("account_json"), None);
     }
 }
-
-// Queue persistence lives in the `settings` KV as a JSON blob (`queue_json`) + `queue_position`,
-// so restore round-trips the full SongItem losslessly via serde (UI state §state).

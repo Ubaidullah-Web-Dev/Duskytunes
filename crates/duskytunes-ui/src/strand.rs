@@ -1,6 +1,3 @@
-//! The shape of a song for the timeline. Parts already heard show how loud they were, the rest
-//! shows where somebody sings. It is saved in a small file per song.
-
 use crate::ui::verse::Song;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -56,7 +53,6 @@ impl Strand {
     pub fn hear(&mut self, at: f64, of: f64, loud: Option<f32>) {
         let from = self.last.replace(at);
         let (Some(from), Some(loud)) = (from, loud) else { return };
-        // After a jump or a pause, nobody heard the part in between.
         if of <= 0.0 || at <= from || at - from > 4.0 || self.heard.len() != PARTS {
             return;
         }

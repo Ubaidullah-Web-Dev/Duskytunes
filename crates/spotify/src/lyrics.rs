@@ -1,9 +1,4 @@
-//! Spotify color-lyrics. Lifted from nolight132/sonora `spotify/lyrics.rs`.
-//!
-//! Change from Sonora: the synced lines are normalized locally (sort by start, close open ends
-//! from the following line) instead of running Sonora's 970-line LRC pipeline — Spotify's payload
-//! is already ordered, one clean line per verse with syllable timing, so the heavy pass (which also
-//! pulled in kakasi romanization) buys nothing here.
+//! Adapted from nolight132/sonora `spotify/lyrics.rs` (GPL-3.0-or-later).
 
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
@@ -94,8 +89,6 @@ fn sheet(sheet: Sheet) -> Option<Lyrics> {
     (!lines.is_empty()).then(|| Lyrics::Synced { lines: lines.into() })
 }
 
-/// Order the lines and, where a verse gave no end cue, close it at the next verse's start. Spotify
-/// verses are already clean and mostly carry an `endTimeMs`, so this is all the shaping they need.
 fn normalize(lines: &mut [LyricsLine]) {
     lines.sort_by_key(|line| line.start);
     let starts: Vec<_> = lines.iter().map(|line| line.start).collect();
@@ -164,7 +157,6 @@ mod tests {
 
         let stamps: Vec<_> = lines.iter().map(|line| line.start.as_millis()).collect();
         assert_eq!(stamps, [0, 2000, 4000]);
-        // Each open line is closed at the next line's start; the last one stays open.
         assert_eq!(lines[0].end, Some(std::time::Duration::from_millis(2000)));
         assert_eq!(lines[1].end, Some(std::time::Duration::from_millis(4000)));
         assert_eq!(lines[2].end, None);
@@ -196,7 +188,6 @@ mod tests {
         let Some(Lyrics::Synced { lines }) = answer.lyrics.and_then(sheet) else {
             panic!("expected synced lyrics");
         };
-        // The "♪" filler line is dropped; the sung line survives with its two syllables.
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].text, "hello world");
         assert!(lines[0].worded());

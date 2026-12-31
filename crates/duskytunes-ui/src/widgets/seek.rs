@@ -1,6 +1,3 @@
-//! The timelines of the other interfaces: line, wave, blocks, tube and brush stroke. Dragging works
-//! the same for all.
-
 use super::fade::{Fade, QUICK};
 use super::glide::Glide;
 use super::scene::{scene, Kind};
@@ -22,100 +19,31 @@ pub enum Rail {
     Brush,
     Round(f32),
     Rule,
-    /// The scale of an instrument, with a star on it.
     Ruler,
-    /// A small planet on a thin line.
     Planet,
-    /// Scribbled up and down as far as the song is, with a star at its end.
     Squiggle,
-    /// The minutes of a watch, laid out straight, with its hand on them.
     Scale,
-    /// A ruler with the minutes on it, and a pointer that stands on its tip. `ground`: what is behind.
-    Minutes {
-        ground: Color,
-    },
-    /// The hills of a song in dots, and the music pushes them up where it is.
-    Ridge {
-        seed: f32,
-    },
-    /// The way up a mountain. `slope`: where its ridge is. `k`: how large somebody is who walks there.
-    /// `snow`: the colour of what is below, if it is drawn too.
-    Way {
-        alp: crate::face::Alp,
-        slope: super::slope::Slope,
-        k: f32,
-        snow: Option<Color>,
-    },
-    /// A line of brass above the keys of a piano, which go down with the music. `over`: how far the keys
-    /// run on over both ends. `keyed`: with keys below it.
-    Keys {
-        grand: crate::face::Grand,
-        over: f32,
-        keyed: bool,
-    },
-    /// A runway with a plane on it. `plane`: how long it is for the height. `strip`: with asphalt of its
-    /// own.
-    Runway {
-        port: crate::face::Airport,
-        plane: f32,
-        strip: bool,
-    },
-    /// A lane with its rope, and somebody who swims in it. `over`: how far the rope runs on over both
-    /// ends. `strip`: with water of its own.
-    Lane {
-        pool: crate::face::Basin,
-        over: f32,
-        swims: bool,
-        strip: bool,
-    },
-    /// The way along a wall, and somebody walks it. `hangs`: with little pictures on the wall.
-    Visit {
-        coat: Color,
-        mat: Color,
-        shade: Color,
-        hangs: bool,
-    },
-    /// Metal that flows, and takes up the drops that lie before it.
+    Minutes { ground: Color },
+    Ridge { seed: f32 },
+    Way { alp: crate::face::Alp, slope: super::slope::Slope, k: f32, snow: Option<Color> },
+    Keys { grand: crate::face::Grand, over: f32, keyed: bool },
+    Runway { port: crate::face::Airport, plane: f32, strip: bool },
+    Lane { pool: crate::face::Basin, over: f32, swims: bool, strip: bool },
+    Visit { coat: Color, mat: Color, shade: Color, hangs: bool },
     Stream,
-    /// A whole deck in one row, open as far as the song is.
-    Ribbon {
-        back: Color,
-        lines: Color,
-    },
-    /// A straight with kerbs, and a car on it.
-    Straight {
-        road: Color,
-        line: Color,
-        kerb: Color,
-        helmet: Color,
-    },
-    /// A groove with marks below it, and a key that is pushed along.
+    Ribbon { back: Color, lines: Color },
+    Straight { road: Color, line: Color, kerb: Color, helmet: Color },
     Groove,
-    /// A strip of film with pictures of the cover, in colour as far as the song is.
     Strip,
-    /// A bar of gold with a diamond at every eighth. `ground`: what is behind it.
-    Gems {
-        ground: Color,
-    },
-    /// A train on its line. How thick the line is, how far its first and last stations are from the
-    /// edges, whether the line runs on after the last one, and what is behind it.
-    Train {
-        thick: f32,
-        first: f32,
-        last: f32,
-        on: bool,
-        single: bool,
-        ground: Color,
-    },
+    Gems { ground: Color },
+    Train { thick: f32, first: f32, last: f32, on: bool, single: bool, ground: Color },
 }
 
-/// The room a drop needs at both ends of a line of metal, less on a short one.
 fn flow_end(wide: f32) -> f32 {
     (wide * 0.12).clamp(8.0, 22.0)
 }
 
 impl Rail {
-    /// Where the song begins and ends, from the edges.
     fn ends(self, b: Rectangle) -> (f32, f32) {
         match self {
             Rail::Ribbon { .. } => {
@@ -149,16 +77,13 @@ impl Rail {
     }
 }
 
-/// So that whoever walks there is never cut off.
 fn steps_in(b: Rectangle) -> f32 {
     (b.height * 0.26).clamp(8.0, 44.0)
 }
 
-/// How long the plane is. It is nearly as wide as it is long.
 fn taxiing(b: Rectangle, k: f32) -> f32 {
     (b.height * 0.94 * k).clamp(14.0, 190.0)
 }
-/// How thick the balls of a lane are, and how long whoever swims there.
 fn swimmer(b: Rectangle) -> (f32, f32) {
     let one = (b.height * 0.17).clamp(8.0, 15.0);
     (one, ((b.height - one * 2.5) / 0.5).clamp(18.0, 210.0))
@@ -171,7 +96,6 @@ pub struct Seek<'a> {
     pub run: f64,
     pub height: f32,
     pub inks: [Color; 3],
-    /// What is on the film.
     pub reel: Option<Handle>,
     pub moved: Box<dyn Fn(f64) -> Message + 'a>,
     pub done: Message,
@@ -183,13 +107,10 @@ struct State {
     hot: Fade,
     over: bool,
     glide: Glide,
-    /// Where the pointer is, for rails that show it.
     at: f32,
 }
 
-/// The room at both ends of a ruler, so that its pointer is never cut off.
 const ENDS: f32 = 10.0;
-/// Where the line of a ruler lies, how long its longest marks are, and whether numbers fit below.
 fn ruled(h: f32) -> (f32, f32, bool) {
     let long = (h * 0.26).clamp(3.5, 17.0);
     let up = (long / 18.0).clamp(0.42, 1.15) * 25.0;
@@ -197,30 +118,24 @@ fn ruled(h: f32) -> (f32, f32, bool) {
     let low = long * 1.25 + if numbers { 17.0 } else { 0.0 };
     ((up + (h - up - low) / 2.0).max(up).min(h - long - 1.0).round() + 0.5, long, numbers)
 }
-/// How the deck lies in this much room: where it begins, how far one card is from the next, how many
-/// there are, and how wide each is.
 fn laid(b: Size) -> [f32; 4] {
     let tall = b.height * 0.8 - 3.0;
     let wide = (tall / super::deck::TALL).max(6.0);
     let room = b.width - 4.0 - wide;
-    // Without room for their ranks they may lie closer.
     let least = if tall < 16.0 { wide * 1.12 } else { (tall * 0.33).max(15.0) };
     let n = [52.0, 39.0, 26.0, 13.0].into_iter().find(|n| room / (n - 1.0) >= least);
     let n = n.unwrap_or(9.0);
     [2.0, room / (n - 1.0), n, wide]
 }
-/// How long a card takes to be turned over, in seconds.
 const TURNS: f64 = 0.6;
 
 fn part(x: f32, b: Rectangle, (first, last): (f32, f32)) -> f64 {
     ((x - b.x - first) / (b.width - first - last).max(1.0)).clamp(0.0, 1.0) as f64
 }
-/// Whether the pointer is on the part that belongs to the song.
 fn on_it(cursor: mouse::Cursor, b: Rectangle, rail: Rail) -> bool {
     let end = b.x + b.width - (rail.ends(b).1 - 24.0).max(0.0);
     let Some(p) = cursor.position_over(b).filter(|p| p.x <= end) else { return false };
     match rail {
-        // Only near the ridge, or the whole window would belong to it.
         Rail::Way { slope, k, .. } if b.height > 120.0 => {
             let slope = slope.clear(k, b.width);
             let x = p.x - b.x;
@@ -290,7 +205,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 }
                 let px = self.max / b.width.max(1.0) as f64;
                 let waves = matches!(self.rail, Rail::Wave | Rail::Squiggle) && s.glide.alive > 0.0;
-                // The doors open and close.
                 let train = matches!(self.rail, Rail::Train { .. });
                 let waves = waves || train && (0.001..0.999).contains(&s.glide.alive);
                 let waits = super::scene::waits;
@@ -328,7 +242,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                         shell.request_redraw_at(a.into_inner().1);
                     }
                 }
-                // Nothing moves on it between two cards.
                 let deck = matches!(self.rail, Rail::Ribbon { .. }).then(|| {
                     let one = self.max / laid(b.size())[2] as f64;
                     let gone = s.glide.at % one;
@@ -510,12 +423,10 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let long = b.width - from - to;
                 let live = if super::fade::still() { 0.0 } else { s.glide.alive };
                 let near = if k > 0.0 && !s.held { over + from + long * s.at } else { -1.0 };
-                // The keys reach to both edges of the window. The knob stands over the edge by itself.
                 let area = Rectangle { x: b.x - over, width: b.width + 2.0 * over, ..b };
                 let felt = if keyed {
                     b.height * if b.height > 120.0 { 0.13 } else { 0.2 }
                 } else {
-                    // So that the line runs through its middle.
                     (b.height / 2.0 / 0.78).max(b.height / 2.0 + 3.0)
                 };
                 let felt = if keyed { felt.max(12.0) } else { felt };
@@ -547,7 +458,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let long = taxiing(b, plane);
                 let lamps = [Color::from_rgb8(255, 74, 58), Color::from_rgb8(74, 224, 128)];
                 let shade = alpha(Color::BLACK, if port.night { 0.6 } else { 0.42 });
-                // Its wings may be wider than the line has room for.
                 let room = 6.0;
                 let area = b.expand(room);
                 let ends = [if strip { room + 8.0 } else { room }, area.width - room];
@@ -605,14 +515,12 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 ];
                 let draw =
                     |r: &mut Renderer| scene(Kind::Lane, &p, &inks).live(live > 0.0).paint(r, area);
-                // Above its own water.
                 if strip {
                     r.with_layer(area, draw);
                 } else {
                     draw(r);
                 }
                 if !swims {
-                    // The large ball that is pushed.
                     let d = one * 1.25 + 3.0 * k;
                     let at = Rectangle {
                         x: area.x + x - d / 2.0,
@@ -663,7 +571,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                 let step = step.unwrap_or(120);
                 for i in (step..=minutes as usize).step_by(step) {
                     let x = one * i as f32;
-                    // The last one may be too close to the end.
                     if x > wide - 2.0 {
                         break;
                     }
@@ -711,7 +618,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
                     part(1.0, y - 3.0, x - 1.0, 6.0, on, none);
                 }
                 if tall {
-                    // A mark for every ten seconds, a longer one for every minute.
                     let n = (self.max / 10.0).floor().clamp(0.0, 400.0) as usize;
                     let wide = (b.width - 14.0) / (self.max as f32 / 10.0).max(1.0);
                     for i in 0..=n {
@@ -779,7 +685,6 @@ impl Widget<Message, Theme, Renderer> for Seek<'_> {
     }
 }
 
-/// `inks`: what is lit, the film, its holes and the line that shows where the song is.
 fn strip(
     r: &mut Renderer,
     b: Rectangle,
@@ -789,7 +694,6 @@ fn strip(
 ) {
     use iced::advanced::image::{Image, Renderer as _};
     use iced::{Point, Vector};
-    // Room for the line that stands out above and below.
     let out = (b.height * 0.1).clamp(1.0, 9.0).round();
     let b = Rectangle { y: b.y + out, height: b.height - 2.0 * out, ..b };
     let rim = (b.height * 0.17).clamp(3.0, 14.0).round();
@@ -814,7 +718,6 @@ fn strip(
             Rectangle { x: b.x + x + gap, y: b.y + rim, width: wide - 2.0 * gap, height: tall };
         let heard = Rectangle { width: (front - x - gap).clamp(0.0, area.width), ..area };
         if let (Some(h), true) = (reel, big) {
-            // Each picture is another part of the cover, as if the camera moved over it.
             let turn = i as f32 * 0.37;
             let free = Vector::new(side - area.width, side - area.height);
             let to = Vector::new(
@@ -856,8 +759,6 @@ fn strip(
             r.fill_quad(renderer::Quad { bounds, border, snap: false, ..Default::default() }, c);
         };
         let tall = b.height + 2.0 * out;
-        // Its head, with a corner downwards. A dark line around both keeps them apart from bright
-        // pictures and a light page.
         let w = (b.height * 0.16).clamp(5.0, 13.0) + 2.0 * k;
         let parts = [
             Rectangle { x: x - line / 2.0, y: b.y - out, width: line, height: tall },

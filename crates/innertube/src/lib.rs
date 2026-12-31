@@ -1,9 +1,3 @@
-//! Pure-Rust InnerTube transport + client identities + models + endpoints + rustypipe fallback.
-//!
-//! The boundary rule (UI state): this crate knows nothing about Tauri, webviews, mpv, or the
-//! OS. It is unit-testable against JSON fixtures with no network. Cipher/PoToken/WEB_REMIX
-//! streaming are handled by the desktop orchestration layer rather than this crate.
-
 pub mod clients;
 pub mod endpoints;
 pub mod models;

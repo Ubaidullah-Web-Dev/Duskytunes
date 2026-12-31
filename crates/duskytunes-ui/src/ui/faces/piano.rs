@@ -1,6 +1,3 @@
-//! Piano: a grand piano. The song is a line of brass above its keys, covers stand on the music stand
-//! and are mirrored in the lacquer, and playlists are booklets of notes.
-
 use super::*;
 use crate::face::{Grand, GRAND, SCORE, SCORE_BOLD};
 use crate::widgets::bed::bed;
@@ -10,20 +7,16 @@ use crate::widgets::scene::{scene, Kind as Pic};
 use iced::widget::column;
 use iced::{Padding, Point, Size};
 
-/// How far the picture of the music stand reaches over its edges.
 const ROOM: f32 = 18.0;
-/// How far the ledge reaches out beside what stands on it.
 const OUT: f32 = 20.0;
 
 pub fn grand(l: &Look) -> Grand {
     face::grand(l.p.paper, l.p.ink, l.accent)
 }
-/// The key that plays, and the sign on it.
 pub fn key(l: &Look) -> (Color, Color) {
     let g = grand(l);
     (g.brass, g.on_brass)
 }
-/// A key of the keyboard, for what is chosen: ivory in the evening, ebony by day.
 pub fn plate(l: &Look) -> (Color, Color) {
     let g = grand(l);
     if g.night {
@@ -46,7 +39,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     let size = if slim(app) { 28.0 } else { 37.0 };
     label(s).font(GRAND).size(size).line_height(1.16).color(app.look.p.ink).fill().into()
 }
-/// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
     let (chars, word) = letters(s, 0.53);
     (1..=lines.max(1))
@@ -69,24 +61,18 @@ fn dark(g: &Grand, night: f32, day: f32) -> Color {
     Color { a: if g.night { night } else { day }, ..Color::BLACK }
 }
 
-// ---- lacquer ----
-
-/// The lid of the piano, with one soft band of light in it that moves slowly.
 fn lacquer(app: &App, much: f32, up: f32) -> Scene {
     let g = grand(&app.look);
     let far = (app.pb.shown_position() * 0.02) as f32;
     let tint = Color { a: 0.5, ..g.brass };
     scene(Pic::Lacquer, &[much, far, f32::from(g.night), up], &[g.lacquer, g.gloss, tint])
 }
-/// Behind every page.
 pub fn ground(app: &App) -> El<'_> {
     lacquer(app, 0.62, 0.0).into()
 }
-/// Behind the views of the music.
 pub fn stage(app: &App) -> El<'_> {
     lacquer(app, 1.0, -0.04).into()
 }
-/// A round head of brass.
 pub fn pin<'a>(l: &Look, d: f32) -> El<'a> {
     let g = grand(l);
     let inner = d * 0.34;
@@ -94,13 +80,9 @@ pub fn pin<'a>(l: &Look, d: f32) -> El<'a> {
     container(hole).center(d).style(plate_bare(g.brass, d / 2.0)).into()
 }
 
-// ---- the music stand ----
-
-/// How thick the ledge is below a picture this high.
 fn ledge(px: f32) -> f32 {
     (px * 0.032).clamp(6.0, 13.0).round()
 }
-/// What stands on the ledge. `w` and `h` are its size, `under` is what is seen below the ledge.
 fn standing<'a>(l: &Look, all: El<'a>, (w, h): (f32, f32), thick: f32, under: El<'a>) -> El<'a> {
     let g = grand(l);
     let inks = [g.wood, Color { a: 0.55, ..Color::WHITE }, dark(&g, 0.66, 0.3), g.brass];
@@ -114,7 +96,6 @@ fn standing<'a>(l: &Look, all: El<'a>, (w, h): (f32, f32), thick: f32, under: El
     let up = up.push(container(under).padding([0.0, OUT]));
     stack![up, container(wood).padding(pad(h, 0.0, 0.0, 0.0))].into()
 }
-/// The cover on the music stand with its mirror image below, or the video. Gives how wide it is.
 fn shown<'a>(
     app: &App,
     place: &'static str,
@@ -146,12 +127,10 @@ fn shown<'a>(
     let pic = bare_cover(app, place, url, px, 2.0);
     (standing(l, pic, (px, px), thick, low), px + 2.0 * OUT)
 }
-/// The same for rows and other small places.
 pub fn shown_small<'a>(app: &App, place: &'static str, url: &str, px: f32) -> El<'a> {
     playing_cover(app, place, url, px, 2.0)
 }
 
-/// Booklets of notes. `notes`: how high the strip with the staves below the cover is.
 fn booklet<'a>(
     app: &App,
     pic: El<'a>,
@@ -177,7 +156,6 @@ fn booklet<'a>(
         .room(room)
         .turns(false)
 }
-/// A large cover on the pages that all interfaces share.
 pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
     let e = (px * 0.05).clamp(5.0, 13.0).round();
     let inner = px - 2.0 * e;
@@ -185,9 +163,6 @@ pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
     booklet(app, pic, inner, 0.01, url, Padding::ZERO).when(-1.0, 0.5).into()
 }
 
-// ---- the song ----
-
-/// `over`: how far the keys run on over both ends of the line. `keyed`: with keys below it.
 pub fn rail(l: &Look, over: f32, keyed: bool) -> (Rail, [Color; 3]) {
     let g = grand(l);
     (Rail::Keys { grand: g, over, keyed }, [g.brass, g.track, g.felt])
@@ -196,7 +171,6 @@ fn keyboard(app: &App, h: f32, over: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look, over, true);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look, 0.0, h >= 34.0);
     seek(app, rail, h.min(84.0), inks)
@@ -220,16 +194,12 @@ fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
         .spacing(if room < 360.0 { 8 } else { 18 })
         .align_y(Center)
         .push(like(app, 23.0, (l.p.ink, l.accent, l.accent)));
-    // Otherwise the times stand over the keys.
     if app.pb.duration > 0.0 && room >= 420.0 && large_keys(app).is_none() {
         r = r.push(clock(app, 18.0));
     }
     r.into()
 }
 
-// ---- pages ----
-
-/// The black key over a word, and its light side: ivory by night.
 fn sharp(l: &Look) -> [Color; 2] {
     let (c, night) = (plate(l).0, grand(l).night);
     match night {
@@ -237,7 +207,6 @@ fn sharp(l: &Look) -> [Color; 2] {
         false => [c, mix(c, Color::WHITE, 0.2)],
     }
 }
-/// How much lower than the middle of the row the words are.
 const UP: f32 = 36.0;
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
@@ -251,7 +220,6 @@ pub fn nav(app: &App) -> El<'_> {
     });
     if !tight(app) {
         let brand = label("Duskytunes").font(GRAND).size(30.0).line_height(1.0);
-        // Everything stands on the line of the words below the key.
         let brand = link(brand, l.p.ink, l.accent, go(app, Page::Home));
         r = r.push(container(brand).padding(pad(UP, 0.0, 0.0, 0.0)));
         r = r.push(space::horizontal());
@@ -261,13 +229,10 @@ pub fn nav(app: &App) -> El<'_> {
         let font = if on { SCORE_BOLD } else { SCORE };
         let word = label(name).font(font).size(if small { 17.0 } else { 19.5 }).line_height(1.1);
         let word = link(word, if on { l.accent } else { l.p.ink }, l.accent, go(app, page));
-        // A black key hangs in from above over the page that is open, and looks in over a word that is
-        // touched.
         let (kw, kh, room) = (15.0, 26.0, 6.0);
         let inks = sharp(l);
         let paint = move |m: Moment, _: &[Size]| {
             let k = 1.0 - (1.0 - m.drawn).powi(3);
-            // It goes a little too far first.
             let far = 1.0 + 0.16 * (m.drawn * std::f32::consts::PI).sin();
             let out = if on { k * far } else { (1.0 - k).max(m.hot * 0.46) };
             scene(Pic::Sharp, &[room, out], &inks)
@@ -289,16 +254,13 @@ pub fn nav(app: &App) -> El<'_> {
     container(r).padding([0.0, edge]).height(top()).width(Fill).align_y(iced::Top).into()
 }
 
-/// The row with the buttons, and the keys below it.
 const ROW: f32 = 80.0;
 const KEYS: f32 = 76.0;
-/// How high the keys are at the upper end of the home page.
 fn large_keys(app: &App) -> Option<f32> {
     let h = app.size.height;
     let part = if slim(app) { 0.22 } else { 0.28 };
     (h >= 560.0).then(|| (h * part).clamp(140.0, 300.0).round())
 }
-/// How far they have become the bar that is below every page: it follows the page.
 fn small_yet(app: &App) -> f32 {
     let home =
         app.page() == Page::Home && app.home.selected.is_empty() && !app.stage && !app.theatre;
@@ -309,7 +271,6 @@ fn small_yet(app: &App) -> f32 {
     k * k * (3.0 - 2.0 * k)
 }
 
-/// How high the row with the buttons is right now, and the keys.
 fn heights(app: &App) -> (f32, f32) {
     let k = small_yet(app);
     let large = large_keys(app).unwrap_or(KEYS);
@@ -320,7 +281,6 @@ pub fn bar_height(app: &App) -> f32 {
     up + keys
 }
 
-/// The fallboard along the lower edge of the window, and the keys below it.
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let g = grand(l);
@@ -374,12 +334,10 @@ pub fn bar(app: &App) -> El<'_> {
                 shadow: shade,
                 ..Default::default()
             });
-    // The buttons come up from behind the keys.
     let parts: [El; 4] = [wood.into(), pattern(app, 0.8).into(), row_.into(), song.into()];
     bed(parts, ROW, (large, KEYS), small_yet(app)).into()
 }
 
-/// What is played next stands on the ledge as well.
 fn next_one<'a>(app: &'a App, px: f32) -> Option<El<'a>> {
     let (i, it) = coming(app, 1).into_iter().next()?;
     let t = Track(it);
@@ -389,7 +347,6 @@ fn next_one<'a>(app: &'a App, px: f32) -> Option<El<'a>> {
     let next = next.on_press(Message::Call("play_index", json!({ "index": i })));
     Some(next.interaction(iced::mouse::Interaction::Pointer).into())
 }
-/// The song and the next one side by side on one ledge.
 fn pair<'a>(app: &'a App, t: &Top, (w, h): (f32, f32), open: Message) -> (El<'a>, f32) {
     let l = &app.look;
     let g = grand(l);
@@ -440,7 +397,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
         let pic = container(to_stage(pic, open)).center_x(Fill);
         let times = large_keys(app).filter(|_| plays && app.pb.duration > 0.0).map(|_| times(app));
         let all = column![pic, words].spacing(14);
-        // They stand right over the ends of the line.
         let all = container(all).height(iced::Shrink);
         let all = column![all].push(times).spacing(16).padding(pad(4.0, edge, 0.0, edge));
         return column![all].push(silent(app, edge)).spacing(34).into();
@@ -448,7 +404,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     let times = large_keys(app).filter(|_| plays && app.pb.duration > 0.0).map(|_| times(app));
     let low = if times.is_some() { 40.0 } else { 0.0 };
     let high = (there - low).clamp(210.0, 900.0);
-    // In a low window the bar has the buttons already.
     let keyed = high >= 290.0 || !plays;
     let most = if app.film.showing() { w * 0.54 } else { w * 0.52 };
     let (right, taken) = pair(app, &t, (most, high - 12.0), open);
@@ -472,12 +427,10 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
     let all = column![all].push(times.map(|t| container(t).height(low).align_y(Center)));
     column![container(all).padding([0.0, edge])].push(silent(app, edge)).into()
 }
-/// The keys stand on the page while there is no song, and so no bar with them.
 fn silent(app: &App, edge: f32) -> Option<El<'_>> {
     let tall = large_keys(app).filter(|_| app.pb.now.is_none())?;
     Some(container(keyboard(app, tall, edge)).padding([0.0, edge]).into())
 }
-/// Where the song is, and how long it is, over both ends of its line.
 fn times(app: &App) -> El<'_> {
     let l = &app.look;
     let one = |s: f64, c| label(time(s)).font(SCORE_BOLD).size(17.5).color(c);
@@ -504,11 +457,9 @@ fn some_of(n: usize) -> usize {
         (n * 2).max(2)
     }
 }
-/// Covers side by side on one long ledge, with their names below it.
 fn desk<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let gap = 30.0;
-    // The ledge reaches out to the sides as far as the headings are.
     let inner = w - 2.0 * OUT;
     let (n, px) = columns(inner, 166.0, gap, 6);
     let rows = all[..all.len().min(some_of(n))].chunks(n).enumerate().map(|(i, part)| {
@@ -532,7 +483,6 @@ fn desk<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     });
     column(rows.collect::<Vec<El>>()).spacing(34).into()
 }
-/// Playlists as booklets with staves on their covers.
 fn scores<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let gap = 34.0;
     let (n, cell) = columns(w, 178.0, gap, 6);
@@ -547,7 +497,6 @@ fn scores<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 34.0)
 }
-/// Somebody on a medallion of brass.
 fn medal<'a>(app: &App, it: &Value, px: f32, late: f32) -> El<'a> {
     let g = grand(&app.look);
     let thick = (px * 0.055).clamp(5.0, 11.0).round();
@@ -629,7 +578,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     row![part(0, half)].push((half < n).then(|| part(half, n))).spacing(gap).into()
 }
 
-/// A keyboard on which every white key is a mood.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let g = grand(l);
@@ -640,7 +588,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let cell = ((w - gap * (n as f32 - 1.0)) / n as f32).floor();
     let high = (cell * 1.35).clamp(150.0, 214.0).round();
     let cards = d.moods.iter().take(some).enumerate().map(|(i, m)| {
-        // As on every keyboard: C D E, F G A B.
         let sharp = |i: usize| !matches!(i % 7, 2 | 6);
         let left = i % n > 0 && sharp(i - 1);
         let right = i % n + 1 < n && i + 1 < some && sharp(i);
@@ -661,7 +608,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 26.0)
 }
-/// The moods in a row, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -669,7 +615,6 @@ fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
         let (ground, ink) = if on { plate(l) } else { (alpha(l.p.ink, 0.08), l.p.ink) };
         let word = label(name.clone()).font(SCORE_BOLD).size(15.5).line_height(1.22);
         let word = link(word, ink, if on { ink } else { l.accent }, mood_msg(d, i));
-        // Keys are only round at their lower end.
         let round = iced::Border { radius: iced::border::bottom(6.0), ..Default::default() };
         container(word)
             .padding([10, 15])
@@ -745,7 +690,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let all = beside(app, &list, left_w, gap, 16.0, space().into(), right);
         return container(all).height(Fill).width(Fill).into();
     }
-    // The keys below must be there without scrolling.
     let most = left_w.min((room - 292.0) / 1.2);
     let pic = (most >= 90.0).then(|| {
         let e = (most / 1.1 * 0.05).clamp(5.0, 13.0).round();
@@ -781,7 +725,6 @@ pub fn search(app: &App) -> El<'_> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let size = (w * 0.046).clamp(30.0, 60.0);
-    // Written on a stave.
     let gap = (size * 0.4).round();
     let ink = alpha(l.p.ink, 0.17);
     let lines =
@@ -809,7 +752,6 @@ pub fn search(app: &App) -> El<'_> {
                 let one = song(app, &t, None, (inside - 36.0, 62.0), plays);
                 songs = songs.push(song_press(app, s, row![one, heart].align_y(Center)));
             }
-            // Its left edge is where the covers begin.
             let more = container(more_songs(app, &f)).padding(pad(0.0, 0.0, 0.0, 9.0));
             r = r.push(songs.push(more));
             let mut all = column![r].spacing(60);
@@ -996,7 +938,6 @@ pub fn player(app: &App) -> El<'_> {
 pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     front(app, s, tools, true)
 }
-/// With words beside it, the keys lie below both.
 pub fn mini_wide<'a>(app: &'a App, s: Size, left: f32, tools: El<'a>, page: El<'a>) -> El<'a> {
     let tall = if s.height < 400.0 { 58.0 } else { 88.0 };
     let song = Size::new(left, s.height - tall);
@@ -1044,7 +985,6 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>, keyed: bool) -> El<'a> {
         let all = container(all).height(Fill).align_y(Center).padding(pad(0.0, 0.0, 0.0, 14.0));
         return stack![all, open].into();
     }
-    // The keys lie along the lower edge, as in the large window.
     let edge = 20.0;
     let w = s.width - 2.0 * edge;
     let (d, tall) = match (low, s.height < 520.0) {
@@ -1053,7 +993,6 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>, keyed: bool) -> El<'a> {
         _ => (62.0, 88.0),
     };
     let tall = if keyed { tall } else { 0.0 };
-    // The picture is worth more than the switch, which stands among the small buttons of the page too.
     let there = app.film.there() && s.height - tall >= 430.0;
     let choose = there.then(|| film::switch(app, 170.0)).flatten();
     let under = tall + 6.0 + small::TOOLS + 6.0 + d + if low { 4.0 } else { 10.0 };
@@ -1065,7 +1004,6 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>, keyed: bool) -> El<'a> {
         let pic = grip(container(pic).center_x(Fill));
         column![pic, grip(names(w, 31.0, true))].spacing(gap).into()
     } else {
-        // Too low for a large picture, so a small one stands beside the name.
         let pic = shown_small(app, spot::MINI, &t.art, 56.0);
         grip(row![pic, names(w - 56.0 - 50.0, 25.0, false)].spacing(14).align_y(Center))
     };
@@ -1081,7 +1019,6 @@ fn front<'a>(app: &'a App, s: Size, tools: El<'a>, keyed: bool) -> El<'a> {
     let song = keyed.then(|| container(keyboard(app, tall, edge)).padding([0.0, edge]));
     stack![column![all].push(song), open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 44.0
@@ -1093,7 +1030,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height * 0.86).min(s.width - 260.0).max(110.0).round()
 }
 
-/// Light runs over the lacquer for a new song.
 pub fn gleams(app: &App, song: &str) -> flourish::Flourish {
     let g = grand(&app.look);
     let much = if g.night { 0.2 } else { 0.75 };

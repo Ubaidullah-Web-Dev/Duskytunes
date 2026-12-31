@@ -1,5 +1,3 @@
-//! A cover with a tyre behind it, which rolls out when the pointer comes.
-
 use super::fade::Fade;
 use super::scene::{scene, waits, Kind};
 use iced::advanced::layout::{self, Layout};
@@ -13,12 +11,10 @@ use std::time::Duration;
 pub struct Rolled<'a, M> {
     pub cover: Element<'a, M>,
     pub px: f32,
-    /// Rubber, the ring that tells how soft it is, dark and bright metal.
     pub inks: [Color; 4],
 }
 
 impl<M> Rolled<'_, M> {
-    /// All of it is this much wider than the cover.
     pub const WIDE: f32 = 1.3;
 }
 
@@ -67,7 +63,6 @@ impl<M> Widget<M, Theme, Renderer> for Rolled<'_, M> {
     ) {
         let s = tree.state.downcast_mut::<State>();
         let b = layout.bounds();
-        // The words below the cover belong to it.
         let near = Rectangle { height: b.height + 60.0, ..b };
         let over = cursor.position_over(near).is_some();
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
@@ -97,7 +92,6 @@ impl<M> Widget<M, Theme, Renderer> for Rolled<'_, M> {
         let (b, k) = (layout.bounds(), tree.state.downcast_ref::<State>().out.at);
         let Some(clip) = b.intersection(viewport) else { return };
         let d = self.px * 0.94;
-        // It rolls as far as its edge turns.
         let gone = self.px * 0.13 * k;
         let at = Vector::new(self.px * (Self::WIDE - 0.13) - d + gone, (self.px - d) / 2.0);
         let turned = gone / (d * std::f32::consts::PI);

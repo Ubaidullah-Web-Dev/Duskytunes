@@ -1,5 +1,3 @@
-//! What is dragged from side to side to set something. How it looks is in `slider`.
-
 use super::fade::{Fade, QUICK};
 use super::slider::{self, At, Inks};
 use iced::advanced::layout::{self, Layout};

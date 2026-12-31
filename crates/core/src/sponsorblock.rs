@@ -1,13 +1,9 @@
-//! SponsorBlock: which parts of a music video are not music. The service is only told the first
-//! four hex digits of the id's hash, which thousands of videos share, and answers for all of them.
-
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 const SERVICE: &str = "https://sponsor.ajay.app/api/skipSegments";
 const KINDS: &str = r#"["music_offtopic","sponsor","selfpromo","interaction","intro","outro"]"#;
-/// Too short to be worth a jump.
 const SHORTEST: f64 = 1.5;
 
 #[derive(serde::Deserialize)]
@@ -34,7 +30,6 @@ fn client() -> &'static reqwest::Client {
     })
 }
 
-/// Start and end of each part to jump over, in seconds and in order.
 pub async fn parts(id: &str) -> Result<Vec<(f64, f64)>, reqwest::Error> {
     let url = format!("{SERVICE}/{}", prefix(id));
     let asked = [("categories", KINDS), ("actionTypes", r#"["skip"]"#)];
@@ -50,7 +45,6 @@ fn prefix(id: &str) -> String {
     Sha256::digest(id.as_bytes()).iter().take(2).map(|b| format!("{b:02x}")).collect()
 }
 
-/// The parts to skip in this video, with touching ones merged.
 fn of(videos: Vec<Video>, id: &str) -> Vec<(f64, f64)> {
     let mut parts: Vec<(f64, f64)> = videos
         .into_iter()
@@ -76,7 +70,6 @@ mod tests {
 
     #[test]
     fn only_this_videos_parts_joined_where_they_touch() {
-        // The service's own example: this id hashes to 9ed3...
         assert_eq!(prefix("dQw4w9WgXcQ").len(), 4);
         let said = r#"[
             {"videoID":"other","segments":[{"segment":[0,50]}]},

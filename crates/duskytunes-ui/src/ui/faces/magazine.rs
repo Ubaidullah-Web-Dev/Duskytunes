@@ -1,5 +1,3 @@
-//! Magazine: big headlines, thin lines, one colour.
-
 use super::*;
 use crate::face::{DIDONE, DIDONE_IT, DIDONE_LARGE, DIDONE_LARGE_IT};
 use iced::widget::column;
@@ -7,10 +5,10 @@ use iced::widget::column;
 fn quiet(app: &App) -> Color {
     app.look.p.ink_dim
 }
-fn headline<'a>(s: &str, size: f32, c: Color, lines: f32) -> crate::widgets::shout::Shout {
+fn headline(s: &str, size: f32, c: Color, lines: f32) -> crate::widgets::shout::Shout {
     shout(s, size, c, c).thick(0.0).font(DIDONE_LARGE, 0.92).tail(DIDONE_LARGE_IT).within(lines)
 }
-fn italic<'a>(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::label::Label {
+fn italic(s: impl Into<String>, size: f32, c: Color) -> crate::widgets::label::Label {
     label(s).font(DIDONE_IT).size(size).color(c)
 }
 fn wide(app: &App) -> (f32, f32) {
@@ -83,7 +81,6 @@ pub fn bar(app: &App) -> El<'_> {
 
 fn figure<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
-    // The headline letters are too thin to be read small.
     let (size, font) = if w > 400.0 { (44.0, DIDONE_LARGE) } else { (24.0, DIDONE) };
     let words = column![
         label(text(it, "title")).font(font).size(size).color(l.p.ink).fill(),
@@ -454,7 +451,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let title =
         headline(&t.title, (s.width * 0.15).min(s.height * 0.1).clamp(28.0, 58.0), l.p.ink, 2.0);
     let mut art = (s.width - 152.0).min(s.height - 270.0).max(60.0);
-    // A video is wider than a cover, so leave room for the buttons beside it.
     let wide = super::super::film::size(app, art).0;
     art *= ((s.width - 138.0) / wide).min(1.0);
     let keys = column![

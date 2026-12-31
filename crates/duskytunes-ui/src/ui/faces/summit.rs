@@ -1,6 +1,3 @@
-//! Summit: a mountain in the snow. The song is the way up along its ridge, and somebody climbs it.
-//! Covers stand in the snow, playlists are folded maps, and boards on posts show the way.
-
 use super::*;
 use crate::face::{Alp, PEAK, TRAIL, TRAIL_BOLD};
 use crate::widgets::bed::rise;
@@ -13,7 +10,6 @@ use iced::{Padding, Point, Size};
 pub fn alp(l: &Look) -> Alp {
     face::alp(l.p.paper, l.p.ink, l.accent)
 }
-/// The key that plays, and the sign on it.
 pub fn key(l: &Look) -> (Color, Color) {
     (l.accent, l.on_accent(l.accent))
 }
@@ -34,7 +30,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
 fn eased(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
-/// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
     let (chars, word) = letters(s, 0.56);
     (1..=lines.max(1))
@@ -61,23 +56,16 @@ fn dark(g: &Alp, night: f32, day: f32) -> Color {
     }
 }
 
-// ---- the mountain ----
-
-/// Where the ridge is in a view of this size.
 fn hill(w: f32, h: f32) -> Slope {
     let k = grown(h);
     if w < 860.0 {
         return Slope { peak: 0.86, high: h * 0.685, foot: h * 0.87 };
     }
-    // The flag stays clear of the words above it.
     Slope { peak: 0.8575, high: (h * 0.25).max(top() + 66.0 * k), foot: h * 0.742 }
 }
-/// How large somebody is who climbs there.
 fn grown(h: f32) -> f32 {
     (h / 940.0).clamp(0.5, 1.15)
 }
-/// `much`: how much of it is lost in the mist, how strong the clouds are, how many ranges there are, and
-/// from where on it runs out into the page.
 fn range(app: &App, m: Slope, much: [f32; 4]) -> Scene {
     let g = alp(&app.look);
     let [lost, clouds, n, fade] = much;
@@ -85,7 +73,6 @@ fn range(app: &App, m: Slope, much: [f32; 4]) -> Scene {
     let p = [m.peak, m.high, m.foot, lost, clouds, n, fade, f32::from(g.night)];
     scene(Pic::Range, &p, &[g.sky, g.low, g.lit, g.shade, g.rock, app.look.p.paper])
 }
-/// Mist, flakes and stars.
 fn air(app: &App, m: Slope, live: bool, snow: f32) -> Scene {
     let g = alp(&app.look);
     let p = [m.peak, m.high, m.foot, f32::from(g.night), snow, 0.62, 1.0];
@@ -93,13 +80,11 @@ fn air(app: &App, m: Slope, live: bool, snow: f32) -> Scene {
     let mist = if g.night { alpha(g.low, 0.6) } else { alpha(Color::WHITE, 0.8) };
     scene(Pic::Air, &p, &[mist, alpha(white, 0.95), alpha(Color::WHITE, 0.9)]).live(live)
 }
-/// Behind every page: far ranges in the mist.
 pub fn ground(app: &App) -> El<'_> {
     let h = app.size.height;
     let m = Slope { peak: 0.86, high: h * 0.3, foot: h * 0.72 }.broad(app.size.width);
     range(app, m, [if app.look.paper_dark() { 0.86 } else { 0.8 }, 0.6, 3.0, 0.9]).into()
 }
-/// Behind the views of the music.
 pub fn stage(app: &App) -> El<'_> {
     let h = app.size.height;
     let m = Slope { peak: 0.86, high: h * 0.34, foot: h * 0.86 }.broad(app.size.width);
@@ -107,30 +92,23 @@ pub fn stage(app: &App) -> El<'_> {
     let lost = if app.look.paper_dark() { 0.62 } else { 0.66 };
     stack![range(app, m, [lost, 0.7, 3.0, 0.97]), air(app, m, live, 0.45)].into()
 }
-/// Behind the small player.
 pub fn sky(app: &App, s: Size) -> El<'_> {
     let h = s.height;
     let m = Slope { peak: 0.8, high: h * 0.36, foot: h * 0.8 }.broad(s.width);
-    // Words lie over it in a wide one.
     let lost = if s.width >= 560.0 || s.height < 230.0 { 0.72 } else { 0.42 };
     range(app, m, [lost, 0.8, 3.0, 0.97]).into()
 }
-/// A small flag.
 pub fn pin<'a>(l: &Look, d: f32) -> El<'a> {
     let g = alp(l);
     let p = [1.0, 1.0, 0.0];
     scene(Pic::Pennant, &p, &[l.accent, l.p.ink, alpha(g.snow, 0.0)]).size(d, d * 1.1).into()
 }
 
-// ---- the song ----
-
-/// The way along the ridge. `k`: how large somebody is who walks there, `snow`: with snow below it.
 pub fn rail(l: &Look, m: Slope, k: f32, snow: bool) -> (Rail, [Color; 3]) {
     let g = alp(l);
     let lift = l.p.paper_lift;
     (Rail::Way { alp: g, slope: m, k, snow: snow.then_some(lift) }, [l.accent, g.track, g.dark])
 }
-/// On a line as high as this.
 pub fn low_rail(l: &Look, h: f32, snow: bool) -> (Rail, [Color; 3]) {
     let k = (h / 116.0).clamp(0.2, 0.62);
     let high = (64.0 * k + 1.0).min(h - 4.0);
@@ -140,7 +118,6 @@ fn way(app: &App, m: Slope, h: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look, m, grown(h), false);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     let h = h.min(84.0);
     let (rail, inks) = low_rail(&app.look, h, false);
@@ -159,9 +136,6 @@ fn clock<'a>(app: &App, size: f32) -> El<'a> {
     .into()
 }
 
-// ---- what stands in the snow ----
-
-/// A picture with snow at its foot and on its upper edge.
 fn stood<'a>(
     app: &App,
     pic: impl Into<El<'a>>,
@@ -179,7 +153,6 @@ fn stood<'a>(
     let all = drawn(Pic::Drift, paint).size(w, h).holds(pic, Point::ORIGIN);
     all.near(near).room(room).turns(false)
 }
-/// The cover of the song in the snow, or its video. Gives how wide it is.
 pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) -> (El<'a>, f32) {
     if app.film.showing() {
         let long = w.min(h * 16.0 / 9.0).max(60.0).round();
@@ -192,22 +165,18 @@ pub fn shown<'a>(app: &App, place: &'static str, url: &str, (w, h): (f32, f32)) 
     let pic = bare_cover(app, place, url, px, 2.0);
     (stood(app, pic, (px, px), url, Padding::ZERO).when(-1.0, 0.5).into(), px)
 }
-/// The same with the switch for the video on it.
 pub fn shown_large<'a>(app: &App, place: &'static str, url: &str, px: f32) -> El<'a> {
     let size = if app.film.showing() { film::size(app, px) } else { (px, px) };
     let pic = playing_cover(app, place, url, px, 2.0);
     stood(app, pic, size, url, Padding::ZERO).when(-1.0, 0.5).into()
 }
-/// The same for rows and other small places.
 pub fn shown_small<'a>(app: &App, place: &'static str, url: &str, px: f32) -> El<'a> {
     playing_cover(app, place, url, px, 2.0)
 }
-/// A large cover on the pages that all interfaces share.
 pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
     let pic = plain_art(app, url, px, 2.0, kind);
     stood(app, pic, (px, px), url, Padding::ZERO).when(-1.0, 0.5).into()
 }
-/// Folded maps. `strip`: how high the part of the map below the cover is.
 fn folded<'a>(app: &App, pic: El<'a>, px: f32, strip: f32, name: &str, near: Padding) -> Drawn<'a> {
     let g = alp(&app.look);
     let e = (px * 0.05).clamp(5.0, 13.0).round();
@@ -224,7 +193,6 @@ fn folded<'a>(app: &App, pic: El<'a>, px: f32, strip: f32, name: &str, near: Pad
         .room(room)
         .turns(false)
 }
-/// Somebody on a woven badge.
 fn badge<'a>(app: &App, it: &Value, px: f32, late: f32) -> El<'a> {
     let g = alp(&app.look);
     let thick = (px * 0.06).clamp(5.0, 11.0).round();
@@ -241,16 +209,12 @@ fn badge<'a>(app: &App, it: &Value, px: f32, late: f32) -> El<'a> {
         .into()
 }
 
-// ---- the frame ----
-
-/// How much lower than the middle of the row the words are.
 const UP: f32 = 34.0;
 pub fn nav(app: &App) -> El<'_> {
     let l = &app.look;
     let g = alp(l);
     let (w, edge) = wide(app);
     let small = w < 600.0;
-    // Nothing red is read well before a blue sky, so there only the flag has the colour.
     let bright = if nav_on_page(app) { l.p.ink } else { l.accent };
     let mut r = row![].align_y(Center).spacing(match w {
         w if w < 600.0 => 16.0,
@@ -263,7 +227,6 @@ pub fn nav(app: &App) -> El<'_> {
         r = r.push(container(brand).padding(pad(UP + 1.0, 0.0, 0.0, 0.0)));
         r = r.push(space::horizontal());
     }
-    // Its flag is taken down.
     let last = app.stack.iter().rev().nth(1).map(|r| match r.page {
         Page::Playlist | Page::Album | Page::Artist | Page::List => Page::Library,
         p => p,
@@ -274,7 +237,6 @@ pub fn nav(app: &App) -> El<'_> {
         let font = if on { TRAIL_BOLD } else { TRAIL };
         let word = label(name).font(font).size(if small { 16.5 } else { 18.5 }).line_height(1.1);
         let word = link(word, if on { bright } else { l.p.ink }, bright, go(app, page));
-        // A flag is planted over the page that is open, and looks up behind a word that is touched.
         let (kw, kh, room) = (19.0, 25.0, 6.0);
         let inks = [g.red, l.p.ink, alpha(g.snow, 0.0)];
         let paint = move |m: Moment, _: &[Size]| {
@@ -300,11 +262,9 @@ pub fn nav(app: &App) -> El<'_> {
     container(r).padding([0.0, edge]).height(top()).width(Fill).align_y(iced::Top).into()
 }
 
-/// The ridge on top of the bar, and the row below it.
 const RIDGE: f32 = 64.0;
 const ROW: f32 = 80.0;
 pub const BAR: f32 = RIDGE + ROW;
-/// The part of the bar that nothing is seen through.
 pub fn solid(app: &App) -> f32 {
     if app.page() == Page::Home && !app.stage {
         0.0
@@ -312,11 +272,9 @@ pub fn solid(app: &App) -> f32 {
         BAR - RIDGE + 6.0
     }
 }
-/// Whether the mountain at the upper end of the home page has everything that the bar has.
 fn whole(app: &App) -> bool {
     app.size.height >= 560.0
 }
-/// How far the bar has come up: at the upper end of the home page it is not needed.
 fn risen(app: &App) -> f32 {
     let home = app.page() == Page::Home && app.home.selected.is_empty() && !app.stage;
     if !home || app.theatre || !whole(app) {
@@ -330,7 +288,6 @@ pub fn bar_height(app: &App) -> f32 {
     (BAR * risen(app)).round()
 }
 
-/// Snow along the lower edge of the window. The song walks over it.
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = (app.size.width, side(app.size.width));
@@ -373,8 +330,6 @@ pub fn bar(app: &App) -> El<'_> {
     rise(column![song, snow], BAR, risen(app)).into()
 }
 
-// ---- the front of the mountain ----
-
 fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32, more: Vec<El<'a>>) -> El<'a> {
     let l = &app.look;
     let main = play(app, t.icon, d, t.play.clone());
@@ -394,8 +349,6 @@ fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32, more: Vec<El<'a>>) -> El<'
     }
     r.into()
 }
-/// The song over the mountain: its name and its keys on the left, and its cover before the top.
-/// `more`: further keys.
 fn before<'a>(app: &'a App, (full, h): (f32, f32), m: Slope, more: Vec<El<'a>>) -> El<'a> {
     let l = &app.look;
     let edge = side(full);
@@ -428,7 +381,6 @@ fn before<'a>(app: &'a App, (full, h): (f32, f32), m: Slope, more: Vec<El<'a>>) 
         let all = container(all.spacing(26)).padding([0.0, edge]);
         return all.height(m.high - up).align_y(Center).into();
     }
-    // Nothing covers the ridge, which goes up to the right.
     let least = |from: f32, to: f32| {
         let at = |i: usize| m.at(full * (from + (to - from) * i as f32 / 24.0), full);
         (0..=24).map(at).fold(f32::MAX, f32::min)
@@ -458,7 +410,6 @@ fn before<'a>(app: &'a App, (full, h): (f32, f32), m: Slope, more: Vec<El<'a>>) 
     let pic = container(to_stage(pic, open)).height(clear.max(90.0)).align_y(Center);
     row![left, pic].spacing(46).padding(pad(0.0, 0.0, 0.0, edge)).into()
 }
-/// The first view of the home page, and whether the song walks along its ridge.
 fn hero(app: &App, full: f32) -> (El<'_>, bool) {
     let h = app.size.height;
     let m = hill(full, h);
@@ -467,13 +418,11 @@ fn hero(app: &App, full: f32) -> (El<'_>, bool) {
     let all = container(all).height((m.foot + 0.03 * h).round()).width(Fill).clip(true);
     (all.into(), app.pb.now.is_some() && whole(app))
 }
-/// The whole window is the mountain.
 pub fn player(app: &App) -> El<'_> {
     let l = &app.look;
     let full = super::super::home::full_width(app);
     let h = app.size.height;
     let m = hill(full, h);
-    // Somewhat lower than on the home page, where covers stand below it.
     let m = if full < 860.0 { Slope { foot: h * 0.9, ..m } } else { Slope { foot: h * 0.8, ..m } };
     let key = |n: &'static str, msg| sign(n, 22.0, l.p.ink, l.accent, msg);
     let more = vec![key("mic", Message::Stage(true)), key("chevron-down", Message::Stage(false))];
@@ -485,8 +434,6 @@ pub fn player(app: &App) -> El<'_> {
         .push_under(range(app, m, [0.0, 1.0, 3.0, 0.97]))
         .into()
 }
-
-// ---- pages ----
 
 fn words_of<'a>(app: &App, it: &Value, w: f32) -> El<'a> {
     let l = &app.look;
@@ -507,7 +454,6 @@ fn some_of(n: usize) -> usize {
         (n * 2).max(2)
     }
 }
-/// Covers side by side in the snow.
 fn camp<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let gap = 32.0;
     let (n, px) = columns(w, 168.0, gap, 6);
@@ -521,7 +467,6 @@ fn camp<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     });
     table(cards.collect(), n, px, gap, 34.0)
 }
-/// Playlists as folded maps.
 fn maps<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let gap = 40.0;
     let (n, cell) = columns(w, 180.0, gap, 6);
@@ -601,7 +546,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     row![part(0, half)].push((half < n).then(|| part(half, n))).spacing(gap).into()
 }
 
-/// Boards on posts, one below the other, as where ways part.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let g = alp(l);
@@ -613,7 +557,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
         let inks = [g.board, alpha(g.dark, 0.34), dark(&g, 0.6, 0.36), g.wood, g.red, g.snow];
         let seed = (number(&m.0) % 97) as f32 / 97.0;
         let (over, under) = (f32::from(i >= n), f32::from(i + n < some));
-        // Every post stands where its boards are held best.
         let x = (cell * (0.2 + 0.06 * ((i % n) as f32 * 1.7).sin())).round();
         let paint = move |m: Moment, _: &[Size]| {
             scene(Pic::Post, &[room, m.hot, m.drawn, seed, over, under, x], &inks)
@@ -628,7 +571,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     container(table(cards.collect(), n, cell, gap, 14.0)).padding(pad(8.0, 0.0, 10.0, 0.0)).into()
 }
-/// The moods in a row, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let l = &app.look;
     let all = d.moods.iter().enumerate().map(|(i, (name, key))| {
@@ -689,7 +631,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     if d.has_more(app) {
         page = page.push(container(d.more(app)).padding([0.0, edge]));
     }
-    // The bar lies over the end of it.
     let page = page.push(space().height(foot() - 30.0));
     let high = app.size.height;
     let slope = hill(full, high);
@@ -723,7 +664,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let all = beside(app, &list, left_w, gap, 16.0, space().into(), right);
         return container(all).height(Fill).width(Fill).into();
     }
-    // The keys below must be there without scrolling.
     let most = left_w.min((room - 292.0) / 1.2);
     let pic = (most >= 90.0).then(|| {
         let e = (most / 1.1 * 0.05).clamp(5.0, 13.0).round();
@@ -759,7 +699,6 @@ pub fn search(app: &App) -> El<'_> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let size = (w * 0.046).clamp(30.0, 60.0);
-    // It stands on a ridge.
     let (line_, snow) = (l.accent, alpha(l.p.ink, 0.07));
     let ridge = drawn(Pic::Crest, move |m: Moment, _: &[Size]| {
         scene(Pic::Crest, &[eased(m.drawn), 0.37, 15.0], &[line_, snow])
@@ -787,7 +726,6 @@ pub fn search(app: &App) -> El<'_> {
                 let one = song(app, &t, None, (inside - 36.0, 62.0), plays);
                 songs = songs.push(song_press(app, s, row![one, heart].align_y(Center)));
             }
-            // Its left edge is where the covers begin.
             let more = container(more_songs(app, &f)).padding(pad(0.0, 0.0, 0.0, 9.0));
             r = r.push(songs.push(more));
             let mut all = column![r].spacing(60);
@@ -877,9 +815,8 @@ pub fn lyrics(app: &App) -> El<'_> {
         label(s.to_string()).font(font).size(18.0).line_height(1.26).color(c).fill()
     };
     let named = column![one(&t.title, TRAIL_BOLD, l.p.ink), one(&t.by, TRAIL, quiet(app))];
-    // Below the snow at the foot of the cover.
     let named = (!low).then(|| container(named.width(px)).padding(pad(10.0, 0.0, 0.0, 0.0)));
-    let choose = choose.map(|c| container(c));
+    let choose = choose.map(container);
     let pic = column![to_stage(pic, Message::Poster)].push(named).push(choose).spacing(10);
     let words = container(body).width(Fill).height(Fill).clip(true);
     let pic = container(pic).height(Fill).align_y(Center);
@@ -887,7 +824,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     container(column![tools.height(44), all]).padding([0.0, edge]).height(Fill).into()
 }
 
-/// The small player: sky and cover above, and the way along the snow with the keys below it.
 pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);
@@ -937,7 +873,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         let pic = grip(container(pic).center_x(Fill));
         column![pic, grip(names(w, 27.0, true))].spacing(14).into()
     } else {
-        // Too low for a large picture, so a small one stands beside the name.
         let pic = shown_small(app, spot::MINI, &t.art, 56.0);
         grip(row![pic, names(w - 56.0 - 50.0, 22.0, false)].spacing(14).align_y(Center))
     };
@@ -947,7 +882,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let snow = container(snow).padding(pad(0.0, edge, 6.0, edge)).width(Fill);
     stack![column![head, song, snow.style(bg(l.p.paper_lift))], open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - 240.0
@@ -959,7 +893,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height - 150.0).clamp(56.0, s.width * 0.4).round()
 }
 
-/// The wind takes snow across the window for a new song.
 pub fn blows(app: &App, song: &str) -> flourish::Flourish {
     let g = alp(&app.look);
     let snow = if g.night { g.snow } else { Color::WHITE };

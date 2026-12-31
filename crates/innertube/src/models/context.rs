@@ -1,10 +1,7 @@
-//! The `context` object sent in every request body. write API, Metrolist `Context.kt`.
-
 use serde::Serialize;
 
 use crate::clients::YouTubeClient;
 
-/// Locale: `gl` = country code, `hl` = BCP-47 language tag. write API.
 #[derive(Debug, Clone, Serialize)]
 pub struct Locale {
     pub gl: String,
@@ -18,9 +15,6 @@ impl Default for Locale {
 }
 
 impl Locale {
-    /// Derive a `Locale` from the process environment (`LC_ALL`, `LC_MESSAGES`, then `LANG`, the
-    /// first non-empty one wins as in POSIX), so the YouTube API answers in the user's language
-    /// instead of always US/en. Falls back to [`Locale::default`] when nothing parseable is set.
     pub fn from_env() -> Self {
         let raw = ["LC_ALL", "LC_MESSAGES", "LANG"]
             .iter()
@@ -31,7 +25,6 @@ impl Locale {
     }
 
     fn from_lang(raw: &str) -> Self {
-        // "fr_FR.UTF-8" / "de_DE@euro" -> ("fr", "FR") / ("de", "DE"); "", "C" or "POSIX" -> default.
         let base = raw.split(['.', '@']).next().unwrap_or("");
         let mut parts = base.split('_');
         let lang = parts.next().unwrap_or("").to_ascii_lowercase();
@@ -40,7 +33,6 @@ impl Locale {
         }
         let terr = parts.next().unwrap_or("").to_ascii_uppercase();
         let hl = match (lang.as_str(), terr.as_str()) {
-            // Language+territory pairs YouTube localises as a compound tag.
             ("zh", "CN") => "zh-CN".into(),
             ("zh", "TW") => "zh-TW".into(),
             ("zh", "HK") => "zh-HK".into(),
@@ -56,11 +48,6 @@ impl Locale {
         Locale { gl: if terr.is_empty() { "US".into() } else { terr }, hl }
     }
 }
-
-// The three load-bearing JSON flags (write API) are realized structurally here:
-// - ignoreUnknownKeys → serde ignores unknown fields on Deserialize by default.
-// - explicitNulls = false → `skip_serializing_if = "Option::is_none"` on every Option.
-// - encodeDefaults = true → non-Option fields are always emitted (e.g. useSsl, contentCheckOk).
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,10 +129,7 @@ impl YouTubeClient {
                 hl: locale.hl.clone(),
                 visitor_data: visitor_data.map(str::to_owned),
             },
-            third_party: self.is_embedded.then(|| ThirdParty {
-                // embedUrl is filled per-video by the /player builder for embedded clients.
-                embed_url: String::new(),
-            }),
+            third_party: self.is_embedded.then(|| ThirdParty { embed_url: String::new() }),
             request: Request::default(),
             user: User {
                 locked_safety_mode: false,

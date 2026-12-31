@@ -1,5 +1,3 @@
-//! Ink: brush strokes, washed mountains and a red sun. The mountains rise with the music.
-
 use super::*;
 use crate::face::{BRUSH, MINCHO, MINCHO_BOLD};
 use iced::widget::column;
@@ -33,7 +31,7 @@ pub(super) fn hills(app: &App, r: Range) -> Scene {
 pub(super) fn enso(app: &App, d: f32, thick: f32, round: f32, seed: f32) -> Scene {
     scene(Pic::Enso, &[d * 0.43, thick, round, seed], &[app.look.p.ink]).size(d, d)
 }
-fn stroke<'a>(app: &App, h: f32, thick: f32, seed: f32) -> Scene {
+fn stroke(app: &App, h: f32, thick: f32, seed: f32) -> Scene {
     scene(Pic::Stroke, &[1.0, thick, seed], &[app.look.p.ink]).size(Fill, h)
 }
 fn seal<'a>(app: &App, d: f32, sign: &str) -> El<'a> {
@@ -47,8 +45,6 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(MINCHO_BOLD).size(40.0).color(app.look.p.ink).fill().into()
 }
 
-/// The characters shown for lists, picked by their names, or else words about music. `taken`: what
-/// the ones before it have.
 fn kanji(name: &str, taken: &[&str]) -> &'static str {
     const SAID: [(&[&str], &str); 24] = [
         (&["night", "late", "midnight", "sleep"], "\u{591c}"),
@@ -93,7 +89,6 @@ fn kanji(name: &str, taken: &[&str]) -> &'static str {
         .unwrap_or(ELSE[n % ELSE.len()])
 }
 thread_local! {
-    /// The characters on the home page. A list opened from there has the same one.
     static SCROLLS: std::cell::RefCell<Vec<(String, &'static str)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }

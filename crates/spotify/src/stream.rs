@@ -1,20 +1,3 @@
-//! Spotify audio, routed into Duskytunes' single libmpv engine.
-//!
-//! Duskytunes plays everything through one libmpv instance (tempo/pitch/fx live on its filter chain),
-//! so Spotify audio must land in mpv rather than cpal/rodio. This replaces Sonora's
-//! `playback.rs`/`sink.rs`/`audio.rs` (a cpal+rodio sink) with librespot-playback's built-in `pipe`
-//! backend: one librespot [`Player`] per [`crate::Client`] decodes and writes **raw S16LE / 44100 Hz
-//! / stereo** into a per-session FIFO. The daemon points mpv at that FIFO:
-//!
-//! ```text
-//! loadfile <fifo> replace \
-//!   demuxer=rawaudio,demuxer-rawaudio-format=s16le,\
-//!   demuxer-rawaudio-rate=44100,demuxer-rawaudio-channels=2
-//! ```
-//!
-//! Note (S16 endianness): librespot emits native-endian S16, which is little-endian on Duskytunes'
-//! Linux x86-64 target — matching `s16le`. See `README.md` for the pause/EOF caveat.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,25 +13,15 @@ const TRACK_PREFIX: &str = "spotify:track:";
 const BACKEND: &str = "pipe";
 const POSITION_INTERVAL: Duration = Duration::from_millis(500);
 
-/// A playback event, mapped from librespot's [`PlayerEvent`] onto the small set the daemon reacts to.
-/// Positions are measured from the start of the track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamEvent {
     Playing(Duration),
     Paused(Duration),
     Position(Duration),
     EndOfTrack,
-    /// The track could not be loaded. `denied`: Spotify refused its audio key, which it is
-    /// withdrawing from players other than its own, account by account, Premium or not. Asking
-    /// again changes nothing.
-    Unavailable {
-        denied: bool,
-    },
+    Unavailable { denied: bool },
 }
 
-/// The librespot player and its FIFO. One per [`crate::Client`]: the sink is built once (librespot's
-/// builder is `FnOnce`), so the FIFO path is fixed for the client's lifetime and every track streams
-/// through it.
 pub(crate) struct Engine {
     player: Arc<Player>,
     fifo: Arc<Fifo>,
@@ -75,8 +48,6 @@ impl Engine {
         Ok(Self { player, fifo })
     }
 
-    /// Load `track_id` (a bare Spotify track id or a `spotify:track:` URI) and start playing. The
-    /// returned handle drives this one track; each call subscribes its own event stream.
     pub(crate) fn stream(&self, track_id: &str) -> Result<StreamHandle> {
         let uri = track_uri(track_id)?;
         let events = self.player.get_player_event_channel();
@@ -90,9 +61,6 @@ impl Engine {
     }
 }
 
-/// A handle to one streaming track. Holds a clone of the client's player and FIFO, plus its own
-/// event stream. Dropping it does not tear the player down; the FIFO is removed when the last handle
-/// (and the owning client) is dropped.
 pub struct StreamHandle {
     player: Arc<Player>,
     fifo: Arc<Fifo>,
@@ -104,35 +72,22 @@ pub struct StreamHandle {
 }
 
 impl StreamHandle {
-    /// The FIFO mpv should `loadfile` with the rawaudio demuxer options (see the module docs).
     pub fn fifo_path(&self) -> &Path {
         self.fifo.path()
     }
 
-    /// Seek within the current track.
     pub fn seek(&self, position: Duration) {
         self.player.seek(position.as_millis() as u32);
     }
 
-    /// Resume librespot decoding. See the README pause caveat: librespot closing the pipe on pause
-    /// looks like EOF to mpv, so the daemon's normal pause should pause mpv (FIFO backpressure stalls
-    /// librespot) rather than call [`StreamHandle::pause`].
     pub fn play(&self) {
         self.player.play();
     }
 
-    /// Pause librespot decoding. Closes the pipe's write end; see [`StreamHandle::play`].
     pub fn pause(&self) {
         self.player.pause();
     }
 
-    /// The next playback event for this track, or `None` once the player has shut down. librespot
-    /// events that do not map onto [`StreamEvent`] (e.g. `Loading`) and events from other loads are
-    /// skipped.
-    ///
-    /// At [`StreamEvent::EndOfTrack`] the pipe is closed here: librespot keeps its sink open after
-    /// the last packet (waiting for a next track that never comes), and without the close the
-    /// reader never sees EOF and playback hangs at the end.
     pub async fn next_event(&mut self) -> Option<StreamEvent> {
         loop {
             let event = self.events.recv().await?;
@@ -176,7 +131,6 @@ fn translate(event: PlayerEvent) -> Option<StreamEvent> {
     }
 }
 
-/// A named pipe under `$XDG_RUNTIME_DIR/duskytunes/`, removed on drop.
 struct Fifo {
     path: PathBuf,
 }
@@ -269,7 +223,6 @@ mod tests {
             }),
             Some(StreamEvent::Unavailable { denied: true })
         );
-        // `Stopped` is the echo of the pipe close `next_event` issues at EndOfTrack.
         assert_eq!(
             translate(PlayerEvent::Stopped {
                 play_request_id: 0,

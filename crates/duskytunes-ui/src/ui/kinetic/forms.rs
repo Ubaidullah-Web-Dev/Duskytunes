@@ -1,6 +1,3 @@
-//! How the words of a line stand: in rows as large as they fit, and then on a curve, on two walls,
-//! one behind the other, or along a path that the camera follows from word to word.
-
 use super::chance;
 use super::space::{v3, Stand, Turn, V3};
 use super::style::Way;
@@ -11,41 +8,26 @@ use std::f32::consts::TAU;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Form {
     Rows,
-    /// Every row begins further in than the one above.
     Stairs,
-    /// One word in a row, each as wide as the others.
     Stack,
-    /// The strong word is huge, the others are small around it.
     Big,
-    /// Around us, like a wide screen.
     Arc,
-    /// Bent away from us, like a pillar.
     Pillar,
-    /// Some nearer, some further away.
     Depth,
-    /// Every row stands before the one above.
     Steps,
-    /// On two walls that meet in the middle.
     Corner,
     Wave,
-    /// Every word a little askew.
     Scatter,
-    /// Like cards in a hand.
     Fan,
-    /// Leaning back into the distance.
     Crawl,
-    /// Around a pillar, and the camera goes around it with the voice.
     Carousel,
-    /// Along a path into the depth, and the camera flies along with the voice.
     Trail,
 }
 
 impl Form {
-    /// What lies below or behind whole rows only fits these.
     pub fn flat(self) -> bool {
         matches!(self, Form::Rows | Form::Stairs | Form::Stack)
     }
-    /// The camera looks at one word after the other.
     pub fn follows(self) -> bool {
         matches!(self, Form::Carousel | Form::Trail)
     }
@@ -53,7 +35,6 @@ impl Form {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Place {
-    /// The middle of the letters, from the middle of the line.
     pub mid: V3,
     pub turn: Turn,
     pub wide: f32,
@@ -61,7 +42,6 @@ pub struct Place {
     pub row: usize,
 }
 impl Place {
-    /// Where it stands in the room when its line stands at `line`.
     pub fn stand(&self, line: &Stand) -> Stand {
         Stand::new(line.place(self.mid), line.turn.then(self.turn), line.size)
     }
@@ -75,8 +55,6 @@ struct Cell {
     row: usize,
 }
 
-/// Puts words into rows so that they become as large as possible. `wide`: how wide each word is at
-/// size 1. `most`: how many rows there may be, and `least`.
 fn rows(
     wide: &[f32],
     w: &Way,
@@ -89,7 +67,6 @@ fn rows(
     let row = |a: usize, b: usize| wide[a..b].iter().sum::<f32>() + w.gap * (b - a - 1) as f32;
     let mut best: (f32, Vec<usize>) = (0.0, vec![0, n]);
     for k in least.min(n)..=n.min(most) {
-        // The cut into `k` rows whose widest row is the narrowest.
         let mut far = vec![vec![(f32::MAX, 0usize); n + 1]; k + 1];
         far[0][0].0 = 0.0;
         for r in 1..=k {
@@ -149,7 +126,6 @@ fn rows(
     out
 }
 
-/// A small part of the words above, the strong one huge, and the rest below.
 fn big(wide: &[f32], w: &Way, room: Size, rtl: bool, strong: usize) -> Vec<Cell> {
     let n = wide.len();
     let small = Way { most: 0.8, poster: false, stairs: false, loose: 0.0, ..*w };
@@ -171,7 +147,6 @@ fn big(wide: &[f32], w: &Way, room: Size, rtl: bool, strong: usize) -> Vec<Cell>
     out
 }
 
-/// `far`: how far away the camera stands.
 #[allow(clippy::too_many_arguments)]
 pub fn compose(
     form: Form,
@@ -185,7 +160,6 @@ pub fn compose(
 ) -> Vec<Place> {
     let n = wide.len();
     let cells = match form {
-        // In a low room a word on each row would be tiny.
         Form::Stack if n <= 5 && (n <= 2 || room.width < 2.7 * room.height) => {
             let way = Way { poster: true, most: 0.62, stairs: false, ..*way };
             rows(wide, &way, room, rtl, seed, (n, n))
@@ -197,7 +171,6 @@ pub fn compose(
         Form::Stairs => {
             rows(wide, &Way { stairs: true, ..*way }, room, rtl, seed, (n.min(3), n.min(6)))
         }
-        // Every word may be as large as it likes, it is alone.
         Form::Carousel | Form::Trail => {
             let size = |w: f32| (room.width * 0.62 / w).min(room.height * way.most.max(0.4));
             let one = wide.iter().map(|w| size(*w)).fold(f32::MAX, f32::min);
@@ -231,7 +204,6 @@ pub fn compose(
     match form {
         Form::Rows | Form::Stairs | Form::Stack | Form::Big => {}
         Form::Arc | Form::Pillar => {
-            // The same length along the curve as on the wall.
             let r = room.width * if form == Form::Arc { 0.85 } else { 0.62 };
             let side = if form == Form::Arc { -1.0 } else { 1.0 };
             for p in &mut out {
@@ -243,7 +215,6 @@ pub fn compose(
         Form::Depth => {
             for (i, p) in out.iter_mut().enumerate() {
                 let z = far * 0.2 * chance(seed * 7 + i * 3);
-                // Further away it is larger, so that it looks as large as the others.
                 let k = 1.0 + z / far;
                 p.mid = v3(p.mid.x * k, p.mid.y * k, z);
                 (p.wide, p.size) = (p.wide * k, p.size * k);
@@ -258,7 +229,6 @@ pub fn compose(
             }
         }
         Form::Corner => {
-            // As when two pages lie open. No word is bent, the ones in the middle stand flat.
             let a = 0.5f32;
             for p in &mut out {
                 let half = p.wide / 2.0;
@@ -290,7 +260,6 @@ pub fn compose(
             }
         }
         Form::Fan => {
-            // Around a point far below.
             let r = room.width * 1.15;
             for p in &mut out {
                 let (a, r) = (p.mid.x / r, r - p.mid.y);
@@ -306,13 +275,11 @@ pub fn compose(
             }
         }
         Form::Carousel => {
-            // Words stand edge to edge, but never closer than an eighth of a turn.
             let widest = out.iter().map(|p| p.wide).fold(0.0, f32::max);
             let a = (TAU / n.max(1) as f32).clamp(0.62, 0.9);
             let r = widest * 0.58 / (a / 2.0).tan();
             for (i, p) in out.iter_mut().enumerate() {
                 let a = reads * a * i as f32;
-                // A little lower every time, or the first would stand in the way after one turn.
                 let y = p.size * 0.5 * i as f32;
                 p.mid = v3(r * a.sin(), y, r - r * a.cos());
                 p.turn = Turn::of(0.0, a, 0.0);

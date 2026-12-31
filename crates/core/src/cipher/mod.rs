@@ -1,10 +1,3 @@
-//! `CipherDeobfuscator` (cipher runtime) — the signature/`n`-transform runtime the orchestrator calls.
-//!
-//! Ties [`fetcher`] (player.js) + [`extractor`]/[`config`] (function names) + a hidden cipher
-//! webview (the host's `webview.rs`) that runs YouTube's own code. Every public method degrades
-//! gracefully: a webview or extraction failure yields `None` / the original URL, and the
-//! orchestrator falls through to the non-cipher fallback clients (stream selection §5).
-
 mod config;
 mod extractor;
 mod fetcher;
@@ -25,17 +18,9 @@ const CIPHER_LABEL: &str = "duskytunes-cipher";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Minimal harness: predefine `_yt_player` (the IIFE arg) so the injected player.js can run.
 const HARNESS: &str = "<!doctype html><html><head><meta charset=utf-8></head><body>\
 <script>window._yt_player=window._yt_player||{};</script></body></html>";
 
-/// Discovery/validation (cipher runtime): prove the injected exports actually WORK before the
-/// orchestrator commits to this player, by running each on a sample input.
-///
-/// The old brute-force ("scan `window` for any 1-arg function that transforms a probe string") is
-/// gone. It never had a chance — the sig function and `n` class live inside player.js's IIFE
-/// closure and are never on `window` — and calling every enumerable 1-arg global to find out is a
-/// side-effecting scan: it invokes `fetch` among others.
 const DISCOVERY_JS: &str = r#"(function(){
   var t="grut12Abc_-";
   function ok(s){return typeof s==='string'&&/^[A-Za-z0-9_-]+$/.test(s)&&s!==t;}
@@ -50,20 +35,11 @@ const DISCOVERY_JS: &str = r#"(function(){
 struct Inner {
     bridge: Option<Box<dyn JsSession>>,
     sts: Option<i32>,
-    /// The player and the epoch of the config that `sts` belongs to.
     sts_of: (String, u64),
     built_epoch: u64,
     n_available: bool,
-    /// Whether an `_cipherSigFunc` export exists (i.e. a sig function name was found). When false,
-    /// deciphering is impossible on this player regardless of freshness — so we skip refetch/retry.
     sig_available: bool,
-    /// Analysis (player.js fetch + name resolution + discovery) has run for `built_epoch`.
-    /// Separate from `bridge`: when discovery proves the player undecipherable we drop the
-    /// webview (~142 MiB) but keep the analysis so STS stays available. Invalidation
-    /// (self-heal) clears this to force a re-fetch + re-analysis.
     analyzed: bool,
-    /// Last moment the resident JS bridge was actually needed. Analysis metadata survives bridge
-    /// teardown, so an idle helper can release its WebKit process without throwing away STS/config.
     last_used: Option<Instant>,
 }
 
@@ -84,10 +60,7 @@ impl CipherDeobfuscator {
         }
     }
 
-    /// STS of the player.js we decipher with (preferred over any other source). cipher runtime.
     pub async fn signature_timestamp(&self) -> Option<i32> {
-        // Every song asks for this, so it has to do without a browser, and without the three
-        // megabytes of the player if the table knows it.
         let hash = self.fetcher.current_hash().await.ok()?;
         let of = (hash, self.config.config_epoch());
         {
@@ -112,26 +85,21 @@ impl CipherDeobfuscator {
         sts
     }
 
-    /// `signatureCipher` string → a full, signed stream URL. `None` on any failure. cipher runtime.
     pub async fn deobfuscate_stream_url(&self, cipher: &str, video_id: &str) -> Option<String> {
         if self.ensure_analyzed().await.is_err() {
             return None;
         }
-        // No sig function on this player (obfuscation defeated extraction) → deciphering is
-        // impossible and a fresh player.js won't change that. Skip the refetch/rebuild churn and
-        // let the orchestrator degrade to the direct clients. cipher runtime (config table is the fix).
         if !self.inner.lock().await.sig_available {
             return None;
         }
         if let Some(u) = self.try_deobfuscate(cipher).await {
             return Some(u);
         }
-        // One self-heal retry: a stale player.js can silently produce a wrong signature. cipher runtime.
         tracing::warn!(video_id, "decipher failed — refetching player.js and retrying once");
         self.fetcher.invalidate();
         {
             let mut inner = self.inner.lock().await;
-            inner.analyzed = false; // force re-fetch + re-analysis
+            inner.analyzed = false;
             if let Some(b) = inner.bridge.take() {
                 b.destroy();
             }
@@ -156,8 +124,6 @@ impl CipherDeobfuscator {
         Some(format!("{base}{sep}{sp}={}", urlencoding::encode(&sig)))
     }
 
-    /// Replace `&n=` with its throttling-deobfuscated value. Returns the URL UNCHANGED on any
-    /// failure so playback still attempts (cipher runtime). Only meaningful for web clients.
     pub async fn transform_n_param_in_url(&self, url: &str) -> String {
         match self.try_transform_n(url).await {
             Some(u) => u,
@@ -191,14 +157,12 @@ impl CipherDeobfuscator {
         }
     }
 
-    /// Self-heal after a 403 on a deciphered URL: refresh the config table + invalidate player.js.
-    /// Returns true if something changed (caller may clear WEB_REMIX failure memory). cipher runtime, 06.
     pub async fn on_stream_rejected(&self) -> bool {
         let table_changed = self.config.refresh_after_stream_rejection().await;
         self.fetcher.invalidate();
         {
             let mut inner = self.inner.lock().await;
-            inner.analyzed = false; // next ensure_analyzed rebuilds
+            inner.analyzed = false;
             if let Some(b) = inner.bridge.take() {
                 b.destroy();
             }
@@ -207,15 +171,12 @@ impl CipherDeobfuscator {
         table_changed
     }
 
-    /// Finds out which player there is, so the first song does not have to wait for it.
     pub async fn prewarm(&self) {
         if self.signature_timestamp().await.is_none() {
             tracing::warn!("cipher prewarm failed (will retry on demand)");
         }
     }
 
-    /// Release the hidden cipher WebKit process after a short quiet period while preserving the
-    /// analyzed STS/config in Rust. The next real cipher use recreates the bridge on demand.
     pub async fn teardown_if_idle(&self, idle: Duration) {
         let mut inner = self.inner.lock().await;
         let expired =
@@ -229,9 +190,6 @@ impl CipherDeobfuscator {
         }
     }
 
-    /// Ensure player.js analysis (STS + sig/n names + discovery) is fresh for the current config
-    /// epoch, building (or rebuilding) the cipher webview only when the player is decipherable —
-    /// otherwise the webview is destroyed/never built and analysis alone satisfies `signature_timestamp`.
     async fn ensure_analyzed(&self) -> Result<(), String> {
         let epoch = self.config.config_epoch();
         {
@@ -247,26 +205,15 @@ impl CipherDeobfuscator {
                 }
             }
         }
-        // Fetch player.js and look up its config — the only way in on the 2025+ players.
         let player = self.fetcher.fetch().await.map_err(|e| e.to_string())?;
         let cfg = self.config.get(&player.hash);
         if cfg.is_none() {
-            // Unknown player hash — pull the registries off the hot path; a validated config for it
-            // lands on the next rebuild (cipher runtime §forceRefresh). This run can't decipher.
             let config = self.config.clone();
             tokio::spawn(async move {
                 config.force_refresh().await;
             });
         }
-        // STS still comes from player.js when the registry hasn't listed this hash yet: it is a
-        // plain literal and stays reliably greppable, and a correct STS keeps the /player requests
-        // valid for the direct-URL clients even while deciphering is impossible.
         let sts = cfg.as_ref().and_then(|c| c.sts).or_else(|| extractor::extract_sts(&player.js));
-        // No config for this player means `build_injection` splices no exports at all, so the
-        // webview could only discover what we already know. Skip it rather than spend a whole web
-        // process and a 2.9 MB injection proving it. Keep the analysis, which is where STS comes
-        // from. Re-probed as soon as the answer could change: a rotated player.js, or a registry
-        // entry landing for this hash (then `cfg` is `Some` and we fall through). cipher runtime, KI-1.
         if cfg.is_none() {
             let mut inner = self.inner.lock().await;
             if let Some(b) = inner.bridge.take() {
@@ -288,7 +235,6 @@ impl CipherDeobfuscator {
         tracing::info!(hash = player.hash, ?sts, "cipher: building webview");
         let injected = extractor::build_injection(&player.js, cfg.as_ref());
 
-        // Tear down any stale webview, then create fresh and load the player.
         {
             let mut inner = self.inner.lock().await;
             if let Some(b) = inner.bridge.take() {
@@ -298,7 +244,7 @@ impl CipherDeobfuscator {
         }
         let bridge = self.js.create(CIPHER_LABEL, HARNESS, "").await.map_err(|e| e.to_string())?;
         if let Err(e) = Self::load_player(&*bridge, &injected).await {
-            bridge.destroy(); // don't orphan the hidden window on a failed load
+            bridge.destroy();
             return Err(e);
         }
         let n_available = matches!(
@@ -332,12 +278,9 @@ impl CipherDeobfuscator {
         Ok(())
     }
 
-    /// Inject player.js + discovery into a freshly-built cipher `bridge` and wait for discovery to
-    /// finish. Split out so `ensure_analyzed` can destroy the webview on any of these failures.
     async fn load_player(bridge: &dyn JsSession, injected: &str) -> Result<(), String> {
         bridge.eval(injected).map_err(|e| e.to_string())?;
         bridge.eval(DISCOVERY_JS).map_err(|e| e.to_string())?;
-        // Wait for discovery to finish, then the caller reads whether n/sig are usable.
         bridge
             .call_async("window.__cipher_loaded?true:new Promise(r=>{var i=setInterval(()=>{if(window.__cipher_loaded){clearInterval(i);r(true);}},50);})", LOAD_TIMEOUT)
             .await
@@ -346,8 +289,6 @@ impl CipherDeobfuscator {
     }
 }
 
-/// Parse a `signatureCipher` query string → `(s, sp, base_url)` with values percent-decoded.
-/// `sp` defaults to `"signature"` (cipher runtime). Returns `None` if `s` or `url` is missing.
 fn parse_cipher(cipher: &str) -> Option<(String, String, String)> {
     let mut s = None;
     let mut sp = None;
@@ -365,12 +306,10 @@ fn parse_cipher(cipher: &str) -> Option<(String, String, String)> {
     Some((s?, sp.unwrap_or_else(|| "signature".into()), url?))
 }
 
-/// A JS string literal for the given value (properly escaped via JSON).
 fn js_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
 }
 
-/// Whether a built webview is worth keeping resident after cipher work completes.
 fn keep_bridge(sig_available: bool, n_available: bool) -> bool {
     sig_available || n_available
 }

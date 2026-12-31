@@ -1,4 +1,3 @@
-// Metro: the train on its line, the map behind the page, and tickets.
 
 const ROUNDS_ITSELF = -1;
 
@@ -14,7 +13,6 @@ fn draw(kind: i32, at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
 }
 
-/// The sign of a station, its bar runs out to both sides.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let slow = 1.0 - pow(1.0 - t, 3.0);
@@ -26,7 +24,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     return over(c, s.ink[2], edge(bar) * step(t, 0.97));
 }
 
-/// The doors of the heart close, and the sign of a station rings around it.
 fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let u = s.p.z / 24.0;
@@ -50,7 +47,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// Lines are drawn across, each with a station at its head, and take the page along.
 fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let t = s.p.x;
     let veil = s.ink[0];
@@ -85,7 +81,6 @@ fn track(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[0], edge(reach(v, vec2(-40.0, 0.0), vec2(max(front, -40.0), 0.0)) - half));
     if (s.q.w < 1.5) {
         let long = max(s.q.x - s.p.w, 1.0);
-        // A small station for every minute, or for every few when the song is long.
         let step = long / max(s.q.y, 0.001) * ceil(s.q.y * s.p.y * 3.4 / long);
         let i = max(round((at.x - s.p.w) / step), 1.0);
         let x = s.p.w + i * step;
@@ -102,7 +97,6 @@ fn track(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     }
     return train(c, vec2(at.x - front, v.y + half), s.p.z, s.q.z);
 }
-/// Three carriages. `q`: from the foot of its front, to the left and upwards it is negative.
 fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
     let long = h * 2.55;
     let gap = h * 0.11;
@@ -114,7 +108,6 @@ fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
     let dark = vec4(mix(body.rgb, vec3(0.05, 0.06, 0.09), 0.86), body.a);
     let grey = vec4(mix(body.rgb, vec3(0.05, 0.06, 0.09), 0.5), body.a);
     if (q.x > 0.0) {
-        // The headlight ahead of it. At a station it is turned down.
         let wide = h * 0.07 + q.x * 0.17;
         let beam = (1.0 - smoothstep(wide * 0.2, wide, abs(q.y + h * 0.32))) * (1.0 - q.x / (h * 4.2));
         return over(c, glow, beam * beam * (0.62 - 0.5 * doors));
@@ -123,12 +116,10 @@ fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
         let x = q.x + f32(i) * (long + gap);
         if (x > 1.0 || x < -long - gap - 1.0) { continue; }
         let m = x + long * 0.5;
-        // What couples it to the next one.
         if (i < cars - 1) {
             let bellow = box(vec2(x + long + gap * 0.5, q.y + h * 0.5), vec2(gap * 0.5 + h * 0.05, h * 0.3), 0.0);
             c = over(c, grey, edge(bellow));
         }
-        // Machines on the roof, bogies and wheels below.
         c = over(c, grey, edge(box(vec2(abs(m) - long * 0.22, q.y + h * 0.99), vec2(h * 0.26, h * 0.05), h * 0.02)));
         let b = abs(m) - long * 0.3;
         c = over(c, dark, edge(box(vec2(b, q.y + h * 0.17), vec2(h * 0.34, h * 0.05), h * 0.02)));
@@ -136,7 +127,6 @@ fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
         c = over(c, dark, edge(length(w) - h * 0.125));
         let spoke = turn(w, s.p.x / (h * 0.125));
         c = over(c, grey, edge(max(min(abs(spoke.x), abs(spoke.y)) - h * 0.016, length(w) - h * 0.09)));
-        // The body. The first one has a slanted nose.
         var d = box(vec2(m, q.y + h * 0.575), vec2(long * 0.5, h * 0.395), h * 0.09);
         if (i == 0) {
             d = max(d, dot(vec2(x + h * 0.62, q.y + h * 0.97), vec2(0.657, -0.754)));
@@ -148,7 +138,6 @@ fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
         c = over(c, dark, edge(skin) * 0.16 * smoothstep(-0.5, -0.18, q.y / h));
         c = over(c, s.ink[0], edge(max(skin, abs(q.y + h * 0.33) - h * 0.055)));
         c = over(c, s.ink[0], edge(max(skin, abs(q.y + h * 0.925) - h * 0.022)));
-        // Windows with people behind them.
         let end = select(0.0, h * 0.5, i == 0);
         let glass = box(vec2(m + end * 0.5, q.y + h * 0.655), vec2(long * 0.5 - h * 0.13 - end * 0.5, h * 0.185), h * 0.06);
         c = over(c, dark, edge(glass));
@@ -163,7 +152,6 @@ fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
             let who = min(length(sits) - h * 0.045, box(sits - vec2(0.0, h * 0.1), vec2(h * 0.07, h * 0.06), h * 0.04));
             c = over(c, dark, edge(max(who, pane)) * 0.72);
         }
-        // Two doors, which part at a station.
         let o = abs(m + end * 0.3) - long * 0.2;
         let way = vec2(o, q.y + h * 0.53);
         let hole = box(way, vec2(h * 0.2, h * 0.325), h * 0.03);
@@ -177,7 +165,6 @@ fn train(under: vec4<f32>, q: vec2<f32>, h: f32, doors: f32) -> vec4<f32> {
         c = over(c, glow, edge(max(small + h * 0.018, leaf)) * 0.8);
         c = over(c, s.ink[0], edge(max(leaf, abs(q.y + h * 0.33) - h * 0.055)));
         if (i == 0) {
-            // The windscreen, its shine, and the lamp.
             let shield = max(d + h * 0.075, max(-(x + h * 0.5), q.y + h * 0.47));
             c = over(c, dark, edge(shield));
             c = over(c, vec4(1.0), edge(max(shield + h * 0.02, abs(x + q.y * 0.5 + h * 0.6) - h * 0.03)) * 0.4);
@@ -201,7 +188,6 @@ fn route(under: vec4<f32>, w: vec3<f32>, k: f32, ink: vec4<f32>, way: f32) -> ve
     let half = s.p.z * 0.5;
     var c = over(under, ink, edge(w.x * k - half));
     if (s.a.z > 0.0) {
-        // Little trains, longer when the bass is strong.
         let gone = fract((w.y - s.a.z * 74.0 * way) / 460.0) * 460.0;
         let lit = max(w.x * k - half * 0.42, max(-gone, gone - 34.0 - 90.0 * bass()) * k);
         c = over(c, s.ink[4], edge(lit) * 0.92);

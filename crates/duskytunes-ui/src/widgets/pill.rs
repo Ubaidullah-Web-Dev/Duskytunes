@@ -1,5 +1,3 @@
-//! The marker behind the chosen item in a row. It slides over when another is chosen.
-
 use super::fade::still;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
@@ -44,7 +42,6 @@ struct Spring {
 }
 impl Spring {
     fn step(&mut self, to: f32, stiff: f32, dt: f32) {
-        // Small steps, so one late frame does not make it overshoot.
         let n = (dt / 0.004).ceil().max(1.0);
         let h = dt / n;
         for _ in 0..n as usize {

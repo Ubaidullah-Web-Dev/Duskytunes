@@ -1,11 +1,4 @@
-//! Spotify sign-in. Adapted from nolight132/sonora `spotify/auth.rs`.
-//!
-//! Change from Sonora: Sonora used `librespot_oauth::OAuthClientBuilder`, which either opens a
-//! browser itself or prints the authorization URL to stdout and blocks. A daemon can do neither, so
-//! the PKCE authorization-code flow is driven here (via the `oauth2` crate librespot-oauth wraps):
-//! the authorization URL is handed to a caller-supplied sink, and the loopback redirect is caught by
-//! a small one-shot listener. Everything else — the credential cache, the error
-//! classification — is Sonora's, near-verbatim.
+//! Adapted from nolight132/sonora `spotify/auth.rs` (GPL-3.0-or-later).
 
 use std::path::PathBuf;
 
@@ -27,7 +20,6 @@ pub const DEFAULT_REDIRECT_URI: &str = "http://127.0.0.1:8989/login";
 const AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 
-/// How long the browser gets to come back with the redirect before the flow gives up.
 const REDIRECT_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 const PRODUCT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const PRODUCT_POLL: std::time::Duration = std::time::Duration::from_millis(100);
@@ -45,8 +37,6 @@ pub const SCOPES: &[&str] = &[
     "user-top-read",
 ];
 
-/// Why a sign-in failed, when the reason is one the caller can act on (as opposed to a raw transport
-/// error). Lifted from Sonora's `music` crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignInProblem {
     Premium,
@@ -57,8 +47,6 @@ pub enum SignInProblem {
     Refused,
 }
 
-/// A [`SignInProblem`] carried as an [`std::error::Error`] so it can ride inside `anyhow` and be
-/// recovered with `downcast_ref`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignInFailure(pub SignInProblem);
 
@@ -86,19 +74,15 @@ pub struct AuthConfig {
 }
 
 impl AuthConfig {
-    /// The stored credential librespot writes after a successful connect.
     pub fn file(&self) -> PathBuf {
         self.cache_dir.join(credentials::FILE)
     }
 
-    /// The per-installation Spotify device id file, next to the credentials.
     fn device_file(&self) -> PathBuf {
         self.cache_dir.join(credentials::DEVICE_FILE)
     }
 }
 
-/// The loopback authority (`host:port`) a redirect URI redirects to, so the callback listener knows
-/// where to bind.
 fn socket_address(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("http://").or_else(|| uri.strip_prefix("https://"))?;
     let authority = rest.split('/').next().filter(|host| !host.is_empty())?;
@@ -110,7 +94,6 @@ fn socket_address(uri: &str) -> Option<String> {
     }
 }
 
-/// A signed-in session, and whether Spotify streams to it (Premium). A free one browses.
 pub type SignedIn = (Session, bool);
 
 pub async fn restore(config: &AuthConfig) -> Result<Option<SignedIn>> {
@@ -125,9 +108,6 @@ pub async fn restore(config: &AuthConfig) -> Result<Option<SignedIn>> {
     Ok(Some((session, premium)))
 }
 
-/// Run the PKCE authorization-code flow. `on_url` receives the authorization URL the moment it is
-/// known — the daemon hands it to the client to open — then this blocks on the loopback redirect and
-/// exchanges the code for a session.
 pub async fn sign_in<F>(config: &AuthConfig, on_url: F) -> Result<SignedIn>
 where
     F: FnOnce(String) + Send + 'static,
@@ -181,10 +161,6 @@ where
     Ok(token.access_token().secret().to_owned())
 }
 
-/// Wait for a single loopback redirect, mimicking Spotify's own client: bind the redirect socket,
-/// accept one connection, pull `code` out of the request target, and reply with a close-me message.
-/// Async so the caller's deadline can drop it; a blocking accept would hold the port forever and
-/// make every later sign-in a silent no-op.
 async fn listen(address: &str) -> Result<String> {
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
@@ -225,8 +201,6 @@ fn query_param(redirect_url: &str, key: &str) -> Option<String> {
     url.query_pairs().find(|(name, _)| name == key).map(|(_, value)| value.into_owned())
 }
 
-/// Whether the account is a Premium one. Spotify says so shortly after connecting; an account it
-/// says nothing about is taken for one.
 async fn premium(session: &Session) -> bool {
     let deadline = tokio::time::Instant::now() + PRODUCT_WAIT;
     loop {
@@ -265,8 +239,6 @@ fn classify(message: &str) -> SignInProblem {
 
 pub fn forget(config: &AuthConfig) {
     credentials::remove(&config.file());
-    // The device id is kept: it identifies this installation, not this account, and reusing it
-    // after a sign-out/sign-in is what keeps the new credentials attached to a known device.
 }
 
 fn session(config: &AuthConfig) -> Result<Session> {
@@ -282,12 +254,6 @@ fn session(config: &AuthConfig) -> Result<Session> {
     Ok(Session::new(session_config, Some(cache)))
 }
 
-/// The device identity librespot registers with Spotify. librespot's default mints a fresh
-/// random uuid per process; a daemon that restarts on every launch (socket activation, idle
-/// exit) then re-registers a "new device" each time, which Spotify's session/credential
-/// handling treats as a different device — part of why restore kept demanding a fresh sign-in.
-/// Persisting one id per installation keeps the stored credentials tied to the device that
-/// earned them.
 fn device_id(config: &AuthConfig) -> String {
     let path = config.device_file();
     if let Ok(stored) = std::fs::read_to_string(&path) {
@@ -312,8 +278,6 @@ fn device_id(config: &AuthConfig) -> String {
     id
 }
 
-/// A uuid-shaped id, no longer than a uuid, nothing but hex and hyphens. Guards against a
-/// truncated or corrupt device file being handed to Spotify as the device identity.
 fn is_valid_device_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 36 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }

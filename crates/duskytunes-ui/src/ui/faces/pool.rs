@@ -1,6 +1,3 @@
-//! Pool: a swimming pool seen from above. Covers float on the water or lie as towels beside it, and
-//! somebody swims along a lane for as long as the song lasts.
-
 use super::*;
 use crate::face::{Basin, LANE, LANE_BOLD, SWIM};
 use crate::theme::hex;
@@ -9,15 +6,12 @@ use crate::widgets::scene::{flood, scene, Kind as Pic};
 use iced::widget::column;
 use iced::{Padding, Point, Size};
 
-/// How wide the white stones along the water are.
 const EDGE: f32 = 14.0;
-/// Far enough outside to be out of sight.
 const OUT: f32 = -80.0;
 
 pub fn basin(l: &Look) -> Basin {
     face::basin(l.p.paper, l.p.ink, l.accent)
 }
-/// The colours for everything that is on the water.
 pub fn afloat(l: &Look) -> Look {
     let g = basin(l);
     let mut w = l.clone();
@@ -32,7 +26,6 @@ pub fn afloat(l: &Look) -> Look {
 fn pale(g: &Basin) -> Color {
     alpha(g.white, 0.88)
 }
-/// The board that plays, and the sign on it.
 pub fn board(l: &Look) -> (Color, Color) {
     let g = basin(l);
     (g.white, Color { a: 1.0, ..if g.night { g.deep } else { g.line } })
@@ -51,7 +44,6 @@ fn title<'a>(app: &App, s: &str, ink: Color) -> El<'a> {
     let size = if slim(app) { 28.0 } else { 38.0 };
     label(s).font(SWIM).size(size).line_height(1.1).color(ink).fill().into()
 }
-/// The largest size at which this fits, and in how many lines.
 fn fits(s: &str, (w, h): (f32, f32), lines: usize, most: f32) -> (f32, f32) {
     let (chars, word) = letters(s, 0.5);
     (1..=lines.max(1))
@@ -68,10 +60,6 @@ fn name<'a>(s: &str, size: f32, lines: f32, ink: Color) -> El<'a> {
     container(words).padding(pad(0.0, 0.0, 0.0, -size * 0.03)).into()
 }
 
-// ---- water and stone ----
-
-/// `calm`: how far to the right and down there are words, where the light is faint. `up`: how deep the
-/// shadow of the edge above it is.
 pub fn sea(app: &App, (right, down): (f32, f32), up: f32) -> Scene {
     let g = basin(&app.look);
     flood(app.playing() && !crate::widgets::fade::still());
@@ -79,35 +67,29 @@ pub fn sea(app: &App, (right, down): (f32, f32), up: f32) -> Scene {
     let p = [56.0, right, down, k, 0.0, 0.0, f32::from(g.night), up];
     scene(Pic::Water, &p, &[g.water, g.deep, g.line, g.light]).live(app.playing())
 }
-/// Stone that keeps this far from the left, upper, right and lower edge.
 fn stone(l: &Look, at: [f32; 4], round: f32, wet: f32) -> Scene {
     let g = basin(l);
     let [a, b, c, d] = at;
     let joint = alpha(g.joint, if g.night { 0.7 } else { 0.62 });
     scene(Pic::Deck, &[a, b, c, d, round, EDGE, 148.0, wet], &[l.p.paper, joint, g.edge, g.shade])
 }
-/// Behind the pages that all interfaces share.
 pub fn beside_it(app: &App) -> El<'_> {
     stone(&app.look, [OUT; 4], 0.0, 0.0).into()
 }
-/// The whole window is water.
 pub fn ground(app: &App) -> El<'_> {
     sea(app, (app.size.width, app.size.height), 0.0).into()
 }
-/// Something that stands on the stone, with an edge where there is water above or below it.
 fn ashore<'a>(app: &App, all: impl Into<El<'a>>, up: bool, down: bool) -> El<'a> {
     let edge = |on: bool| if on { 0.0 } else { OUT };
     let under = stone(&app.look, [OUT, edge(up), OUT, edge(down)], 0.0, 1.0);
     stack![all.into()].push_under(under).into()
 }
-/// A strip of water with an edge of white stones below it.
 fn strip<'a>(app: &App, high: f32, all: impl Into<El<'a>>) -> El<'a> {
     let edge = stone(&app.look, [OUT, high - EDGE, OUT, OUT], 0.0, 0.0);
     let water = sea(app, (app.size.width, high), 0.0);
     stack![all.into()].push_under(edge).push_under(water).height(high).into()
 }
 
-/// A picture on an air bed.
 struct Raft<'a> {
     bed: Drawn<'a>,
     off: f32,
@@ -119,7 +101,6 @@ fn bed(g: &Basin) -> [Color; 4] {
     let air = if g.night { mix(g.white, g.deep, 0.1) } else { hex("#fdfbf6") };
     [air, alpha(g.red, 0.9), g.shade, g.light]
 }
-/// `angle`: how far it is turned. `sways`: it does so all the time, as long as the song plays.
 fn raft<'a>(
     l: &Look,
     (w, h): (f32, f32),
@@ -128,7 +109,6 @@ fn raft<'a>(
     late: f32,
 ) -> Raft<'a> {
     let thick = rim(w.min(h));
-    // Names stand close below the small ones.
     let k = if w < 300.0 { 0.12 } else { 0.17 };
     let room = (w.min(h) * k).clamp(16.0, 72.0).round();
     let inks = bed(&basin(l));
@@ -151,13 +131,10 @@ impl<'a> Raft<'a> {
         self.bed.holds(pic, Point::new(self.off, self.off)).into()
     }
 }
-/// A turn that always is the same for the same name.
 fn askew(name: &str, most: f32) -> f32 {
     let k = (number(name) % 1000) as f32 / 999.0 * 2.0 - 1.0;
-    // Never quite straight, or it would look like a mistake.
     (k.signum() * (0.45 + 0.55 * k.abs()) * most).to_radians()
 }
-/// The cover of the song, or its video.
 pub fn shown<'a>(
     app: &App,
     place: &'static str,
@@ -175,12 +152,10 @@ pub fn shown<'a>(
         let film = film::cut_screen(app, place, url, size, 3.0.into());
         return (raft(l, (long, high), (0.0, sways), Padding::ZERO, 0.0).with(film), long);
     }
-    // Turned, it needs a little more room.
     let px = (w.min(h) / (1.0 + angle.to_radians().sin().abs())).max(40.0).round();
     let pic = bare_cover(app, place, url, px - 2.0 * rim(px), 3.0);
     (raft(l, (px, px), (angle.to_radians(), sways), Padding::ZERO, 0.0).with(pic), px)
 }
-/// The song that plays on a small raft, for rows.
 pub fn shown_small<'a>(app: &App, name: &'static str, url: &str, px: f32) -> El<'a> {
     let e = (px * 0.055).clamp(2.5, 7.0);
     let [air, ..] = bed(&basin(&app.look));
@@ -198,7 +173,6 @@ pub fn shown_small<'a>(app: &App, name: &'static str, url: &str, px: f32) -> El<
     };
     container(playing_cover(app, name, url, px - 2.0 * e, e * 0.8)).padding(e).style(style).into()
 }
-/// A cover that is printed on a towel. With its fringes it is `px` high.
 fn towel<'a>(app: &App, pic: El<'a>, px: f32, name: &str, near: Padding) -> Drawn<'a> {
     let l = &app.look;
     let g = basin(l);
@@ -223,14 +197,12 @@ fn towel<'a>(app: &App, pic: El<'a>, px: f32, name: &str, near: Padding) -> Draw
         .tilts(move |_| angle)
         .turns(false)
 }
-/// A large cover on the pages that all interfaces share.
 pub fn print<'a>(app: &App, url: &str, px: f32, kind: &str) -> El<'a> {
     let pic = plain_art(app, url, px, 0.0, kind);
     let fringe = (px * 0.05).clamp(5.0, 11.0).round();
     let cloth = towel(app, pic, px, url, Padding::ZERO).when(-1.0, 0.5);
     container(cloth).width(px).height(px).padding(pad(fringe, 0.0, fringe, 0.0)).into()
 }
-/// A ball of the lane rope.
 pub fn ball<'a>(l: &Look, d: f32) -> El<'a> {
     let g = basin(l);
     let inner = d * 0.42;
@@ -238,9 +210,6 @@ pub fn ball<'a>(l: &Look, d: f32) -> El<'a> {
     container(white).center(d).style(plate_bare(g.red, d / 2.0)).into()
 }
 
-// ---- the song ----
-
-/// `over`: how far the rope runs on over both ends. `strip`: with water of its own.
 pub fn rail(l: &Look, over: f32, swims: bool, strip: bool) -> (Rail, [Color; 3]) {
     let pool = basin(l);
     (Rail::Lane { pool, over, swims, strip }, [pool.red, pool.white, pool.line])
@@ -249,7 +218,6 @@ fn swim(app: &App, h: f32, over: f32) -> El<'_> {
     let (rail, inks) = rail(&app.look, over, true, false);
     seek(app, rail, h, inks)
 }
-/// On pages that all interfaces share.
 pub fn line(app: &App, h: f32) -> El<'_> {
     let wet = app.stage || app.theatre || app.focus || app.mini.is_some();
     let (rail, inks) = rail(&app.look, 0.0, h >= 26.0, !wet);
@@ -280,9 +248,6 @@ fn keys<'a>(app: &'a App, t: &Top, d: f32, room: f32) -> El<'a> {
     r.into()
 }
 
-// ---- pages ----
-
-/// The strip of water above the pages that all interfaces share.
 pub fn nav(app: &App) -> El<'_> {
     let row = container(ways(app)).padding(pad(0.0, 0.0, EDGE, 0.0));
     strip(app, top(), row)
@@ -306,7 +271,6 @@ fn ways(app: &App) -> El<'_> {
         let font = if on { LANE_BOLD } else { LANE };
         let word = label(name).font(font).size(if small { 16.0 } else { 18.0 });
         let word = link(word, if on { g.white } else { pale(&g) }, g.sun, go(app, page));
-        // A piece of the rope below the one that is taken.
         let dot = |c: Color| container(space()).width(7).height(6).style(plate_bare(c, 3.0));
         let mark: El = if on {
             row![dot(g.red), dot(g.white), dot(g.red)].spacing(1).into()
@@ -321,12 +285,10 @@ fn ways(app: &App) -> El<'_> {
     let r = r.push(corner(app, g.white, g.sun));
     container(r).padding([0.0, edge]).height(Fill).width(Fill).align_y(Center).into()
 }
-/// The same on a page that is in the water itself.
 fn ways_on(app: &App) -> El<'_> {
     container(ways(app)).height(top()).into()
 }
 
-/// A lane along the lower edge of the window.
 pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let g = basin(l);
@@ -376,7 +338,6 @@ pub fn bar(app: &App) -> El<'_> {
         .into()
 }
 
-/// What comes next waits on a smaller raft.
 fn next_one<'a>(app: &'a App, px: f32) -> Option<El<'a>> {
     let (i, it) = coming(app, 1).into_iter().next()?;
     let l = &app.look;
@@ -421,7 +382,6 @@ fn hero<'a>(app: &'a App, full: f32, edge: f32) -> El<'a> {
         let back = sea(app, (0.0, 0.0), 0.0).with(4, top() + 8.0);
         return stack![column![ways_on(app), all]].push_under(back).into();
     }
-    // The stone should be seen below it.
     let high = if space_ >= 640.0 { (space_ - 104.0).min(900.0) } else { space_ };
     let film = app.film.showing();
     let there = high - top() - 30.0;
@@ -481,7 +441,6 @@ fn grid<'a>(all: &[Value], w: f32, one: impl Fn(&Value, f32, f32) -> El<'a>) -> 
     let cards = cards.map(|(i, it)| one(it, cell, 0.09 * (i % n) as f32));
     table(cards.collect(), n, cell, gap, 34.0)
 }
-/// Towels on the stone.
 fn towels<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     grid(all, w, |it, px, late| {
@@ -503,7 +462,6 @@ fn towels<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         tap_still(app, it, column![pic, words].spacing(12).width(px))
     })
 }
-/// Rafts on the water.
 fn rafts<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     let l = &app.look;
     let g = basin(l);
@@ -515,7 +473,6 @@ fn rafts<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
         tap_still(app, it, column![pic, words].spacing(26).width(px))
     })
 }
-/// A round portrait in a swim ring.
 fn buoy<'a>(app: &App, it: &Value, px: f32, late: f32) -> El<'a> {
     let g = basin(&app.look);
     let thick = (px * 0.115).round();
@@ -552,7 +509,6 @@ fn team<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
     cards.padding(pad(12.0, 0.0, 0.0, 0.0)).into()
 }
 
-/// One line of the list: its number, a small picture, the name, who made it, and how long it is.
 fn song<'a>(app: &App, t: &Track, n: Option<usize>, w: f32, plays: bool, h: f32) -> El<'a> {
     let l = &app.look;
     let ink = if plays { l.accent } else { l.p.ink };
@@ -606,7 +562,6 @@ fn songs<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
 }
 
 const POOLS: usize = 8;
-/// Every mood is a pool of another shape, and it is filled when it comes into view.
 fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     let l = &app.look;
     let g = basin(l);
@@ -633,7 +588,6 @@ fn moods<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     });
     table(cards.collect(), n, cell, gap, 28.0)
 }
-/// The moods as words on the water, on the page of one of them.
 fn mood_words<'a>(app: &'a App, d: &Day) -> El<'a> {
     let g = basin(&app.look);
     let (white, sign) = board(&app.look);
@@ -674,7 +628,6 @@ pub fn home<'a>(app: &'a App, d: &Day) -> El<'a> {
     if !d.recent.is_empty() {
         let body = towels(app, &d.recent, w);
         let all = head("Played lately", About::Things, &d.ways.recent, body);
-        // The next pool begins below them.
         if d.mixes.1.is_empty() {
             low = low.push(all);
         } else {
@@ -732,7 +685,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         let all = column![nav(app), all];
         return stack![all].push_under(stone(l, [OUT; 4], 0.0, 0.0)).into();
     }
-    // The keys below must be there without scrolling.
     let px = ((left_w - 36.0).min(room - 290.0) / 1.04).round();
     let pic = (px >= 90.0).then(|| {
         let art = plain_art(app, list.art, px - 2.0 * rim(px), 3.0, "playlist");
@@ -771,7 +723,6 @@ pub fn search(app: &App) -> El<'_> {
     let (full, edge) = wide(app);
     let w = full - 2.0 * edge;
     let size = (w * 0.05).clamp(30.0, 66.0);
-    // Somebody swims along with what is typed.
     let typed = app.search.query.chars().count() as f32;
     let hint = "What are you looking for?";
     let chars = if typed > 0.0 { typed } else { hint.chars().count() as f32 };
@@ -861,7 +812,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     let t = top_song(app);
     let tools = container(lyric_tools(app, g.white, g.sun)).width(Fill).align_x(iced::Right);
     let alone = full < 900.0;
-    // In a low window the picture floats alone, or it would be tiny.
     let low = h < 330.0;
     let choose = film::switch(app, 260.0).filter(|_| !low);
     let space_ = h - 44.0 - if choose.is_some() { 60.0 } else { 0.0 };
@@ -1062,7 +1012,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let w = s.width - 2.0 * edge;
     let there = app.film.there() && !low;
     let (d, tall) = if low { (48.0, 42.0) } else { (60.0, 62.0) };
-    // From below: the small keys, the large ones, and the lane.
     let under = 6.0 + small::TOOLS + 6.0 + d + if low { 4.0 } else { 12.0 };
     let choose = there.then(|| film::switch(app, 170.0)).flatten();
     let rest = 52.0 + tall + 30.0 + if choose.is_some() { 48.0 } else { 0.0 };
@@ -1073,7 +1022,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
         let pic = grip(container(pic).center_x(Fill));
         column![pic, grip(names(w, 32.0, true))].spacing(gap).into()
     } else {
-        // Too low for a large picture, so a small one floats beside the name.
         let pic = shown_small(app, spot::MINI, &t.art, 58.0);
         grip(row![pic, names(w - 58.0 - 50.0, 26.0, false)].spacing(14).align_y(Center))
     };
@@ -1089,7 +1037,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let all = container(all).padding(pad(14.0, edge, 6.0, edge)).height(Fill).width(Fill);
     stack![all, open].into()
 }
-/// How wide the row of small keys is in a small window.
 pub fn mini_tools(s: Size) -> f32 {
     if s.height < 400.0 && s.width >= 440.0 {
         s.width - mini_px(s) - 54.0
@@ -1101,7 +1048,6 @@ fn mini_px(s: Size) -> f32 {
     (s.height - 40.0).min(s.width - 270.0).max(100.0).round()
 }
 
-/// Somebody jumps in for a new song.
 pub fn dives(app: &App, song: &str) -> flourish::Flourish {
     let g = basin(&app.look);
     let wet = app.stage || app.theatre || app.page() == Page::Home;

@@ -1,7 +1,3 @@
-//! What a click looks like: chips of stone, a ripple, pixels, a splash of ink. Buttons and rows
-//! only note where they were pressed. It is drawn above everything, because the thing that was
-//! pressed is often gone a moment later.
-
 use super::fade::still;
 use super::scene::{scene, Kind};
 use crate::face::{self, Face};
@@ -25,16 +21,13 @@ struct Tap {
 
 thread_local! {
     static TAPS: RefCell<Vec<Tap>> = RefCell::default();
-    /// Inside something scrolled the pointer is reported elsewhere, so the real place is kept.
     static REAL: Cell<Option<Point>> = const { Cell::new(None) };
     static INKS: Cell<[Color; 3]> = const { Cell::new([Color::WHITE; 3]) };
 }
 
-/// `at` is where in the window, `on` the pressed thing itself.
 pub fn tapped(at: Point, on: Rectangle, round: f32) {
     let Some(real) = REAL.take().filter(|_| !still()) else { return };
     let (at, on) = (real, on + (real - at));
-    // Signs without a plate get a round ripple, larger things soft corners.
     let short = on.width.min(on.height);
     let round = match round {
         r if r > 0.0 => r,
@@ -49,7 +42,6 @@ pub fn tapped(at: Point, on: Rectangle, round: f32) {
     });
 }
 
-/// For things that answer a click in their own way.
 pub fn hush() {
     REAL.set(None);
 }
@@ -124,7 +116,6 @@ impl<M> Widget<M, Theme, Renderer> for Taps {
             }
             r.with_layer(layout.bounds(), |r| {
                 for tap in all {
-                    // Only the ripple stays inside of what was pressed.
                     let inside = face::now() == Face::Material;
                     let reach = Size::new(REACH * 2.0, REACH * 2.0);
                     let corner = Point::new(tap.at.x - REACH, tap.at.y - REACH);

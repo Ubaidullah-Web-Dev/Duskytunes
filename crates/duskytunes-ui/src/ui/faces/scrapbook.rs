@@ -1,6 +1,3 @@
-//! Scrapbook: squared paper with polaroids, tape, cassettes and torn notes on it. Titles and lyrics
-//! are written by hand, everything else by typewriter.
-
 use super::*;
 use crate::face::PEN;
 use crate::ui::home::full_width;
@@ -21,7 +18,6 @@ fn pens(l: &Look) -> [Color; 6] {
 fn tape(l: &Look, i: usize) -> Color {
     alpha(pens(l)[[4, 3, 2, 5][i % 4]], 0.86)
 }
-/// The colour of a text marker, only as strong as the words on it can bear.
 pub fn marker(l: &Look) -> Color {
     marker_in(l, pens(l)[2])
 }
@@ -31,7 +27,6 @@ fn marker_in(l: &Look, c: Color) -> Color {
     let clear = |a: &f32| theme::contrast(l.p.ink, mix(l.p.paper, c, *a)) >= 6.0;
     alpha(c, steps.into_iter().find(clear).unwrap_or(steps[4]))
 }
-/// Photo paper stays white at night.
 fn white(l: &Look) -> Color {
     if l.paper_dark() {
         mix(l.p.ink, l.p.paper, 0.07)
@@ -39,7 +34,6 @@ fn white(l: &Look) -> Color {
         mix(l.p.paper_lift, Color::WHITE, 0.4)
     }
 }
-/// What is written on it.
 fn on_white(l: &Look) -> Color {
     if l.paper_dark() {
         l.p.paper
@@ -65,7 +59,6 @@ fn song_key(app: &App) -> u64 {
     app.pb.now.as_ref().map_or(0, |n| number_of(&Track(n).id()) as u64 + 1)
 }
 
-/// The page. `scrolled`: how far what lies on it has moved.
 fn paper(l: &Look, scrolled: f32) -> El<'static> {
     let dark = l.paper_dark();
     let line = alpha(mix(l.p.ink, pens(l)[1], 0.6), if dark { 0.13 } else { 0.17 });
@@ -79,8 +72,6 @@ pub fn page(app: &App) -> El<'_> {
     stack![ground, paper(&app.look, by)].into()
 }
 
-// ---- by pen ----
-
 #[derive(Clone, Copy)]
 enum Shape {
     Circle = 0,
@@ -92,7 +83,6 @@ enum Shape {
     Square = 6,
     Loops = 9,
 }
-/// `size`, how thick the pen is, its colour, and a number that makes it differ from others.
 fn pen(what: Shape, (w, h): (f32, f32), thick: f32, c: Color, seed: f32) -> Stroke {
     let twice = matches!(what, Shape::Circle | Shape::Heart);
     let shake = (w.min(h) * 0.02).clamp(0.5, 2.2);
@@ -104,7 +94,6 @@ fn swipe(c: Color, seed: f32) -> Stroke {
     let s = scene(Pic::Marker, &[1.0, seed, 2.5], &[c]).size(Fill, Fill);
     stroke(Pic::Marker, 0, s).time(0.05, 0.4)
 }
-/// Words with a text marker over them.
 fn marked_words<'a>(words: Label, c: Color, seed: f32, out: f32) -> El<'a> {
     let words = container(words).padding([0.0, out]);
     stack![words].push_under(swipe(c, seed)).into()
@@ -113,20 +102,15 @@ fn title<'a>(app: &App, s: &str) -> El<'a> {
     label(s).font(PEN).size(80.0).line_height(0.95).color(app.look.p.ink).fill().into()
 }
 
-// ---- what lies on the page ----
-
-/// Turned to one side or the other, always the same for the same place.
 fn turn(i: usize) -> f32 {
     [-3.0, 2.0, -1.4, 3.0, -2.4, 1.6][i % 6]
 }
 fn rim_of(w: f32) -> f32 {
     (w * 0.052).clamp(3.0, 23.0)
 }
-/// How large a name is written, so that it has room in one line. Only very long ones are cut off.
 fn fitted(name: &str, room: f32, most: f32, least: f32) -> f32 {
     (room / (name.chars().count().max(1) as f32 * 0.375)).clamp(least, most).round()
 }
-/// A polaroid with something in it. `i`: which place it has among others.
 fn snap<'a>(
     l: &Look,
     pic: impl Into<El<'a>>,
@@ -151,7 +135,6 @@ fn snap<'a>(
     let sheet = Sheet::Snap { pic: size, rim, tape, film: film(l) };
     lean(angle, white(l), sheet, all.width(w + 2.0 * rim))
 }
-/// The cover of the song that plays, as a polaroid. It lies straight while it shows the video.
 pub fn snap_now<'a>(
     app: &'a App,
     name: &'static str,
@@ -170,17 +153,14 @@ pub fn snap_now<'a>(
     if spot::little(name) {
         return all;
     }
-    // The switch to the video is not turned with the picture.
     film::switched_below(app, all, size.0, rim_of(size.0) + 14.0)
 }
-/// The large photo of the view over the whole screen.
 pub fn large<'a>(app: &'a App, art: &str, px: f32) -> El<'a> {
     let t = small(app);
     let words = if t.album.is_empty() { t.hello.to_string() } else { plain(&t.album) };
     let caption = Some((words, (px * 0.09).clamp(28.0, 54.0)));
     snap_now(app, spot::FRONT, art, px, caption, 3.2, Some(tape(&app.look, 1)))
 }
-/// A cover on pages that all interfaces share: a small print, or a round one with a line around.
 pub fn print<'a>(app: &App, url: &str, px: f32, round: bool, glyph: &str) -> El<'a> {
     let l = &app.look;
     let n = number_of(url);
@@ -196,14 +176,12 @@ pub fn print<'a>(app: &App, url: &str, px: f32, round: bool, glyph: &str) -> El<
     let angle = ((n % 9) as f32 - 4.0) * 0.55;
     lean(angle, white(l), Sheet::Snap { pic: size, rim, tape: strip, film: film(l) }, pic).into()
 }
-/// A round picture with a line drawn around it.
 fn ringed<'a>(pic: impl Into<El<'a>>, d: f32, c: Color, n: u32) -> El<'a> {
     let thick = (d * 0.022).clamp(1.3, 3.6);
     let ring = pen(Shape::Circle, (d, d), thick, c, (n % 41) as f32).time(0.1, 0.7);
     stack![iced::widget::center(pic).width(d).height(d), ring].width(d).height(d).into()
 }
 
-/// A cassette, `w` wide. Its reels turn while `turns`.
 fn tape_of<'a>(app: &App, name: &str, w: f32, i: usize, angle: f32, turns: bool) -> El<'a> {
     let l = &app.look;
     let c = pens(l);
@@ -226,7 +204,6 @@ fn tape_of<'a>(app: &App, name: &str, w: f32, i: usize, angle: f32, turns: bool)
     let sheet = Sheet::Cassette { wound, turns, label: paper, window: dark };
     lean(angle, shell, sheet, all).into()
 }
-/// A torn sheet of paper. `rows`: how high its rows are and where the first one begins.
 fn sheet<'a>(
     l: &Look,
     tapes: u8,
@@ -238,17 +215,14 @@ fn sheet<'a>(
     let tape = [tape(l, 2), tape(l, 0)];
     lean(0.0, l.p.paper_lift, Sheet::Note { torn: 2, tapes, tape, lines, margin }, content).firm()
 }
-/// A page out of a spiral pad, for the panel at the side.
 pub fn pad_page<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     let tape = [tape(l, 2), tape(l, 0)];
     let sheet = Sheet::Note { torn: 3, tapes: 0, tape, lines: None, margin: 0.0 };
     lean(0.0, l.p.paper_lift, sheet, content).firm().into()
 }
-/// Something that floats is held by a strip of tape.
 pub fn taped<'a>(l: &Look, content: impl Into<El<'a>>) -> El<'a> {
     lean(0.0, l.p.paper_lift, Sheet::Taped(tape(l, 0)), content).firm().into()
 }
-/// A card with settings on it.
 pub fn card<'a>(l: &Look, n: usize, content: impl Into<El<'a>>) -> El<'a> {
     let sheet = Sheet::Note {
         torn: 1,
@@ -259,7 +233,6 @@ pub fn card<'a>(l: &Look, n: usize, content: impl Into<El<'a>>) -> El<'a> {
     };
     lean(0.0, l.p.paper_lift, sheet, content).seed(n as f32 * 3.0 + 1.0).firm().into()
 }
-/// The sign beside what is chosen.
 pub fn tick<'a>(d: f32, c: Color) -> El<'a> {
     pen(Shape::Tick, (d, d), (d * 0.13).max(1.8), c, 2.0).time(0.0, 0.3).into()
 }
@@ -314,7 +287,6 @@ pub fn bar(app: &App) -> El<'_> {
     let l = &app.look;
     let (w, edge) = (app.size.width, side(app.size.width));
     let t = small(app);
-    // Between the narrow and the wide bar there is little room for the title.
     let mid = w < 1100.0;
     let size = fitted(&t.title, if mid { 128.0 } else { 280.0 }, 39.0, 23.0);
     let words = column![
@@ -345,7 +317,6 @@ pub fn bar(app: &App) -> El<'_> {
     floor(app, l.p.paper_lift, 0.0, r.width(Fill).align_y(Center))
 }
 
-/// Stars and hearts, as one draws them while a song plays.
 fn doodles<'a>(app: &App, k: f32) -> El<'a> {
     let c = pens(&app.look);
     let key = song_key(app);
@@ -364,7 +335,6 @@ fn doodles<'a>(app: &App, k: f32) -> El<'a> {
     .into()
 }
 
-/// What comes next, on a yellow note.
 fn note(app: &App) -> Option<El<'_>> {
     let l = &app.look;
     let next = coming(app, 4);
@@ -494,7 +464,6 @@ fn mixes<'a>(app: &'a App, all: &[Value], w: f32) -> El<'a> {
 
 fn people<'a>(app: &'a App, all: &[Value], w: f32, rows: usize) -> El<'a> {
     let l = &app.look;
-    // Two rows only when both are full.
     let (n, cell) = match columns(w, 148.0, 30.0, 4) {
         (n, cell) if rows > 1 && all.len() >= 2 * n => (n, cell),
         _ => columns(w, 128.0, 26.0, all.len().clamp(4, 8)),
@@ -512,7 +481,6 @@ fn people<'a>(app: &'a App, all: &[Value], w: f32, rows: usize) -> El<'a> {
     table(cards.collect(), n, cell, 30.0, 30.0)
 }
 
-/// New music as a list to tick off. What was played lately is ticked.
 fn fresh<'a>(app: &'a App, d: &Day, w: f32) -> El<'a> {
     const H: f32 = 50.0;
     let l = &app.look;
@@ -698,7 +666,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
         };
         let name = label(t.title()).size(18.5).color(l.p.ink);
         let name: El = if on {
-            // Only as long as the name.
             let name = marked_words(name, marker(l), 3.0, 7.0);
             container(name).width(Fill).padding(pad(0.0, 0.0, 0.0, 0.0)).into()
         } else {
@@ -717,7 +684,6 @@ pub fn list<'a>(app: &'a App, list: List<'a>) -> El<'a> {
     });
     let right = container(right).padding(pad(36.0, 14.0, 20.0, 14.0));
     let right = sheet(l, 2, Some((H, 36.0 + H)), 74.0, right).seed(12.0);
-    // Room for the tape at its corner.
     let right = container(right).padding(pad(6.0, 14.0, 0.0, 30.0));
     beside(app, &list, left_w, 40.0, 16.0, left.into(), right.into())
 }
@@ -826,7 +792,6 @@ pub fn lyrics(app: &App) -> El<'_> {
     if photo {
         let caption = Some((t.title, (px * 0.15).max(28.0)));
         let pic = snap_now(app, spot::FRONT, &t.art, px, caption, 4.6, Some(tape(l, 1)));
-        // With every line something else is drawn below the picture.
         let i = app.lyrics.song.singing(app.lyric_pos_ms()).unwrap_or(0);
         let c = pens(l);
         let (what, size) = [
@@ -923,7 +888,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     if s.width > s.height * 1.35 {
         return mini_wide(app, s, tools);
     }
-    // On a very small photo there is no room for the title.
     let bare = px < 120.0;
     let px = if bare { px - 14.0 } else { px }.clamp(46.0, 430.0).round();
     let title = bare.then(|| {
@@ -951,7 +915,6 @@ pub fn mini<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     stack![container(body).center(Fill), open].into()
 }
 
-/// Low and wide: the picture beside everything else.
 fn mini_wide<'a>(app: &'a App, s: Size, tools: El<'a>) -> El<'a> {
     let l = &app.look;
     let t = small(app);

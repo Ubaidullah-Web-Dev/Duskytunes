@@ -1,40 +1,16 @@
-//! SoundCloud sign-in through the browser the user already uses, instead of a Duskytunes-owned
-//! webview. The embedded WebKit window could not complete real sign-ins: hCaptcha challenges
-//! and the Google/Facebook/Apple popup flows need a genuine browser (their own engine, their
-//! own profile, working popups), and users rightly refuse to type passwords into an app-owned
-//! window. So `soundcloud_sign_in` now opens soundcloud.com in the system default browser and
-//! imports the session from that browser's own cookie store once the user has signed in there.
-//!
-//! What gets imported is exactly what the old window harvested — the `oauth_token`,
-//! `oauth_refresh_token` and `connect_session` triple scoped to soundcloud.com — read directly
-//! from the cookie databases of the Gecko and Chromium families (Firefox, Zen, LibreWolf, …,
-//! Chromium, Chrome, Brave, Vivaldi, Edge), including Flatpak and snap layouts. Only rows whose
-//! host matches soundcloud.com are ever selected; no other cookie is read, and values are never
-//! logged. A running browser keeps its database locked, so each store is copied (with its WAL)
-//! to a private temp dir and read from the copy.
-//!
-//! The user may already be signed in — the first pass then completes the sign-in immediately.
-//! Otherwise the caller polls until a valid triple appears or the window times out.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use duskytunes_soundcloud::SoundcloudAuth;
 use rusqlite::{Connection, OpenFlags};
 
-/// Where the user is sent: the site's own sign-in page (account form + IdP buttons), which in a
-/// real browser has working captchas and popups.
 pub const SIGN_IN_URL: &str = "https://soundcloud.com/signin";
 
-/// The three cookies that make a SoundCloud web session.
 const COOKIE_NAMES: [&str; 3] = ["oauth_token", "oauth_refresh_token", "connect_session"];
 
-/// Which cookie dialect a store uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Firefox family: plaintext `value` in `moz_cookies`.
     Gecko,
-    /// Chromium family: `encrypted_value` in `cookies`, AES-128-CBC under the public Linux key.
     Chromium,
 }
 
@@ -44,8 +20,6 @@ pub struct Store {
     pub path: PathBuf,
 }
 
-/// Hand the sign-in page to the system default browser. True when the launcher spawned; the
-/// user still has to actually sign in there.
 pub fn open_in_default_browser() -> bool {
     let mut command = std::process::Command::new("xdg-open");
     command
@@ -55,8 +29,6 @@ pub fn open_in_default_browser() -> bool {
         .stderr(std::process::Stdio::null());
     match command.spawn() {
         Ok(mut child) => {
-            // xdg-open usually exits immediately, but a chooser dialog may linger; reap it on a
-            // blocking thread so a tokio worker never parks in `wait`.
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -69,10 +41,6 @@ pub fn open_in_default_browser() -> bool {
     }
 }
 
-/// Try every discovered cookie store and return the first complete, parseable SoundCloud
-/// session. Cheap enough to poll: a store whose database (or WAL journal) has not been
-/// touched since the last scan is skipped — a running browser writes every cookie change
-/// through the WAL, so unchanged mtimes mean unchanged cookies. Side-effect free.
 pub fn import_any() -> Option<SoundcloudAuth> {
     import_from(&discover())
 }
@@ -95,14 +63,11 @@ fn import_from(stores: &[Store]) -> Option<SoundcloudAuth> {
     None
 }
 
-/// True when a store's database or WAL journal changed since the previous scan (or was never
-/// scanned / cannot be stat'ed — err toward reading it). The memo is process-wide and only
-/// ever consulted by the sign-in poller, so a stale entry costs one re-read, never a miss.
 fn changed_since_last_look(path: &Path) -> bool {
     static SEEN: std::sync::LazyLock<parking_lot::Mutex<BTreeMap<PathBuf, (i64, i64)>>> =
         std::sync::LazyLock::new(|| parking_lot::Mutex::new(BTreeMap::new()));
     let stamp = |p: &Path| {
-        std::fs::metadata(&p)
+        std::fs::metadata(p)
             .ok()
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -120,8 +85,6 @@ fn changed_since_last_look(path: &Path) -> bool {
     true
 }
 
-/// Pick the token triple out of raw `(name, value, domain)` cookie rows. Domain-matched by
-/// hand: anything outside soundcloud.com is dropped even if a store somehow returned it.
 pub fn harvest(cookies: Vec<(String, String, String)>) -> Option<SoundcloudAuth> {
     let mut jar = BTreeMap::new();
     for (name, value, domain) in cookies {
@@ -141,10 +104,6 @@ pub fn harvest(cookies: Vec<(String, String, String)>) -> Option<SoundcloudAuth>
     )
 }
 
-// --- discovery --------------------------------------------------------------------------------
-
-/// Every plausible browser config root: `$XDG_CONFIG_HOME`, `~/.mozilla`, and each Flatpak app's
-/// private config/home (which is where sandboxed Firefox and Zen actually keep their profiles).
 fn candidate_roots() -> Vec<PathBuf> {
     let home = home_dir();
     let config = std::env::var_os("XDG_CONFIG_HOME")
@@ -169,20 +128,14 @@ fn candidate_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// All cookie databases that could hold a SoundCloud session, Gecko stores first (their values
-/// are readable without any key material). Bounded so a wild home directory cannot blow up a
-/// poll tick.
 pub fn discover() -> Vec<Store> {
     let mut gecko = Vec::new();
     let mut chromium = Vec::new();
     for root in candidate_roots() {
         find_named(&root, "cookies.sqlite", 4, &mut gecko);
-        // Chromium-family profiles keep Cookies under the profile root or its Network/ dir.
         find_named(&root, "Cookies", 5, &mut chromium);
     }
     chromium.retain(|path| {
-        // A file named "Cookies" is only interesting below a browser-ish profile directory;
-        // this also drops the Network/ duplicates' parent noise.
         path.components().any(|c| {
             matches!(
                 c.as_os_str().to_str(),
@@ -201,7 +154,6 @@ pub fn discover() -> Vec<Store> {
     stores
 }
 
-/// The user's default browser is the most likely place they just signed in; try it first.
 fn prefer_default_browser(stores: &mut [Store]) {
     let Ok(output) =
         std::process::Command::new("xdg-settings").args(["get", "default-web-browser"]).output()
@@ -212,7 +164,6 @@ fn prefer_default_browser(stores: &mut [Store]) {
         return;
     }
     let desktop = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    // "zen.desktop" / "firefox.desktop" / "chromium.desktop" … match path fragments.
     let name = desktop.trim_end_matches(".desktop").to_lowercase();
     if name.is_empty() {
         return;
@@ -253,10 +204,6 @@ fn home_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
-// --- readers ----------------------------------------------------------------------------------
-
-/// Copy a (possibly locked, WAL-backed) SQLite database beside its journal files and open the
-/// copy read-only, so a running browser never blocks or corrupts the import.
 fn copy_and_open(path: &Path) -> Option<(tempfile::TempDir, Connection)> {
     let dir = tempfile::Builder::new().prefix("duskytunes-cookies-").tempdir().ok()?;
     let target = dir.path().join(path.file_name()?);
@@ -319,17 +266,12 @@ fn read_chromium(path: &Path) -> Option<Vec<(String, String, String)>> {
     Some(out)
 }
 
-/// Decode a Chromium cookie value. Linux Chromium stores `v10` values as AES-128-CBC under a
-/// key derived from the public passphrase "peanuts" (the whole point is per-user file
-/// permissions, not secrecy from the user's own processes); some builds keep plaintext in
-/// `value`. `v11` (a keyring-held key) is not attemptable here and is skipped.
 fn chromium_value(encrypted: &[u8], plain: &[u8], host: &str) -> Option<String> {
     if let Some(text) = non_utf8_none(plain) {
         return Some(text);
     }
     if encrypted.starts_with(b"v10") {
         let decrypted = chromium_decrypt_v10(&encrypted[3..])?;
-        // Some versions prefix the SHA-256 of the cookie host to the plaintext.
         let host_hash = sha256(host.trim_start_matches('.'));
         let body = if decrypted.len() > 32 && decrypted[..32] == host_hash[..] {
             &decrypted[32..]
@@ -444,7 +386,6 @@ mod tests {
                 (".example.com", "oauth_token", "decoy"),
             ],
         );
-        // Hold the source open (like a running browser) to prove the copy path works anyway.
         let _live = Connection::open(&path).unwrap();
         let stores = vec![Store { kind: Kind::Gecko, path }];
         let auth = import_from(&stores).expect("the triple imports");
@@ -483,7 +424,8 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO cookies VALUES ('.soundcloud.com', 'oauth_token', ?1, x'')",
-                rusqlite::params![format!("v10")
+                rusqlite::params!["v10"
+                    .to_string()
                     .into_bytes()
                     .into_iter()
                     .chain(encrypt(jwt.as_bytes()))

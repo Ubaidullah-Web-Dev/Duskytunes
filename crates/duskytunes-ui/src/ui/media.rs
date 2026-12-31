@@ -1,5 +1,3 @@
-//! Playlist, album, artist, list and Library pages.
-
 use super::frame::{hscroll, scroll_bare, vscroll};
 use super::home::{card, cards, page_width, section_head, shelf};
 use super::kit::*;
@@ -27,7 +25,6 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 }
 
 pub fn scroll<'a>(app: &App, content: impl Into<El<'a>>) -> El<'a> {
-    // Pages that are made of windows, or fill one, begin where they want to.
     let own = matches!(app.page(), Page::Home | Page::Playlist | Page::Album);
     let content = content.into();
     let page = if own {
@@ -97,7 +94,7 @@ pub fn hero<'a>(app: &'a App, h: Hero<'a>) -> El<'a> {
     let art = size::HERO_ART;
     let mut words = column![].spacing(8).width(Fill);
     if !h.eyebrow.is_empty() {
-        words = words.push(eyebrow(&h.eyebrow, l.ink_faint()));
+        words = words.push(eyebrow(h.eyebrow, l.ink_faint()));
     }
     let lh = theme::natural_line(theme::display()) * 1.05;
     words = words.push(
@@ -175,7 +172,6 @@ fn description<'a>(app: &'a App, d: &'a Value) -> Option<El<'a>> {
         return None;
     }
     let open = app.route().media.expanded;
-    // Tall letters reach out of a tight line, and would show below the last one.
     let lh = theme::natural_line(theme::ui()).max(1.28);
     let body = para(s).size(fs::SM).line_height(lh).color(l.p.ink_dim).width(Fill);
     let body = container(body).clip(true).max_height(if open {
@@ -440,7 +436,6 @@ pub fn grid<'a>(app: &'a App, items: &[Value]) -> El<'a> {
     let gap = 16.0;
     let cols = (((w + gap) / (size::CARD_W + gap)).floor() as usize).max(2);
     let cell = ((w + gap) / cols as f32).floor() - gap;
-    // Only the rows of cards near the visible part are built.
     let rows: Vec<&[Value]> = items.chunks(cols).collect();
     let h = cell + 80.0;
     let shown = tracks::window(rows.len(), h, app.route().media.scroll, app.size.height);
@@ -496,7 +491,6 @@ pub fn library(app: &App) -> El<'_> {
         _ => &[],
     };
     let is_grid = matches!(tab, "playlists" | "albums" | "artists");
-    // Pixel letters are much wider than normal ones.
     let size = if face::now() == Face::Arcade { fs::TITLE * 0.7 } else { fs::TITLE };
     let mut names =
         column![label("Library").font(theme::display()).size(theme::head(size)).color(l.p.ink)]

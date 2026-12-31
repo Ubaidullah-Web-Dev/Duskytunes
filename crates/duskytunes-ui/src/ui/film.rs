@@ -1,7 +1,3 @@
-//! Music videos. A switch on the cover picks cover or video. The sound always stays the song's own.
-//! A helper program draws the picture and only runs while a video is on (`widgets/film.rs`,
-//! `crates/player/src/video.rs`).
-
 use super::kit::*;
 use crate::app::{App, Message, Page, Pending};
 use crate::face::{self, Face};
@@ -18,8 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// After this many seconds without anyone watching, the helper pauses. After the second number it
-/// quits.
 const REST: Duration = Duration::from_secs(2);
 const LEAVE: Duration = Duration::from_secs(90);
 
@@ -30,11 +24,9 @@ pub enum F {
     Nudge(f64),
 }
 
-/// When the switch between cover and video can be seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shown {
     Always,
-    /// While one points at the cover, and for a moment when there is something new.
     Near,
     Never,
 }
@@ -56,19 +48,16 @@ impl Shown {
         Shown::parse(Shown::ALL[(self as usize + 1) % 3].0)
     }
 }
-/// How long the switch shows itself with a new song.
 const HELLO: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct Film {
     id: String,
     there: bool,
-    /// Until then the switch is seen without pointing at anything.
     hello: Option<Instant>,
     on: bool,
     asking: bool,
     parts: Vec<(f64, f64, f64)>,
-    /// The parts come from listening to both. `asked`: that is on its way or done.
     heard: bool,
     asked: bool,
     secs: Option<f64>,
@@ -127,7 +116,6 @@ impl Reel {
             .spawn()?;
         let mut to = child.stdin.take();
         if let Some(to) = &mut to {
-            // Sent through stdin, so the address does not show up in the process list.
             let one = |s: &str| s.replace(['\n', '\r'], "");
             writeln!(to, "{}\n{}\n{at:.3} {speed:.4}", one(agent), one(url))?;
         }
@@ -143,8 +131,6 @@ impl Reel {
                         }
                         film::put(reel);
                     }
-                    // Once both sides have it open the name can go. The memory is freed when both
-                    // are done.
                     let _ = std::fs::remove_file(&file);
                 }
                 let _ = std::fs::remove_file(&file);
@@ -203,8 +189,6 @@ impl App {
             Some(n) if !self.soloist.on => Track(n).id(),
             _ => String::new(),
         };
-        // The length tells the right video from others. Radio stations and videos themselves have
-        // none.
         if id != self.film.id && (self.pb.duration > 0.0 || id.is_empty()) {
             self.film = Film { id: id.clone(), on: self.film.on, ..Film::default() };
             film::put(None);
@@ -284,7 +268,6 @@ impl App {
         f.loose = v.get("loose").and_then(Value::as_bool).unwrap_or(false);
         f.nudge = nudge.unwrap_or(0.0);
         f.secs = v.get("secs").and_then(Value::as_f64);
-        // What was heard is better than what was guessed.
         if !f.heard {
             f.parts = v.get("parts").map(parts).unwrap_or_default();
         }
@@ -309,7 +292,6 @@ impl App {
         self.film_follow()
     }
 
-    /// The daemon has listened to both, so the picture can move to where it belongs.
     pub fn film_times(&mut self, id: String, res: Result<Value, String>) -> Task<Message> {
         let heard = res.map(|v| parts(&v)).unwrap_or_default();
         if id != self.film.id || heard.is_empty() {
@@ -398,7 +380,6 @@ pub fn round(app: &App) -> iced::border::Radius {
 pub fn screen<'a>(app: &App, name: &'static str, url: &str, w: f32, h: f32) -> El<'a> {
     cut_screen(app, name, url, (w, h), round(app))
 }
-/// With the corners of the frame it lies in.
 pub fn cut_screen<'a>(
     app: &App,
     name: &'static str,
@@ -431,7 +412,6 @@ pub fn cut_screen<'a>(
     .into()
 }
 
-/// For a cover, or a place near one.
 pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     let s = switch_in_bar(app, room)?;
     if app.prefs.film_switch() == Shown::Always {
@@ -439,7 +419,6 @@ pub fn switch<'a>(app: &App, room: f32) -> Option<El<'a>> {
     }
     Some(crate::widgets::shy(s, false, 0.0).near_cover(app.film.hello).into())
 }
-/// Among other buttons, which come and go together.
 pub fn switch_in_bar<'a>(app: &App, room: f32) -> Option<El<'a>> {
     if !app.film.there() || room < 150.0 || app.prefs.film_switch() == Shown::Never {
         return None;
@@ -517,10 +496,8 @@ pub fn switch_in_bar<'a>(app: &App, room: f32) -> Option<El<'a>> {
 pub fn switched<'a>(app: &App, pic: impl Into<El<'a>>, w: f32) -> El<'a> {
     switched_below(app, pic, w, if w >= 220.0 { 12.0 } else { 6.0 })
 }
-/// `top`: how far below the upper edge the switch is.
 pub fn switched_below<'a>(app: &App, pic: impl Into<El<'a>>, w: f32, top: f32) -> El<'a> {
     let Some(s) = switch_in_bar(app, w) else { return pic.into() };
-    // As large as the picture, so all of it can be pointed at.
     let s = container(s).center_x(Fill).height(Fill).padding(pad(top, 0.0, 0.0, 0.0));
     let always = app.prefs.film_switch() == Shown::Always;
     let s = crate::widgets::shy(s, always, 0.0).near_cover(app.film.hello);

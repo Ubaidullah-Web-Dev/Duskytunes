@@ -1,7 +1,3 @@
-//! Backgrounds drawn by the graphics card (comic rays, the arcade landscape, ink mountains). No
-//! pictures have to be kept in memory. The shaders are in `scenes`: one book of pictures for the
-//! first eight interfaces and one for each of the others, compiled when it is first needed.
-
 use crate::app::Message;
 use crate::face::{self, Face};
 use iced::advanced::layout::{self, Layout};
@@ -218,10 +214,7 @@ pub enum Kind {
     Mark,
 }
 
-/// The interfaces that share the first book.
 const FIRST: usize = 8;
-/// The last three have the room of the moving lyrics, the signs of all interfaces, and small pictures
-/// of the later ones for the settings.
 const BOOKS: usize = Face::ALL.len() - FIRST + 4;
 fn book(i: usize) -> &'static str {
     macro_rules! bound {
@@ -255,7 +248,6 @@ fn book(i: usize) -> &'static str {
 }
 
 impl Kind {
-    /// Its book and its number in there. Every book has the first four itself.
     fn place(self) -> (usize, u8) {
         let own = (face::now() as usize + 1).saturating_sub(FIRST);
         match self {
@@ -441,7 +433,6 @@ impl Kind {
     }
 }
 
-/// Whether the pattern of an interface follows every sound, so that it needs every frame.
 pub fn jumps(f: Face) -> bool {
     use Face::*;
     matches!(
@@ -469,31 +460,23 @@ pub fn jumps(f: Face) -> bool {
 /// in what is slow, but working it out is most of what the graphics card has to do.
 fn stays(kind: Kind) -> f32 {
     match kind {
-        // Its grain changes twelve times in a second.
         Kind::Lens => 0.08,
         Kind::Sky => 0.066,
-        // Clouds and washes.
         Kind::Floor if matches!(face::now(), Face::Ink | Face::Cosmos) => 0.066,
-        // It needs every frame. Only where half the size is enough a copy still saves time.
         Kind::Floor if jumps(face::now()) => match store(kind) {
             Store::Whole => 0.0,
             _ => 0.012,
         },
-        // Mist and flakes. Half as many pictures are enough for them.
         Kind::Air => 0.03,
         Kind::Hills | Kind::Land | Kind::Light | Kind::Floor | Kind::Water => 0.024,
         _ => 0.0,
     }
 }
 
-/// How a kept picture is stored. Soft things and grain look the same at half the size, which takes
-/// a quarter of the memory and of the work.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Store {
     Whole,
-    /// Enlarged softly.
     Half,
-    /// Enlarged in hard steps, so that grain stays grain.
     Coarse,
 }
 fn store(kind: Kind) -> Store {
@@ -519,13 +502,10 @@ fn store(kind: Kind) -> Store {
     }
 }
 
-/// True while the picture still waits for its shader.
 pub fn waits(kind: Kind) -> bool {
     arrived(kind.place().0) < 1.0
 }
 
-/// The clock of the water in Pool. It slows down with the music, so that nothing jumps when the song
-/// goes on.
 mod tide {
     use std::cell::Cell;
     use std::time::{Duration, Instant};
@@ -567,7 +547,6 @@ mod tide {
         })
     }
 }
-/// Whether the water moves, or comes to rest.
 pub fn flood(goes: bool) {
     tide::set(goes);
 }
@@ -602,7 +581,6 @@ pub fn scene(kind: Kind, p: &[f32], inks: &[Color]) -> Scene {
     s
 }
 
-/// Stars joined by a line, at most twelve. The places go where the other pictures have more colours.
 pub fn figure(at: &[iced::Point], p: [f32; 7], [line, stars]: [Color; 2]) -> Scene {
     let at = &at[..at.len().min(12)];
     let [drawn, size, thick, dots, loud, fades, ahead] = p;
@@ -616,17 +594,14 @@ pub fn figure(at: &[iced::Point], p: [f32; 7], [line, stars]: [Color; 2]) -> Sce
 }
 
 impl Scene {
-    /// Below 0 the corners have a step.
     pub fn round(mut self, r: f32) -> Self {
         self.round = r;
         self
     }
-    /// Changes one of its colours.
     pub fn ink(mut self, i: usize, c: Color) -> Self {
         self.inks[i] = c;
         self
     }
-    /// Changes one of its numbers.
     pub fn with(mut self, i: usize, v: f32) -> Self {
         self.p[i] = v;
         self
@@ -644,7 +619,6 @@ impl Scene {
         self.more = Some(Box::new(all));
         self
     }
-    /// Even more of them, which can be there together with the sound.
     pub fn lengths(mut self, all: [f32; 32]) -> Self {
         self.lengths = Some(Box::new(all));
         self
@@ -691,14 +665,11 @@ impl Scene {
         }
         let mut bounds = bounds;
         let mut stays = match self.kind {
-            // Cheap enough, and a copy of a whole page would take a lot of memory.
             Kind::Deck => 0.0,
             kind if self.live || wet && tide::moves() => stays(kind),
             _ => f32::INFINITY,
         };
         if let Some(p) = posing::now() {
-            // The box it is drawn into, and the picture in there. How large the picture itself is
-            // stands where the place of the others does.
             let half = (bounds.width / 2.0, bounds.height / 2.0);
             let Some(b) = p.around(half).and_then(|b| b.intersection(&posing::screen())) else {
                 return;
@@ -714,7 +685,6 @@ impl Scene {
                 f[120 + i] = w;
             }
             (f[115], f[0], f[1]) = (1.0, bounds.width, bounds.height);
-            // How much larger it is seen, so that its edges stay sharp.
             f[5] = p.rows[0][0].hypot(p.rows[1][0]) / mid;
             (bounds, stays) = (b, 0.0);
         }
@@ -791,24 +761,19 @@ const BYTES: u64 = (FLOATS * 4) as u64;
 struct Sheet {
     book: usize,
     floats: Box<[f32; FLOATS]>,
-    /// How old a kept copy of it may be.
     stays: f32,
     store: Store,
     slot: AtomicU32,
-    /// Moves in whole pixels, so that its copy still fits.
     steps: bool,
-    /// Which copy to show instead, 0 for none.
     kept: AtomicU64,
 }
 
 impl Sheet {
-    /// The same number for the same picture. Time and music are not part of it.
     fn name(&self, f: &[f32; FLOATS]) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.book, f[4] as u32).hash(&mut h);
         let place = [f[0] - f[0].floor(), f[1] - f[1].floor()];
-        // The ground of a bar also gets how far the song is, which is another kind of time.
         let past = if self.book == BOOKS - 2 { 9 } else { usize::MAX };
         for v in place.iter().chain(&f[2..4]).chain(&f[5..6]) {
             v.to_bits().hash(&mut h);
@@ -816,7 +781,6 @@ impl Sheet {
         for (_, v) in (7..48).zip(&f[7..48]).filter(|(i, _)| *i != past) {
             v.to_bits().hash(&mut h);
         }
-        // Without sound there may be something else in its place.
         if f[6] == 0.0 {
             f[48..].iter().for_each(|v| v.to_bits().hash(&mut h));
         }
@@ -824,25 +788,19 @@ impl Sheet {
     }
 }
 
-/// From this size on (in real pixels) a picture is kept.
 const LARGE: f32 = 300_000.0;
-/// A circuit takes much more work, and so do sculptures, so small ones are kept as well.
 fn large(book: usize, f: &[f32; FLOATS]) -> bool {
-    // The pictures of the interfaces follow rays into small scenes.
     let much = circuit(book, f) || works(book, f) || book == BOOKS - 1;
     f[2] * f[3] >= if much { 6_000.0 } else { LARGE }
 }
 fn works(book: usize, f: &[f32; FLOATS]) -> bool {
-    // The sculptures, and the wall with its floor, which a bar has as well.
     book == 13 && matches!(f[4] as u32, 4 | 8)
 }
 fn circuit(book: usize, f: &[f32; FLOATS]) -> bool {
     book == 8 && f[4] as u32 == 4
 }
-/// How many frames a copy waits for somebody to need it again.
 const FORGOTTEN: u32 = 20;
 
-/// A finished large picture, so that it is not worked out again for every frame.
 struct Copy {
     name: u64,
     made: Instant,
@@ -864,18 +822,15 @@ fn copied(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return textureSampleLevel(kept, soft, at / size, 0.0) * fract(s.a.x) * 2.0;
 }
 ";
-/// The part of `common.wgsl` that a copy needs.
 fn copying() -> String {
     let all = include_str!("scenes/common.wgsl");
     let end = all.find("fn hash").unwrap_or(all.len());
     format!("{}{COPY}", &all[..end])
 }
 
-/// When each book was asked for and when it was ready, for the whole program.
 static READY: [OnceLock<Instant>; BOOKS] = [const { OnceLock::new() }; BOOKS];
 static ASKED: [OnceLock<Instant>; BOOKS] = [const { OnceLock::new() }; BOOKS];
 
-/// Fades the pictures in if they had to wait for the shader. 1 when it was quick.
 fn arrived(book: usize) -> f32 {
     match (ASKED[book].get(), READY[book].get()) {
         (Some(a), Some(r)) if *r - *a > std::time::Duration::from_millis(90) => {
@@ -898,14 +853,10 @@ struct Press {
     written: Vec<u8>,
     copier: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     copies: Vec<Copy>,
-    /// The large pictures of this frame and of the one before.
     names: [Vec<u64>; 2],
-    /// Draws the copies of this frame.
     copying: Option<wgpu::CommandEncoder>,
 }
 
-/// Compiles a shader. Handed over finished where that is possible, because wgpu otherwise keeps what
-/// it found out about it, which is much larger than the shader.
 pub fn shader(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
     let can = device.features().contains(wgpu::Features::EXPERIMENTAL_PASSTHROUGH_SHADERS);
     if let Some(words) = can.then(|| finished(source)).flatten() {
@@ -939,7 +890,6 @@ fn finished(source: &str) -> Option<Vec<u32>> {
             image_load: Restrict,
             binding_array: Restrict,
         },
-        // All loops here count to a number.
         force_loop_bounding: false,
         ..Default::default()
     };
@@ -1025,7 +975,7 @@ impl Press {
         ASKED[i].get_or_init(Instant::now);
         std::thread::spawn(move || {
             let device = gpu;
-            let shader = shader(&device, "duskytunes scenes", &book(i));
+            let shader = shader(&device, "duskytunes scenes", book(i));
             let made = printing(&device, &all, &shader, "fs", format);
             let _ = slot.set(made);
             READY[i].get_or_init(Instant::now);
@@ -1034,10 +984,8 @@ impl Press {
 }
 
 impl Press {
-    /// Writes the numbers of one picture and says where they are.
     fn note(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, f: &[f32; FLOATS]) -> u32 {
         if self.used == self.room {
-            // Copies of this frame may already point into the old one.
             queue.write_buffer(&self.buffer, 0, &self.written);
             self.room *= 2;
             let size = self.step * self.room as u64;
@@ -1084,8 +1032,6 @@ impl Press {
         })
     }
 
-    /// Makes a copy of a large picture that looks the same as in the last frame, or takes the one
-    /// there is. 0 if it has to be drawn itself.
     fn keep(
         &mut self,
         sheet: &Sheet,
@@ -1097,7 +1043,6 @@ impl Press {
             return 0;
         }
         let half = if sheet.store == Store::Whole { 1.0 } else { 0.5 };
-        // Measured from the whole pixel before, also above the upper edge.
         let part = |at: f32| at - at.floor();
         let long = |at: f32, wide: f32| ((part(at) + wide) * half).ceil() as u32;
         let size = (long(f[0], f[2]), long(f[1], f[3]));
@@ -1245,7 +1190,7 @@ impl Pipeline for Press {
         if !self.written.is_empty() {
             queue.write_buffer(&self.buffer, 0, &self.written);
         }
-        self.copying.take().map(|all| all.finish())
+        self.copying.take().map(iced::wgpu::CommandEncoder::finish)
     }
     fn trim(&mut self) {
         self.used = 0;
@@ -1275,7 +1220,6 @@ impl Primitive for Sheet {
         let mut f = *self.floats;
         f[..4].copy_from_slice(&[bounds.x * k, bounds.y * k, bounds.width * k, bounds.height * k]);
         if f[115] > 0.5 {
-            // Its numbers count in points, the shader in pixels.
             (f[2], f[3], f[119]) = (self.floats[0] * k, self.floats[1] * k, k);
             for i in [112, 113, 116, 117, 120, 121] {
                 f[i] /= k;
@@ -1290,7 +1234,6 @@ impl Primitive for Sheet {
         }
         let kept = press.keep(self, device, queue, &f);
         if kept != 0 {
-            // The copy does not need the time, but how it is stored.
             f[6] = match self.store {
                 Store::Whole => 1.0,
                 Store::Half => 0.5,
@@ -1328,7 +1271,6 @@ mod tests {
     #[test]
     fn every_picture_has_its_place_in_the_shader() {
         let text = include_str!("scenes/first.wgsl");
-        // The signs have a book of their own.
         for k in (0..Kind::Heart as u8).filter(|k| *k != Kind::Sign as u8) {
             assert!(text.contains(&format!("case {k}:")), "{k}");
         }
@@ -1362,7 +1304,6 @@ mod tests {
         let mut f = [0.25f32; FLOATS];
         f[4] = 6.5;
         let one = sheet(&f).name(&f);
-        // Later, with other music, half faded and somewhere else on the screen.
         (f[6], f[50], f[4], f[0]) = (9.0, 1.0, 6.2, 40.25);
         assert_eq!(sheet(&f).name(&f), one);
         for i in [2, 3, 5, 7, 8, 16, 47] {

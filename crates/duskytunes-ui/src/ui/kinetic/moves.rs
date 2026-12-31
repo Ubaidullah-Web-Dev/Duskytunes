@@ -1,6 +1,3 @@
-//! Where the next line stands, seen from the one before. The camera flies there, so this is what
-//! decides how it moves.
-
 use super::space::{v3, Stand, Turn};
 use iced::Size;
 
@@ -11,38 +8,27 @@ pub enum Move {
     Up,
     Slant,
     Climb,
-    /// Very far to the side, so everything smears.
     Whip,
-    /// Through the line and on to one far behind it.
     Through,
-    /// Backwards, until the next line comes in from behind the camera.
     Behind,
-    /// To the next wall of the room we stand in.
     RoomR,
     RoomL,
     Floor,
     Ceiling,
-    /// Around the corner of a large block.
     CubeR,
     CubeL,
-    /// Over the edge of a drum.
     DrumUp,
     DrumDown,
-    /// To the back of the page.
     Flip,
     Quarter,
     QuarterBack,
     BankR,
     BankL,
-    /// Along a wide curve.
     BendR,
     BendL,
-    /// Around and into the depth.
     Helix,
     Spiral,
-    /// Into something tiny, and out again the next time.
     Dive,
-    /// The short ones, for lines that follow each other at once.
     Below,
     Above,
     Beside,
@@ -52,7 +38,6 @@ pub enum Move {
 }
 
 impl Move {
-    /// How much the camera moves back on the way, to show where it goes.
     pub fn hop(self) -> f32 {
         use Move::*;
         match self {
@@ -63,7 +48,6 @@ impl Move {
             _ => 0.22,
         }
     }
-    /// `far`: how far away the camera stands. `size`: how large the line before is.
     pub fn from(self, was: Stand, room: Size, far: f32) -> Stand {
         use Move::*;
         let (w, h) = (room.width, room.height);
@@ -106,7 +90,6 @@ impl Move {
             Dive => was.size / 0.34,
             _ => was.size,
         };
-        // Out of the small one the way is as long as the large one needs.
         let step = v3(x, y, z) * size.max(was.size);
         let turn = Turn::of(tip.to_radians(), swing.to_radians(), roll.to_radians());
         Stand::new(was.at + was.turn.turns(step), was.turn.then(turn), size)
@@ -126,14 +109,11 @@ mod tests {
         use Move::*;
         for m in [Right, RoomR, RoomL, Floor, Ceiling, CubeR, CubeL, DrumUp, DrumDown, Flip] {
             let s = m.from(HERE, ROOM, 1400.0);
-            // The camera stands on the side the letters are read from.
             let eye = s.at + s.turn.turns(v3(0.0, 0.0, -1400.0));
             let (at, was) = (s.at - eye, HERE.at - eye);
             assert!(at.dot(s.turn.turns(v3(0.0, 0.0, 1.0))) > 0.0, "{m:?}");
-            // From the inside of a room the wall before is beside us, from outside it is behind.
             assert!(was.long() > 300.0, "{m:?}");
         }
-        // The walls of a room meet, and so do the sides of a block.
         for (m, side) in [(RoomR, -750.0), (CubeR, -750.0)] {
             let s = m.from(HERE, ROOM, 1400.0);
             let corner = s.place(v3(side, 0.0, 0.0));

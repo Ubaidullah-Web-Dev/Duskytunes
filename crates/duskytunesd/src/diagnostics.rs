@@ -1,14 +1,3 @@
-//! Diagnostics: one rolling record of everything that went wrong, for both halves of the app.
-//!
-//! Every `warn`/`error` the daemon logs (tracing), every RPC that answered an error (the server
-//! records it at the one chokepoint all responses pass), every panic (the hook below), and every
-//! failure the *client* saw (the `log_client_error` RPC — including failures the client buffers
-//! locally while the daemon is down) land in one ring buffer and one rotating log file under
-//! `$XDG_DATA_HOME/dev.dusky.duskytunes/logs/`. The Settings ▸ Diagnostics page reads them back
-//! through `get_logs`, so "some users can't play anything" becomes a list of lines instead of a
-//! guess. The file survives restarts (that is the point: a crash loop still leaves evidence);
-//! the ring is per-process and always available even if the disk is the thing that is broken.
-
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,19 +12,12 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::Layer;
 
-/// Ring-buffer cap. Two thousand lines is far more than anyone reads at once but small enough to
-/// snapshot into every `get_logs` without thinking.
 const RING_MAX: usize = 2000;
-/// Rotate the log file at 2 MiB, keeping one previous generation (≈4 MiB worst case).
 const FILE_MAX_BYTES: u64 = 2 * 1024 * 1024;
 const FILE_NAME: &str = "duskytunesd.log";
 const ROTATED_NAME: &str = "duskytunesd.log.1";
-/// Bound one logged message so a pathological error (a giant upstream body) cannot poison the
-/// ring or the file.
 const MESSAGE_MAX_CHARS: usize = 2000;
 
-/// Addresses without what follows the `?`: that can hold tokens and what was listened to, and logs
-/// are pasted into chats for help.
 pub fn without_queries(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -57,7 +39,6 @@ pub fn without_queries(s: &str) -> String {
     out + rest
 }
 
-/// The terminal, with addresses cut the same way.
 pub struct Terminal;
 impl std::io::Write for Terminal {
     fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
@@ -110,7 +91,6 @@ struct Shared {
     warnings: u64,
 }
 
-/// The rolling record. Cheap to clone an `Arc` of; installed once at startup.
 pub struct Diagnostics {
     shared: Mutex<Shared>,
 }
@@ -118,10 +98,6 @@ pub struct Diagnostics {
 static GLOBAL: OnceLock<std::sync::Arc<Diagnostics>> = OnceLock::new();
 
 impl Diagnostics {
-    /// Open (or create) the log file under `logs_dir`, install this as the global recorder,
-    /// and seed the ring from the tail of the existing file. A daemon that died (or was
-    /// upgraded) leaves its evidence behind: the first `get_logs` after a crash already shows
-    /// what the previous process recorded, without the client having to read files.
     pub fn install(logs_dir: &Path) -> std::sync::Arc<Diagnostics> {
         let _ = std::fs::create_dir_all(logs_dir);
         let path = logs_dir.join(FILE_NAME);
@@ -162,8 +138,6 @@ impl Diagnostics {
         shared.entries.push_back(entry);
     }
 
-    /// Filtered, newest-first snapshot for the client. `level`: "all" | "warn" | "error";
-    /// `source`: "all" | "daemon" | "client"; `query`: case-insensitive substring.
     pub fn snapshot(&self, level: &str, source: &str, query: &str, limit: usize) -> Value {
         let shared = self.shared.lock();
         let needle = query.to_lowercase();
@@ -199,8 +173,6 @@ impl Diagnostics {
         })
     }
 
-    /// Everything currently in the ring, oldest-first, as log-file lines (what `open_logs_folder`
-    /// complements: the file may be older than the ring after a rotation).
     pub fn path(&self) -> PathBuf {
         self.shared.lock().path.clone()
     }
@@ -217,22 +189,16 @@ impl Shared {
                 self.bytes_written = 0;
             }
         }
-        match std::fs::OpenOptions::new().create(true).append(true).open(&self.path) {
-            Ok(mut file) => {
-                if file.write_all(line.as_bytes()).is_ok() {
-                    let _ = file.flush();
-                    self.bytes_written += line.len() as u64;
-                }
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)
+        {
+            if file.write_all(line.as_bytes()).is_ok() {
+                let _ = file.flush();
+                self.bytes_written += line.len() as u64;
             }
-            // The disk being unwritable is exactly the kind of failure worth keeping in the
-            // ring; drop the file half silently and carry on serving from memory.
-            Err(_) => {}
         }
     }
 }
 
-/// A tracing layer that feeds warn+ events into the diagnostics ring and file. Installed
-/// alongside the stderr formatter so `journalctl` keeps working unchanged.
 pub struct CaptureLayer;
 
 impl<S: Subscriber> Layer<S> for CaptureLayer {
@@ -282,9 +248,6 @@ impl Visit for MessageVisitor {
     }
 }
 
-/// The global entry point: everything (tracing layer, server chokepoint, panic hook, client RPC)
-/// records through here. Before `install` runs there is nowhere to record; those early failures
-/// still reach stderr via the formatter.
 pub fn record(level: &'static str, source: &'static str, target: &str, message: &str) {
     if let Some(di) = GLOBAL.get() {
         di.record(level, source, target, message);
@@ -304,8 +267,6 @@ pub fn logs_path() -> Option<PathBuf> {
     GLOBAL.get().map(|di| di.path())
 }
 
-/// Reveal the log folder in the user's file manager. The Settings page offers this beside the
-/// viewer so "send me the logs" is a click, not a path hunt.
 pub fn open_logs_folder() -> Result<(), String> {
     let path = logs_path().ok_or("Logging is not initialised yet.")?;
     let dir = path.parent().ok_or("The log file has no folder.")?;
@@ -324,8 +285,6 @@ pub fn open_logs_folder() -> Result<(), String> {
     Ok(())
 }
 
-/// Route panics into the log before the default hook prints them. A daemon that dies on launch
-/// (the worst support case) leaves the panic line in the file for the next session's UI to show.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -336,7 +295,7 @@ pub fn install_panic_hook() {
         let payload = info
             .payload()
             .downcast_ref::<&str>()
-            .map(|s| s.to_string())
+            .map(ToString::to_string)
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic payload".into());
         record("error", "daemon", &format!("panic at {location}"), &payload);
@@ -357,7 +316,6 @@ fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64
 }
 
-/// `2026-09-24T19:12:03Z` from Unix millis (civil-from-days; no chrono for one formatter).
 fn format_utc(ts_ms: i64) -> String {
     let secs = ts_ms.div_euclid(1000);
     let millis = ts_ms.rem_euclid(1000);
@@ -385,9 +343,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// The last `max` lines of the log file, in file order (oldest first). A missing or
-/// unreadable file seeds nothing (the ring simply starts empty); a line that does not parse
-/// is skipped, never fatal — the file is evidence, not a contract.
 fn read_tail(path: &Path, max: usize) -> Vec<Entry> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     let mut out: Vec<Entry> = text.lines().rev().filter_map(parse_line).collect();
@@ -398,7 +353,6 @@ fn read_tail(path: &Path, max: usize) -> Vec<Entry> {
     out
 }
 
-/// `2026-09-24T19:12:03.456Z [ERROR] daemon rpc:play: message…` back into an entry.
 fn parse_line(line: &str) -> Option<Entry> {
     let (stamp, rest) = line.split_once(" [")?;
     let ts_ms = parse_utc(stamp)?;
@@ -419,9 +373,7 @@ fn parse_line(line: &str) -> Option<Entry> {
     Some(Entry { ts_ms, level, source, target: target.to_owned(), message: message.to_owned() })
 }
 
-/// The inverse of [`format_utc`] (same civil algorithm, reversed).
 fn parse_utc(stamp: &str) -> Option<i64> {
-    // YYYY-MM-DDThh:mm:ss.mmmZ
     if stamp.len() != 24 {
         return None;
     }
@@ -497,7 +449,6 @@ mod tests {
         assert_eq!(all["total"], 4);
         assert_eq!(all["errors"], 2);
         assert_eq!(all["warnings"], 1);
-        // newest first
         assert_eq!(all["entries"][0]["source"], "client");
 
         let errors = di.snapshot("error", "all", "", 100);
@@ -517,17 +468,14 @@ mod tests {
             di.record("error", "daemon", "rpc:play", "bot-gated stream");
             di.record("warn", "client", "daemon", "connection lost");
         }
-        // A fresh install over the same file re-seeds the ring (the crash-restart case).
         let di = Diagnostics::install(&dir.0);
         let snap = di.snapshot("all", "all", "", 100);
         assert_eq!(snap["total"], 2, "both previous entries survived the restart");
         assert_eq!(snap["errors"], 1);
         assert_eq!(snap["warnings"], 1);
-        // snapshot is newest-first: the warn came second.
         assert_eq!(snap["entries"][0]["target"], "daemon");
         assert_eq!(snap["entries"][0]["message"], "connection lost");
         assert_eq!(snap["entries"][1]["message"], "bot-gated stream");
-        // Unparsable lines are skipped rather than poisoning the seed.
         std::fs::write(
             dir.0.join(FILE_NAME),
             b"garbage line\n2026-09-24T19:12:03.456Z [ERROR] daemon x: hello\n",
@@ -549,13 +497,11 @@ mod tests {
         let log = dir.0.join(FILE_NAME);
         let text = std::fs::read_to_string(&log).unwrap();
         assert_eq!(text.lines().count(), 20);
-        // Each line leads with the UTC timestamp: `YYYY-MM-DDThh:mm:ss.mmmZ [LEVEL] …`.
         assert!(
             text.lines().all(|l| l.as_bytes()[4] == b'-' && l.contains("Z [ERROR]")),
             "timestamps are UTC ISO-like"
         );
 
-        // Force a rotation by claiming the file is at the cap.
         {
             let mut shared = di.shared.lock();
             shared.bytes_written = FILE_MAX_BYTES;
@@ -581,7 +527,6 @@ mod tests {
 
     #[test]
     fn utc_formatting_matches_known_instants() {
-        // 2000-01-01T00:00:00Z = 946_684_800 s; the others check hour/day rollover.
         assert_eq!(format_utc(946_684_800_000), "2000-01-01T00:00:00.000Z");
         assert_eq!(format_utc(1_709_635_200_123), "2024-03-05T10:40:00.123Z");
         assert_eq!(format_utc(1_709_268_800_000), "2024-03-01T04:53:20.000Z");

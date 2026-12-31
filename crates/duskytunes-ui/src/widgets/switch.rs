@@ -1,5 +1,3 @@
-//! The on/off switch. Each interface draws its own.
-
 use super::fade::Fade;
 use crate::face::{self, Face};
 use crate::theme::{alpha, mix};
@@ -66,7 +64,6 @@ struct State {
     pressed: bool,
 }
 
-/// `k`: how far it is on. `hot`: how far the pointer has lit it.
 fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32, f32, bool)) {
     let mut quad = |x: f32, y: f32, w: f32, h: f32, ground: Color, border: Border| {
         let bounds = Rectangle { x: b.x + x, y: b.y + y, width: w, height: h };
@@ -76,14 +73,12 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
         |color: Color, width: f32, radius: f32| Border { color, width, radius: radius.into() };
     let bare = |radius: f32| edge(Color::TRANSPARENT, 0.0, radius);
     let (w, h) = (b.width, b.height);
-    // 1 in the middle of the way, 0 at both ends.
     let mid = 1.0 - (2.0 * k - 1.0).powi(2);
     let at = |from: f32, to: f32| from + (to - from) * k;
     match f {
         Face::Lithic => {
             let line = mix(mix(c.line, c.accent, k), c.accent, hot * 0.5);
             quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 1.0, -8.0));
-            // The groove the stone slides in.
             let groove = mix(c.line, alpha(c.on_accent, 0.35), k);
             quad(10.0, h / 2.0 - 1.0, w - 20.0, 2.0, groove, bare(0.0));
             let (kw, kh) = (18.0 + 9.0 * mid, 18.0 - 4.0 * mid);
@@ -118,7 +113,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             quad(x - 1.0, 4.0, kw + 2.0, kh + 1.0, shade, bare(kh / 2.0));
             let knob = mix(Color::WHITE, c.on_accent, k);
             quad(x, 3.0, kw, kh, knob, bare(kh / 2.0));
-            // The light on its upper edge.
             quad(x + 6.0, 5.0, kw - 12.0, 5.0, alpha(Color::WHITE, 0.35), bare(2.5));
         }
         Face::Magazine => {
@@ -128,7 +122,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             quad(x, 3.0, kw, h - 6.0, mix(alpha(c.ink, 0.55 + 0.2 * hot), c.accent, k), bare(0.0));
         }
         Face::Arcade => {
-            // It moves in steps of one big pixel.
             let step = |v: f32| (v / 4.0).round() * 4.0;
             quad(4.0, 0.0, w - 8.0, h, c.ink, bare(0.0));
             quad(0.0, 4.0, w, h - 8.0, c.ink, bare(0.0));
@@ -150,7 +143,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             quad(x + down, (h - kh) / 2.0 + down, kw, kh, knob, edge(c.ink, 3.0, kh / 2.0));
         }
         Face::Ink => {
-            // One stroke of the brush, heavier at its start, and a seal that is pressed on it.
             let stroke = alpha(c.ink, 0.28 + 0.12 * hot);
             quad(2.0, h / 2.0 - 3.0, w * 0.6, 6.0, stroke, bare(3.0));
             quad(w * 0.3, h / 2.0 - 1.5, w * 0.7 - 2.0, 3.0, stroke, bare(1.5));
@@ -162,7 +154,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             quad(x + 7.0, h / 2.0 - 3.0, d - 14.0, 6.0, alpha(c.paper, k), bare(1.0));
         }
         Face::Cosmos => {
-            // The moon on its orbit: a thin crescent at one end, full at the other.
             let line = alpha(mix(c.ink, c.accent, k), 0.45 + 0.25 * hot);
             quad(0.0, 0.0, w, h, alpha(c.accent, 0.16 * k), edge(line, 1.2, h / 2.0));
             let d = 20.0 + 2.0 * hot;
@@ -170,7 +161,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let y = (h - d) / 2.0;
             let lit = mix(alpha(c.ink, 0.8), c.accent, k);
             quad(x, y, d, d, lit, bare(d / 2.0));
-            // The shadow slides off it and shrinks away behind.
             let s = d * (0.94 - 0.94 * k);
             if s > 0.5 {
                 quad(x + d * 0.04, y + (d - s) / 2.0, s * 0.92, s, c.paper, bare(s / 2.0));
@@ -188,7 +178,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             }
         }
         Face::Scrapbook => {
-            // A box drawn by pen. It is coloured in, and what slides in it is ticked.
             use super::scene::{scene, Kind};
             let all = Rectangle { x: b.x, y: b.y, width: w, height: h };
             let fill = Rectangle { x: b.x + 4.0, y: b.y + 6.0, width: w - 8.0, height: h - 12.0 };
@@ -218,7 +207,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             }
         }
         Face::Deco => {
-            // A diamond that slides through a frame and is gilded on its way.
             use super::scene::{scene, Kind};
             let gold = mix(alpha(c.ink, 0.6), c.accent, k);
             let cut = crate::face::steps(5.0);
@@ -234,7 +222,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 scene(Kind::Gem, &[10.5 + hot, 0.0, 0.26], &[gold]).paint(r, area);
             });
         }
-        // A snap hook whose sleeve is screwed shut.
         Face::Summit => {
             use super::scene::{scene, Kind};
             let g = crate::face::alp(c.paper, c.ink, c.accent);
@@ -249,7 +236,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             ];
             scene(Kind::Link, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
-        // A pedal that goes down.
         Face::Piano => {
             use super::scene::{scene, Kind};
             let g = crate::face::grand(c.paper, c.ink, c.accent);
@@ -263,14 +249,12 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             ];
             scene(Kind::Pedal, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
-        // One flap falls over its hinge: a dash, or a tick.
         Face::Departures => {
             use super::scene::{scene, Kind};
             let g = crate::face::airport(c.paper, c.ink, c.accent);
             let inks = [g.upper, g.sign, g.letter, g.on_sign, g.gap, alpha(Color::BLACK, 0.5)];
             scene(Kind::Flap, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
-        // A small pool that is filled, and a ball that rolls through it.
         Face::Pool => {
             use super::scene::{scene, Kind};
             let g = crate::face::basin(c.paper, c.ink, c.accent);
@@ -279,7 +263,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let inks = [g.water, g.light, line, dry, g.red, g.white, alpha(Color::BLACK, 0.34)];
             scene(Kind::Paddling, &[k, hot, f32::from(held)], &inks).paint(r, b);
         }
-        // A lamp runs along its track and goes on.
         Face::Gallery => {
             use super::scene::{scene, Kind};
             let p = [k, hot, f32::from(held)];
@@ -287,7 +270,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let inks = [alpha(c.ink, 0.85), alpha(c.ink, 0.5), Color::WHITE, on, c.on_accent];
             scene(Kind::Dimmer, &p, &inks).paint(r, b);
         }
-        // The drop runs over to the other side.
         Face::Mercury => {
             use super::scene::{scene, Kind};
             let [dark, bright] = crate::face::metal(c.accent);
@@ -295,19 +277,16 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let inks = [dark, bright, alpha(c.ink, 0.5), c.accent];
             scene(Kind::Joins, &p, &inks).paint(r, b);
         }
-        // The dots gather on the side it is pushed away from.
         Face::Dither => {
             use super::scene::{scene, Kind};
             let p = [k, hot, f32::from(held)];
             scene(Kind::Toggle, &p, &[c.ink, c.accent, c.paper]).paint(r, b);
         }
-        // The sign for a switch on a circuit diagram: a lever that closes the line.
         Face::Blueprint => {
             use super::scene::{scene, Kind};
             let p = [k, hot, f32::from(held)];
             scene(Kind::Contact, &p, &[c.ink, c.accent, c.paper]).paint(r, b);
         }
-        // A card that is turned over on its way, with a heart on its face.
         Face::Cards => {
             use super::scene::{scene, Kind};
             let line = mix(alpha(c.ink, 0.36 + 0.3 * hot), c.accent, k);
@@ -331,7 +310,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                 });
             }
         }
-        // A plate races over the line to the other side.
         Face::Prix => {
             use super::scene::{scene, Kind};
             const LEAN: f32 = 7.0;
@@ -344,7 +322,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             };
             let none = Color::TRANSPARENT;
             let all = area(0.0, 0.0, w, h);
-            // The flag lies where the plate stood.
             let dark = [c.tint, none, alpha(c.ink, 0.8), alpha(c.paper, 0.9)];
             scene(Kind::Slant, &[LEAN, 14.0, 0.0, 0.0, 7.0], &dark).paint(r, all);
             let gone = k.max(0.001);
@@ -356,7 +333,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let knob = mix(c.ink, c.on_accent, k);
             scene(Kind::Slant, &[LEAN * 0.8], &[knob]).paint(r, area(x, 3.5, wide, h - 7.0));
         }
-        // A small dial that rolls to the other side, so its hand turns with it.
         Face::Chrono => {
             let line = mix(alpha(c.ink, 0.36 + 0.3 * hot), c.accent, k);
             quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 1.2, h / 2.0));
@@ -371,7 +347,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let rim = mix(mix(c.ink, c.paper, 0.3), c.on_accent, k);
             let face = mix(c.paper, c.on_accent, k);
             quad(x, y, d, d, face, edge(rim, 2.0, d / 2.0));
-            // Its middle lies a little below that of the picture.
             let size = 25.0;
             let hand = Rectangle {
                 x: b.x + x + (d - size) / 2.0,
@@ -388,7 +363,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
                     .paint(r, hand);
             });
         }
-        // One picture on a strip of film is pushed along.
         Face::Cinema => {
             let line = mix(alpha(c.ink, 0.3 + 0.3 * hot), c.accent, k);
             quad(0.0, 0.0, w, h, mix(c.tint, c.accent, k), edge(line, 1.0, 3.0));
@@ -402,7 +376,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             let x = at(3.0, w - 3.0 - kw);
             let knob = mix(c.ink, c.on_accent, k);
             quad(x, 7.5, kw, h - 15.0, knob, bare(1.5));
-            // The horizon of a landscape, with its sun up when it is on.
             let sun = 5.0;
             let y = h / 2.0 + 3.0 - 5.0 * k;
             quad(
@@ -416,7 +389,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             quad(x + 3.0, h - 11.0, kw - 6.0, 1.4, mix(c.paper, c.accent, k), bare(0.0));
         }
         Face::Desktop => {
-            // A block that is pushed along a well. The part behind it lights up.
             use crate::face::{RAISED, SUNK};
             let well = mix(c.paper, c.ink, 0.16);
             quad(0.0, 0.0, w, h, well, edge(c.ink, 1.0, SUNK));
@@ -431,7 +403,6 @@ fn paint(r: &mut Renderer, b: Rectangle, f: Face, c: Inks, (k, hot, held): (f32,
             }
         }
         Face::Metro => {
-            // A short line with two stations, and one carriage that goes between them.
             let y = h - 9.0;
             quad(6.0, y - 3.0, w - 12.0, 6.0, alpha(c.ink, 0.3), bare(3.0));
             quad(6.0, y - 3.0, (w - 12.0) * k, 6.0, c.accent, bare(3.0));

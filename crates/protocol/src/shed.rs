@@ -1,9 +1,3 @@
-//! Gives memory back to the system once the program is done with it. Used by the daemon and the
-//! window. Starting up runs a lot of code only once, and all of it would stay in memory. libmpv
-//! alone loads two hundred libraries, and music needs only a few of them.
-
-/// Releases program code and constants. They are unchanged copies of files, so the system reads
-/// them again when needed.
 pub fn code() {
     each(|segment, start, len| {
         if segment.p_flags & libc::PF_W == 0 {
@@ -13,8 +7,6 @@ pub fn code() {
     });
 }
 
-/// Moves the libraries' data to swap, which is compressed memory on most desktops. Nothing is lost,
-/// and without swap nothing happens.
 pub fn libraries() {
     each(|segment, start, len| {
         if segment.p_flags & libc::PF_W != 0 {
@@ -24,8 +16,6 @@ pub fn libraries() {
     });
 }
 
-/// Goes through every loaded part of this program and its libraries. None can come or go meanwhile,
-/// because the loader is locked from the first look to the last call.
 fn each(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize)) {
     let mut done = false;
     parts(|_, _, _| {
@@ -46,7 +36,6 @@ fn each(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize)) {
     });
 }
 
-/// `f` says whether to go on.
 fn parts(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize) -> bool) {
     type Each<'a> = &'a mut dyn FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize) -> bool;
     unsafe extern "C" fn one(
@@ -78,7 +67,6 @@ fn parts(mut f: impl FnMut(&libc::Elf64_Phdr, *mut libc::c_void, usize) -> bool)
     unsafe { libc::dl_iterate_phdr(Some(one), (&raw mut f).cast()) };
 }
 
-/// Hands freed memory back to the system instead of keeping it for later.
 pub fn heap() {
     #[cfg(target_env = "gnu")]
     // SAFETY: only releases memory that is free; it has no preconditions.
@@ -87,20 +75,14 @@ pub fn heap() {
     }
 }
 
-/// Looks at how much memory the program has, and gives back what it does not need as soon as there is
-/// more than usual.
 #[derive(Default)]
 pub struct Watch {
-    /// The least there was lately, of its own and of the files it runs from.
     least: (usize, usize),
-    /// How many looks ago it grew.
     since: u32,
 }
 
 impl Watch {
-    /// How often to call [`Self::look`].
     pub const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
-    /// So much more is given back at once, of its own and of the files.
     const MUCH: (usize, usize) = (3 << 20, 5 << 20);
 
     pub fn look(&mut self) {
@@ -108,8 +90,6 @@ impl Watch {
         let grown = now.0 > self.least.0 + Self::MUCH.0 || now.1 > self.least.1 + Self::MUCH.1;
         self.since = if grown { 0 } else { self.since + 1 };
         self.least = (self.least.0.min(now.0), self.least.1.min(now.1));
-        // Work goes on for a while after it began, so it cleans up a few times more: after 2, 4, 8
-        // and 16 looks, and then once a minute.
         if grown || self.since.is_power_of_two() && self.since > 1 || self.since % 30 == 29 {
             heap();
             code();
@@ -120,7 +100,6 @@ impl Watch {
     }
 }
 
-/// How many bytes in memory are the program's own, and how many are files it can read again.
 fn held() -> (usize, usize) {
     let text = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
     let mut n = text.split(' ').skip(1).map(|n| n.parse::<usize>().unwrap_or(0) * 4096);

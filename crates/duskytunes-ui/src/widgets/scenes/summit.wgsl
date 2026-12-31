@@ -1,5 +1,3 @@
-// Summit: a mountain in the snow. The song is the way along its ridge, somebody climbs it, and a flag
-// stands on the top. `slope.rs` works out the same mountain in numbers.
 
 const ROUNDS_ITSELF = -1;
 
@@ -30,7 +28,6 @@ fn soft(d: f32, r: f32) -> f32 {
     let k = 1.0 - clamp(d / r, 0.0, 1.0);
     return k * k;
 }
-/// Shadows end before the picture does.
 fn within(at: vec2<f32>, size: vec2<f32>, room: f32) -> f32 {
     let a = min(at, size - at);
     return smoothstep(0.0, max(room * 0.6, 1.0), min(a.x, a.y));
@@ -64,7 +61,6 @@ fn mist(p: vec2<f32>, n: i32) -> f32 {
     }
     return all / sum;
 }
-/// Sharp tops and round valleys, over a surface and along a line.
 fn crag(p: vec2<f32>, n: i32) -> f32 {
     var q = p;
     var all = 0.0;
@@ -92,16 +88,13 @@ fn crags(p: f32, n: i32) -> f32 {
     }
     return all / sum;
 }
-/// A rounded stroke that gets thinner or thicker on its way.
 fn limb(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, ra: f32, rb: f32) -> f32 {
     let e = b - a;
     let t = clamp(dot(p - a, e) / max(dot(e, e), 0.0001), 0.0, 1.0);
     return length(p - a - e * t) - mix(ra, rb, t);
 }
 
-// --- The mountain ----------------------------------------------------------------------------------
 
-/// The ridge without its rocks. `u`: along the way, the top is at 0.8575.
 fn way(u: f32) -> f32 {
     var w = array<vec2<f32>, 12>(
         vec2(0.0, 1.0), vec2(0.1625, 0.946), vec2(0.325, 0.855), vec2(0.475, 0.781), vec2(0.6, 0.653),
@@ -113,8 +106,6 @@ fn way(u: f32) -> f32 {
     }
     return 0.75;
 }
-/// How far down the ridge is at `x`. `m`: where the top is as a part of the width, how far down the top
-/// and the foot are.
 fn slope(x: f32, w: f32, m: vec3<f32>) -> f32 {
     let span = m.z - m.y;
     let f = clamp(484.0 / span, 0.6, 4.0);
@@ -137,7 +128,6 @@ fn range(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let z = size.y / 960.0;
     let g = at / z;
     let high = min((s.p.z - s.p.y) / z / 484.0, 1.0);
-    // How far each range is above this place. What lies behind a nearer one is not worked out.
     var above = vec3(-9.0);
     let least = 3 - i32(s.q.y);
     var first = least;
@@ -177,7 +167,6 @@ fn range(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         }
         let d = above[i];
         if (d < -1.0) { continue; }
-        // Large faces first, and gullies in them that are filled with snow further down.
         let v = vec2(g.x, d);
         let deep = smoothstep(20.0, 330.0, d);
         let own = hi(v, k, 4);
@@ -187,7 +176,6 @@ fn range(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         var m = mix(s.ink[3].rgb, s.ink[2].rgb, l);
         let rock = (1.0 - smoothstep(0.16, 0.34, l)) * (1.0 - smoothstep(0.36, 0.52, own)) * smoothstep(3.0, 9.0, d);
         m = mix(m, s.ink[4].rgb, 0.66 * rock * (1.0 - 0.8 * deep));
-        // Mist lies in the valleys.
         var f = 0.0;
         if (wash > 0.0) {
             f = smoothstep(0.0, 330.0, d);
@@ -199,7 +187,6 @@ fn range(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = mix(c, m, clamp(d * z * s.a.y + 0.5, 0.0, 1.0));
     }
     c = mix(c, s.ink[5].rgb, max(s.p.w, smoothstep(s.q.z, 1.0, at.y / size.y)));
-    // Without this the sky shows steps.
     return vec4(lit(c, (hash(floor(at * 1.7)) - 0.5) * 0.011), s.ink[0].a);
 }
 
@@ -216,14 +203,12 @@ fn air(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let h = hash(cell + 11.0);
         let o = (cell + 0.5 + 0.7 * (vec2(hash(cell + 3.0), hash(cell + 7.0)) - 0.5)) * 34.0;
         if (h > 0.6 && g.y < 440.0 && length(g - o) < 2.0) {
-            // The ranges behind reach up to about here.
             let clear = smoothstep(0.0, 26.0 * z, slope(at.x, size.x, s.p.xyz) - at.y) * (1.0 - smoothstep(300.0, 440.0, g.y));
             let much = (h - 0.6) * 2.5;
             let blink = 0.62 + 0.38 * sin(t * (0.5 + 1.7 * h) + h * 40.0);
             c = over(c, s.ink[2], (1.0 - smoothstep(0.3, 0.9 + 1.0 * much * much, length(g - o))) * clear * blink * (0.35 + 0.65 * much));
         }
     }
-    // Two sheets of mist that pass each other.
     let low = (at.y - s.p.z) / (size.y * 0.2);
     let lies = exp(-low * low * 1.6) * s.q.y;
     if (lies > 0.01) {
@@ -231,7 +216,6 @@ fn air(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let b = mist(vec2(g.x * 0.0051 + 40.0 - t * 0.021, g.y * 0.017), 3);
         c = over(c, s.ink[0], smoothstep(0.36, 0.86, 0.62 * a + 0.38 * b + 0.05) * lies);
     }
-    // Snow blows off the top, further when the bass is loud.
     let q = (at - vec2(size.x * s.p.x, s.p.y)) / z;
     let far = 90.0 + 190.0 * bass() * s.q.z;
     if (q.x > -4.0 && q.x < far && abs(q.y) < 60.0) {
@@ -241,7 +225,6 @@ fn air(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let puffs = mist(vec2(q.x * 0.045 - t * 2.1, y * 0.12), 3);
         c = over(c, s.ink[1], exp(-y * y / (wide * wide)) * smoothstep(0.25, 0.75, puffs) * (1.0 - u) * (1.0 - u) * smoothstep(-4.0, 6.0, q.x) * (0.45 + 0.55 * bass()));
     }
-    // Flakes, the near ones large and quick.
     for (var i = 0; i < 3; i++) {
         let f = f32(i);
         let grid = 74.0 + 58.0 * f;
@@ -258,10 +241,7 @@ fn air(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// --- The song --------------------------------------------------------------------------------------
 
-/// Somebody who climbs, seen from the side. `v`: from the feet up, one step is about 20 long. `step_`:
-/// how far the walk is, `lean`: how steep it is.
 fn climber(v: vec2<f32>, step_: f32, lean: f32, moves: f32) -> vec4<f32> {
     var c = vec4(0.0);
     if (abs(v.x) > 34.0 || v.y < -66.0 || v.y > 22.0) { return c; }
@@ -271,7 +251,6 @@ fn climber(v: vec2<f32>, step_: f32, lean: f32, moves: f32) -> vec4<f32> {
     let dark = s.ink[2];
     let red = s.ink[0];
     let warm = s.ink[3];
-    // A leg stands while the body goes on over it, and is lifted on its way forwards.
     for (var i = 0; i < 2; i++) {
         let a = step_ + PI * f32(i);
         let fore = mix(select(-7.5, 7.5, i == 0), cos(a) * 8.5, moves);
@@ -282,7 +261,6 @@ fn climber(v: vec2<f32>, step_: f32, lean: f32, moves: f32) -> vec4<f32> {
         let boot = limb(v, foot + vec2(-0.8, 0.0), foot + vec2(3.0, -0.4 - lean * 2.0), 1.9, 1.5);
         c = over(c, vec4(lit(dark.rgb, select(0.0, 0.14, i == 1)), 1.0), edge(min(d, boot)));
     }
-    // The pack, the jacket and the arm with its pole.
     let back = limb(v, hip + vec2(-5.6, -4.0), neck + vec2(-7.2, 1.0), 4.4, 3.8);
     c = over(c, warm, edge(back));
     c = over(c, vec4(lit(warm.rgb, -0.3), 1.0), edge(abs(dot(v - neck - vec2(-7.0, 5.6), vec2(0.2, 0.98))) - 0.6) * edge(back + 0.8));
@@ -297,7 +275,6 @@ fn climber(v: vec2<f32>, step_: f32, lean: f32, moves: f32) -> vec4<f32> {
     c = over(c, vec4(lit(red.rgb, -0.24), 1.0), edge(arm - 0.6) * edge(coat));
     c = over(c, red, edge(arm));
     c = over(c, dark, edge(length(v - hand) - 1.7));
-    // The head under its helmet.
     let head = neck + vec2(3.0, -8.6);
     c = over(c, vec4(lit(dark.rgb, 0.1), 1.0), edge(length(v - head) - 4.8));
     let q = turn(v - head, 0.12);
@@ -305,7 +282,6 @@ fn climber(v: vec2<f32>, step_: f32, lean: f32, moves: f32) -> vec4<f32> {
     c = over(c, vec4(lit(warm.rgb, 0.5), 1.0), edge(length(q - vec2(-1.0, -4.0)) - 1.0));
     return c;
 }
-/// A flag on its pole. `v`: from the foot of the pole. `out`: how far it is unrolled.
 fn flag(v: vec2<f32>, t: f32, loud: f32, out: f32) -> vec4<f32> {
     var c = vec4(0.0);
     if (v.x < -8.0 || v.x > 64.0 || v.y > 6.0 || v.y < -76.0) { return c; }
@@ -316,7 +292,6 @@ fn flag(v: vec2<f32>, t: f32, loud: f32, out: f32) -> vec4<f32> {
     let wave = sin(u * 5.4 - t * 5.2) * (2.0 + 5.0 * loud) * u + 2.0 * u * u;
     let up = -59.0 + wave;
     let tall = 27.0 - 3.0 * u;
-    // Its end is cut like a swallow's tail.
     let mid = abs(v.y - up - tall * 0.5) / (tall * 0.5);
     let d = max(max(up - v.y, v.y - up - tall), max(0.6 - v.x, v.x - long + 9.0 * (1.0 - mid)));
     let fold_ = cos(u * 5.4 - t * 5.2) * u;
@@ -344,7 +319,6 @@ fn route(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (snow && off >= 34.0 && off < 9e4) {
         c = s.ink[6];
     } else if (abs(off) < 34.0) {
-        // A rope does not go down into every crack.
         let e = 2.5;
         let y0 = slope(at.x - e, size.x, m);
         let y1 = slope(at.x + e, size.x, m);
@@ -352,14 +326,12 @@ fn route(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let g = (y1 - y0) / (2.0 * e);
         let less = sqrt(1.0 + g * g);
         if (snow) {
-            // The snow it lies on, bright along its edge.
             let deep = at.y - y;
             c = vec4(mix(s.ink[7].rgb, s.ink[6].rgb, smoothstep(0.0, 15.0, deep + 3.0 * g * 2.0)), s.ink[6].a * edge(-deep / less));
         }
         let d = abs(at.y - y + 1.5) / less;
         let big = clamp(k, 0.55, 1.0);
         let ends = max(-at.x, at.x - top_);
-        // Dots ahead, as far apart on the steep part as on the flat one.
         let pitch = 9.5 + 3.0 * big;
         var x = at.x;
         let cell = floor((x - rough) / pitch) + 0.5;
@@ -388,7 +360,6 @@ fn route(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let g = clamp((slope(here + 7.0 * k, size.x, m) - slope(here - 7.0 * k, size.x, m)) / (14.0 * k), -1.5, 1.0);
         let v = (at - vec2(here, y - 0.8)) / k;
         if (s.ink[5].a > 0.0) {
-            // The lamp on the helmet.
             let q = v - vec2(11.0, -47.0);
             let a = abs(atan2(q.y - q.x * 0.12, q.x));
             let l = length(q);
@@ -403,7 +374,6 @@ fn over_it(under: vec4<f32>, c: vec4<f32>) -> vec4<f32> {
     return over(under, vec4(c.rgb, 1.0), c.a);
 }
 
-// --- What stands in the snow -----------------------------------------------------------------------
 
 /// Snow at the foot of a cover and on its upper edge. It falls off when the cover is touched. The cover
 /// lies below this picture, so the middle stays clear. p: room around, touched, how much is there, which
@@ -418,7 +388,6 @@ fn drift(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let out = edge(-d);
     let k = clamp(s.q.x / 200.0, 0.4, 1.7);
     var c = vec4(s.ink[2].rgb, s.ink[2].a * out * within(at, size, s.p.x) * (0.75 * soft(box(v - vec2(4.0, 9.0 + 3.0 * hot) * k, half - 2.0, 3.0), 17.0 * k + 3.0) + 0.4 * soft(d, 3.0)));
-    // The heap it stands in. It is higher on one side, and wider than the cover.
     let x = v.x / half.x;
     let bump = noise(v.x / (26.0 * k) + seed, 2.0) - 0.5;
     let rim = 1.0 - smoothstep(0.94, 1.0 + 0.9 * s.p.x / half.x, abs(x));
@@ -430,20 +399,17 @@ fn drift(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let round_ = max(heap, (abs(v.x) - half.x) * 0.55 + (half.y - v.y) * 0.9 - 1.0);
     let shine = smoothstep(up - 1.0, up + 9.0 * k, v.y);
     c = over(c, vec4(mix(s.ink[0].rgb, s.ink[1].rgb, shine * 0.62), s.ink[0].a), edge(select(heap, round_, abs(v.x) > half.x)) * there);
-    // The cap on top breaks into pieces that fall one after the other.
     let wide = 34.0 * k;
     let i = floor(v.x / wide + seed);
     let own = hash(vec2(i, seed));
     let gone = clamp(hot * 1.5 - 0.5 * own, 0.0, 1.0);
     let cap = (3.6 + 3.4 * noise(v.x / (30.0 * k) + seed * 3.0, 5.0)) * k * there * (1.0 - smoothstep(0.86, 1.0, abs(x)));
-    // A piece that falls is a clump: round at its ends, and it tilts.
     let u = 2.0 * (v.x / wide + seed - i) - 1.0;
     let clump = mix(1.0, sqrt(max(1.0 - u * u, 0.0)), smoothstep(0.0, 0.12, gone));
     let y = v.y + half.y - gone * gone * 46.0 * k + u * gone * (own - 0.5) * 9.0 * k;
     let under = (1.8 * noise(v.x / (11.0 * k) + seed, 9.0) + 2.2 * smoothstep(0.0, 0.2, gone)) * k;
     let lies = max(max(-y - cap * clump, y - under * clump), max(abs(v.x) - half.x + 1.0, 0.4 - clump * 3.0));
     c = over(c, vec4(mix(s.ink[0].rgb, s.ink[1].rgb, smoothstep(-cap, 1.5, y) * 0.5), s.ink[0].a), edge(lies) * (1.0 - smoothstep(0.35, 1.0, gone)));
-    // What is left of it in the air.
     let puff = sin(PI * clamp(hot, 0.0, 1.0));
     if (puff > 0.02 && v.y < 0.0) {
         let p = v / (15.0 * k) - vec2(0.0, 3.0 * hot);
@@ -456,11 +422,9 @@ fn drift(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-/// How high the land is on a map, for the lines on it.
 fn land(p: vec2<f32>, seed: f32) -> f32 {
     return mist(p + vec2(seed * 17.0, seed * 5.0), 3);
 }
-/// Lines of the same height. `n`: how many there are.
 fn lines(p: vec2<f32>, seed: f32, n: f32, px: f32) -> f32 {
     let h = land(p, seed) * n;
     let e = 0.02;
@@ -483,7 +447,6 @@ fn fold(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let seed = s.ink[4].x;
     let d = box(v, half, 1.5);
     var c = vec4(s.ink[2].rgb, s.ink[2].a * out * within(at, size, s.p.x) * soft(box(v - vec2(2.0, 6.0 + 4.0 * hot), half - 2.0, 2.0) + 2.0, 12.0 + 8.0 * hot));
-    // Two more leaves of it are folded behind, and open to the right.
     for (var i = 2; i > 0; i--) {
         let k = f32(i) * (1.8 + 6.4 * hot);
         let leaf = max(box(v - vec2(k, f32(i) * 0.8), half - vec2(0.0, 0.8 * f32(i)), 1.0), -d);
@@ -493,7 +456,6 @@ fn fold(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         c = over(c, vec4(w, 1.0), edge(leaf) * out);
     }
     var w = lit(s.ink[0].rgb, (hash(floor(at)) - 0.5) * 0.014);
-    // The folds: one side of each lies in the light.
     let part = s.q.x / 3.0 + 0.01;
     let f = (corner.x - e) - round((corner.x - e) / part) * part;
     let strip = corner.y - e * 1.0 - s.q.y;
@@ -502,7 +464,6 @@ fn fold(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     if (strip > 0.0 && s.q.w > 8.0) {
         let p = vec2(corner.x, strip) / 46.0;
         c = over(c, s.ink[1], lines(p, seed, 10.0, 46.0) * edge(d + 1.0));
-        // The way on it is walked when it is touched.
         let u = (corner.x - e) / s.q.x;
         let mid = strip - s.q.w * (0.52 - 0.3 * (u - 0.5) + 0.13 * sin(u * 9.0 + seed * 20.0));
         let slow = abs(-0.3 + 1.17 * cos(u * 9.0 + seed * 20.0)) * s.q.w / s.q.x;
@@ -532,7 +493,6 @@ fn patched(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let out = edge(r - thick - l);
     var c = vec4(s.ink[1].rgb, s.ink[1].a * out * within(at, size, 0.5 * size.x - r) * soft(length(v - vec2(1.5, 5.0 + 3.0 * hot)) - r + 2.0, 12.0 + 5.0 * hot));
     let a = atan2(v.y, v.x);
-    // Every stitch goes over the edge at a slant, and they move on when it is touched.
     let n = round(r * 1.75);
     let x = (l - r + thick * 0.5) / (thick * 0.5);
     let u = a / (2.0 * PI) * n + x * 0.34 + hot * 3.0;
@@ -542,7 +502,6 @@ fn patched(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let shine = cos(f * PI);
     var w = lit(s.ink[0].rgb, 0.2 * shine * (1.0 - x * x) - 0.26 * (1.0 - shine) - 0.12 * x * x + 0.08 * (own - 0.5));
     c = over(c, vec4(w, 1.0), edge(abs(l - r + thick * 0.5) - ragged));
-    // A second seam inside, in dashes.
     let seam = max(abs(l - r + thick + 1.6) - 0.7, (abs(fract(a / (2.0 * PI) * n * 0.34 - hot) - 0.5) - 0.32) * 8.0);
     return over(c, s.ink[2], edge(seam));
 }
@@ -555,7 +514,6 @@ fn post(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let half = size * 0.5 - room;
     let x = room + s.q.z;
     var c = vec4(0.0);
-    // The post, round and with its grain.
     let there = eased(s.p.z * 2.0);
     let up = select(room - 7.0, 0.0, s.q.x > 0.5);
     let low = select(size.y - room + 9.0, size.y, s.q.y > 0.5);
@@ -567,7 +525,6 @@ fn post(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
         let q = at - vec2(x, up);
         c = over(c, s.ink[5], edge(max(length(q * vec2(0.62, 1.0)) - 4.4, q.y - 0.6)) * there);
     }
-    // The board swings on it, and settles.
     let k = eased(s.p.z * 1.5 - 0.3);
     let tilt = (s.p.w - 0.5) * 0.028 + (1.0 - k) * 0.5 * cos(s.p.z * 11.0) + 0.012 * sin(hot * PI * 2.0);
     var v = turn(at - vec2(x, size.y * 0.5), tilt) + vec2(x - size.x * 0.5, 0.0);
@@ -581,23 +538,19 @@ fn post(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     c = over(c, s.ink[2], soft(e2, 9.0) * k * within(at, size, s.p.x));
     let vein = noise(v.y * 0.9 + 2.0 * noise(v.x * 0.02, s.p.w * 31.0), 4.0 + s.p.w * 9.0) - 0.5;
     c = over(c, vec4(lit(s.ink[0].rgb, 0.05 * vein - 0.05 * (v.y / half.y)), 1.0), edge(d) * k);
-    // Red, white, red: that is how a way in the mountains is marked. Only its tip.
     let mark = max(d, half.x - 27.0 - 10.0 * hot - v.x - tip * abs(v.y) / half.y * -1.0);
     c = over(c, vec4(s.ink[4].rgb, 1.0), edge(mark) * k);
     c = over(c, s.ink[1], edge(abs(d + 1.1) - 0.55) * k);
-    // Two bolts.
     for (var i = 0; i < 2; i++) {
         let b = length(v - vec2(x - size.x * 0.5, (f32(i) * 2.0 - 1.0) * half.y * 0.5));
         c = over(c, vec4(lit(s.ink[0].rgb, -0.45), 1.0), edge(b - 1.7) * k);
         c = over(c, vec4(1.0, 1.0, 1.0, 0.6), edge(b - 0.6) * k);
     }
-    // Snow lies on its upper edge.
     let high = (2.2 + 2.8 * noise(v.x / 24.0 + s.p.w * 30.0, 6.0)) * (1.0 - smoothstep(half.x - 34.0, half.x - 18.0, abs(v.x + 6.0))) * (1.0 - hot);
     c = over(c, s.ink[5], edge(max(-half.y - high - v.y, v.y + half.y - 1.0)) * step(0.4, high) * k);
     return c;
 }
 
-// --- What is touched -------------------------------------------------------------------------------
 
 /// Steps in the snow below a row, from the side where the pointer came in. p: how much of it is there, that
 /// place. ink: steps, ground.
@@ -610,7 +563,6 @@ fn prints(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let pitch = 25.0;
     let i = floor(x / pitch);
     let odd = i - 2.0 * floor(i / 2.0);
-    // Each one is pressed down when it is walked.
     let age = clamp((far - (i + 0.5) * pitch) / 90.0, 0.0, 1.0);
     let v = vec2(x - (i + 0.5) * pitch, at.y - size.y + 7.6 - 5.0 * odd + 0.0);
     let q = turn(v, (odd - 0.5) * 0.24);
@@ -625,7 +577,6 @@ fn link(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let on = s.p.x;
     let v = at - size * 0.5;
     let half = size * 0.5 - vec2(2.0, 3.5);
-    // One end is wider than the other one, as on a real hook.
     let less = 1.0 + 0.16 * smoothstep(-half.x, half.x, v.x);
     let ring = box(vec2(v.x, v.y * less), half - 1.7, half.y - 2.0);
     let ink = mix(s.ink[1].rgb, s.ink[0].rgb, on);
@@ -635,7 +586,6 @@ fn link(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let l = abs(ring) - 1.75;
     let up = -(v.y / half.y) * sign(ring + 0.001);
     c = over(c, vec4(lit(ink, 0.2 * up + 0.06), 1.0), edge(l));
-    // The sleeve goes from one end to the other, and turns on its thread.
     let w = 8.6 + 1.2 * s.p.z + 0.5 * s.p.y;
     let x = mix(-half.x + 11.5, half.x - 11.5, on);
     let q = vec2(v.x - x, v.y);
@@ -653,7 +603,6 @@ fn link(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
 /// ink: rope, rope ahead, marks, metal, shadow, second strand.
 fn cord(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let up = s.q.x > 0.5;
-    // Always as if it lay on its side.
     let v = select(at, vec2(size.y - at.y, at.x), up);
     let z = select(size, size.yx, up);
     let y = v.y - z.y * 0.5;
@@ -662,7 +611,6 @@ fn cord(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var c = vec4(0.0);
     let ends = max(s.p.x - v.x, v.x - s.p.y);
     c = over(c, s.ink[1], edge(max(abs(y) - 1.0, max(ends, x - v.x))));
-    // Three strands around each other. They turn as the link is pulled.
     let r = 2.3 + 0.4 * k;
     let on = limb(vec2(v.x, y), vec2(s.p.x, 0.0), vec2(max(x, s.p.x), 0.0), r, r);
     let u = fract((v.x - x) * 0.155 + y / r * 0.36);
@@ -683,7 +631,6 @@ fn cord(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let shine = (p.x * 0.7 + p.y * 0.4) / half.x;
     let metal_ = lit(s.ink[3].rgb, 0.34 * exp(-(shine + 0.8) * (shine + 0.8) * 5.0) - 0.26 * smoothstep(0.2, 1.4, shine));
     c = over(c, vec4(metal_, 1.0), edge(ring));
-    // Its nut.
     let nut = box(p - vec2(half.x - 1.6, 0.0), vec2(2.7, 3.9), 0.8);
     c = over(c, vec4(lit(s.ink[3].rgb, 0.12 - 0.12 * p.y / 3.9), 1.0), edge(nut));
     c = over(c, vec4(0.0, 0.0, 0.0, 0.3), edge(max(nut + 0.4, abs(abs(p.y) - 1.3) - 0.3)));
@@ -702,10 +649,8 @@ fn blaze(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     for (var i = 0; i < 3; i++) {
         let f = f32(i) - 1.0;
         let third = tall * 2.0 / 3.0;
-        // Every stroke ends at another place, and its bristles do as well.
         let bristle = noise(v.y * 1.4, 7.0 + f) * 9.0 * (0.35 + k);
         let far = mix(s.p.w, long + 1.0, clamp(k * 1.25 - 0.12 * abs(f), 0.0, 1.0)) - bristle * (1.0 - 0.6 * k);
-        // On its way the white stroke is covered by both of the red ones.
         let wide = third * 0.5 * select(1.0 + 0.55 * k, 1.0 - k, i == 1);
         let y = v.y - f * third * mix(1.0, 0.94, k);
         let rough = 0.7 * (noise(v.x * 0.16, 3.0 + f) - 0.5);
@@ -721,7 +666,6 @@ fn tops(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let u = at.x / size.x;
     let peak = 0.44 + 0.14 * (hash(vec2(s.p.x, 3.0)) - 0.5);
     let side = select((1.0 - u) / (1.0 - peak), u / peak, u < peak);
-    // A little bent, and rough where there is room.
     let rough = (crags(at.x * 0.11 + s.p.x * 9.0, 3) - 0.5) * min(size.x * 0.13, 7.0) * smoothstep(0.0, 0.3, 1.0 - side);
     let line = size.y * (1.0 - pow(clamp(side, 0.0, 1.0), 1.18)) - rough;
     let g = size.y / (size.x * 0.5);
@@ -768,7 +712,6 @@ fn crest(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     return c;
 }
 
-// --- What happens ----------------------------------------------------------------------------------
 
 /// A tap: a handful of snow is thrown up. p: seconds, , x, y. ink: colour of the interface, loud, line.
 fn tapped(at: vec2<f32>) -> vec4<f32> {
@@ -776,7 +719,6 @@ fn tapped(at: vec2<f32>) -> vec4<f32> {
     let v = at - s.p.zw;
     let k = clamp(t / 0.75, 0.0, 1.0);
     var c = vec4(0.0);
-    // The dent it leaves.
     let r = 4.0 + 15.0 * eased(k * 1.4);
     c = over(c, s.ink[0], edge(abs(length(v * vec2(1.0, 1.5)) - r) - 0.9 * (1.0 - k)) * (1.0 - k) * 0.7);
     for (var i = 0; i < 11; i++) {
@@ -798,7 +740,6 @@ fn hearted(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let line = edge(abs(heart(v, u)) - 0.75 * u);
     let zig = (abs(fract(v.x / u / 5.0 + 0.3) - 0.5) * 4.0 - 1.0) * 1.5 * u;
     if (s.p.w < 0.5) {
-        // It melts off downwards.
         let k = clamp(t / 0.6, 0.0, 1.0);
         let level = (-9.5 + 20.0 * eased(k)) * u + zig * (1.0 - k);
         let c = vec4(s.ink[1].rgb, s.ink[1].a * line);
@@ -826,11 +767,9 @@ fn open(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let a = mist(vec2(g.x * 2.1 + t * 0.55, g.y * 4.2), 4);
     let b = mist(vec2(g.x * 4.6 + t * 1.3 + 9.0, g.y * 8.0 - t * 0.3), 3);
     let h = 0.66 * a + 0.34 * b;
-    // It is blown away from the left.
     let u = 1.72 * t - 0.5 * at.x / size.x + 0.04;
     let there = 1.0 - smoothstep(u - 0.24, u + 0.16, 1.0 - h);
     let k = clamp(1.0 - there, 0.0, 1.0) * step(t, 0.999);
-    // Thick parts of it are bright, and at night only a little.
     let page = s.ink[0].rgb;
     let day = dot(page, vec3(0.3, 0.6, 0.1));
     let thick = smoothstep(0.3, 0.72, h);
@@ -844,7 +783,6 @@ fn gust(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     let z = size.y / 960.0;
     let g = at / z;
     let x = at.x / size.x;
-    // The front of it runs through from the left, and it gets calm behind.
     let front = 1.9 * eased(u * 0.8);
     let here = smoothstep(front, front - 0.35, x + 0.0) * (1.0 - smoothstep(0.35, 1.0, u + 0.25 * (1.0 - x)));
     var c = vec4(0.0);

@@ -1,5 +1,3 @@
-//! iced's button, but it moves smoothly from one look to the next.
-
 use super::fade::{along, still, Fade, QUICK};
 use super::scene::{scene, waits, Kind};
 use iced::advanced::layout::{self, Layout};
@@ -29,14 +27,11 @@ pub struct Button<'a, M> {
     seal: Option<Seal>,
 }
 
-/// The round (or not so round) button behind play. Every interface has its own shape for it.
 #[derive(Debug, Clone, Copy)]
 pub struct Seal {
-    /// The ground, the line around it, the sign on it, and the ground while music plays.
     pub inks: [Color; 4],
     pub playing: bool,
 }
-/// The picture is larger than the button, for whatever stands out of it.
 const SEAL: f32 = 24.0 / 19.2;
 
 pub fn button<'a, M>(content: impl Into<Element<'a, M>>) -> Button<'a, M> {
@@ -80,12 +75,10 @@ impl<'a, M> Button<'a, M> {
         self.seal = Some(s);
         self
     }
-    /// No click effect, what is inside has its own.
     pub fn quiet(mut self, on: bool) -> Self {
         self.quiet = on;
         self
     }
-    /// It lies on something solid, so a highlight behind it does not colour its words.
     pub fn grounded(mut self) -> Self {
         self.grounded = true;
         self
@@ -183,7 +176,6 @@ impl State {
 }
 
 impl<M> Button<'_, M> {
-    /// The sun turns by itself, and light runs over the gold.
     fn turns(&self) -> bool {
         use crate::face::Face;
         let alive =
@@ -281,7 +273,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
         };
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             state.status = Some(status);
-            // iced's own theme colours are not used, styles bring theirs from our skin.
             let goal = (self.style)(&Theme::Dark, status);
             let gives = state.give.step(status == Status::Pressed, *now, SOFT);
             let mut moves = state.step(goal, *now) || gives;
@@ -319,7 +310,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             Some(_) => state.shown,
             None => (self.style)(theme, state.status.unwrap_or(Status::Active)),
         };
-        // Something that stands out is pushed in, and what is on it goes along.
         let pushed = s.border.radius.top_left == crate::face::RAISED
             && s.border.width > 0.0
             && state.status == Some(Status::Pressed);
@@ -353,14 +343,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
             if let Some(inner) = layout.children().next() {
                 let style = renderer::Style { text_color: s.text_color };
                 let c = self.content.as_widget();
-                let mut draw = |r: &mut Renderer| {
+                let draw = |r: &mut Renderer| {
                     c.draw(&tree.children[0], r, theme, &style, inner, cursor, viewport);
                 };
-                let mut moved = |r: &mut Renderer| match pushed {
-                    true => r.with_translation(Vector::new(1.0, 1.0), &mut draw),
+                let moved = |r: &mut Renderer| match pushed {
+                    true => r.with_translation(Vector::new(1.0, 1.0), draw),
                     false => draw(r),
                 };
-                // On a row that is selected or lit it keeps its own colours.
                 match opaque {
                     true if desktop => super::hover::lit(0.0, || moved(r)),
                     true => iced_wgpu::shining::unlit(|| moved(r)),
@@ -372,7 +361,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Button<'_, M> {
         if k <= 0.0 {
             return face(r);
         }
-        // Long rows shrink by a few pixels when pressed, not by a percentage.
         let (b, most) = (layout.bounds(), 7.0);
         let size = 1.0 - k * GIVE.min(most / b.width.max(1.0));
         let c = b.center();

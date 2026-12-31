@@ -29,10 +29,6 @@ pub async fn artist(session: &Session, artist_id: &str) -> Result<Artist> {
     legacy_artist(session, artist_id).await
 }
 
-pub async fn profile(session: &Session, artist_id: &str) -> Result<ArtistProfile> {
-    Ok(profile_from(&metadata(session, artist_id).await?))
-}
-
 async fn overview_artist(
     session: &Session,
     artist_id: &str,
@@ -209,14 +205,6 @@ async fn followed(session: &Session, limit: usize) -> Result<Vec<SavedItem>> {
     }
 
     collection2::saved_items(session, collection2::COLLECTION, ARTIST_PREFIX, limit).await
-}
-
-pub async fn images(session: &Session, ids: &[String]) -> Result<HashMap<String, String>> {
-    Ok(cards(session, ids)
-        .await?
-        .into_iter()
-        .filter_map(|(id, artist)| artist.cover.map(|url| (id, url)))
-        .collect())
 }
 
 async fn cards(session: &Session, ids: &[String]) -> Result<HashMap<String, SavedArtist>> {

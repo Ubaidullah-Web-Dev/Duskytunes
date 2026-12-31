@@ -1,6 +1,3 @@
-//! What stands on the desktop and lies in its windows: a small picture with its name below, which is
-//! selected under the pointer. A folder opens a little and shows what is in it.
-
 use super::fade::{still, Fade};
 use super::scene::{scene, waits, Kind};
 use crate::app::Message;
@@ -18,17 +15,13 @@ use std::time::{Duration, Instant};
 const COMES: Duration = Duration::from_millis(190);
 
 pub enum Pic<'a> {
-    /// Its number in `thing` of the book.
     Drawn(u8, Size),
-    /// A cover, `d` wide.
     Cover(Element<'a, Message>, f32),
-    /// A folder this large with a cover in it, `d` wide.
     Folder(Element<'a, Message>, f32, Size),
 }
 
 pub struct Thing<'a> {
     pic: Pic<'a>,
-    /// The cover, the name as it is, the name when it is selected, and the line below.
     parts: Vec<Element<'a, Message>>,
     inks: [Color; 8],
     select: Color,
@@ -37,7 +30,6 @@ pub struct Thing<'a> {
     gap: f32,
 }
 
-/// `names`: how the name looks, and how when it is selected.
 pub fn thing<'a>(
     pic: Pic<'a>,
     names: [Element<'a, Message>; 2],
@@ -72,7 +64,6 @@ impl<'a> Thing<'a> {
         self.chosen = on;
         self
     }
-    /// It moves by itself while music plays.
     pub fn busy(mut self, on: bool) -> Self {
         self.busy = on;
         self
@@ -89,7 +80,6 @@ impl<'a> Thing<'a> {
         }
     }
 }
-/// How much of a cover looks out of its folder.
 const PEEKS: f32 = 0.42;
 const LEAN: f32 = -0.07;
 
@@ -215,7 +205,6 @@ impl Widget<Message, Theme, Renderer> for Thing<'_> {
             Pic::Folder(_, d, s) => {
                 let folder = Rectangle::new(Point::new(x, b.y + d * PEEKS), *s);
                 draw(r, 8, folder);
-                // It rises a little and stands straight.
                 let up = Vector::new(0.0, 4.0 - 9.0 * k);
                 let mid = kids[0].bounds().center();
                 r.with_layer(*viewport, |r| {
@@ -265,7 +254,6 @@ impl<'a> From<Thing<'a>> for Element<'a, Message> {
     }
 }
 
-/// Words on a small display. What is too long for it runs through, letter by letter.
 pub struct Ticker {
     pub words: String,
     pub size: f32,
@@ -377,7 +365,6 @@ impl<'a> From<Ticker> for Element<'a, Message> {
     }
 }
 
-/// The time of day. It draws itself anew with every minute and rests in between.
 pub struct Clock {
     pub size: f32,
     pub font: Font,

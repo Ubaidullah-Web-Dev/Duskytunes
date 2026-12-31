@@ -1,5 +1,3 @@
-//! The Sound window: equalizer, presets and effects.
-
 mod curve;
 
 use super::kit::*;
@@ -43,7 +41,6 @@ impl Default for Eq {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fx {
     pub speed: f64,
-    /// Whole semitones only, the daemon refuses fractions.
     pub semitones: i64,
     pub reverb: f64,
     pub bass: f64,
@@ -152,7 +149,6 @@ impl Fx {
     }
 }
 
-/// Turns 20 Hz to 20 kHz into 0 to 1 on a log scale, and back.
 fn place(hz: f64) -> f64 {
     (hz.max(20.0) / 20.0).ln() / 1000f64.ln()
 }
@@ -179,12 +175,10 @@ pub struct Sound {
     effects: bool,
     band: usize,
     naming: Option<String>,
-    /// While dragging, send a change every so often, and always the last one.
     seq: u64,
     sent: std::time::Instant,
     dirty: bool,
 }
-/// Each change rebuilds the audio filters, so do not send one for every pixel.
 const PACE: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone)]
@@ -543,7 +537,7 @@ pub fn view<'a>(app: &'a App, s: &'a Sound) -> El<'a> {
             tab("Equalizer", false),
             tab("Effects", true),
             space::horizontal(),
-            label(said.clone()).size(fs::MD).color(l.ink_muted())
+            label(said).size(fs::MD).color(l.ink_muted())
         ];
         let bar = super::float::head_with(l, "Sound", None, Message::Sound(Snd::Close));
         column![bar, tabs.spacing(8).align_y(Center)].spacing(12).into()
@@ -636,7 +630,6 @@ fn equaliser<'a>(app: &'a App, s: &'a Sound, slim: bool) -> El<'a> {
         loud: slider_inks(l).loud,
     };
     let tall = (app.size.height * 0.27).clamp(140.0, 250.0);
-    // The windows of the other interfaces already have the lighter colour.
     let (back, line) = match crate::face::now() {
         crate::face::Face::Lithic => (l.p.paper_lift, Color::TRANSPARENT),
         _ => (l.p.paper, l.line_soft()),
@@ -896,7 +889,6 @@ impl Graph {
     }
     fn handles(&self, size: Size) -> Vec<(Point, f64)> {
         let bands = &self.0.eq.bands;
-        // The outer ones stay whole.
         let edge = 9.0f32.min(size.width / 2.0);
         let at = |hz: f64, db: f64| {
             let x = (size.width * place(hz) as f32).clamp(edge, size.width - edge);
@@ -913,7 +905,6 @@ impl Graph {
                 .collect()
         }
     }
-    /// Picks the nearest handle sideways, so you do not have to hit the curve exactly.
     fn nearest(&self, at: Point, size: Size) -> usize {
         let far = |p: &Point| (p.x - at.x).abs();
         let all = self.handles(size);
@@ -1049,7 +1040,6 @@ impl canvas::Program<Message> for Graph {
                 Bottom,
             );
         }
-        // Arcade goes in steps of one big pixel.
         let steps = (w / if face::now() == Face::Arcade { 6.0 } else { 3.0 }).max(2.0) as usize;
         let mut points: Vec<Point> = (0..=steps)
             .map(|i| {
@@ -1102,7 +1092,6 @@ impl canvas::Program<Message> for Graph {
     }
 }
 
-/// What the hand of the interface does to a curve.
 fn curve_hand(points: &mut Vec<Point>) {
     match face::now() {
         Face::Arcade => {
@@ -1113,7 +1102,6 @@ fn curve_hand(points: &mut Vec<Point>) {
                 points.push(Point::new(two[1].x, flat(two[0].y)));
             }
         }
-        // From square to square, as a line on a screen of large pixels.
         Face::Desktop => {
             let flat = |y: f32| (y / 2.0).round() * 2.0;
             let all = std::mem::take(points);
@@ -1160,14 +1148,12 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 0.0, pen(pic.p.ink, 7.0));
             moved(0.0, 0.0, pen(Color { a: 1.0, ..mix(pic.p.paper, c, c.a) }, 3.0));
         }
-        // The nib is broad and held at an angle.
         Face::Ink => {
             for k in [-1.2, -0.4, 0.4, 1.2] {
                 moved(k * 1.1, -k, pen(alpha(pic.p.ink, c.a), 1.6));
             }
         }
         Face::Metro => moved(0.0, 0.0, pen(c, 6.0)),
-        // A rope, laid from one top to the next.
         Face::Summit => {
             let g = face::alp(pic.p.paper, pic.p.ink, pic.accent);
             moved(1.0, 5.0, pen(alpha(Color::BLACK, 0.18 * c.a), 5.0));
@@ -1180,7 +1166,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             };
             moved(0.0, -0.5, strand);
         }
-        // A string wound with copper, with its shadow on the board below.
         Face::Piano => {
             let g = face::grand(pic.p.paper, pic.p.ink, pic.accent);
             moved(1.0, 6.0, pen(alpha(Color::BLACK, 0.2 * c.a), 4.0));
@@ -1193,7 +1178,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 0.0, wound);
             moved(-0.3, -0.9, pen(alpha(Color::WHITE, 0.4 * c.a), 0.8));
         }
-        // Yellow paint on the ground with a dark edge on both sides, as the way to a gate is drawn.
         Face::Departures => {
             let g = face::airport(pic.p.paper, pic.p.ink, pic.accent);
             moved(0.0, 0.0, pen(alpha(g.asphalt, c.a), 9.0));
@@ -1204,7 +1188,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 0.0, pen(alpha(g.sign, c.a), 3.0));
             moved(0.0, 0.0, Stroke { line_cap: LineCap::Butt, ..dashes });
         }
-        // A rope with balls in two colours, and its shadow in the water.
         Face::Pool => {
             let g = face::basin(pic.p.paper, pic.p.ink, pic.accent);
             moved(1.5, 6.0, pen(alpha(Color::BLACK, 0.13 * c.a), 5.0));
@@ -1216,7 +1199,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 0.0, balls(c, 0));
             moved(0.0, 0.0, balls(alpha(g.red, c.a), 12));
         }
-        // A picture wire: twisted, and it hangs a little away from the wall.
         Face::Gallery => {
             let [dark, bright] = face::hall(pic.p.paper, pic.p.ink, pic.accent).brass;
             moved(2.0, 5.0, pen(alpha(Color::BLACK, 0.16 * c.a), 3.2));
@@ -1227,7 +1209,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             };
             moved(0.0, -0.4, twist);
         }
-        // A bright edge on a dark body, so that it looks round.
         Face::Mercury => {
             let [dark, bright] = face::metal(pic.accent);
             moved(0.0, 2.6, pen(alpha(Color::BLACK, 0.2 * c.a), 5.0));
@@ -1235,7 +1216,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, -0.5, pen(alpha(mix(dark, bright, 0.55), c.a), 3.6));
             moved(0.0, -1.1, pen(alpha(bright, c.a), 1.5));
         }
-        // Square dots, and fainter ones below them.
         Face::Dither => {
             let row = |offset: usize, k: f32| Stroke {
                 line_cap: LineCap::Butt,
@@ -1246,7 +1226,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 3.0, row(3, 0.6));
             moved(0.0, 9.0, row(0, 0.26));
         }
-        // The line of the drawing, and where its middle would be: long, short, long.
         Face::Blueprint => {
             let line_dash = LineDash { segments: &[12.0, 4.0, 3.0, 4.0], offset: 0 };
             let thin = Stroke {
@@ -1257,12 +1236,10 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 8.0, thin);
             moved(0.0, 0.0, pen(c, 2.0));
         }
-        // The double line around the picture of a card.
         Face::Cards => {
             moved(0.0, -2.0, pen(c, 1.5));
             moved(0.0, 2.4, pen(c, 1.5));
         }
-        // The speed of this lap, and of the one before.
         Face::Prix => {
             let line_dash = LineDash { segments: &[9.0, 6.0], offset: 0 };
             let sharp = |c: Color, w: f32| Stroke {
@@ -1274,7 +1251,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(5.0, 5.0, Stroke { line_dash, ..sharp(old, 1.3) });
             moved(0.0, 0.0, sharp(c, 2.8));
         }
-        // A mark every few steps, as on the edge of a dial.
         Face::Chrono => {
             let line_dash = LineDash { segments: &[1.2, 6.8], offset: 0 };
             let marks =
@@ -1282,7 +1258,6 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
             moved(0.0, 0.0, marks);
             moved(0.0, 0.0, pen(c, 1.8));
         }
-        // With the holes of a film along it.
         Face::Cinema => {
             let line_dash = LineDash { segments: &[4.0, 5.0], offset: 0 };
             let holes =
@@ -1308,11 +1283,9 @@ fn draw_curve(f: &mut Frame, line: &Path, c: Color, pic: &Pic) {
         }
     }
 }
-/// A place on the curve to take hold of. `r`: half its size.
 fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic: &Pic) {
     use std::f32::consts::PI;
     let back = pic.p.paper_lift;
-    // Corners around the middle, each `far(i)` away.
     let around = |n: usize, turn: f32, far: &dyn Fn(usize) -> f32| {
         Path::new(|p| {
             for i in 0..n {
@@ -1382,7 +1355,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             f.fill(&ring, if chosen { pic.loud } else { back });
             f.stroke(&ring, line(pic.p.ink, 1.8));
         }
-        // Small mountains along the way, with snow on their tops.
         Face::Summit => {
             let g = face::alp(pic.p.paper, pic.p.ink, pic.accent);
             let r = if chosen { 12.0 } else { 9.5 };
@@ -1391,9 +1363,9 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
                     for (i, (x, y)) in all.iter().enumerate() {
                         let at = Point::new(at.x + x * r, at.y + y * r + by);
                         if i == 0 {
-                            p.move_to(at)
+                            p.move_to(at);
                         } else {
-                            p.line_to(at)
+                            p.line_to(at);
                         }
                     }
                     p.close();
@@ -1418,7 +1390,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             ];
             f.fill(&part(&snow, 0.0), Color::WHITE);
         }
-        // The pins that a string is tuned with.
         Face::Piano => {
             let g = face::grand(pic.p.paper, pic.p.ink, pic.accent);
             let r = if chosen { 10.0 } else { 8.0 };
@@ -1437,7 +1408,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             );
             f.fill(&hole, if chosen { g.felt } else { mix(g.brass, Color::BLACK, 0.72) });
         }
-        // The signs beside a taxiway: black on yellow, or the other way round.
         Face::Departures => {
             let g = face::airport(pic.p.paper, pic.p.ink, pic.accent);
             let half = if chosen { 10.0 } else { 8.0 };
@@ -1466,7 +1436,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             f.fill(&Path::circle(at, r * 0.6), g.white);
             f.fill(&Path::circle(at, r * 0.32), if chosen { g.red } else { c });
         }
-        // Small pictures that hang on the wire.
         Face::Gallery => {
             let hall = face::hall(pic.p.paper, pic.p.ink, pic.accent);
             let half = if chosen { 9.0 } else { 7.0 };
@@ -1501,7 +1470,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             f.fill(&block(r + 2.0), back);
             f.fill(&block(r), if chosen { pic.accent } else { c });
         }
-        // A hole with the lines through its middle.
         Face::Blueprint => {
             f.fill(&round(r + 1.0), if chosen { pic.accent } else { back });
             f.stroke(&round(r + 1.0), line(c, 1.5));
@@ -1511,7 +1479,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
                 f.stroke(&Path::line(one, Point::new(at.x + x, at.y + y)), line(c, 1.0));
             }
         }
-        // A small card.
         Face::Cards => {
             let light = Color::from_rgb8(252, 248, 238);
             let card = |x: f32| {
@@ -1525,7 +1492,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let far = |i: usize| if i % 2 == 0 { r * 0.62 } else { r * 0.27 };
             f.fill(&around(8, 0.0, &far), if chosen { red } else { Color::from_rgb8(24, 26, 36) });
         }
-        // A tyre, with the ring that tells how soft it is.
         Face::Prix => {
             let rubber = Color::from_rgb8(24, 25, 28);
             f.fill(&round(r + 5.0), back);
@@ -1533,7 +1499,6 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             f.stroke(&round(r + 1.4), line(c, 1.8));
             f.fill(&round(r * 0.55), if chosen { pic.accent } else { Color::WHITE });
         }
-        // A small dial whose hand points up.
         Face::Chrono => {
             f.fill(&round(r + 3.5), back);
             f.stroke(&round(r + 2.0), line(c, 2.0));
@@ -1541,14 +1506,12 @@ fn draw_handle(f: &mut Frame, at: Point, r: f32, (c, chosen): (Color, bool), pic
             let hand = Path::line(at, Point::new(at.x, at.y - r));
             f.stroke(&hand, line(if chosen { back } else { c }, 1.8));
         }
-        // A picture on the film.
         Face::Cinema => {
             f.fill(&square(2.0 * r + 9.0, 2.0 * r + 4.0), back);
             f.fill(&square(2.0 * r + 6.0, 2.0 * r + 1.0), c);
             f.fill(&square(2.0 * r, 2.0 * r - 4.0), if chosen { pic.accent } else { back });
         }
         Face::Desktop => {
-            // A small key.
             let r = r.round() + 1.0;
             let at = Point::new(at.x.round(), at.y.round());
             let part = |x: f32, y: f32, w: f32, h: f32| {
@@ -1585,7 +1548,6 @@ impl Faders {
 }
 
 impl canvas::Program<Message> for Faders {
-    /// Keep hold of the same band while dragging sideways.
     type State = Option<usize>;
     fn update(
         &self,
@@ -1696,7 +1658,6 @@ mod tests {
         fx.turn(Knob::Reverb, 0.3333);
         fx.turn(Knob::Level, 3.3);
         assert_eq!((fx.trick(), fx.bass, fx.preamp), ([1.25, -12.0, 0.33], 8.0, 3.5));
-        // The daemon refuses the pitch if it is not a whole number.
         assert_eq!(serde_json::to_value(&fx).unwrap()["semitones"].to_string(), "-12");
         fx.play(TRICKS[2].1);
         assert_eq!(fx.trick(), TRICKS[2].1);

@@ -1,5 +1,3 @@
-//! Local music and the Spotify sign-in page.
-
 use super::kit::*;
 use super::media::{centred, collection, filter, grid, loaded, scroll};
 use super::settings::{Pick, Set};
@@ -15,7 +13,6 @@ fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     v.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
-/// Local music in the shape of a playlist, so the same table can show it.
 pub fn as_collection(mut lib: Value) -> Value {
     let songs = lib.get_mut("songs").map(Value::take).unwrap_or_default();
     if let Some(o) = lib.as_object_mut() {

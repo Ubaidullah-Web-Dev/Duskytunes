@@ -1,5 +1,3 @@
-//! Something that opens sideways to its full width when it is chosen, and folds away again.
-
 use super::fade::{Fade, EASY};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Tree, Widget};
@@ -15,7 +13,6 @@ pub fn unfold<'a, M>(open: bool, content: impl Into<Element<'a, M>>) -> Unfold<'
     Unfold { content: content.into(), open, down: false }
 }
 impl<M> Unfold<'_, M> {
-    /// Opens downwards instead.
     pub fn down(mut self) -> Self {
         self.down = true;
         self

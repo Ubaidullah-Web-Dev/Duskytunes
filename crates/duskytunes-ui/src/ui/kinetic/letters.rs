@@ -1,6 +1,3 @@
-//! The words of the moving lyrics as pictures: sharp, out of focus, and the light around them. They
-//! are drawn by a thread of their own ahead of time.
-
 use super::ROOM;
 use crate::face::{self, Face};
 use crate::theme::mix;
@@ -14,20 +11,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-/// What a word lies on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ground {
     None,
-    /// Letters cut into stone, with a dark and a light edge.
     Carved,
-    /// A thick line around them and a hard shadow.
     Outlined,
-    /// A hard shadow in steps.
     Stepped,
     Pill,
-    /// A cut piece of paper, and which one.
     Paper(u8),
-    /// In a window of its own.
     Window,
 }
 
@@ -35,47 +26,34 @@ pub enum Ground {
 pub struct Job {
     pub text: String,
     pub font: Font,
-    /// In real pixels.
     pub size: f32,
-    /// Letters, what is around them, and the shadow.
     pub inks: [Color; 3],
-    /// The letters go from the first ink to this one.
     pub down: Option<Color>,
     pub ground: Ground,
 }
 
 pub struct Pic {
     pub sharp: Print,
-    /// The same, out of focus.
     pub ghost: Print,
-    /// The light around it, white.
     pub halo: Print,
 }
-/// A small white picture that is there as long as the program runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sprite {
-    /// A spot of light without an edge.
     Soft,
-    /// Out of focus: a disc with a brighter edge.
     Disc,
     Square,
     Plus,
-    /// Long and thin, pointed at both ends.
     Streak,
     Sheet,
-    /// Four rays.
     Star,
-    /// A drop of metal.
     Drop,
     Petal,
     Suit(u8),
-    /// A ring, for what spreads.
     Ring,
 }
 pub struct Print {
     pub handle: Handle,
     pub key: PathBuf,
-    /// The part of the word's place that it covers. What is empty around the letters is cut off.
     part: Rectangle,
 }
 impl Print {
@@ -95,21 +73,18 @@ impl Drop for Print {
     }
 }
 
-/// Every word there is a picture of. The renderer takes the pixels once and nobody else keeps
-/// them. Should it need them again, the word is drawn again.
 struct Known {
     made: Made,
     px: Option<Pixels>,
 }
 #[derive(Clone)]
 enum Made {
-    /// 0 sharp, 1 out of focus, 2 the light.
     Word(Arc<Job>, usize),
     Sprite(Sprite),
 }
 fn known() -> MutexGuard<'static, HashMap<PathBuf, Known>> {
     static ALL: LazyLock<Mutex<HashMap<PathBuf, Known>>> = LazyLock::new(Mutex::default);
-    ALL.lock().unwrap_or_else(|e| e.into_inner())
+    ALL.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 pub fn fresh(key: &Path) -> Option<Pixels> {
     known().get_mut(key)?.px.take()
@@ -125,11 +100,10 @@ pub fn again(key: &Path) -> Option<Pixels> {
     }
 }
 
-/// How large a sprite is stored.
 const STAMP: usize = 72;
 pub fn sprite(s: Sprite) -> Handle {
     static ALL: LazyLock<Mutex<HashMap<Sprite, Handle>>> = LazyLock::new(Mutex::default);
-    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = ALL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     all.entry(s)
         .or_insert_with(|| {
             let key = PathBuf::from(format!("duskytunes sprite {s:?}"));
@@ -143,7 +117,6 @@ fn stamped(s: Sprite) -> Pixels {
     let soft = |d: f32| (0.5 - d * n / 2.0).clamp(0.0, 1.0);
     let mut px = Vec::with_capacity(STAMP * STAMP * 4);
     for i in 0..STAMP * STAMP {
-        // From -1 to 1, with a little room at the edge.
         let at = |v: usize| ((v as f32 + 0.5) / n * 2.0 - 1.0) * 1.06;
         let (x, y) = (at(i % STAMP), at(i / STAMP));
         let r = x.hypot(y);
@@ -194,7 +167,6 @@ fn stamped(s: Sprite) -> Pixels {
     }
     (STAMP as u32, STAMP as u32, px)
 }
-/// The suits of `common.wgsl`: spade, heart, club, diamond.
 fn suit(x: f32, y: f32, n: u8) -> f32 {
     let x = x.abs();
     let lobes = |x: f32, y: f32| {
@@ -221,7 +193,6 @@ fn suit(x: f32, y: f32, n: u8) -> f32 {
     balls.min(x.hypot(y) - 0.2).min(foot)
 }
 
-/// Without the empty edges, and which part of the whole that is.
 fn cropped((w, h, px): Pixels) -> (Pixels, Rectangle) {
     let (wide, tall) = (w as usize, h as usize);
     let row = |y: usize| &px[y * wide * 4..(y + 1) * wide * 4];
@@ -260,11 +231,9 @@ pub fn printed(job: Job) -> Option<Pic> {
     Some(Pic { sharp, ghost, halo })
 }
 
-/// How wide a word is at size 1.
 fn wide_of(text: &str, font: Font) -> f32 {
     measured(text, font).0
 }
-/// The same, and where its letters begin and end.
 pub fn measured(text: &str, font: Font) -> (f32, Vec<f32>) {
     use iced::advanced::text::{self, Paragraph as _};
     const AT: f32 = 100.0;
@@ -280,7 +249,6 @@ pub fn measured(text: &str, font: Font) -> (f32, Vec<f32>) {
         wrapping: text::Wrapping::None,
     });
     let wide = p.min_bounds().width / AT;
-    // Letters that hold hands are not pulled apart.
     let joined = |c: char| matches!(u32::from(c), 0x0590..=0x10ff | 0x1780..=0x18af);
     if text.chars().any(joined) {
         return (wide, vec![0.0, wide]);
@@ -298,7 +266,6 @@ pub fn measured(text: &str, font: Font) -> (f32, Vec<f32>) {
     edges.push(wide);
     (wide, edges)
 }
-/// How far the letters lean to the right.
 pub fn slant(font: Font) -> f32 {
     match font {
         face::DIDONE_LARGE_IT => 0.227,
@@ -311,7 +278,6 @@ const RED: Color = Color::from_rgb(1.0, 0.0, 0.0);
 const GREEN: Color = Color::from_rgb(0.0, 1.0, 0.0);
 const BLUE: Color = Color::from_rgb(0.0, 0.0, 1.0);
 
-/// First every ink gets a colour channel of its own, then the channels become the real colours.
 fn bake(job: &Job) -> Option<[Pixels; 3]> {
     let s = job.size;
     let m = (s * ROOM).ceil();
@@ -320,7 +286,6 @@ fn bake(job: &Job) -> Option<[Pixels; 3]> {
     let black = RgbaImage::from_pixel(wide as u32, tall as u32, image::Rgba([0, 0, 0, 255]));
     let mut mask = print::draw(black, |p| {
         let (b, _) = p.set(&job.text, job.font, s, 1.0, f32::MAX, Side::Left);
-        // Low enough for the tails of letters.
         let area = (m * 0.5, m - s * 0.06, wide - m, s * 1.24);
         match job.ground {
             Ground::Pill if face::now() == Face::Cards => p.plate(area, area.3 * 0.11, GREEN),
@@ -331,7 +296,6 @@ fn bake(job: &Job) -> Option<[Pixels; 3]> {
                 let soft = s * 0.07;
                 let d = print::boxed(shade, 0.0);
                 p.all(|x, y| (BLUE, (0.5 - d(x, y) / soft).clamp(0.0, 1.0) * 0.7));
-                // Scissors never cut quite straight.
                 let slant = [0.03, -0.024, 0.018, -0.034][usize::from(n) % 4];
                 let edge = move |x: f32, y: f32| {
                     let (u, v) = (x - area.0 - area.2 / 2.0, y - area.1 - area.3 / 2.0);
@@ -372,7 +336,6 @@ fn bake(job: &Job) -> Option<[Pixels; 3]> {
         outline(&mut mask, s * 0.05, (s * 0.045, s * 0.07));
     }
     let sharp = in_colour(&mask, job, m);
-    // Out of focus nobody sees that they are small.
     use image::imageops::{blur, resize, FilterType::Triangle};
     let less = |k: u32| {
         let (w, h) = ((mask.width() / k).max(2), (mask.height() / k).max(2));
@@ -382,7 +345,6 @@ fn bake(job: &Job) -> Option<[Pixels; 3]> {
     let light = blur(&less(8), (s * 0.0125).max(0.5));
     let (w, h) = light.dimensions();
     let bright = |x: u32, y: u32, p: &image::Rgba<u8>| {
-        // Letters and what they lie on, but not their shadow. It fades before the picture ends.
         let a = p.0[0].saturating_add(if job.inks[1].a > 0.5 { p.0[1] } else { 0 });
         let near = x.min(w - 1 - x).min(y).min(h - 1 - y) as f32;
         let k = super::soft(near / (s * 0.017).max(2.0));
@@ -418,7 +380,6 @@ fn in_colour(mask: &RgbaImage, job: &Job, m: f32) -> Pixels {
     (w, h, px)
 }
 
-/// Draws a line this thick around the red letters, and the same shape again as a shadow.
 fn outline(mask: &mut RgbaImage, thick: f32, by: (f32, f32)) {
     let (w, h) = (mask.width() as usize, mask.height() as usize);
     let far = distance(&mask.pixels().map(|p| p.0[0] > 127).collect::<Vec<_>>(), w, h);
@@ -437,7 +398,6 @@ fn outline(mask: &mut RgbaImage, thick: f32, by: (f32, f32)) {
     }
 }
 
-/// How far every pixel is from the next one that is set.
 fn distance(on: &[bool], w: usize, h: usize) -> Vec<f32> {
     const FAR: f32 = 1e9;
     let mut d: Vec<f32> = on.iter().map(|o| if *o { 0.0 } else { FAR }).collect();
