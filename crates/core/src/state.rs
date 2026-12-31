@@ -129,6 +129,7 @@ pub struct AppState {
     audio_fx: parking_lot::RwLock<AudioFx>,
     spotify_stream: parking_lot::Mutex<Option<SpotifyStream>>,
     stand_ins: parking_lot::Mutex<std::collections::HashMap<String, String>>,
+    asks: crate::asks::Asks,
     refused: parking_lot::Mutex<SpotifyRefusals>,
     skips: parking_lot::Mutex<(String, Vec<(f64, f64)>)>,
     crossfade: AtomicU32,
@@ -619,6 +620,7 @@ impl AppState {
             audio_fx: parking_lot::RwLock::new(live_audio_fx),
             spotify_stream: parking_lot::Mutex::new(None),
             stand_ins: Default::default(),
+            asks: Default::default(),
             refused: Default::default(),
             skips: Default::default(),
             crossfade: AtomicU32::new(crossfade),
@@ -1280,20 +1282,23 @@ impl AppState {
         let ask = || async {
             self.orchestrator.resolve(video_id, is_upload, quality, &self.disabled_clients()).await
         };
-        match ask().await {
-            // Every InnerTube client answered "confirm you're not a bot": the session's visitorData is
-            // missing or stale (YouTube only honours the anonymous fallback clients with one).
-            Err(ResolveError::BotGated(vid)) => {
-                if self.refresh_visitor_data().await.is_none() {
-                    return Err(ResolveError::AllClientsFailed(vid));
+        let search = async {
+            match ask().await {
+                // Every InnerTube client answered "confirm you're not a bot": the session's visitorData is
+                // missing or stale (YouTube only honours the anonymous fallback clients with one).
+                Err(ResolveError::BotGated(vid)) => {
+                    if self.refresh_visitor_data().await.is_none() {
+                        return Err(ResolveError::AllClientsFailed(vid));
+                    }
+                    ask().await.map_err(|e| match e {
+                        ResolveError::BotGated(v) => ResolveError::AllClientsFailed(v),
+                        other => other,
+                    })
                 }
-                ask().await.map_err(|e| match e {
-                    ResolveError::BotGated(v) => ResolveError::AllClientsFailed(v),
-                    other => other,
-                })
+                done => done,
             }
-            done => done,
-        }
+        };
+        self.asks.share(format!("{video_id} {quality:?}"), search).await
     }
 
     pub async fn stream_to_save(

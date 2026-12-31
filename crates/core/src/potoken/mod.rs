@@ -15,7 +15,7 @@ use crate::db::{now_secs, Db};
 use crate::host::{JsBridge, JsError, JsSession};
 use crate::http::WEB_UA;
 
-const GOOGLE_API_KEY: &str = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw";
+const GOOGLE_API_KEY: &str = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"; // YouTube's own, public in its player
 const REQUEST_KEY: &str = "O43z0dpjhgX20SCx4KAo";
 const CREATE: &str = "https://www.youtube.com/api/jnn/v1/Create";
 const GENERATE_IT: &str = "https://www.youtube.com/api/jnn/v1/GenerateIT";
