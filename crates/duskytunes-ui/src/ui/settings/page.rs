@@ -452,7 +452,9 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     let f = face::now();
     let n = items.len();
     let side = match f {
-        Face::Minimal | Face::Magazine => 0.0,
+        Face::Minimal => 0.0,
+        // Room for the bar at the edge.
+        Face::Magazine => 14.0,
         Face::Material | Face::Glass => 22.0,
         _ => 18.0,
     };
@@ -460,7 +462,7 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     let tiles = f == Face::Material;
     let tile = tile(l);
     let rows = items.into_iter().enumerate().map(|(i, it)| {
-        let r = line(l, it, side);
+        let r = line(l, it, side, ends(l, i == 0, i + 1 == n));
         if tiles {
             let (big, little) = (24.0, 6.0);
             let (top, end) =
@@ -523,7 +525,28 @@ fn card<'a>(app: &'a App, title: &'a str, items: Vec<Item<'a>>) -> El<'a> {
     column![name, body].spacing(if f == Face::Comic { 12 } else { 10 }).into()
 }
 
-fn line<'a>(l: &Look, it: Item<'a>, side: f32) -> El<'a> {
+/// The corners of the highlight in a row that is the first or the last of its panel.
+fn ends(l: &Look, first: bool, last: bool) -> (f32, f32) {
+    let (panel, between) = match face::now() {
+        Face::Lithic => (l.slab(), 0.0),
+        Face::Material => (24.0, 6.0),
+        Face::Glass => (28.0, l.radius()),
+        Face::Ink => (8.0, l.radius()),
+        Face::Metro => (6.0, l.radius()),
+        Face::Summit => (5.0, l.radius()),
+        Face::Piano => (7.0, l.radius()),
+        Face::Departures => (9.0, l.radius()),
+        Face::Pool => (16.0, l.radius()),
+        Face::Mercury => (26.0, 14.0),
+        Face::Cards => (7.0, 7.0),
+        // The scale of minutes lies above the first row.
+        Face::Chrono => return (l.radius(), if last { 10.0 } else { l.radius() }),
+        _ => (l.radius(), l.radius()),
+    };
+    (if first { panel } else { between }, if last { panel } else { between })
+}
+
+fn line<'a>(l: &Look, it: Item<'a>, side: f32, ends: (f32, f32)) -> El<'a> {
     let mut words = column![].spacing(3).width(Fill);
     if !it.name.is_empty() {
         words = words.push(title(l, it.name));
@@ -538,7 +561,7 @@ fn line<'a>(l: &Look, it: Item<'a>, side: f32) -> El<'a> {
     };
     let body = container(body).width(Fill).padding([14.0, side.max(4.0)]);
     match it.click {
-        Some(msg) => mouse_area(firm_row(l, body))
+        Some(msg) => mouse_area(firm_row(l, body, ends))
             .on_press(msg)
             .interaction(iced::mouse::Interaction::Pointer)
             .into(),

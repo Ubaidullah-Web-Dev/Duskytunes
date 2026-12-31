@@ -34,6 +34,13 @@ thread_local! {
 pub fn tapped(at: Point, on: Rectangle, round: f32) {
     let Some(real) = REAL.take().filter(|_| !still()) else { return };
     let (at, on) = (real, on + (real - at));
+    // Signs without a plate get a round ripple, larger things soft corners.
+    let short = on.width.min(on.height);
+    let round = match round {
+        r if r > 0.0 => r,
+        _ if short <= 48.0 => short / 2.0,
+        _ => 18.0,
+    };
     TAPS.with_borrow_mut(|all| {
         if all.len() == MOST {
             all.remove(0);

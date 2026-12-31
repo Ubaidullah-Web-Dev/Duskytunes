@@ -197,6 +197,8 @@ pub struct Look {
     pub loud: Color,
     pub ground: Color,
     pub radius: f32,
+    /// The corners above and below, where the row lies in the end of a panel.
+    pub ends: Option<(f32, f32)>,
 }
 
 pub struct Hover<'a, M> {
@@ -205,6 +207,11 @@ pub struct Hover<'a, M> {
     firm: bool,
 }
 impl<M> Hover<'_, M> {
+    /// The corners of the panel that the row lies in.
+    pub fn ends(mut self, above: f32, below: f32) -> Self {
+        self.look.ends = Some((above, below));
+        self
+    }
     /// Keeps the content where it is, for rows with a control at their right edge.
     pub fn firm(mut self) -> Self {
         self.firm = true;
@@ -233,6 +240,42 @@ fn clear(c: Color, a: f32) -> Color {
 fn plain(radius: impl Into<Radius>) -> Border {
     Border { radius: radius.into(), ..Border::default() }
 }
+/// The part of `all` that lies on `row`, with these corners above and below. Where the end of the
+/// highlight is only a little past the row its corners are divided between both rows, so they never
+/// jump from round to square.
+fn slice(all: Rectangle, row: Rectangle, (above, below): (f32, f32)) -> (Rectangle, Radius) {
+    // How far the edge has moved in at this distance from the end. Below zero the corners are cut.
+    let inset = |round: f32, from: f32| {
+        let m = round.abs();
+        match m - from.max(0.0) {
+            left if left <= 0.0 => 0.0,
+            left if round < 0.0 => left,
+            left => m - (m * m - left * left).max(0.0).sqrt(),
+        }
+    };
+    let (top, foot) = (all.y, all.y + all.height);
+    let (row_top, row_foot) = (row.y, row.y + row.height);
+    let mut head = inset(above, row_top - top);
+    let mut tail = inset(below, foot - row_foot);
+    let mut side: f32 = 0.0;
+    if row_top > top + 0.01 {
+        side = side.max(inset(below, foot - row_top));
+        tail = tail.min(foot - row_top);
+    }
+    if foot > row_foot + 0.01 {
+        side = side.max(inset(above, row_foot - top));
+        head = head.min(row_foot - top);
+    }
+    let head = head.max(0.0).copysign(above);
+    let tail = tail.max(0.0).copysign(below);
+    let left = (all.x + side).max(row.x);
+    let right = (all.x + all.width - side).min(row.x + row.width);
+    let (y, end) = (top.max(row_top), foot.min(row_foot));
+    let part = Rectangle { x: left, y, width: (right - left).max(0.0), height: (end - y).max(0.0) };
+    let radius = Radius { top_left: head, top_right: head, bottom_left: tail, bottom_right: tail };
+    (part, radius)
+}
+
 /// Light around `x`, fading out to both sides.
 fn beam(b: Rectangle, x: f32, c: Color, edge: Color) -> Background {
     let at = ((x - b.x) / b.width.max(1.0)).clamp(0.05, 0.95);
@@ -260,18 +303,52 @@ impl Look {
             color: clear(color, g.clear.at),
         }
     }
+    fn corners(&self, high: f32) -> (f32, f32) {
+        self.ends.unwrap_or_else(|| {
+            let own = match worn() {
+                Face::Material => self.radius.max(18.0),
+                Face::Mercury => 14f32.min(high / 2.0),
+                Face::Cards => 7.0,
+                Face::Cinema => 2.0,
+                _ => self.radius,
+            };
+            (own, own)
+        })
+    }
     /// The part of the highlight that lies on the row `row`.
-    fn draw(&self, r: &mut Renderer, row: Rectangle, g: &Glide) {
+    fn draw(&self, r: &mut Renderer, row: Rectangle, g: &Glide, page: &Rectangle) {
+        let all = g.shape();
+        let inside = all.y >= row.y - 0.5 && all.y + all.height <= row.y + row.height + 0.5;
+        // Outlines and pictures would show where they are cut, so on the way from one row to the next
+        // each row draws all of them and shows its part.
+        let whole = matches!(
+            worn(),
+            Face::Glass
+                | Face::Arcade
+                | Face::Comic
+                | Face::Cards
+                | Face::Blueprint
+                | Face::Prix
+                | Face::Summit
+                | Face::Piano
+                | Face::Departures
+                | Face::Pool
+                | Face::Gallery
+                | Face::Dither
+        );
+        if inside || !whole {
+            return self.paint(r, row, g);
+        }
+        if let Some(part) = row.intersection(page).filter(|p| p.intersects(&all)) {
+            r.with_layer(part, |r| self.paint(r, all, g));
+        }
+    }
+    fn paint(&self, r: &mut Renderer, row: Rectangle, g: &Glide) {
         let (all, k) = (g.shape(), g.clear.at);
         let Some(b) = all.intersection(&row) else { return };
-        // Corners belong to the ends of the highlight, not to where a row cuts it.
-        let (head, foot) = (all.y >= row.y - 0.5, all.y + all.height <= row.y + row.height + 0.5);
-        let round = |rad: f32| Radius {
-            top_left: if head { rad } else { 0.0 },
-            top_right: if head { rad } else { 0.0 },
-            bottom_left: if foot { rad } else { 0.0 },
-            bottom_right: if foot { rad } else { 0.0 },
-        };
+        let ends = self.corners(row.height);
+        let (part, corners) = slice(all, row, ends);
+        let widest = ends.0.max(ends.1);
         let bar = |w: f32| Rectangle { width: w.min(b.width), ..b };
         let under = |h: f32| {
             let (a, z) = (all.x.max(row.x), (all.x + all.width).min(row.x + row.width));
@@ -279,8 +356,12 @@ impl Look {
         };
         match worn() {
             Face::Lithic => {
-                quad(r, b, plain(round(self.radius)), clear(self.accent, 0.10 * k));
-                quad(r, bar(3.0), plain(0.0), clear(self.accent, k));
+                quad(r, part, plain(corners), clear(self.accent, 0.10 * k));
+                // It stops where a corner is cut away.
+                let (head, foot) = (corners.top_left.abs(), corners.bottom_left.abs());
+                let high = (part.height - head - foot).max(0.0);
+                let bar = Rectangle { y: part.y + head, height: high, ..bar(3.0) };
+                quad(r, bar, plain(0.0), clear(self.accent, k));
             }
             Face::Minimal => {
                 if g.goal[3] == row.y + row.height {
@@ -288,14 +369,10 @@ impl Look {
                 }
             }
             Face::Material => {
-                quad(r, b, plain(round(self.radius.max(18.0))), clear(self.accent, 0.17 * k));
+                quad(r, part, plain(corners), clear(self.accent, 0.17 * k));
             }
             Face::Glass => {
-                let line = Border {
-                    color: clear(self.ink, 0.28 * k),
-                    width: 1.0,
-                    radius: round(self.radius),
-                };
+                let line = Border { color: clear(self.ink, 0.28 * k), width: 1.0, radius: corners };
                 let light = beam(b, g.x.at, clear(self.ink, 0.22 * k), clear(self.ink, 0.05 * k));
                 quad(r, b, line, light);
             }
@@ -366,7 +443,7 @@ impl Look {
                     clear(self.accent, if dark { 0.85 } else { 0.8 }),
                     clear(self.ink, if dark { 0.06 } else { 0.05 }),
                 ];
-                scene(Kind::Prints, &[k, g.x.at - b.x], &inks).paint(r, b);
+                scene(Kind::Prints, &[k, g.x.at - b.x], &inks).round(widest).paint(r, b);
             }
             Face::Piano => {
                 // Strings are struck below the words, and they swing until they are still.
@@ -377,7 +454,7 @@ impl Look {
                     clear(self.ink, if dark { 0.05 } else { 0.04 }),
                     clear(self.accent, if dark { 0.1 } else { 0.08 }),
                 ];
-                scene(Kind::Strings, &[k, g.x.at - b.x], &inks).paint(r, b);
+                scene(Kind::Strings, &[k, g.x.at - b.x], &inks).round(widest).paint(r, b);
             }
             Face::Departures => {
                 // A long flap turns over below the words.
@@ -389,7 +466,7 @@ impl Look {
                     clear(self.ink, 0.16),
                     clear(self.accent, if dark { 0.13 } else { 0.1 }),
                 ];
-                scene(Kind::Turned, &[k, g.x.at - b.x], &inks).paint(r, b);
+                scene(Kind::Turned, &[k, g.x.at - b.x], &inks).round(widest).paint(r, b);
             }
             Face::Pool => {
                 // Water runs over the row from where the pointer is.
@@ -397,7 +474,7 @@ impl Look {
                 let g_at = g.x.at;
                 let g = crate::face::basin(self.ground, self.ink, self.accent);
                 let inks = [clear(g.water, if g.night { 0.3 } else { 0.17 }), clear(g.light, 0.6)];
-                scene(Kind::Wash, &[g_at - b.x, k], &inks).paint(r, b);
+                scene(Kind::Wash, &[g_at - b.x, k], &inks).round(widest).paint(r, b);
             }
             Face::Gallery => {
                 // A lamp follows the pointer along the row.
@@ -411,8 +488,7 @@ impl Look {
             Face::Mercury => {
                 // A drop runs along the left edge, from row to row.
                 use super::scene::{scene, Kind};
-                let radius = 14.0f32.min(b.height / 2.0);
-                quad(r, b, plain(radius), clear(self.accent, 0.085 * k));
+                quad(r, part, plain(corners), clear(self.accent, 0.085 * k));
                 let at = Rectangle { x: b.x - 7.0, width: 22.0, ..b };
                 let inks = crate::face::metal(self.accent).map(|c| clear(c, 1.0));
                 scene(Kind::Wet, &[(g.edges[1].at + g.edges[3].at) / 2.0 - b.y, k], &inks)
@@ -449,7 +525,7 @@ impl Look {
             Face::Cards => {
                 // The outline of a card: a line inside its edge, and a pip in two corners.
                 use super::scene::{scene, Kind};
-                quad(r, b, plain(7.0), clear(self.accent, 0.1 * k));
+                quad(r, part, plain(corners), clear(self.accent, 0.1 * k));
                 let inner = b.shrink(4.0);
                 let line =
                     Border { color: clear(self.accent, 0.45 * k), width: 1.0, radius: 4.0.into() };
@@ -487,12 +563,7 @@ impl Look {
             Face::Chrono => {
                 // Minutes along the lower edge, which rise around the hand under the pointer.
                 let far = clear(self.accent, 0.03 * k);
-                quad(
-                    r,
-                    b,
-                    plain(round(self.radius)),
-                    beam(b, g.x.at, clear(self.accent, 0.15 * k), far),
-                );
+                quad(r, part, plain(corners), beam(b, g.x.at, clear(self.accent, 0.15 * k), far));
                 if g.goal[3] == row.y + row.height {
                     const STEP: f32 = 7.0;
                     let u = under(1.0);
@@ -529,7 +600,7 @@ impl Look {
                 let far = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
                     .add_stop(0.0, clear(self.accent, if dark { 0.12 } else { 0.2 } * k))
                     .add_stop(1.0, clear(self.accent, if dark { 0.03 } else { 0.09 } * k));
-                quad(r, b, plain(round(2.0)), Background::from(far));
+                quad(r, part, plain(corners), Background::from(far));
                 let l = self.projected(g);
                 let p = [l.at.x - b.x, l.at.y - b.y, l.spread, l.reach, 1.0, l.wide];
                 let white = Color::from_rgb8(255, 250, 240);
@@ -687,7 +758,8 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
         );
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
             if let Some(at) = here.filter(|_| !shell.is_event_captured()) {
-                super::tap::tapped(at, b, self.look.radius);
+                let (above, below) = self.look.corners(b.height);
+                super::tap::tapped(at, b, above.max(below));
                 shell.request_redraw();
             }
         }
@@ -709,7 +781,7 @@ impl<M> Widget<M, Theme, Renderer> for Hover<'_, M> {
             GLIDE.with_borrow(|g| {
                 let b = layout.bounds();
                 if g.clear.at > 0.0 && g.shape().intersects(&b) {
-                    self.look.draw(r, b, g);
+                    self.look.draw(r, b, g, viewport);
                 }
             });
         };
@@ -893,5 +965,27 @@ mod tests {
             g.tick(ms(i * 16));
         }
         assert_eq!(g.clear.at, 0.0, "it goes when nobody points at a row");
+    }
+
+    #[test]
+    fn corners_do_not_jump_between_two_rows() {
+        let row = |n: f32| Rectangle { x: 0.0, y: n * 38.0, width: 300.0, height: 38.0 };
+        for round in [18.0, -8.0] {
+            let at = |y: f32| Rectangle { y, ..row(0.0) };
+            assert_eq!(slice(at(0.0), row(0.0), (round, round)).1, Radius::from(round));
+            // From one row to the next in small steps.
+            let mut last = slice(at(0.0), row(0.0), (round, round));
+            for i in 1..=1520 {
+                let y = i as f32 / 40.0;
+                let here = slice(at(y), row(0.0), (round, round));
+                if here.0.height > 1.0 {
+                    let foot = (here.1.bottom_left - last.1.bottom_left).abs();
+                    let wide = (here.0.width - last.0.width).abs();
+                    assert!(foot < 1.8 && wide < 6.0, "{round} at {y}: {foot} {wide}");
+                }
+                last = here;
+            }
+            assert_eq!(slice(at(38.0), row(1.0), (round, round)).1, Radius::from(round));
+        }
     }
 }

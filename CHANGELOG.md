@@ -3,6 +3,10 @@
 ## Unreleased
 
 - The tray icon appears by itself when the desktop's bar starts after Duskytunes, and a desktop without a tray no longer fills the log with errors.
+- The highlight under the pointer keeps its shape while it glides from row to row, in menus and lists of every interface. Before, its corners jumped between round and square, and outlines were cut in two.
+- In Settings the highlight fits the corners of the panel it lies in.
+- Clicking the speaker or another small button no longer flashes a square in Material You.
+- The speaker stays still when you mute, only its waves and cross change.
 
 ## v3.5.1 - 2026-12-30
 
