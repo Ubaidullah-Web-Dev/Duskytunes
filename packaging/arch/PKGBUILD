@@ -9,10 +9,6 @@ url="https://github.com/Ubaidullah-Web-Dev/Duskytunes"
 # The Japanese romanization dictionary (mecab-ipadic, below) carries NAIST's own permissive license;
 # the bundled typefaces are SIL OFL 1.1, Special Elite is Apache 2.0.
 license=('GPL-3.0-or-later' 'LicenseRef-IPADIC' 'OFL-1.1' 'Apache-2.0')
-# duskytunesd links libmpv, duskytunes-web WebKitGTK 4.1 (GTK 3, libsoup 3, JavaScriptCore); duskytunes-ui
-# opens libwayland, libxkbcommon and Vulkan (or OpenGL) at run time, records the visualizer's sound
-# with pw-record, opens file pickers with zenity and sets its type in Geologica, Grenze
-# Gotisch and Forum (built in, OFL), with Noto CJK for CJK titles.
 depends=(
   'wayland'
   'libxkbcommon'
@@ -36,22 +32,17 @@ provides=('duskytunes')
 conflicts=('duskytunes')
 replaces=('duskytunes')
 install=duskytunes.install
-# The Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
-# read by duskytunesd only while it romanizes a Japanese song. Fetched and verified by makepkg so the
-# build itself needs no network and the binary does not embed it.
 source=("ipadic-mecab-2_7_0.tar.xz::https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz")
 sha256sums=('4764f983b7c3a9e1cb6a5ee945e00558efd812980e0dad61224f63ee3b0475d9')
 
 package() {
   cd "$startdir/../.."
 
-  # Check prebuilt binaries first, fallback to cargo target
   local binaries="bin/x86_64"
   if [[ ! -d "$binaries" && -d "target/release" ]]; then
     binaries="target/release"
   fi
 
-  # Binaries. A missing one fails the build: a package without its window or daemon is useless.
   local b
   for b in duskytunes duskytunesd duskytunes-web duskytunes-ui duskytunes-cli; do
     install -Dm755 "$binaries/$b" "$pkgdir/usr/bin/$b"
@@ -60,16 +51,14 @@ package() {
     install -Dm755 "$binaries/duskytunes-sync" "$pkgdir/usr/bin/duskytunes-sync"
   fi
 
-  # A daemon from before the update is still running after it, and starts the window by this name.
+  # A daemon from before the update still starts the window by this name.
   ln -s duskytunes-ui "$pkgdir/usr/bin/duskytunes-qml"
   install -Dm755 scripts/diagnostics.sh "$pkgdir/usr/bin/duskytunes-diagnostics"
 
-  # Systemd user services
   install -Dm644 packaging/linux/duskytunesd.service "$pkgdir/usr/lib/systemd/user/duskytunesd.service"
   install -Dm644 packaging/linux/duskytunesd.socket "$pkgdir/usr/lib/systemd/user/duskytunesd.socket"
   install -Dm644 packaging/linux/90-duskytunes.preset "$pkgdir/usr/lib/systemd/user-preset/90-duskytunes.preset"
 
-  # The version on disk (Settings compares it with the running one after an update) and skins
   install -dm755 "$pkgdir/usr/share/duskytunes"
   printf '%s\n' "$pkgver" > "$pkgdir/usr/share/duskytunes/version"
   chmod 644 "$pkgdir/usr/share/duskytunes/version"
@@ -78,7 +67,6 @@ package() {
 
   install -Dm644 matugen/duskytunes.json "$pkgdir/usr/share/duskytunes/matugen/duskytunes.json"
 
-  # Licenses of the faces built into duskytunes-ui.
   local face
   for face in Geologica GrenzeGotisch Forum; do
     install -Dm644 "fonts/$face-OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/$face-OFL.txt"
@@ -87,20 +75,16 @@ package() {
   install -Dm644 fonts/faces/SpecialElite-Apache-2.0.txt \
     "$pkgdir/usr/share/licenses/$pkgname/SpecialElite-Apache-2.0.txt"
 
-  # Japanese romanization dictionary (crates/core/src/romanize/japanese.rs reads this path).
   install -Dm644 "$srcdir/ipadic-mecab-2_7_0/system.dic.zst" "$pkgdir/usr/share/duskytunes/dict/ipadic/system.dic.zst"
 
-  # Desktop file and metadata
   install -Dm644 packaging/linux/duskytunes.desktop "$pkgdir/usr/share/applications/duskytunes.desktop"
   install -Dm644 packaging/linux/dev.dusky.duskytunes.metainfo.xml "$pkgdir/usr/share/metainfo/dev.dusky.duskytunes.metainfo.xml"
 
-  # Icons
   for s in 32x32 64x64 128x128 256x256 512x512; do
     install -Dm644 "packaging/icons/$s.png" "$pkgdir/usr/share/icons/hicolor/$s/apps/duskytunes.png"
   done
   install -Dm644 packaging/icons/duskytunes.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/duskytunes.svg"
 
-  # Documentation and license
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$srcdir/ipadic-mecab-2_7_0/COPYING" "$pkgdir/usr/share/licenses/$pkgname/IPADIC-COPYING"
   install -Dm644 "$srcdir/ipadic-mecab-2_7_0/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/IPADIC-NOTICE"

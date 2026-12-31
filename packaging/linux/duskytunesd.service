@@ -2,7 +2,6 @@
 Description=Duskytunes playback daemon
 After=graphical-session.target
 Requires=duskytunesd.socket
-# Never give up on it: wait longer after each crash instead, up to a minute.
 StartLimitIntervalSec=0
 
 [Service]

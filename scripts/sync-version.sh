@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# Make the working tree carry one coherent version everywhere. This is the only
-# code that writes the version into the manifests; the release workflow and the
-# local preview (scripts/release.sh) both call it so a release is always
-# internally consistent.
-#
 #   scripts/sync-version.sh 2.0.0             # sync every manifest to 2.0.0
 #   scripts/sync-version.sh 2.0.0 --release   # ...and roll the changelog
-#
-# Version numbers written: the Cargo workspace, the workspace members in
-# Cargo.lock (never the coincidentally-named registry crates), the Arch PKGBUILD
-# (pkgver, pkgrel pinned to 1, and the permanent epoch=1: every installed
-# Duskytunes is 1:X.Y.Z, so the epoch must never change or pacman would see a
-# downgrade), and the AUR duskytunes-bin recipe. It is idempotent: running it
-# twice is a no-op, and the changelog is only rolled once per version.
+# epoch=1 must never change, or pacman would see the next version as a downgrade.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,25 +15,17 @@ release=0
   exit 2
 }
 
-# Cargo workspace version (the first `version = "X.Y.Z"`, under [workspace.package]).
 sed -i '0,/^version = "[0-9][0-9.]*"$/s//version = "'"$ver"'"/' Cargo.toml
-# Arch package: pkgver tracks the version, pkgrel is the release-asset contract's
-# fixed 1, epoch=1 is permanent (installed packages are all 1:X.Y.Z).
 sed -i 's/^pkgver=.*/pkgver='"$ver"'/; s/^pkgrel=.*/pkgrel=1/' packaging/arch/PKGBUILD
 if grep -q '^epoch=' packaging/arch/PKGBUILD; then
   sed -i 's/^epoch=.*/epoch=1/' packaging/arch/PKGBUILD
 else
   sed -i '/^pkgrel=/a epoch=1' packaging/arch/PKGBUILD
 fi
-# AUR duskytunes-bin: repackages this version's release asset (its sha256 is set
-# when the asset is published, see aur/README.md).
 if [[ -f aur/PKGBUILD ]]; then
   sed -i 's/^pkgver=.*/pkgver='"$ver"'/; s/^pkgrel=.*/pkgrel=1/' aur/PKGBUILD
 fi
 
-# Cargo.lock: bump only the workspace members (path crates), matched by the names
-# the workspace actually declares, so registry crates that happen to be at the
-# same version are left untouched.
 python3 - "$ver" <<'PY'
 import datetime, re, sys, tomllib
 from pathlib import Path
@@ -59,7 +40,6 @@ for member in cargo["workspace"]["members"]:
 lock_path = root / "Cargo.lock"
 lock = lock_path.read_text()
 for name in names:
-    # In Cargo.lock the version always immediately follows the name line.
     lock = re.sub(
         rf'(?m)^(name = "{re.escape(name)}"\nversion = ")[^"]*(")',
         rf'\g<1>{ver}\g<2>',
@@ -78,9 +58,6 @@ if current.group(1) != ver:
 PY
 
 if (( release )); then
-  # The Unreleased section becomes this version's, dated today. Idempotent: if a
-  # "## vX.Y.Z" heading already exists (a local preview or a re-run cut it), the
-  # changelog is left alone.
   python3 - "$ver" <<'PY'
 import datetime, sys
 from pathlib import Path
@@ -94,7 +71,6 @@ if "## Unreleased" not in s:
     raise SystemExit("CHANGELOG.md has no '## Unreleased' section")
 today = datetime.date.today().isoformat()
 p.write_text(s.replace("## Unreleased", f"## Unreleased\n\n## v{ver} - {today}", 1))
-# The news shown in the app after an update carry the version too.
 n = Path("crates/duskytunes-ui/news.md")
 n.write_text(n.read_text().replace("\n## Next\n", f"\n## {ver}\n", 1))
 PY

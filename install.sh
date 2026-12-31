@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
-# ==============================================================================
 #  Duskytunes: music player for Dusky and Arch Linux
 #  Maintained by Ubaid (https://github.com/Ubaidullah-Web-Dev/Duskytunes)
-#
-#  Usage:
-#    curl -sSL https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh | bash
-#    or:
-#    ./install.sh
-# ==============================================================================
 set -euo pipefail
 
-# Text styling
 BOLD="$(tput bold 2>/dev/null || true)"
 GREEN="$(tput setaf 2 2>/dev/null || true)"
 CYAN="$(tput setaf 6 2>/dev/null || true)"
@@ -37,7 +29,6 @@ printf "${RESET}"
 printf "   ${BOLD}Duskytunes Installer for Dusky OS & Arch Linux${RESET}\n"
 printf "   ${CYAN}Created & Maintained by Ubaid${RESET}\n\n"
 
-# Verify system is Arch/pacman-based
 if ! command -v pacman >/dev/null 2>&1; then
   log_err "This installer requires an Arch-based Linux distribution (with pacman)."
   exit 1
@@ -50,7 +41,6 @@ fi
 
 INSTALLER_URL="https://raw.githubusercontent.com/Ubaidullah-Web-Dev/Duskytunes/main/install.sh"
 
-# Open a command in a terminal window: $TERMINAL, xdg-terminal-exec, then the common emulators.
 open_in_terminal() {
   local cmd=$1 t
   for t in "${TERMINAL:-}" xdg-terminal-exec kitty foot alacritty wezterm ghostty konsole gnome-terminal xterm; do
@@ -88,22 +78,14 @@ if [[ ! -t 1 && -z "${DUSKYTUNES_INSTALLER_TERMINAL:-}" ]] && ! sudo -n true 2>/
   exit 1
 fi
 
-# Step 1: Install system dependencies. duskytunesd links libmpv, duskytunes-web WebKitGTK 4.1 (and
-# through it GTK 3, libsoup 3, JavaScriptCore); duskytunes-ui draws with Vulkan or OpenGL on Wayland,
-# listens for the visualizer with pw-record, opens file pickers with zenity and links with
-# xdg-open; the type is Geologica, Grenze Gotisch and Forum (built in), with Noto CJK for
-# Japanese/Chinese/Korean titles.
 DEPS=(
   wayland libxkbcommon vulkan-icd-loader libglvnd pipewire-audio webkit2gtk-4.1 libappindicator mpv yt-dlp ffmpeg openssl librsvg
   desktop-file-utils hicolor-icon-theme xdg-utils zenity polkit
   noto-fonts-cjk git curl
 )
 
-# Arch only supports adding packages to an up-to-date system. If the package database is newer
-# than what is installed (some tool ran `pacman -Sy`), `pacman -S` of even one package can pull a
-# library newer than the rest of the system was built against: an ffmpeg that needs an x265 the
-# system does not have breaks ffmpeg, mpv and Duskytunes' daemon. So: nothing missing, no pacman
-# at all; something missing, a full `pacman -Syu` that installs it with everything in step.
+# Never plain `pacman -S`: with a newer database it pulls libraries the rest of the system was not
+# built against, which breaks ffmpeg and mpv. Nothing missing: no pacman. Otherwise a full -Syu.
 full_upgrade() {
   log_info "Running a full system upgrade (sudo pacman -Syu), the safe way to add packages on Arch..."
   sudo pacman -Syu --needed --noconfirm "$@"
@@ -117,7 +99,6 @@ else
   log_ok "All runtime dependencies installed."
 fi
 
-# Locate or fetch source tree
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 TEMP_DIR=""
 IPADIC_TMP=""
@@ -132,8 +113,6 @@ else
   SRC_ROOT="$TEMP_DIR"
 fi
 
-# Step 2: Check it before anything on this system is replaced. Up to v3.0.0 the old version was removed
-# first, so a failed upgrade or download left no Duskytunes at all.
 BIN_DIR="$SRC_ROOT/bin/x86_64"
 for b in duskytunes duskytunesd duskytunes-web duskytunes-ui duskytunes-cli; do
   if [[ ! -s "$BIN_DIR/$b" ]]; then
@@ -142,9 +121,7 @@ for b in duskytunes duskytunesd duskytunes-web duskytunes-ui duskytunes-cli; do
   fi
 done
 
-# The daemon must load every library it links (libmpv -> ffmpeg -> codecs, WebKitGTK). A system
-# left half-upgraded (a library newer than its dependencies) fails here with "cannot open shared
-# object file"; the only safe repair on Arch is a full upgrade.
+# A half-upgraded system fails here with "cannot open shared object file". Only a full upgrade helps.
 missing_libs() { ldd "$BIN_DIR/duskytunesd" "$BIN_DIR/duskytunes-web" 2>/dev/null | awk '/not found/{print $1}' | sort -u | tr '\n' ' '; }
 BROKEN="$(missing_libs)"
 if [[ -n "$BROKEN" ]]; then
@@ -158,10 +135,6 @@ if [[ -n "$BROKEN" ]]; then
   log_ok "System libraries repaired."
 fi
 
-# Japanese lyrics-romanization dictionary: mecab-ipadic 2.7.0 compiled for vibrato (~7.7 MiB),
-# the same pinned, checksummed archive packaging/arch/PKGBUILD ships. duskytunesd reads it from
-# /usr/share/duskytunes/dict/ipadic/ (crates/core/src/romanize/japanese.rs) only while it romanizes
-# a Japanese song. It is optional: without it Japanese lyrics just show no romaji line.
 log_info "Downloading the Japanese lyrics-romanization dictionary..."
 IPADIC_URL="https://github.com/daac-tools/vibrato/releases/download/v0.5.0/ipadic-mecab-2_7_0.tar.xz"
 IPADIC_SHA256="4764f983b7c3a9e1cb6a5ee945e00558efd812980e0dad61224f63ee3b0475d9"
@@ -180,15 +153,12 @@ if ! sudo true; then
   exit 1
 fi
 
-# An open window is reopened at the end. Up to v2.1 it was a Quickshell process.
 OLD_CLIENT='qs -p /usr/share/duskytunes/client'
 WAS_RUNNING=0
 if pgrep -x duskytunes-ui >/dev/null 2>&1 || pgrep -f "$OLD_CLIENT" >/dev/null 2>&1; then WAS_RUNNING=1; fi
 
-# Step 3: Put the new version in place, in one go. If it stops half way, say how to finish.
 trap 'log_err "The installation stopped half way. Run this installer again to finish it: curl -fsSL $INSTALLER_URL | bash"' ERR
 
-# A copy installed as a pacman package gives way to this one: its files would be in the way of the next.
 if pacman -Q duskytunes >/dev/null 2>&1; then
   log_info "Replacing the duskytunes package..."
   sudo pacman -Rdd --noconfirm duskytunes
@@ -197,7 +167,6 @@ fi
 log_info "Installing Duskytunes..."
 sudo install -Dm755 "$BIN_DIR/duskytunes" "/usr/bin/duskytunes"
 sudo install -Dm755 "$BIN_DIR/duskytunesd" "/usr/bin/duskytunesd"
-# The browser engine by itself: started only for a sign-in or a scrambled address.
 sudo install -Dm755 "$BIN_DIR/duskytunes-web" "/usr/bin/duskytunes-web"
 sudo install -Dm755 "$BIN_DIR/duskytunes-ui" "/usr/bin/duskytunes-ui"
 sudo install -Dm755 "$BIN_DIR/duskytunes-cli" "/usr/bin/duskytunes-cli"
@@ -211,7 +180,6 @@ sudo ln -s duskytunes-ui "/usr/bin/duskytunes-qml"
 sudo install -Dm755 "$SRC_ROOT/scripts/diagnostics.sh" "/usr/bin/duskytunes-diagnostics"
 log_ok "Binaries installed to /usr/bin."
 
-# The menu entry goes in with the program, before the parts that only make it nicer.
 log_info "Installing desktop entry and icons..."
 sudo install -Dm644 "$SRC_ROOT/packaging/linux/duskytunes.desktop" "/usr/share/applications/duskytunes.desktop"
 mkdir -p "$HOME/.local/share/applications"
@@ -229,8 +197,6 @@ sudo update-desktop-database -q /usr/share/applications 2>/dev/null || true
 update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null || true
 log_ok "Desktop entry and icons registered."
 
-# Skins, and clear out what versions up to 2.1 left behind: their interface ran on Quickshell and
-# kept its Dusky.Ui module in three places outside /usr/share/duskytunes.
 log_info "Installing skins..."
 for old in "$HOME/.local/lib/qt6/qml/Dusky" "$HOME/.local/share/quickshell/Dusky"; do
   if [[ -f "$old/Ui/Singletons/Tokens.qml" ]]; then
@@ -244,7 +210,6 @@ if [[ -f /usr/lib/qt6/qml/Dusky/Ui/Singletons/Tokens.qml ]] && ! pacman -Qo /usr
 fi
 sudo rm -rf "/usr/share/duskytunes"
 sudo install -dm755 "/usr/share/duskytunes"
-# The version on disk: Settings compares it with the running one after an update.
 VERSION="$(sed -n 's/^version = "\([0-9.]*\)"/\1/p' "$SRC_ROOT/Cargo.toml" | head -1)"
 printf '%s\n' "$VERSION" | sudo tee "/usr/share/duskytunes/version" >/dev/null
 sudo install -dm755 "/usr/share/duskytunes/skins"
@@ -265,7 +230,6 @@ if ((HAVE_IPADIC)); then
 fi
 log_ok "Skins installed to /usr/share/duskytunes."
 
-# Step 4: Configure Matugen Dynamic Theming for Dusky / Arch Users
 log_info "Configuring Matugen dynamic theming..."
 MATUGEN_DIR="$HOME/.config/matugen"
 MATUGEN_CONF="$MATUGEN_DIR/config.toml"
@@ -298,9 +262,7 @@ MATUGEN_EOF
     log_ok "Created ~/.config/matugen/config.toml with Duskytunes template"
   fi
 
-  # First skin from the current wallpaper, so a fresh install is themed before the next wallpaper
-  # change. Only the Duskytunes template runs (a one-template config): the rest of the user's
-  # matugen setup and its hooks (GTK, Qt, terminals...) are left exactly as they are.
+# Only the Duskytunes template runs, the rest of the user's matugen setup is left alone.
   WALLPAPER=""
   for f in \
     "$HOME/.config/dusky/settings/dusky_theme/current_image" \
@@ -337,14 +299,10 @@ MATUGEN_EOF
   fi
 fi
 
-# On Dusky the Matugen and System skins also follow ~/.config/matugen/generated/dusky.json, which
-# Dusky's own matugen config rewrites on every wallpaper change: Duskytunes stays in step with the
-# wallpaper even if a Dusky update rewrites config.toml without the block above.
 if [[ -f "$HOME/.config/matugen/generated/dusky.json" ]]; then
   log_ok "Following Dusky's live wallpaper palette (~/.config/matugen/generated/dusky.json)."
 fi
 
-# Step 5: Configure and Start Systemd User Service
 log_info "Configuring background daemon socket..."
 mkdir -p "$HOME/.config/systemd/user"
 cp -f "$SRC_ROOT/packaging/linux/duskytunesd.socket" "$HOME/.config/systemd/user/"
@@ -357,9 +315,6 @@ sudo install -Dm644 "$SRC_ROOT/packaging/linux/90-duskytunes.preset" "/usr/lib/s
 sudo rm -f "/usr/lib/systemd/user/ryotunesd.socket" "/usr/lib/systemd/user/ryotunesd.service" "/usr/lib/systemd/user-preset/90-ryotunes.preset"
 rm -f "$HOME/.config/systemd/user/ryotunesd.socket" "$HOME/.config/systemd/user/ryotunesd.service"
 
-# A Duskytunes that is already open is still the old build: stop it and its daemon
-# (gracefully first; a daemon started outside systemd is not stopped by the unit), and reopen it
-# on the new build at the end.
 if pgrep -x duskytunesd >/dev/null 2>&1; then
   timeout 5 duskytunes-cli quit >/dev/null 2>&1 || true
 fi
@@ -373,7 +328,6 @@ pkill -x duskytunes-ui 2>/dev/null || true
 pkill -f "$OLD_CLIENT" 2>/dev/null || true
 systemctl --user enable --now duskytunesd.socket 2>/dev/null || true
 
-# Runtime socket directory
 USER_RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [[ -d "$USER_RUNTIME" ]]; then
   mkdir -p "$USER_RUNTIME/duskytunes"

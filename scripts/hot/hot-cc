@@ -8,7 +8,6 @@ first=() out=
 for a in "$@"; do
   [ "$last" = -o ] && out=$a
   last=$a
-  # The names are needed for sorting.
   case $a in -Wl,--strip-*) ;; *) first+=("$a") ;; esac
 done
 name=$(basename "$out"); name=${name%-????????????????}; name=${name//_/-}
@@ -19,6 +18,5 @@ readelf -p .comment "$out" | grep -q LLD || exec cc "$@"
 order=$(mktemp) || exec cc "$@"
 trap 'rm -f "$order"' EXIT
 "$here/order.sh" "$out" "$list" > "$order" || : > "$order"
-# With HOT_NAMES set the names stay in, which trace.c and list.sh need.
 [ -z "${HOT_NAMES:-}" ] || set -- "${first[@]}"
 cc "$@" -Wl,--symbol-ordering-file="$order" -Wl,--no-warn-symbol-ordering

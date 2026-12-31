@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# Print the next Duskytunes release version, computed purely from the published
-# git tags. This is the single source of truth for the version ledger; the
-# release workflow calls it to reserve the next version, and it is safe to run
-# locally to preview the next number.
-#
 #   scripts/next-version.sh            # read tags from git
 #   DUSKYTUNES_TAGS="v1.0.0" scripts/next-version.sh   # smoke a rollover, no git
-#
-# The scheme:
-# Releases are MAJOR.MINOR.0 and each one bumps MINOR within the newest MAJOR line:
-# v1.0.0, v1.1.0, v1.2.0, then v2.0.0 (a major cut by hand), v2.1.0, v2.2.0, ...
 # A new MAJOR is never computed: cut it with `scripts/sync-version.sh X.0.0 --release`
 # and tag it; from then on this continues that line.
 set -euo pipefail

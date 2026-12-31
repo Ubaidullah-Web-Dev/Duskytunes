@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Build the reproducible source tarball a release attaches, locally. This is the
-# same artifact the release workflow publishes: duskytunes-<version>.tar.gz with a
-# duskytunes-<version>/ prefix, produced by `git archive` so a tag yields identical
-# bytes every time. Run from a committed checkout (uncommitted changes are not
-# included, by design).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"

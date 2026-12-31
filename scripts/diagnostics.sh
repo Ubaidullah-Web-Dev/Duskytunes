@@ -60,7 +60,6 @@ fi
 for p in "${deps[@]}"; do
   if have "$p"; then printf '  [ok] %s\n' "$p"; else printf '  [!!] %s missing\n' "$p"; fi
 done
-# The window draws with Vulkan where a driver offers it, and with OpenGL otherwise.
 if compgen -G '/usr/share/vulkan/icd.d/*.json' >/dev/null || compgen -G '/etc/vulkan/icd.d/*.json' >/dev/null; then
   printf '  [ok] %s\n' 'Vulkan driver'
 else

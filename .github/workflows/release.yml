@@ -1,16 +1,6 @@
 name: Release
 
 # Duskytunes releases automatically on every push to the default branch (main).
-# Pipeline:
-#   1. release:  computes the next release version from the published tags (the
-#      version ledger, scripts/next-version.sh), syncs every manifest to it,
-#      verifies the tree builds and release invariants hold, then tags that
-#      exact pushed source.
-#   2. package:  an unprivileged makepkg in an Arch container builds the reserved
-#      tag's exact source into duskytunes-<version>-1-x86_64.pkg.tar.zst (+ .sha256).
-#   3. publish:  a normal (latest, non-draft) GitHub release carrying the package,
-#      its sha256, a reproducible source tarball + sha256, standalone install.sh,
-#      and release notes.
 on:
   push:
     branches: [main]
@@ -23,7 +13,6 @@ on:
 permissions:
   contents: write
 
-# Queue pushes instead of replacing the one pending run.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -43,7 +32,6 @@ jobs:
           ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
 
-      # Decide what this run does:
       #   release   - a fresh push: compute + reserve the next version.
       #   republish - an existing tag: rebuild and re-upload (manual dispatch, or
       #               automatic resume when a reserved tag has no complete release).
@@ -74,8 +62,6 @@ jobs:
             exit 0
           fi
 
-          # Idempotency by source SHA: was this pushed commit already reserved as a
-          # release tag (the tag sits on it, or on the release commit made on top of it)?
           src="$(git rev-parse HEAD)"
           reserved=""
           for t in $(git tag -l 'v[0-9]*'); do
@@ -248,8 +234,6 @@ jobs:
           TAG: ${{ needs.release.outputs.tag }}
         run: |
           set -euo pipefail
-          # A normal published (non-draft, non-prerelease, latest) release is what
-          # /repos/Ubaidullah-Web-Dev/Duskytunes/releases/latest returns.
           assets=(dist/*.tar.gz dist/*.pkg.tar.zst dist/*.sha256 dist/install.sh)
           latest="$(gh release list --limit 1000 --json isLatest,tagName --jq '.[] | select(.isLatest) | .tagName')"
           promote="$(python3 - "$TAG" "$latest" <<'PY'

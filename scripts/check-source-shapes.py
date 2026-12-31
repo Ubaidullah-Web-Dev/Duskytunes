@@ -11,12 +11,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SKIP = {'.git', 'target'}
 
-
 def rust_files():
     for path in ROOT.rglob('*.rs'):
         if not any(part in SKIP for part in path.parts):
             yield path
-
 
 def balanced_block(text: str, brace: int) -> tuple[str, int]:
     depth = 0
@@ -44,7 +42,6 @@ def balanced_block(text: str, brace: int) -> tuple[str, int]:
             elif c == '"':
                 state = 'code'
         elif state == 'raw':
-            # Handle ordinary r#"..."# strings well enough for model initializers.
             end = text.find('"', i)
             if end == -1:
                 return text[brace + 1 :], len(text)
@@ -71,7 +68,6 @@ def balanced_block(text: str, brace: int) -> tuple[str, int]:
         i += 1
     raise ValueError('unclosed initializer')
 
-
 def initializers(name: str):
     pat = re.compile(rf'\b{re.escape(name)}\s*\{{')
     for path in rust_files():
@@ -85,7 +81,6 @@ def initializers(name: str):
             body, _ = balanced_block(text, brace)
             line = text.count('\n', 0, match.start()) + 1
             yield path, line, body
-
 
 def top_level_fields(body: str) -> tuple[set[str], bool]:
     fields: set[str] = set()
@@ -148,7 +143,6 @@ def top_level_fields(body: str) -> tuple[set[str], bool]:
             fields.add(match.group(1))
     return fields, spread
 
-
 checks = {
     'SongItem': {'added_by', 'added_by_avatar', 'is_upload'},
     'BrowseItem': {'is_upload'},
@@ -167,8 +161,6 @@ for name, required in checks.items():
             rel = path.relative_to(ROOT)
             failures.append(f'{rel}:{line}: {name} missing {", ".join(sorted(missing))}')
 
-# UI_SETTINGS is the single source of the renderer-visible setting keys; it lives in the core so the
-# Tauri host and the daemon share one list.
 state_src = (ROOT / 'crates/core/src/state.rs').read_text()
 match = re.search(r'pub const UI_SETTINGS:\s*\[&str;\s*(\d+)\]\s*=\s*\[(.*?)\];', state_src, re.S)
 if not match:

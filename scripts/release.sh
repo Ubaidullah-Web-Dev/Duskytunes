@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
-# Duskytunes releases are automatic. Pushing to the default branch runs
-# .github/workflows/release.yml, which computes the next release version from the
-# tags, syncs every manifest, verifies the tree, then commits + tags + publishes
-# the GitHub release (package + source tarball + notes). You do not cut releases
-# by hand and you never push a tag locally.
-#
-# This script is the local preview of that pipeline:
-#
 #   scripts/release.sh            # show the current and next version + the plan
 #   scripts/release.sh --write    # additionally apply the bump to the working
 #                                 # tree for review (no commit, tag or push)
-#
-# To re-publish an existing tag (recover a failed package/publish), use the
-# workflow's manual trigger: Actions -> Release -> Run workflow -> the tag.
-# To set a specific version out of band (a reset), run scripts/sync-version.sh.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"

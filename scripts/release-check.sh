@@ -7,14 +7,10 @@ fail=0
 say() { printf '[%s] %s\n' "$1" "$2"; }
 
 say check 'release identity'
-# One version everywhere: the Cargo workspace is the source (scripts/sync-version.sh writes it).
 ver="$(sed -n 's/^version = "\([0-9.]*\)"/\1/p' Cargo.toml | head -1)"
 [[ -n "$ver" ]] || { say FAIL 'workspace version missing from Cargo.toml'; fail=1; }
 
 say check 'private keys and private endpoints'
-# Scan versioned/unignored source, not makepkg trees or generated frontend output.
-# A generic /home/... literal is not evidence of a secret (tests use portable
-# file-URL fixtures); check actual private-key markers and private service hosts.
 if git ls-files --cached --others --exclude-standard -z \
   | while IFS= read -r -d '' file; do
       if [[ -f "$file" ]]; then printf '%s\0' "$file"; fi
@@ -24,7 +20,6 @@ if git ls-files --cached --others --exclude-standard -z \
   say FAIL 'private key or private endpoint found'
   fail=1
 fi
-
 
 say check 'Rust model invariants'
 python scripts/check-source-shapes.py
@@ -60,7 +55,6 @@ else
 fi
 
 if [[ "${DUSKYTUNES_STATIC_ONLY:-0}" == "1" ]]; then
-  # Package builders compile once afterwards: no full cargo-test compile on an end-user machine.
   say skip 'static-only package preflight; compiler checks run by build-package.sh'
 else
   if command -v cargo >/dev/null 2>&1; then

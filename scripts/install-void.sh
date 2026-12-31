@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # Install or update Duskytunes on Void Linux from the latest GitHub release.
-# Releases only ship an Arch package, so this repacks it as an .xbps and installs that.
-# Once installed, Settings > About > Update does the same thing from inside the app.
 set -euo pipefail
 
 repo=Ubaidullah-Web-Dev/Duskytunes

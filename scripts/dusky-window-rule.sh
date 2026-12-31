@@ -11,8 +11,6 @@ backup_dir="$state_home/hypr-backups"
 begin='-- BEGIN DUSKYTUNES MANAGED WINDOW RULE'
 end='-- END DUSKYTUNES MANAGED WINDOW RULE'
 
-# This integration is specifically for Dusky's Lua Hyprland configuration. Standard Hyprland
-# installs continue to use the native IPC fallback and are not modified.
 if [[ ! -f "$hypr_dir/hyprland.lua" ]]; then
   exit 0
 fi

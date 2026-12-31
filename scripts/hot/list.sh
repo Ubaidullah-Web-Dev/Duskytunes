@@ -14,9 +14,7 @@ often = collections.Counter()
 for trace in sys.argv[2:]:
     for line in open(trace):
         at, n = line.split()
-        # A place is sixteen bytes, and a function may begin inside of it.
         i = bisect.bisect_right(starts, int(at, 16) + 15) - 1
         if i >= 0: often[i] += int(n)
-# Neighbours stay neighbours among those that run about as often.
 for i, _ in sorted(often.items(), key=lambda x: (-int(math.log(x[1], 6)), x[0])): print(names[i])
 P

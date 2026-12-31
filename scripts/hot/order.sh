@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # order.sh PROGRAM LIST: the linker's names of the functions in LIST, for --symbol-ordering-file.
-# LIST has the readable names, because the linker's change with every version and compiler.
 set -euo pipefail
 names=$(mktemp)
 trap 'rm -f "$names"' EXIT

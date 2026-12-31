@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Try the build in this source tree without installing it. The installed Duskytunes is stopped
-# first and started again when you press Ctrl+C. Both use the same library and settings.
 #   ./scripts/try.sh            builds what has changed, then starts it
 #   ./scripts/try.sh FOLDER     starts the binaries in that folder. When newer ones are put there
 #                               it says so, and Enter switches to them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -eq 0 ]]; then
-  # The first time takes a few minutes, later ones seconds.
   nice cargo build --profile quick --locked \
     -p duskytunesd -p duskytunes-web -p duskytunes-cli -p duskytunes-ui
 fi
@@ -48,7 +45,6 @@ run
 echo "Trying $bin. Press Ctrl+C here to go back."
 while kill -0 "$window" 2>/dev/null; do
   if [[ -n "$told" ]]; then
-    # Without a terminal there is nobody to press Enter.
     if read -r -t 2; then
       kill "$window" "$daemon" 2>/dev/null || true
       wait "$window" "$daemon" 2>/dev/null || true

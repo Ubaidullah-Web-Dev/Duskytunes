@@ -37,7 +37,6 @@ for p in ROOT.rglob('*.rs'):
                 elif c in opens: stack.append((c,line))
             elif c=='"': state='str'
             elif c=="'":
-                # Lifetime ('a) is not a char literal. Treat as char only when a closing quote is nearby.
                 j=i+1
                 if j<len(s) and (s[j]=='\\' or (j+1<len(s) and s[j+1]=="'")):
                     state='char'

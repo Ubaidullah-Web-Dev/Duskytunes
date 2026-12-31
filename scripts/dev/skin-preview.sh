@@ -3,10 +3,6 @@
 #   scripts/dev/skin-preview.sh <id>            an installed skin id
 #   scripts/dev/skin-preview.sh <dir>           a skin folder (its parent becomes DUSKYTUNES_SKIN_DIRS)
 #   scripts/dev/skin-preview.sh <id-or-dir> out.png   write somewhere else
-# Default output is skins/<id>/preview.png. Brings the rig up, launches one client pinned to the
-# skin, navigates home, screenshots the 1920x1080 compositor, crops to the floating window (its box
-# against weston's flat background) and fits it, padded with the window's own paper, to exactly
-# 800x500. Drives scripts/dev/duskytest.sh, which passes DUSKYTUNES_* through.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,10 +54,6 @@ im = Image.open(raw).convert("RGB")
 a = np.asarray(im).astype(int)
 H, W = a.shape[:2]
 
-# The client floats, centred, over weston's flat grey desktop and a thin full-width top panel.
-# Sample the desktop from the left margin (mid-height, clear of the window and the panel), mask
-# everything unlike it, then read the window as the wide central column band and, within it, the
-# tallest contiguous row run - so the thin panel and corner widgets never enlarge the crop.
 bg = a[H // 2, 10]
 mask = np.abs(a - bg).max(axis=2) > 40
 xs = np.where(mask.sum(axis=0) > H * 0.4)[0]
@@ -81,11 +73,9 @@ if len(xs):
             start = None
     y0, y1 = best
     if y1 > y0:
-        # inset 1px to drop the window's drop-shadow/border seam
         bbox = (x0 + 1, y0 + 1, x1 - 1, y1 - 1)
 win = im.crop(bbox) if bbox else im
 
-# Pad colour: the skin's paper if known, else the window's own corner, so the frame is one surface.
 pad = win.getpixel((1, 1))
 if skinjson and os.path.exists(skinjson):
     m = json.load(open(skinjson))
@@ -95,7 +85,6 @@ if skinjson and os.path.exists(skinjson):
     if len(h) == 6:
         pad = (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
 
-# Fit inside 800x500 preserving aspect, centred on the pad.
 canvas = Image.new("RGB", (800, 500), pad)
 w, h = win.size
 s = min(800 / w, 500 / h)

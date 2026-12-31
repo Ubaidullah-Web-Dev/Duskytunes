@@ -37,16 +37,12 @@ async-trait = "0.1"
 duskytunes-core = { path = "crates/core" }
 duskytunes-protocol = { path = "crates/protocol" }
 
-# Release profile: thin LTO + one codegen unit for cross-crate optimization, symbols stripped
-# for size: the desktop package should stay lean without changing runtime behaviour.
 # panic stays "unwind": an abort in the mpv event thread or a tokio task would kill playback
 # for the whole app instead of degrading.
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-# Most of the code waits for the network or the user: small is better there, less of it has to be in
-# memory. What decodes, shapes and draws is below, and stays fast.
 opt-level = "s"
 
 [profile.release.package.image]
@@ -178,8 +174,6 @@ opt-level = 3
 [profile.release.package.unicode-linebreak]
 opt-level = 3
 
-# For trying things out (scripts/try.sh): as fast to use as a release, but a second build only takes
-# seconds, because just the changed parts are compiled again.
 [profile.quick]
 inherits = "release"
 lto = "off"
@@ -189,7 +183,6 @@ strip = false
 
 # Spotify streaming (crates/spotify) needs librespot 0.8 with nolight132's librespot-audio fix; the
 # whole set is pinned to the fork rev Sonora uses so the librespot crates stay mutually consistent.
-# No other workspace crate depends on librespot, so this only affects crates/spotify.
 [patch.crates-io]
 librespot-audio = { git = "https://github.com/nolight132/librespot", rev = "e7eb953d5848fd97bacd00e6c0e33500765eaa63" }
 librespot-core = { git = "https://github.com/nolight132/librespot", rev = "e7eb953d5848fd97bacd00e6c0e33500765eaa63" }

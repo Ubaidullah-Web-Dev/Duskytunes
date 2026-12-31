@@ -5,20 +5,16 @@ import re
 import subprocess
 import sys
 
-
 RELEASE_TAG = r'v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
-
 
 def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
-
 
 def release_notes(tag):
     if not re.fullmatch(RELEASE_TAG, tag):
         raise ValueError('Expected a canonical release tag (vMAJOR.MINOR.PATCH)')
     current = tuple(map(int, tag[1:].split('.')))
     tags = git('tag', '--list').splitlines()
-    # Compare against the newest earlier release, across major lines (v2.0.0 against v1.2.0).
     earlier = [t for t in tags if re.fullmatch(RELEASE_TAG, t)
                and tuple(map(int, t[1:].split('.'))) < current]
     previous = max(earlier, key=lambda t: tuple(map(int, t[1:].split('.'))), default=None)
@@ -61,7 +57,6 @@ After installing, **Quit Duskytunes and reopen it**, rather than only closing th
 window, to reload the client and background daemon. Source archives and SHA-256
 sidecars are attached alongside the binary package.''')
     return '\n\n'.join(s for s in sections if s) + '\n'
-
 
 if __name__ == '__main__':
     print(release_notes(sys.argv[1]), end='')
