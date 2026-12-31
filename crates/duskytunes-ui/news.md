@@ -3,6 +3,11 @@
      Buttons: look, keys, lyrics, settings, welcome.
      Write the next release under "## Next". sync-version.sh gives it its number. -->
 
+## 3.5.2
+
+- settings | Highlights that fit | The highlight under the pointer keeps its shape while it glides through menus and lists, and every row in Settings lights up. | settings
+- panel | The tray icon waits | When your bar starts after Duskytunes, the icon still appears by itself.
+
 ## 3.5.1
 
 - account | Which channel is yours? | Google accounts with several YouTube channels now get asked after signing in, so your playlists and likes show up.

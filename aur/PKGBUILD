@@ -3,7 +3,7 @@
 # (see aur/README.md). pkgver is kept in step by scripts/sync-version.sh; the sha256 is the
 # release asset's own .sha256 sidecar.
 pkgname=duskytunes-bin
-pkgver=3.5.1
+pkgver=3.5.2
 pkgrel=1
 pkgdesc='Music player for Dusky and Arch Linux with YouTube Music, Spotify, SoundCloud and TIDAL'
 arch=('x86_64')
@@ -36,7 +36,7 @@ install='duskytunes-bin.install'
 options=('!strip' '!debug')
 noextract=("duskytunes-$pkgver-1-x86_64.pkg.tar.zst")
 source=("https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v$pkgver/duskytunes-$pkgver-1-x86_64.pkg.tar.zst")
-sha256sums=('fe4fd394e71b815abbb3c02934f595da596e219b47c0e4201d2efb2dd47a2382')
+sha256sums=('b69374e978528b02ec5694eee6a730c2761ce493fa83910ca87a6471b4bce0bd')
 
 package() {
   bsdtar -xf "$srcdir/duskytunes-$pkgver-1-x86_64.pkg.tar.zst" -C "$pkgdir" usr

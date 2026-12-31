@@ -1,6 +1,6 @@
 pkgbase = duskytunes-bin
 	pkgdesc = Music player for Dusky and Arch Linux with YouTube Music, Spotify, SoundCloud and TIDAL
-	pkgver = 3.5.1
+	pkgver = 3.5.2
 	pkgrel = 1
 	url = https://github.com/Ubaidullah-Web-Dev/Duskytunes
 	install = duskytunes-bin.install
@@ -25,12 +25,12 @@ pkgbase = duskytunes-bin
 	depends = polkit
 	depends = zenity
 	depends = noto-fonts-cjk
-	provides = duskytunes=3.5.1
+	provides = duskytunes=3.5.2
 	conflicts = duskytunes
-	noextract = duskytunes-3.5.1-1-x86_64.pkg.tar.zst
+	noextract = duskytunes-3.5.2-1-x86_64.pkg.tar.zst
 	options = !strip
 	options = !debug
-	source = https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v3.5.1/duskytunes-3.5.1-1-x86_64.pkg.tar.zst
-	sha256sums = fe4fd394e71b815abbb3c02934f595da596e219b47c0e4201d2efb2dd47a2382
+	source = https://github.com/Ubaidullah-Web-Dev/Duskytunes/releases/download/v3.5.2/duskytunes-3.5.2-1-x86_64.pkg.tar.zst
+	sha256sums = b69374e978528b02ec5694eee6a730c2761ce493fa83910ca87a6471b4bce0bd
 
 pkgname = duskytunes-bin

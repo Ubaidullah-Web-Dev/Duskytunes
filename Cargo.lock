@@ -1468,7 +1468,7 @@ checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
 name = "duskytunes-cli"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "duskytunes-protocol",
  "serde",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-core"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1519,7 +1519,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-protocol"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "libc",
  "serde",
@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-soundcloud"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "base64",
  "parking_lot",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-spotify"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-tidal"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "base64",
  "parking_lot",
@@ -1583,7 +1583,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-ui"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -1604,7 +1604,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunes-web"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "duskytunes-protocol",
  "glib",
@@ -1619,7 +1619,7 @@ dependencies = [
 
 [[package]]
 name = "duskytunesd"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "aes",
  "anyhow",
@@ -3241,7 +3241,7 @@ dependencies = [
 
 [[package]]
 name = "innertube"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "futures-util",
  "hex",
@@ -3799,7 +3799,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listen-protocol"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5040,7 +5040,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "player"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "duskytunes-protocol",
  "libc",
@@ -6864,7 +6864,7 @@ dependencies = [
 
 [[package]]
 name = "sync-server"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "futures-util",
  "listen-protocol",

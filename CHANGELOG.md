@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v3.5.2 - 2026-12-31
+
 - The tray icon appears by itself when the desktop's bar starts after Duskytunes, and a desktop without a tray no longer fills the log with errors.
 - The highlight under the pointer keeps its shape while it glides from row to row, in menus and lists of every interface. Before, its corners jumped between round and square, and outlines were cut in two.
 - In Settings every row lights up under the pointer, and the highlight fits the corners of its panel.
@@ -9,6 +11,7 @@
 - In Cinema the light of the projector no longer hides the chosen option, and in Desktop everything on a selected row stays readable.
 - Clicking the speaker or another small button no longer flashes a square in Material You.
 - The speaker stays still when you mute, only its waves and cross change.
+- Clicking a song that YouTube no longer plays several times starts one search instead of one per click, so the next song does not have to wait.
 - If settings or playlists cannot be saved, for example on a full disk, the log now says so.
 - `duskytunes-cli` reports a lost connection to the daemon instead of crashing or ending without a word.
 
